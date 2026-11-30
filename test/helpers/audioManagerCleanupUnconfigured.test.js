@@ -63,7 +63,10 @@ test("cleanup on with no model warns once it is shown, and again after a fix bre
   setSettings({ cleanupModel: "gpt-6-luna" });
   window.electronAPI.getChatGPTAccessToken = async () => "plan-token";
   window.electronAPI.chatgptSocketResponse = async () => ({ success: true, text: "Cleaned." });
-  assert.equal(await manager.processTranscriptionCore("the setup works now", "local"), "Cleaned.");
+  assert.equal(
+    await manager.processTranscriptionCore("the setup works as expected now", "local"),
+    "Cleaned."
+  );
   assert.equal(manager._takePendingResultExtras().cleanupFailure, undefined);
   setSettings({ cleanupMode: "providers", cleanupProvider: "openai", cleanupModel: "" });
   assert.equal((await dictate(manager, "broken again")).messageKey, UNCONFIGURED);
@@ -78,7 +81,7 @@ test("short local dictation skips Luna before checking sign-in or showing its la
   const available = t.mock.method(manager, "isReasoningAvailable", async () => false);
   const onStateChange = t.mock.fn();
   manager.onStateChange = onStateChange;
-  for (const raw of ["Hello!", "See you soon."]) {
+  for (const raw of ["Hello!", "See you soon.", "Please send me the report."]) {
     assert.equal(await dictate(manager, raw), undefined);
   }
   assert.equal(available.mock.callCount(), 0);

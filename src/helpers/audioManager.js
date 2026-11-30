@@ -1,6 +1,10 @@
 import ReasoningService from "../services/ReasoningService";
 import logger from "../utils/logger";
-import { assertValidCleanupOutput, isShortDictation } from "../utils/cleanupOutput";
+import {
+  assertValidCleanupOutput,
+  isShortDictation,
+  shouldSkipDictationCleanup,
+} from "../utils/cleanupOutput";
 import { getBaseLanguageCode } from "../utils/languageSupport";
 import {
   applyChineseScript,
@@ -156,8 +160,7 @@ function resolveReasoningRoute(
   const agent = resolveDictationAgentInference(settings);
 
   const kind = resolveDictationRouteKind({
-    cleanupReachable:
-      cleanupReachable && !(cleanup.model === "gpt-6-luna" && isShortDictation(text)),
+    cleanupReachable: cleanupReachable && !shouldSkipDictationCleanup(cleanup.model, text),
     agentReachable: agent.reachable,
     // The assistant is hidden in this release, so "Hey <AgentName>" never routes
     // a dictation to it, even with an agent model saved by an older build.

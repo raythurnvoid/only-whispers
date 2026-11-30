@@ -112,6 +112,8 @@ test("cleanup validates completed provider output using the request's prompt set
       },
       window,
       getSettings: settingsModule.getSettings,
+      shouldSkipDictationCleanup: (await vite.ssrLoadModule("/utils/cleanupOutput.ts"))
+        .shouldSkipDictationCleanup,
       useCleanupModel: true,
       getAgentName: () => "only-whispers",
       hasTextContent: (text) => typeof text === "string" && text.trim().length > 0,
@@ -140,6 +142,18 @@ test("cleanup validates completed provider output using the request's prompt set
     // Toasts are built in the vm's realm; copy them so deepEqual compares values.
     const shown = () => toasts.map((toast) => ({ ...toast }));
     assert.deepEqual(shown(), [{ title: "controlPanel.history.retrySuccess" }]);
+
+    const provider = t.mock.method(window.electronAPI, "chatgptSocketResponse");
+    for (const text of ["Hello!", "Please send me the report."]) {
+      const shortRow = { ...row, text, raw_text: text };
+      window.electronAPI.retryTranscription = async () => ({
+        success: true,
+        transcription: shortRow,
+      });
+      await retry(row.id);
+      assert.strictEqual(displayedRow, shortRow);
+      assert.equal(provider.mock.callCount(), 0, "short retries must skip Luna");
+    }
 
     // A partial result must say so, as dictation does, while still confirming the
     // retry or recovery the user asked for.

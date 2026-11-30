@@ -94,8 +94,14 @@ test("cleanup guesses and rolling prefills", async (t) => {
     return { early, cleanupText, prefills, result, showedCleanup };
   };
 
-  await t.test("one to three words go straight through without any Luna requests", async () => {
-    for (const raw of ["Hello!", "Thank you.", "Yes,  I'm ready."]) {
+  await t.test("one to five words go straight through without any Luna requests", async () => {
+    for (const raw of [
+      "Hello!",
+      "Thank you.",
+      "Yes,  I'm ready.",
+      "Send me the report.",
+      "Please send me the report.",
+    ]) {
       const run = await finalize(performance.now() - 5000, 0, raw);
       assert.deepEqual(run.early, []);
       assert.deepEqual(run.prefills, []);
@@ -103,7 +109,7 @@ test("cleanup guesses and rolling prefills", async (t) => {
       assert.equal(run.showedCleanup, false);
       assert.equal(run.result.text, raw);
     }
-    const run = await finalize(performance.now() - 5000, 0, "Send me the report.");
+    const run = await finalize(performance.now() - 5000, 0, "Please send me the report today.");
     assert.equal(run.early.length, 1);
     assert.ok(run.cleanupText);
     assert.equal(run.showedCleanup, true);

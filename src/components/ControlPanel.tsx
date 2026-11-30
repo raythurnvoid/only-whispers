@@ -24,6 +24,7 @@ import { useControlPanelNavItems, type ControlPanelView } from "./controlPanelNa
 import { getCachedPlatform } from "../utils/platform";
 import { isAccessibilitySkipped } from "../utils/permissions";
 import { hasTextContent } from "../helpers/textContent";
+import { shouldSkipDictationCleanup } from "../utils/cleanupOutput";
 import { applyChineseScript, resolveChineseScriptTarget } from "../utils/chineseScript";
 import { getAgentName } from "../utils/agentName";
 import HistoryView from "./HistoryView";
@@ -275,7 +276,7 @@ export default function ControlPanel() {
                   import("../stores/settingsStore"),
                 ]);
               const model = getEffectiveCleanupModel();
-              if (model) {
+              if (model && !shouldSkipDictationCleanup(model, rawText)) {
                 const agentName = getAgentName();
                 const reasonedText = await ReasoningService.processText(rawText, model, agentName, {
                   disableThinking: getSettings().cleanupDisableThinking,

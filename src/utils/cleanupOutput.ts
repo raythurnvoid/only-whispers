@@ -7,9 +7,13 @@ const cleanupLabel =
 export function isShortDictation(text: string): boolean {
   let words = 0;
   for (const segment of wordSegmenter.segment(text)) {
-    if (segment.isWordLike && ++words > 3) return false;
+    if (segment.isWordLike && ++words > 5) return false;
   }
   return true;
+}
+
+export function shouldSkipDictationCleanup(model: string, text: string): boolean {
+  return model === "gpt-6-luna" && isShortDictation(text);
 }
 
 function comparisonTokens(text: string): string[] {
