@@ -134,14 +134,14 @@ export const useAudioRecording = (toast, options = {}) => {
         const preparationGeneration = ++preparationGenerationRef.current;
         setIsStopping(false);
         setIsPreparing(true);
-        setSpeechProvider(null);
+        setSpeechProvider(audioManagerRef.current.shouldUseStreaming() ? "mistral" : "parakeet");
         // Preserve the requested identity while Windows is still opening the
         // microphone; AudioManager confirms the same value once recording.
         setIsAssistantVoice(voiceAgentRequested);
         await waitForVisualFrames();
         if (preparationGeneration !== preparationGenerationRef.current) return false;
 
-        // Start acquisition only after the compact thinking frame has reached
+        // Start acquisition only after the listening chip has reached
         // the compositor. startRecording() joins this prepared capture, so the
         // device still opens exactly once.
         void audioManagerRef.current.prepareMicCapture?.();
@@ -957,7 +957,7 @@ export const useAudioRecording = (toast, options = {}) => {
       const generation = ++preparationGenerationRef.current;
       setIsAssistantVoice(false);
       setIsPreparing(true);
-      setSpeechProvider(null);
+      setSpeechProvider(audioManagerRef.current.shouldUseStreaming() ? "mistral" : "parakeet");
       // The prepare event precedes the flag-setting start, so the kind must come
       // from the payload — the audioManager flags still describe the PREVIOUS
       // recording at this point.

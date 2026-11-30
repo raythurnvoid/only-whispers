@@ -2646,12 +2646,12 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     const startedAt = this.recordingStartTime;
     const chunks = this.isStreaming ? this.streamingFallbackChunks : this.audioChunks;
     const recorder = this.isStreaming ? this.streamingFallbackRecorder : this.mediaRecorder;
-    this.onSpeechProvider?.(null);
+    // The recording has already taken the local route, even while the model loads.
+    this.onSpeechProvider?.("parakeet");
     void window.electronAPI
       ?.warmLocalModel?.()
       .then((ready) => {
         if (ready && this.isRecording && this.recordingStartTime === startedAt) {
-          this.onSpeechProvider?.("parakeet");
           const segments = this.isStreaming ? this._streamingFallbackSegments : this._batchSegments;
           const currentRecorder = this.isStreaming
             ? this.streamingFallbackRecorder
