@@ -2144,9 +2144,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (failure?.setupKey) this._shownCleanupSetupKey = failure.setupKey;
   }
 
-  async processTranscription(text, source, wasCancelled = neverCancelled) {
+  async processTranscription(text, source, wasCancelled = neverCancelled, onReasoned) {
     try {
-      const result = await this.processTranscriptionCore(text, source, wasCancelled);
+      const result = await this.processTranscriptionCore(text, source, wasCancelled, onReasoned);
       if (wasCancelled()) return result;
       return this.finalizeChineseScript(result);
     } catch (error) {
@@ -2155,7 +2155,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
   }
 
-  async processTranscriptionCore(text, source, wasCancelled = neverCancelled) {
+  async processTranscriptionCore(text, source, wasCancelled = neverCancelled, onReasoned) {
     const normalizedText = typeof text === "string" ? text.trim() : "";
 
     if (!normalizedText) {
@@ -2243,7 +2243,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       });
 
       // A blank reply must not wipe the dictation — keep the transcript (#1616).
-      return hasTextContent(result) ? result : normalizedText;
+      if (!hasTextContent(result)) return normalizedText;
+      onReasoned?.();
+      return result;
     } catch (error) {
       if (error.selectionEditFatal) throw error;
       if (wasCancelled()) return normalizedText;
@@ -2355,10 +2357,12 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
     timings.transcriptionProcessingDurationMs = Math.round(rawTextReadyAt - apiCallStart);
     const reasoningStart = performance.now();
-    const text = await this.processTranscription(proxyText, provider, wasCancelled);
+    let source = provider;
+    const text = await this.processTranscription(proxyText, provider, wasCancelled, () => {
+      source = `${provider}-reasoned`;
+    });
     timings.reasoningProcessingDurationMs = Math.round(performance.now() - reasoningStart);
 
-    const source = (await this.isReasoningAvailable()) ? `${provider}-reasoned` : provider;
     return {
       success: true,
       text,

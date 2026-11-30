@@ -88,6 +88,30 @@ test("short local dictation skips Luna before checking sign-in or showing its la
   assert.equal(onStateChange.mock.callCount(), 0);
 });
 
+test("a short Parakeet result reaches delivery without an AI availability check", async (t) => {
+  const { manager, setSettings, window } = await loadRealAudioManager(t);
+  setSettings({ cleanupModel: "gpt-6-luna" });
+  const available = t.mock.method(manager, "isReasoningAvailable", async () => true);
+  const respond = t.mock.fn(async () => ({ success: true, text: "Cleaned." }));
+  window.electronAPI.getChatGPTAccessToken = async () => "plan-token";
+  window.electronAPI.chatgptSocketResponse = respond;
+  let raw = "Hello!";
+  window.electronAPI.proxyMistralTranscription = async () => ({ source: "parakeet", text: raw });
+  const audio = new Blob(["test audio"]);
+  const short = await manager.processWithOpenAIAPI(audio);
+  assert.equal(available.mock.callCount(), 0, "no AI check after the short transcript");
+  assert.equal(respond.mock.callCount(), 0);
+  assert.equal(short.source, "parakeet");
+  assert.equal(short.text, raw);
+
+  raw = "Please send me the report today.";
+  const long = await manager.processWithOpenAIAPI(audio);
+  assert.equal(available.mock.callCount(), 1);
+  assert.equal(respond.mock.callCount(), 1);
+  assert.equal(long.source, "parakeet-reasoned");
+  assert.equal(long.text, "Cleaned.");
+});
+
 test("cleanup with nothing to run on warns even when the assistant is reachable", async (t) => {
   const { manager, setSettings } = await loadRealAudioManager(t);
   // A reachable assistant skips the early "no model" return; cleanup still can't run.
