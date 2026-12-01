@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { version } from "../../../package.json";
 import type { UpdateCheck } from "../../types/electron";
@@ -12,6 +12,7 @@ export default function UpdatesSection({ visible }: { visible: boolean }) {
     currentVersion: version,
   });
   const [attempt, setAttempt] = useState(0);
+  const wasVisible = useRef(visible);
   const [downloaded, setDownloaded] = useState<string>();
   const [install, setInstall] = useState<"idle" | "restarting" | "failed">("idle");
 
@@ -20,7 +21,17 @@ export default function UpdatesSection({ visible }: { visible: boolean }) {
   }, []);
 
   useEffect(() => {
+    if (visible && !wasVisible.current) setAttempt((value) => value + 1);
+    wasVisible.current = visible;
+  }, [visible]);
+
+  useEffect(() => {
     let active = true;
+    setCheck((previous) =>
+      previous.status === "checking" || previous.status === "ready"
+        ? previous
+        : { status: "checking", currentVersion: previous.currentVersion }
+    );
     async function checkUpdates() {
       try {
         const result = await window.electronAPI.checkForUpdates();
@@ -45,7 +56,7 @@ export default function UpdatesSection({ visible }: { visible: boolean }) {
     setInstall("failed");
   };
 
-  // A deep link still checks once when Settings opens. Switching tabs reuses that result.
+  // A deep link still checks when Settings opens, even if the row is hidden.
   if (!visible) return null;
   const readyVersion = downloaded || (check.status === "ready" && check.updateVersion);
   const message =
@@ -80,10 +91,7 @@ export default function UpdatesSection({ visible }: { visible: boolean }) {
                 size="sm"
                 variant="outline"
                 disabled={check.status === "checking"}
-                onClick={() => {
-                  setCheck({ status: "checking", currentVersion: check.currentVersion });
-                  setAttempt((value) => value + 1);
-                }}
+                onClick={() => setAttempt((value) => value + 1)}
               >
                 {t(check.status === "error" ? "common.retry" : "controlPanel.update.check")}
               </Button>

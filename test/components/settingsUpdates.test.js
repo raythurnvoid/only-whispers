@@ -34,7 +34,17 @@ test("opening Settings checks for updates and offers retry or restart", async (t
     noExternal: ["react-i18next"],
     mockModules: {
       "react-i18next": `export const useTranslation = () => ({ t: (key, args) => key + (args?.version ? " " + args.version : "") });`,
-      "/ui/SidebarModal": "export default function Modal({ children }) { return children; }",
+      "/ui/SidebarModal": `
+        import { createElement, Fragment } from "react";
+        export default function Modal({ children, sidebarItems, onSectionChange }) {
+          return createElement(Fragment, null,
+            sidebarItems.map(({ id }) =>
+              createElement("button", { key: id, onClick: () => onSectionChange(id) }, id)
+            ),
+            children
+          );
+        }
+      `,
       "/SettingsPage": "export default function Page({ activeSection }) { return activeSection; }",
     },
   });
@@ -62,7 +72,7 @@ test("opening Settings checks for updates and offers retry or restart", async (t
 
   await open("linked", "speechToText");
   assert.equal(checks.length, 1, "even a named Settings link starts a check");
-  assert.equal(container.textContent, "llms");
+  assert.ok(container.textContent.endsWith("llms"));
   await open("normal");
   assert.equal(checks.length, 2);
   assert.match(container.textContent, /controlPanel.update.checking/);
@@ -73,6 +83,13 @@ test("opening Settings checks for updates and offers retry or restart", async (t
   assert.equal(checks.length, 3);
   await settle("current");
   assert.match(container.textContent, /controlPanel.update.current/);
+
+  await click("hotkeys");
+  assert.equal(checks.length, 3, "leaving General does not check");
+  await click("general");
+  assert.equal(checks.length, 4, "returning to General checks immediately");
+  assert.match(container.textContent, /controlPanel.update.checking/);
+  await settle("current");
 
   await click("controlPanel.update.check");
   await React.act(async () => downloaded({ version: "1.1.0" }));
@@ -88,6 +105,6 @@ test("opening Settings checks for updates and offers retry or restart", async (t
     await open(status);
     await settle(status);
     assert.ok(container.textContent.includes("controlPanel.update." + status));
-    assert.equal(container.querySelectorAll("button").length, 0);
+    assert.equal(container.querySelectorAll("button").length, 3, "only the tab buttons remain");
   }
 });
