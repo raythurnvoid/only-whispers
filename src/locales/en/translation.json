@@ -512,6 +512,8 @@
       }
     },
     "aiModels": {
+      "t3CodeSpellingHint": "T3 Code spelling hint",
+      "t3CodeSpellingHintDescription": "Help Luna recognize T3 Code when the sound and the rest of the sentence point to the app.",
       "enableTextCleanup": "Enable text cleanup",
       "enableTextCleanupDescription": "Remove filler words and fix grammar and punctuation. When off, the raw text is pasted.",
       "useMistral": "Use Mistral Voxtral 3",

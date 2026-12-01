@@ -198,8 +198,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   chatgptSocketPrefill: (text, options) =>
     ipcRenderer.invoke("chatgpt-socket-prefill", text, options),
   chatgptSocketEarly: (text) => ipcRenderer.invoke("chatgpt-socket-early", text),
-  chatgptSocketResponse: (body, timeoutMs) =>
-    ipcRenderer.invoke("chatgpt-socket-response", body, timeoutMs),
+  chatgptSocketResponse: (body, timeoutMs, spellingHint) =>
+    ipcRenderer.invoke("chatgpt-socket-response", body, timeoutMs, spellingHint),
 
   // Clipboard functions
   checkAccessibilityPermission: (silent) =>

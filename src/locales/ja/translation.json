@@ -512,6 +512,8 @@
       }
     },
     "aiModels": {
+      "t3CodeSpellingHint": "T3 Code の表記ヒント",
+      "t3CodeSpellingHintDescription": "発音と文の内容がアプリを指しているときに、Luna が T3 Code を認識しやすくします。",
       "enableTextCleanup": "テキスト補正を有効にする",
       "enableTextCleanupDescription": "フィラーワードを除き、文法と句読点を直します。オフにすると、元のテキストが貼り付けられます。",
       "useMistral": "Mistral Voxtral 3 を使う",

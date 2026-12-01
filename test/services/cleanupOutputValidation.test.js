@@ -10,6 +10,61 @@ const RAW = "um so can you uh send me the report by friday";
 const CLEAN = "Can you send me the report by Friday?";
 const DUPLICATE = `**Cleaned transcript:**\n${CLEAN}\n\n${CLEAN}`;
 
+test("Luna gets the spelling hint only for matching dictation with the switch on", async (t) => {
+  const { window, storage } = installBrowserGlobals(t);
+  const vite = await createRendererServer(t, { cachePrefix: "only-whispers-spelling-hint-" });
+  const service = (await vite.ssrLoadModule("/services/ReasoningService.ts")).default;
+  t.after(() => service.destroy());
+  const { useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");
+  const settings = useSettingsStore.getState();
+  const spoken = "Switch the Claude provider in tree code and resume the conversation.";
+  let instructions;
+  let hint;
+  window.electronAPI.getChatGPTAccessToken = async () => "plan-token";
+  window.electronAPI.chatgptSocketResponse = async (body, _timeout, suffix) => {
+    instructions = body.instructions;
+    hint = suffix;
+    return { success: true, text: "Cleaned text." };
+  };
+  const cleanup = (text, config = {}) =>
+    service.processText(text, "gpt-6-luna", null, { provider: "openai", ...config });
+
+  await cleanup(spoken);
+  assert.equal(hint, "", "the hint is off by default");
+  settings.setT3CodeSpellingHint(true);
+  assert.equal(storage.getItem("t3CodeSpellingHint"), "true");
+  await cleanup(spoken);
+  assert.match(hint, /may mean "T3 Code"/);
+  assert.doesNotMatch(instructions, /Possible sound-alike/);
+  const respond = window.electronAPI.chatgptSocketResponse;
+  window.electronAPI.chatgptSocketResponse = async () => ({ success: false });
+  const fetch = t.mock.method(globalThis, "fetch", async (_url, request) => {
+    assert.match(JSON.parse(request.body).instructions, /may mean "T3 Code"/);
+    return new Response('data: {"type":"response.output_text.delta","delta":"Cleaned text."}\n\n');
+  });
+  assert.equal(await cleanup(spoken), "Cleaned text.");
+  assert.equal(fetch.mock.callCount(), 1);
+  fetch.mock.restore();
+  window.electronAPI.chatgptSocketResponse = respond;
+  for (const [text, config] of [
+    ["Change the Claude provider in VS Code.", {}],
+    ["The tree code in this catalog identifies the species.", {}],
+    ["Check the model in tree code tomorrow.", {}],
+    [spoken, { inferenceScope: "noteFormatting" }],
+    [spoken, { systemPrompt: "Keep it exact." }],
+  ]) {
+    await cleanup(text, config);
+    assert.equal(hint, "");
+  }
+  useSettingsStore.setState({ customPrompts: { cleanup: "Keep it exact." } });
+  await cleanup(spoken);
+  assert.equal(hint, "");
+  useSettingsStore.setState({ customPrompts: { cleanup: "" } });
+  settings.setT3CodeSpellingHint(false);
+  await cleanup(spoken);
+  assert.equal(hint, "");
+});
+
 test("cleanup validates completed provider output using the request's prompt settings", async (t) => {
   const { window } = installBrowserGlobals(t);
   const vite = await createRendererServer(t, { cachePrefix: "only-whispers-cleanup-output-" });

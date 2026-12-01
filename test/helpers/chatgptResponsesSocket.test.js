@@ -146,6 +146,21 @@ test("an early cleanup of the same transcript is used, on the spare socket", asy
   assert.equal(main.sent.length, mainSent);
 });
 
+test("a spelling hint reaches only the final request it was chosen for", async () => {
+  const { socket, main, spare } = await afterFirstCleanup();
+  const text = "<transcript>switch the provider in tree code</transcript>";
+  const body = cleanupBody(text);
+  await socket.sendEarly(text);
+  const hinted = await socket.createResponse(body, 1000, "\n\nPossible name: T3 Code.");
+  assert.equal(hinted.early, "miss");
+  assert.match(main.sent.at(-1).instructions, /Possible name: T3 Code/);
+  const following = "<transcript>check the tree code in the catalog</transcript>";
+  await socket.sendEarly(following);
+  assert.equal(spare.sent.at(-1).instructions, body.instructions);
+  const result = await socket.createResponse(cleanupBody(following), 1000);
+  assert.equal(result.early, "hit");
+});
+
 test("an early cleanup of another transcript is not used", async () => {
   const { socket, main } = await afterFirstCleanup();
 

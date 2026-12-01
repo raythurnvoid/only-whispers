@@ -265,14 +265,16 @@ function sendEarly(userText) {
 }
 
 // body is the HTTP request body without `stream`.
-async function createResponse(body, timeoutMs) {
+async function createResponse(body, timeoutMs, spellingHint = "") {
   const prompt = {
     model: body.model,
     instructions: body.instructions,
     reasoning: body.reasoning,
     service_tier: body.service_tier,
   };
-  const key = promptKey(prompt);
+  // Keep the hint out of lastPrompt so it cannot reach the next dictation.
+  const instructions = prompt.instructions + spellingHint;
+  const key = promptKey({ ...prompt, instructions });
   const content = body.input?.length === 1 ? body.input[0].content : null;
   const userText = content?.length === 1 && content[0].type === "input_text" ? content[0].text : "";
 
@@ -307,7 +309,12 @@ async function createResponse(body, timeoutMs) {
   await main.prefilling;
   const prefillWaitMs = Date.now() - waitStart;
   // The prefilled response is reused only when the prompt is the same.
-  const { request, prefilled, prefillMs } = continueLane(main, body, key, userText);
+  const { request, prefilled, prefillMs } = continueLane(
+    main,
+    { ...body, instructions },
+    key,
+    userText
+  );
   lastPrompt = prompt;
   const result = await send(main, request, timeoutMs);
   return {

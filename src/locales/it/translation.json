@@ -512,6 +512,8 @@
       }
     },
     "aiModels": {
+      "t3CodeSpellingHint": "Suggerimento per scrivere T3 Code",
+      "t3CodeSpellingHintDescription": "Aiuta Luna a riconoscere T3 Code quando il suono e il resto della frase fanno pensare all’app.",
       "enableTextCleanup": "Attiva correzione testo",
       "enableTextCleanupDescription": "Rimuove le parole riempitive e corregge grammatica e punteggiatura. Se disattivato, viene incollato il testo grezzo.",
       "useMistral": "Usa Mistral Voxtral 3",

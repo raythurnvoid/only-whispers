@@ -563,6 +563,8 @@
       }
     },
     "aiModels": {
+      "t3CodeSpellingHint": "تلميح لكتابة اسم T3 Code",
+      "t3CodeSpellingHintDescription": "يساعد Luna على التعرّف على T3 Code عندما يشير النطق وبقية الجملة إلى التطبيق.",
       "enableTextCleanup": "تمكين تنظيف النص",
       "enableTextCleanupDescription": "يزيل كلمات الحشو ويصلح القواعد وعلامات الترقيم. عند إيقافه، يُلصق النص الخام.",
       "useMistral": "استخدام Mistral Voxtral 3",

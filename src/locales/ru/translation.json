@@ -512,6 +512,8 @@
       }
     },
     "aiModels": {
+      "t3CodeSpellingHint": "Подсказка для названия T3 Code",
+      "t3CodeSpellingHintDescription": "Помогает Luna распознать T3 Code, когда звучание и остальная часть фразы указывают на это приложение.",
       "enableTextCleanup": "Включить очистку текста",
       "enableTextCleanupDescription": "Убирает слова-паразиты и исправляет грамматику и пунктуацию. Если выключено, вставляется исходный текст.",
       "useMistral": "Использовать Mistral Voxtral 3",

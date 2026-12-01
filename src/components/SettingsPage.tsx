@@ -119,6 +119,9 @@ function MistralKeyRow() {
 function CleanupSection() {
   const { t } = useTranslation();
   const { useCleanupModel, updateCleanupSettings } = useSettings();
+  const t3CodeSpellingHint = useSettingsStore((s) => s.t3CodeSpellingHint);
+  const setT3CodeSpellingHint = useSettingsStore((s) => s.setT3CodeSpellingHint);
+  const hintLabel = t("settingsPage.aiModels.t3CodeSpellingHint");
 
   return (
     <div className="space-y-4">
@@ -131,6 +134,19 @@ function CleanupSection() {
             <Toggle
               checked={useCleanupModel}
               onChange={(value) => updateCleanupSettings({ useCleanupModel: value })}
+            />
+          </SettingsRow>
+        </SettingsPanelRow>
+        <SettingsPanelRow>
+          <SettingsRow
+            label={hintLabel}
+            description={t("settingsPage.aiModels.t3CodeSpellingHintDescription")}
+          >
+            <Toggle
+              checked={t3CodeSpellingHint}
+              onChange={setT3CodeSpellingHint}
+              ariaLabel={hintLabel}
+              disabled={!useCleanupModel}
             />
           </SettingsRow>
         </SettingsPanelRow>

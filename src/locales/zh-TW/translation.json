@@ -512,6 +512,8 @@
       }
     },
     "aiModels": {
+      "t3CodeSpellingHint": "T3 Code 拼寫提示",
+      "t3CodeSpellingHintDescription": "當發音和句子內容都指向這個應用程式時，幫助 Luna 辨識 T3 Code。",
       "enableTextCleanup": "啟用文字整理",
       "enableTextCleanupDescription": "移除語助詞，修正文法和標點。關閉後，會貼上原始文字。",
       "useMistral": "使用 Mistral Voxtral 3",

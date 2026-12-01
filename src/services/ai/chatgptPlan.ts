@@ -1,6 +1,7 @@
 import type { ProviderCallParams } from "./inferenceProviders/types";
 import { API_ENDPOINTS, buildApiUrl } from "../../config/constants";
 import { wrapCleanupTranscript } from "../../config/prompts";
+import { getSettings } from "../../stores/settingsStore";
 import logger from "../../utils/logger";
 import { chosenReasoningEffort } from "../../models/reasoningEffort";
 import { abortOnCancel, isRequestCancelled, requestCancelledError } from "./requestCancellation";
@@ -11,6 +12,8 @@ import {
 import { redactProviderBody } from "../../helpers/providerHttpErrors.js";
 
 const SOCKET_TIMEOUT_MS = 15000;
+const T3_CODE_HINT =
+  '\n\nPossible sound-alike for a product name: "tree code" or "tea three code" or "tea tree code" may mean "T3 Code", an app with conversation threads and AI providers. Use that spelling only when the sentence is referring to that app. Keep a clear mention of VS Code and literal uses of "tree code".';
 
 /**
  * OpenAI cleanup on the user's ChatGPT plan ("Sign in with ChatGPT"). The plan
@@ -47,6 +50,18 @@ async function streamPlanResponse(
   token: string
 ): Promise<string> {
   const userText = config.systemPrompt ? text : wrapCleanupTranscript(text);
+  const settings = getSettings();
+  const spellingHint =
+    model === "gpt-6-luna" &&
+    config.inferenceScope === "dictationCleanup" &&
+    !config.requiresAgent &&
+    !config.systemPrompt &&
+    !settings.customPrompts.cleanup &&
+    settings.t3CodeSpellingHint &&
+    /\b(?:in (?:the )?|open |use )(?:tree code|tea three code|tea tree code)\b/i.test(text) &&
+    /\b(?:provider|thread|worktree|conversation|luna)\b/i.test(text)
+      ? T3_CODE_HINT
+      : "";
   // "Auto" sends no effort, and the server then uses "medium". Cleanup must be fast,
   // so turn reasoning off unless the user picked a level in Settings.
   const effort = chosenReasoningEffort(model, config) ?? "none";
@@ -84,7 +99,8 @@ async function streamPlanResponse(
   const socketStart = Date.now();
   const viaSocket = await window.electronAPI.chatgptSocketResponse?.(
     body,
-    Math.min(timeoutSeconds * 1000, SOCKET_TIMEOUT_MS)
+    Math.min(timeoutSeconds * 1000, SOCKET_TIMEOUT_MS),
+    spellingHint
   );
   const socketMs = Date.now() - socketStart;
   if (isRequestCancelled(config.requestId)) throw requestCancelledError();
@@ -120,7 +136,11 @@ async function streamPlanResponse(
     const res = await fetch(buildApiUrl(API_ENDPOINTS.OPENAI_BASE, "/responses"), {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ ...body, stream: true }),
+      body: JSON.stringify({
+        ...body,
+        instructions: body.instructions + spellingHint,
+        stream: true,
+      }),
       signal: controller.signal,
     });
     if (!res.ok || !res.body) {

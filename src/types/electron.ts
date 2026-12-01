@@ -707,7 +707,8 @@ declare global {
       chatgptSocketEarly?: (text: string) => Promise<{ success: boolean; error?: string }>;
       chatgptSocketResponse?: (
         body: Record<string, unknown>,
-        timeoutMs: number
+        timeoutMs: number,
+        spellingHint?: string
       ) => Promise<
         | {
             success: true;
