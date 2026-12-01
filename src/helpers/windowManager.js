@@ -329,7 +329,7 @@ class WindowManager {
     const win = this.mainWindow;
     if (process.platform === "win32" && win && !win.isDestroyed()) {
       // Windows has no input shaping, so each renderer sample checks the cursor
-      // against the pill: only the pill takes clicks, the rest of the window
+      // against the pill and toast cards. The rest of the window
       // lets them through. No { forward: true }: that adds a system-wide mouse
       // hook, and the samples already cover hover.
       const bounds = win.getContentBounds();
@@ -338,10 +338,10 @@ class WindowManager {
       const y = cursor.y - bounds.y;
       const capture =
         !region ||
-        (x >= region.x &&
-          x < region.x + region.width &&
-          y >= region.y &&
-          y < region.y + region.height);
+        [region, ...(region.toastRects ?? [])].some(
+          (rect) =>
+            x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
+        );
       if (capture !== this._windowsMainWindowCapture) {
         this._windowsMainWindowCapture = capture;
         win.setIgnoreMouseEvents(!capture);

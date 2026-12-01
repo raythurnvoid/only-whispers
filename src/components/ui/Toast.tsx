@@ -426,6 +426,7 @@ const Toast: React.FC<
   if (presentation === "dictation-error") {
     return (
       <div
+        data-toast-input-region={errorSurfaceReady && !isExiting ? "" : undefined}
         className={cn(
           "pointer-events-auto w-full transition-[opacity,transform] duration-200 ease-out",
           isExiting ? "translate-y-2 scale-[0.98] opacity-0" : "translate-y-0 scale-100 opacity-100"
@@ -451,6 +452,7 @@ const Toast: React.FC<
 
   return (
     <div
+      data-toast-input-region={isExiting ? undefined : ""}
       className={cn(
         "group toast-surface pz-panel pointer-events-auto relative flex w-75",
         "rounded-sm",

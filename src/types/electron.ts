@@ -10,6 +10,7 @@ export interface MainWindowInputRegion {
   y: number;
   width: number;
   height: number;
+  toastRects?: Pick<MainWindowInputRegion, "x" | "y" | "width" | "height">[];
 }
 
 export type ChineseScriptPreference = "simplified" | "traditional" | "as-transcribed";

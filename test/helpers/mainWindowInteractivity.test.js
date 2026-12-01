@@ -183,6 +183,43 @@ test("Windows lets clicks through everywhere but the pill", async () => {
   }
 });
 
+test("Windows captures a toast and the pill while their margins let clicks through", async (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  t.after(() => Object.defineProperty(process, "platform", platform));
+  const win = {
+    ...fakeWindow(),
+    isVisible: () => true,
+    isMinimized: () => false,
+    getContentBounds: () => ({ x: 100, y: 200, width: 400, height: 300 }),
+  };
+  const manager = Object.assign(Object.create(WindowManager.prototype), { mainWindow: win });
+  const region = {
+    x: 340,
+    y: 235,
+    width: 40,
+    height: 40,
+    viewportWidth: 400,
+    viewportHeight: 300,
+    toastRects: [{ x: 75, y: 150, width: 300, height: 45 }],
+  };
+  cursor = { x: 320, y: 380 };
+  await manager.setMainWindowInputRegion(region);
+  assert.deepEqual(win.calls.at(-1), INTERACTIVE, "the visible toast receives clicks");
+  for (const gap of [10, 15, 20]) {
+    cursor = { x: 320, y: 395 + gap };
+    await manager.setMainWindowInputRegion(region);
+    assert.equal(
+      win.calls.at(-1).ignore,
+      true,
+      `clicks ${gap}px beneath the toast reach the other app`
+    );
+  }
+  cursor = { x: 460, y: 455 };
+  await manager.setMainWindowInputRegion(region);
+  assert.deepEqual(win.calls.at(-1), INTERACTIVE, "the pill still receives clicks");
+});
+
 for (const platform of ["linux", "win32"]) {
   test(`${platform} native visibility reports hide, show, minimize and restore to the renderer`, () => {
     const original = Object.getOwnPropertyDescriptor(process, "platform");

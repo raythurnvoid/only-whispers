@@ -9,7 +9,7 @@ interface LinuxPillInteractivityOptions {
 // Native input shaping leaves hover delivery to the compositor, including
 // when the pointer crosses between XWayland and native Wayland applications.
 // Windows uses the same samples: main turns click-through on and off by
-// whether the cursor is over the pill.
+// whether the cursor is over the pill or a toast card.
 export function useLinuxPillInteractivity({
   pillRef,
   captureWindow,
@@ -52,6 +52,13 @@ export function useLinuxPillInteractivity({
       pending = true;
       try {
         const rect = pillInteractive ? pillRef.current?.getBoundingClientRect() : null;
+        const toastRects =
+          platform === "win32"
+            ? Array.from(document.querySelectorAll("[data-toast-input-region]"), (card) => {
+                const { x, y, width, height } = card.getBoundingClientRect();
+                return { x, y, width, height };
+              })
+            : undefined;
         await applyRegion({
           x: rect?.x ?? 0,
           y: rect?.y ?? 0,
@@ -59,6 +66,7 @@ export function useLinuxPillInteractivity({
           height: rect?.height ?? 0,
           viewportWidth: window.innerWidth,
           viewportHeight: window.innerHeight,
+          toastRects,
         });
       } finally {
         pending = false;

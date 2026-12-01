@@ -584,7 +584,8 @@ export default function App() {
 
   useLinuxPillInteractivity({
     pillRef: pillPresenceRef,
-    captureWindow: toastCount > 0 || anyPanelMounted,
+    captureWindow:
+      anyPanelMounted || (toastCount > 0 && window.electronAPI?.getPlatform?.() !== "win32"),
     pillInteractive: pillIsInteractive && !pillVisuallySuppressed,
   });
 
