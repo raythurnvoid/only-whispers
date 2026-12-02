@@ -97,6 +97,26 @@ The short test used 20 public English audiobook clips from 20 speakers, totaling
 - A 76.25-second stress clip made by joining ten unrelated speakers took 8.36 seconds and had 25 errors out of 189 (13.23%). Reducing the longest chunk from 30 seconds to 20, 16 and 12 seconds gave 22, 54 and 29 errors on that clip.
 - A live Mistral Voxtral 3 realtime connection returned HTTP 429 before any audio was sent. The earlier Mistral timings below used different recordings and references.
 
+## Local speech model comparison (2026-12-02)
+
+Ran five local models on Windows. The CPU runs used eight threads on an i9-14900HX with sherpa-onnx-node 2.0.1. Whisper large-v3-turbo Q5_0 used whisper.cpp b5907 on the RTX 4060 Laptop GPU. Whisper and Canary used English mode.
+
+Each model ran 70 clips twice, in forward and reverse order. The set had 20 public LibriSpeech clips with human transcripts, 48 saved dictations of 1.7–28.3 s with archived Voxtral transcripts, and two clips for a known sound-alike error. The saved transcripts can contain mistakes, so their score measures word differences. Both passes gave identical text for each model. All speech recognition ran on the laptop.
+
+| Model | Public word errors | Saved word differences | Warm median | Warm p90 |
+| --- | ---: | ---: | ---: | ---: |
+| Parakeet v3, CPU | 16 / 297 (5.4%) | 192 / 1245 (15.4%) | 1488 ms | 2861 ms |
+| Parakeet v2, CPU | 8 / 297 (2.7%) | 188 / 1245 (15.1%) | 2774 ms | 4196 ms |
+| Canary 180M Flash, CPU | 14 / 297 (4.7%) | 140 / 1245 (11.2%) | 2493 ms | 5596 ms |
+| Moonshine Base v2, CPU | 19 / 297 (6.4%) | 196 / 1245 (15.7%) | 726 ms | 2177 ms |
+| Whisper large-v3-turbo, GPU | 22 / 297 (7.4%) | 119 / 1245 (9.6%) | 227 ms | 374 ms |
+
+Warm times are from 96 runs on the saved dictations. They start with prepared 16 kHz audio and end at raw text. Model loading, audio conversion, cleanup, and paste are separate. On the 12 saved clips under 5 s, the median was 140 ms for Whisper and 456 ms for Parakeet v3.
+
+Whisper was closer to the archived text than Parakeet v3 on 32 of 48 clips and farther away on five. It had the most errors on the public set. Moonshine returned empty text on three saved dictations. All five missed the intended word on the short sound-alike clip. The other clip had no confirmed reference for that phrase.
+
+Scripts and aggregate scores are in `+ai/local-speech-benchmark-2026-12-02/`.
+
 ## Earlier live Voxtral measurements
 
 1. Mistral: the app sends `input_audio.end` and waits for `transcription.done` (`stopMs` in the app log).

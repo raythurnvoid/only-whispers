@@ -41,6 +41,12 @@ Use the same saved WebM bytes for both runs. Send one copy to the warm worker as
 
 Include a short control and several recordings longer than 30 seconds. Alternate which run comes first. Report the number of pairs, median and p90 waits, and how many transcripts match. To check the app, use Electron’s file-backed test microphone. Time real decoder calls against key release and compare the stored raw text with a fresh transcription of the stored audio. Force a live write to fail and verify the whole-file retry and saved audio. Measure Luna and paste separately.
 
+### Compare local speech models
+
+- Use the same audio for every engine. Convert it once to mono 16 kHz PCM and apply the app's cue removal. Keep the models warm and run one at a time. Run the clips in both directions. Report the device, model version, median, and p90.
+- Score public clips against human transcripts. Score saved dictations separately against the archived speech text, which can have its own errors. Ignore case and punctuation. Check reported errors on their own clips.
+- Keep timing for raw speech separate from model load, audio conversion, cleanup, and paste. The benchmark can use a short-lived Whisper server bound to `127.0.0.1`. No audio or text needs to leave the PC.
+
 ## 1. Timing of real dictations (the app's own logs)
 
 The app logs each stage. Info lines reach the log file only in debug mode:
