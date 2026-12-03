@@ -23,7 +23,17 @@ This compares raw model outputs for the 30 newest unreviewed recordings with a s
 To compare a different model, use `--list-inputs` to print each selected recording's ID and local audio path. Run that model on those files and save its raw results as one JSON object per line. For example, a model result can look like this.
 
 ```json
-{"id":"recording-id-from-list","model":"name-and-version","text":"raw model output"}
+{ "id": "recording-id-from-list", "model": "name-and-version", "text": "raw model output" }
 ```
 
 Pass the file to `--predictions <path>` using the same sample options. This scores the supplied results without running Parakeet. Missing predictions and missing audio are counted separately. Use `--profile <folder>` to read a different profile containing `transcriptions.db` and `audio/`.
+
+## Private eval data
+
+The optional `eval-data` submodule pins a version of the private eval data. If your GitHub account has access, fetch it from the project folder.
+
+```sh
+git submodule update --init eval-data
+```
+
+Open `eval-data/README.md` for the available datasets. The Wispr Flow manifest pairs each recording with its raw and formatted text. Use the raw text to score agreement and the formatted text for cleanup evals. The history command above reads the Only Whispers profile.

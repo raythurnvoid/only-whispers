@@ -1,0 +1,3 @@
+[submodule "eval-data"]
+	path = eval-data
+	url = https://github.com/raythurnvoid/only-whispers-eval-data.git
