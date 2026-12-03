@@ -136,6 +136,19 @@ In Electron, a 60-second test recording used the GPU before release and returned
 
 Scripts and aggregate results are in `+ai/gpu-dictation-2026-12-03/`.
 
+### Accuracy against human transcripts
+
+Replayed 20 LibriSpeech clips twice per engine on the same laptop. Both engines used the same prepared 16 kHz audio. The CPU used Sherpa INT8. The RTX 4060 used NeMo Vulkan Q8. Accuracy scores use the first pass. Both passes gave the same text.
+
+| Parakeet version | Word errors | Warm median | Warm p90 |
+| --- | ---: | ---: | ---: |
+| Sherpa CPU | 16 / 297 (5.4%) | 1565 ms | 3217 ms |
+| NeMo Vulkan GPU | 14 / 297 (4.7%) | 113 ms | 172 ms |
+
+The GPU had fewer errors on three public clips, more on two, and tied on 15. Both versions missed the known word on the short dictation that triggered this check. On Flow's formatted text, the GPU had 503 word differences out of 2425 words, down from 518 on CPU. These scores cover raw recognition, before cleanup and paste.
+
+Scripts and scores are in `+ai/gpu-release-quality-2026-12-03/`.
+
 ## Earlier live Voxtral measurements
 
 1. Mistral: the app sends `input_audio.end` and waits for `transcription.done` (`stopMs` in the app log).
