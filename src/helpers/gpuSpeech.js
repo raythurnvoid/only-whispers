@@ -71,8 +71,8 @@ class GpuSpeech {
     this.root = path.join(userData, "gpu-speech");
     this.directory = path.join(this.root, `${RUNNER_VERSION}-${GPU_REVISION}`);
     this.executable = path.join(this.directory, EXECUTABLE);
-    this.preference = path.join(this.root, "enabled");
-    this.enabled = fs.existsSync(this.preference);
+    this.preference = path.join(this.root, "disabled");
+    this.enabled = !fs.existsSync(this.preference);
     this.downloadedBytes = 0;
   }
 
@@ -99,7 +99,7 @@ class GpuSpeech {
           : "missing";
     return {
       state,
-      enabled: this.enabled,
+      enabled: this.enabled && (state === "ready" || fs.existsSync(this.directory)),
       starting: !!this.starting,
       device: this.connection?.device,
       runtimeError: !!this.runtimeError,
@@ -123,6 +123,9 @@ class GpuSpeech {
         });
     }
     await this.installing;
+    // Let a check that started before the download finish.
+    await this.starting;
+    this.warm();
     return this.getStatus();
   }
 
@@ -150,10 +153,11 @@ class GpuSpeech {
   async setEnabled(enabled) {
     if (enabled) {
       if (!(await this.isInstalled())) throw new Error("Download the GPU model first.");
-      await fs.promises.writeFile(this.preference, "");
+      await fs.promises.rm(this.preference, { force: true });
       if (this.runtimeError) await this.stop();
     } else {
-      await fs.promises.rm(this.preference, { force: true });
+      await fs.promises.mkdir(this.root, { recursive: true });
+      await fs.promises.writeFile(this.preference, "");
     }
     this.enabled = enabled;
     this.runtimeError = false;
@@ -168,8 +172,10 @@ class GpuSpeech {
     }
     const controller = new AbortController();
     this.controller = controller;
-    this.starting = this.start(controller.signal)
-      .then((connection) => {
+    this.starting = this.isInstalled()
+      .then(async (installed) => {
+        if (!installed || controller.signal.aborted) return;
+        const connection = await this.start(controller.signal);
         if (!controller.signal.aborted) this.connection = connection;
       })
       .catch(() => {
@@ -180,11 +186,11 @@ class GpuSpeech {
       })
       .finally(() => {
         this.starting = null;
+        if (!this.connection && !controller.signal.aborted) this.controller = null;
       });
   }
 
   async start(signal) {
-    if (!(await this.isInstalled())) throw new Error("GPU speech files are missing.");
     const env = {
       SystemRoot: process.env.SystemRoot,
       TEMP: process.env.TEMP,

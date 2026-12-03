@@ -106,6 +106,7 @@ class LocalSpeechModel {
         });
     }
     await this.installing;
+    this.gpu?.warm();
     return this.getStatus();
   }
 
