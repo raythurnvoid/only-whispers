@@ -1309,6 +1309,22 @@ class IPCHandlers {
     ipcMain.handle("warm-local-model", () => localModel.warmLocalModel());
     ipcMain.handle("download-local-model", () => localModel.downloadLocalModel());
 
+    const isSettingsFrame = ({ sender, senderFrame }) =>
+      sender === this.windowManager.controlPanelWindow?.webContents &&
+      senderFrame &&
+      senderFrame === sender.mainFrame;
+    ipcMain.handle("get-gpu-speech-status", (event) =>
+      isSettingsFrame(event) ? localModel.getGpuSpeechStatus() : null
+    );
+    ipcMain.handle("download-gpu-speech", (event) =>
+      isSettingsFrame(event) ? localModel.downloadGpuSpeech() : null
+    );
+    ipcMain.handle("set-gpu-speech-enabled", (event, enabled) =>
+      isSettingsFrame(event) && typeof enabled === "boolean"
+        ? localModel.setGpuSpeechEnabled(enabled)
+        : null
+    );
+
     const localRecordingOwners = new WeakMap();
     const ownerEndEvents = ["destroyed", "render-process-gone", "did-navigate"];
     const recordingOwner = ({ sender, senderFrame }, id) => {

@@ -1,4 +1,5 @@
 const { execFileSync } = require("child_process");
+const path = require("path");
 const debugLogger = require("./debugLogger");
 const sidecarPidFile = require("./sidecarPidFile");
 
@@ -6,6 +7,7 @@ const EXPECTED_BINARY_FRAGMENTS = {
   // No build ships llama-server now. Kept so a llama-server left running by an
   // older build is still stopped.
   llama: ["llama-server"],
+  "gpu-speech": ["nemo-speech.exe"],
 };
 
 // A wedged sidecar can ignore SIGTERM entirely, so reaping must verify death
@@ -40,6 +42,36 @@ function processCommand(pid) {
       .trim();
   } catch {
     return "";
+  }
+}
+
+function ownsGpuProcess(pid) {
+  if (process.platform !== "win32") return false;
+  try {
+    const root = path.join(require("electron").app.getPath("userData"), "gpu-speech");
+    const powershell = path.join(
+      process.env.SystemRoot,
+      "System32",
+      "WindowsPowerShell",
+      "v1.0",
+      "powershell.exe"
+    );
+    const executable = execFileSync(
+      powershell,
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `[Console]::OutputEncoding = [Text.Encoding]::UTF8; (Get-Process -Id ${pid}).Path`,
+      ],
+      { encoding: "utf8", windowsHide: true, timeout: 4000, stdio: ["ignore", "pipe", "ignore"] }
+    ).trim();
+    if (!executable) return false;
+    const relative = path.relative(root, executable);
+    // A reused PID could belong to another copy of nemo-speech.exe.
+    return !!relative && !relative.startsWith("..") && !path.isAbsolute(relative);
+  } catch {
+    return false;
   }
 }
 
@@ -90,7 +122,10 @@ async function reapStaleSidecars({
       const fragments = EXPECTED_BINARY_FRAGMENTS[name];
       if (fragments && isProcessAlive(pid)) {
         const command = processCommand(pid);
-        if (fragments.some((fragment) => command.includes(fragment))) {
+        if (
+          fragments.some((fragment) => command.includes(fragment)) &&
+          (name !== "gpu-speech" || ownsGpuProcess(pid))
+        ) {
           const dead = await killStaleSidecar(name, pid, { sigtermGraceMs, sigkillGraceMs });
           if (!dead) return;
         }

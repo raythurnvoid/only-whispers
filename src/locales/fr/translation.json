@@ -806,6 +806,12 @@
     }
   },
   "localSpeech": {
+    "gpuTitle": "Reconnaissance vocale sur GPU",
+    "gpuDescription": "Utilisez votre carte graphique pour la dictée locale. Le processeur prend le relais si le GPU est indisponible.",
+    "gpuDownload": "Télécharger le modèle GPU ({{size}})",
+    "gpuStarting": "Démarrage de la reconnaissance sur GPU…",
+    "gpuReady": "Reconnaissance locale avec {{device}}",
+    "gpuFallback": "GPU indisponible. Le processeur prend le relais.",
     "title": "Modèle vocal local",
     "description": "Téléchargez le modèle une fois pour transcrire sur cet appareil. Only Whispers le met à jour si nécessaire.",
     "download": "Télécharger le modèle",

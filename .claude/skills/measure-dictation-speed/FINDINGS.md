@@ -117,6 +117,25 @@ Whisper was closer to the archived text than Parakeet v3 on 32 of 48 clips and f
 
 Scripts and aggregate scores are in `+ai/local-speech-benchmark-2026-12-02/`.
 
+## Parakeet on the RTX 4060 (2026-12-03)
+
+The same 41 Wispr Flow WAV files ran twice per engine with the same cuts. The CPU and Whisper times are from the earlier replay of this set. These are warm recognition times, before cleanup or paste. Word differences count changes against Flow's saved raw text, which can have its own errors.
+
+| Model and device | Median | p90 | Word differences |
+| --- | ---: | ---: | ---: |
+| Parakeet v3, Sherpa CPU | 1653 ms | 9568 ms | 312 / 2561 (12.2%) |
+| Parakeet v3, Sherpa CUDA | 3470 ms | 21890 ms | 301 / 2561 (11.8%) |
+| Parakeet v3 Q8, NeMo Vulkan | 246 ms | 1286 ms | 272 / 2561 (10.6%) |
+| Whisper large-v3-turbo, CUDA | 259 ms | 1120 ms | 193 / 2561 (7.5%) |
+
+Sherpa used the app's INT8 ONNX weights in both runs. Its CUDA profile showed both CPU and GPU work. The Vulkan runner used NVIDIA's Q8 GGUF export. Vulkan changed 38 of the 41 transcripts compared with Sherpa CPU and kept the same text across its two runs. The Vulkan runtime is about 22 MB, and the model is about 714 MB. The Sherpa CUDA archive alone is about 597 MB and also needs CUDA libraries.
+
+Selected Vulkan for the optional Windows x64 app setting. It keeps Parakeet and the existing recording cuts. Whisper stayed closest to Flow in this test. All replays used the audio stored on the PC.
+
+In Electron, a 60-second test recording used the GPU before release and returned raw text 383 ms after release. A separate 38-second test killed the GPU runner during capture. The CPU replay saved the complete audio and returned raw text after 15.7 s, including CPU startup. Both saved transcripts matched a new decode of their saved audio.
+
+Scripts and aggregate results are in `+ai/gpu-dictation-2026-12-03/`.
+
 ## Earlier live Voxtral measurements
 
 1. Mistral: the app sends `input_audio.end` and waits for `transcription.done` (`stopMs` in the app log).

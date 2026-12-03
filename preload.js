@@ -269,6 +269,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
   getLocalModelStatus: () => ipcRenderer.invoke("get-local-model-status"),
   warmLocalModel: () => ipcRenderer.invoke("warm-local-model"),
   downloadLocalModel: () => ipcRenderer.invoke("download-local-model"),
+  getGpuSpeechStatus: () => ipcRenderer.invoke("get-gpu-speech-status"),
+  downloadGpuSpeech: () => ipcRenderer.invoke("download-gpu-speech"),
+  setGpuSpeechEnabled: (enabled) => ipcRenderer.invoke("set-gpu-speech-enabled", enabled),
   writeLocalRecordingChunk: (id, bytes) =>
     ipcRenderer.invoke("write-local-recording-chunk", id, bytes),
   finishLocalRecording: (id) => ipcRenderer.invoke("finish-local-recording", id),

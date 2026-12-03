@@ -806,6 +806,12 @@
     }
   },
   "localSpeech": {
+    "gpuTitle": "GPU speech",
+    "gpuDescription": "Use your graphics card for local dictation. The CPU takes over if the GPU is unavailable.",
+    "gpuDownload": "Download GPU model ({{size}})",
+    "gpuStarting": "Starting GPU speech…",
+    "gpuReady": "Using {{device}} for local speech",
+    "gpuFallback": "GPU unavailable. Using the CPU.",
     "title": "Local speech model",
     "description": "Download once to transcribe on this device. Only Whispers updates the model when needed.",
     "download": "Download model",

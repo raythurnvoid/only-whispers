@@ -806,6 +806,12 @@
     }
   },
   "localSpeech": {
+    "gpuTitle": "GPU-Spracherkennung",
+    "gpuDescription": "Nutze deine Grafikkarte für lokale Diktate. Ist die GPU nicht verfügbar, übernimmt die CPU.",
+    "gpuDownload": "GPU-Modell herunterladen ({{size}})",
+    "gpuStarting": "GPU-Spracherkennung wird gestartet…",
+    "gpuReady": "Lokale Spracherkennung mit {{device}}",
+    "gpuFallback": "GPU nicht verfügbar. Die CPU übernimmt.",
     "title": "Lokales Sprachmodell",
     "description": "Lade das Modell einmal herunter, um auf diesem Gerät zu transkribieren. Only Whispers aktualisiert es bei Bedarf.",
     "download": "Modell herunterladen",

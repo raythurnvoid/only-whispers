@@ -8,6 +8,7 @@ import PasteToolsInfo from "./ui/PasteToolsInfo";
 import NixOsPasteInfo from "./ui/NixOsPasteInfo";
 import ChatGPTSignIn from "./ChatGPTSignIn";
 import LocalSpeechModel from "./settings/LocalSpeechModel";
+import GpuSpeechSettings from "./settings/GpuSpeechSettings";
 import {
   AlertDialog,
   Dialog,
@@ -171,6 +172,7 @@ function LlmsSection() {
         <SettingsPanelRow>
           <LocalSpeechModel />
         </SettingsPanelRow>
+        <GpuSpeechSettings />
         <MistralKeyRow />
       </SettingsPanel>
       <CleanupSection />

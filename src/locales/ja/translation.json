@@ -806,6 +806,12 @@
     "logs": "ログ"
   },
   "localSpeech": {
+    "gpuTitle": "GPU 音声認識",
+    "gpuDescription": "グラフィックカードで端末上の音声を認識します。GPU が使えない場合は CPU を使います。",
+    "gpuDownload": "GPU モデルをダウンロード（{{size}}）",
+    "gpuStarting": "GPU 音声認識を起動中…",
+    "gpuReady": "{{device}} で音声を認識しています",
+    "gpuFallback": "GPU が使えないため、CPU を使用します。",
     "title": "端末内の音声モデル",
     "description": "一度ダウンロードすれば、この端末で文字起こしできます。更新が必要な場合は Only Whispers が自動で更新します。",
     "download": "モデルをダウンロード",

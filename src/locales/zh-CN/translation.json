@@ -806,6 +806,12 @@
     "logs": "日志"
   },
   "localSpeech": {
+    "gpuTitle": "GPU 语音识别",
+    "gpuDescription": "使用显卡在本机听写。GPU 不可用时会改用 CPU。",
+    "gpuDownload": "下载 GPU 模型（{{size}}）",
+    "gpuStarting": "正在启动 GPU 语音识别…",
+    "gpuReady": "正在使用 {{device}} 进行本地语音识别",
+    "gpuFallback": "GPU 不可用，正在使用 CPU。",
     "title": "本地语音模型",
     "description": "下载一次即可在此设备上转写。Only Whispers 会在需要时更新模型。",
     "download": "下载模型",

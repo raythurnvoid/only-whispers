@@ -1,11 +1,12 @@
 const fs = require("fs");
 const path = require("path");
-const { createHash, randomUUID } = require("crypto");
+const { randomUUID } = require("crypto");
 const { fork } = require("child_process");
 const { PassThrough } = require("stream");
-const { pipeline } = require("stream/promises");
 const { getFFmpegPath } = require("./ffmpegUtils");
 const { getSafeTempDir } = require("./safeTempDir");
+const { downloadSpeechFile } = require("./speechModelDownload");
+const { GpuSpeech, GPU_REVISION } = require("./gpuSpeech");
 
 // NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0), quantized by the sherpa-onnx project.
 // The revision identifies the files on disk across app updates.
@@ -37,6 +38,9 @@ class LocalSpeechModel {
     this.totalBytes = release.files.reduce((sum, [, size]) => sum + size, 0);
     this.downloadedBytes = 0;
     this.queue = Promise.resolve();
+    if (process.platform === "win32" && process.arch === "x64") {
+      this.gpu = new GpuSpeech(userDataPath);
+    }
   }
 
   async isInstalled(directory = this.directory, files = this.release.files) {
@@ -111,40 +115,16 @@ class LocalSpeechModel {
     await fs.promises.mkdir(staging, { recursive: true });
     const { revision, files } = this.release;
     for (const [file, size, checksum] of files) {
-      const target = path.join(staging, file);
-      // Only verified files get their final name, so retry can reuse them.
-      const saved = await fs.promises.stat(target).catch((error) => {
-        if (error.code !== "ENOENT") throw error;
-      });
-      if (saved?.size === size) {
-        this.downloadedBytes += size;
-        continue;
-      }
-      const response = await fetch(`${SOURCE}/resolve/${revision}/${file}`);
-      if (!response.ok) {
-        await response.body?.cancel();
-        throw new Error(`Could not download ${file} (HTTP ${response.status}).`);
-      }
-      const hash = createHash("sha256");
-      let bytes = 0;
-      const self = this;
-      await pipeline(
-        response.body,
-        async function* (chunks) {
-          for await (const chunk of chunks) {
-            bytes += chunk.length;
-            if (bytes > size) throw new Error(`Wrong download size for ${file}.`);
-            hash.update(chunk);
-            self.downloadedBytes += chunk.length;
-            yield chunk;
-          }
-        },
-        fs.createWriteStream(target + ".download")
+      await downloadSpeechFile(
+        `${SOURCE}/resolve/${revision}/${file}`,
+        path.join(staging, file),
+        file,
+        size,
+        checksum,
+        (bytes) => {
+          this.downloadedBytes += bytes;
+        }
       );
-      if (bytes !== size || hash.digest("hex") !== checksum) {
-        throw new Error(`The download of ${file} did not pass its checksum.`);
-      }
-      await fs.promises.rename(target + ".download", target);
     }
     // Keep the previous revision until every new file passes its checksum.
     const receipt = {
@@ -161,8 +141,8 @@ class LocalSpeechModel {
     await cleanup;
   }
 
-  async retireWorker(directory) {
-    if (this.worker && this.workerDirectory !== directory) {
+  async retireWorker(directory, usesGpu = false) {
+    if (this.worker && (this.workerDirectory !== directory || this.workerUsesGpu !== usesGpu)) {
       const worker = this.worker;
       this.worker = null;
       await new Promise((resolve) => {
@@ -182,7 +162,7 @@ class LocalSpeechModel {
     }
   }
 
-  getWorker(directory) {
+  getWorker(directory, usesGpu) {
     if (this.worker) return this.worker;
     const unpack = (file) => file.replace(/app\.asar([/\\])/, "app.asar.unpacked$1");
     const platform = process.platform === "win32" ? "win" : process.platform;
@@ -190,7 +170,8 @@ class LocalSpeechModel {
       path.dirname(require.resolve(`sherpa-onnx-${platform}-${process.arch}/package.json`))
     );
     const libPath = process.platform === "darwin" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH";
-    const worker = fork(unpack(path.join(__dirname, "parakeetWorker.js")), [directory], {
+    const args = usesGpu ? [directory, "--gpu"] : [directory];
+    const worker = fork(unpack(path.join(__dirname, "parakeetWorker.js")), args, {
       execArgv: [],
       serialization: "advanced",
       env: {
@@ -208,6 +189,7 @@ class LocalSpeechModel {
     worker.unref();
     worker.channel?.unref();
     this.workerDirectory = directory;
+    this.workerUsesGpu = usesGpu;
     this.worker = worker;
     return worker;
   }
@@ -215,11 +197,13 @@ class LocalSpeechModel {
   warm() {
     // The child loads its weights while the mic records. The first clip can
     // reach the same worker as soon as the key is released.
+    this.gpu?.warm();
     const result = this.queue.then(async () => {
       const installed = await this.installedModel();
       if (!installed) return false;
-      await this.retireWorker(installed.directory);
-      this.getWorker(installed.directory);
+      const usesGpu = !!this.gpu?.connection;
+      await this.retireWorker(installed.directory, usesGpu);
+      this.getWorker(installed.directory, usesGpu);
       return true;
     });
     this.queue = result.catch(() => {});
@@ -228,6 +212,18 @@ class LocalSpeechModel {
 
   transcribe(audio, { signal } = {}) {
     const result = this.queue.then(() => this.run(audio, signal));
+    this.queue = result.catch(() => {});
+    return result;
+  }
+
+  setGpuEnabled(enabled) {
+    const result = this.queue.then(async () => {
+      if (!this.gpu) return null;
+      if (enabled && !(await this.installedModel())) {
+        throw new Error("Download the CPU speech model first.");
+      }
+      return this.gpu.setEnabled(enabled);
+    });
     this.queue = result.catch(() => {});
     return result;
   }
@@ -278,7 +274,6 @@ class LocalSpeechModel {
     signal?.throwIfAborted();
     const installed = await this.installedModel();
     if (!installed) throw new Error("Download the local speech model in Settings.");
-    await this.retireWorker(installed.directory);
     const ffmpeg = getFFmpegPath();
     if (!ffmpeg) throw new Error("FFmpeg is missing. Reinstall Only Whispers.");
     const live = audio instanceof PassThrough;
@@ -288,72 +283,102 @@ class LocalSpeechModel {
         : path.join(getSafeTempDir(), `only-whispers-${randomUUID()}.audio`);
     try {
       if (temp) await fs.promises.writeFile(temp, audio, { mode: 0o600 });
-      signal?.throwIfAborted();
-      const worker = this.getWorker(installed.directory);
-      const text = await new Promise((resolve, reject) => {
-        worker.ref();
-        worker.channel.ref();
-        let settled = false;
-        let written;
-        const onMessage = (reply) => {
-          if (reply.written) {
-            written?.();
-            return;
-          }
-          cleanup();
-          if (reply.error) reject(new Error(reply.error));
-          else resolve(reply.text);
-        };
-        const onExit = () => onError(new Error("The local speech engine stopped."));
-        const onAbort = () => onError(signal.reason);
-        const cleanup = () => {
-          settled = true;
-          written?.();
-          worker.off("message", onMessage);
-          worker.off("exit", onExit);
-          worker.off("error", onError);
-          signal?.removeEventListener("abort", onAbort);
-          worker.channel?.unref();
-          worker.unref();
-        };
-        const onError = (error) => {
-          if (settled) return;
-          cleanup();
-          // A broken pipe or a cancelled input may leave FFmpeg waiting for bytes.
-          if (this.worker === worker) {
-            this.worker = null;
-            worker.kill();
-          }
-          reject(error);
-        };
-        worker.on("message", onMessage);
-        worker.once("exit", onExit);
-        worker.once("error", onError);
-        signal?.addEventListener("abort", onAbort, { once: true });
-        const onSend = (error) => {
-          if (error) onError(error);
-        };
-        worker.send({ input: live ? undefined : temp || audio, ffmpeg, live }, onSend);
-        if (live) {
-          const sendAudio = async () => {
-            for await (const chunk of audio) {
-              if (settled) return;
-              // Only one chunk is in flight until FFmpeg accepts the bytes.
-              await new Promise((accept) => {
-                written = accept;
-                worker.send({ chunk }, onSend);
-              });
-            }
-            if (!settled) worker.send({ finish: true }, onSend);
-          };
-          sendAudio().catch(onError);
+      this.gpu?.warm();
+      const input = temp || audio;
+      let gpu = this.gpu?.connection;
+      let text;
+      try {
+        text = await this.decode(input, ffmpeg, live, signal, installed.directory, gpu);
+      } catch (error) {
+        if (!gpu) throw error;
+        if (signal?.aborted) {
+          await this.gpu.stop();
+          throw error;
         }
-      });
-      return { text, model: installed.model, modelRevision: path.basename(installed.directory) };
+        if (!error.gpuFailure) throw error;
+        this.gpu.runtimeError = true;
+        await this.gpu.stop();
+        if (live) throw error; // The renderer still has the complete recording.
+        gpu = null;
+        text = await this.decode(input, ffmpeg, false, signal, installed.directory, gpu);
+      }
+      return {
+        text,
+        model: installed.model,
+        modelRevision: gpu ? GPU_REVISION : path.basename(installed.directory),
+      };
     } finally {
       // On Windows, FFmpeg can hold this file briefly after cancellation kills the worker.
       if (temp) await fs.promises.rm(temp, { force: true, recursive: true, maxRetries: 8 });
     }
+  }
+
+  async decode(input, ffmpeg, live, signal, directory, gpu) {
+    const usesGpu = !!gpu;
+    await this.retireWorker(directory, usesGpu);
+    signal?.throwIfAborted();
+    const worker = this.getWorker(directory, usesGpu);
+    return new Promise((resolve, reject) => {
+      worker.ref();
+      worker.channel.ref();
+      let settled = false;
+      let written;
+      const onMessage = (reply) => {
+        if (reply.written) {
+          written?.();
+          return;
+        }
+        cleanup();
+        if (reply.error)
+          reject(Object.assign(new Error(reply.error), { gpuFailure: reply.gpuFailure }));
+        else resolve(reply.text);
+      };
+      const onWorkerError = (error) => onError(Object.assign(error, { gpuFailure: usesGpu }));
+      const onExit = () => onWorkerError(new Error("The local speech engine stopped."));
+      const onAbort = () => onError(signal.reason);
+      const cleanup = () => {
+        settled = true;
+        written?.();
+        worker.off("message", onMessage);
+        worker.off("exit", onExit);
+        worker.off("error", onWorkerError);
+        signal?.removeEventListener("abort", onAbort);
+        worker.channel?.unref();
+        worker.unref();
+      };
+      const onError = (error) => {
+        if (settled) return;
+        cleanup();
+        // A broken pipe or a cancelled input may leave FFmpeg waiting for bytes.
+        if (this.worker === worker) {
+          this.worker = null;
+          worker.kill();
+        }
+        reject(error);
+      };
+      worker.on("message", onMessage);
+      worker.once("exit", onExit);
+      worker.once("error", onWorkerError);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      const onSend = (error) => {
+        if (error) onWorkerError(error);
+      };
+      worker.send({ input: live ? undefined : input, ffmpeg, live, gpu }, onSend);
+      if (live) {
+        const sendAudio = async () => {
+          for await (const chunk of input) {
+            if (settled) return;
+            // Only one chunk is in flight until FFmpeg accepts the bytes.
+            await new Promise((accept) => {
+              written = accept;
+              worker.send({ chunk }, onSend);
+            });
+          }
+          if (!settled) worker.send({ finish: true }, onSend);
+        };
+        sendAudio().catch(onError);
+      }
+    });
   }
 }
 
@@ -370,5 +395,9 @@ module.exports = {
   warmLocalModel: () => getModel().warm(),
   startLocalRecording: () => getModel().startRecording(),
   downloadLocalModel: () => getModel().install(),
+  getGpuSpeechStatus: () => getModel().gpu?.getStatus() ?? null,
+  downloadGpuSpeech: () => getModel().gpu?.install() ?? null,
+  setGpuSpeechEnabled: (enabled) => getModel().setGpuEnabled(enabled),
+  stopGpuSpeech: () => getModel().gpu?.shutdown(),
   transcribeLocalAudio: (audio, options) => getModel().transcribe(audio, options),
 };

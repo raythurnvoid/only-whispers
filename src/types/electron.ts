@@ -29,6 +29,13 @@ export interface LocalModelStatus {
   error?: string;
 }
 
+export interface GpuSpeechStatus extends Omit<LocalModelStatus, "name"> {
+  enabled: boolean;
+  starting: boolean;
+  device?: string;
+  runtimeError: boolean;
+}
+
 export type TranscriptionStatus = "completed" | "failed" | "pending" | "discarded";
 
 export interface PolicyFailureMetadata {
@@ -831,6 +838,9 @@ declare global {
 
       getLocalModelStatus: () => Promise<LocalModelStatus>;
       downloadLocalModel: () => Promise<LocalModelStatus>;
+      getGpuSpeechStatus: () => Promise<GpuSpeechStatus | null>;
+      downloadGpuSpeech: () => Promise<GpuSpeechStatus | null>;
+      setGpuSpeechEnabled: (enabled: boolean) => Promise<GpuSpeechStatus | null>;
       warmLocalModel: () => Promise<boolean>;
       writeLocalRecordingChunk: (id: number, bytes: ArrayBuffer | Uint8Array) => Promise<boolean>;
       finishLocalRecording: (id: number) => Promise<{

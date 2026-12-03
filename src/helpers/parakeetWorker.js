@@ -3,27 +3,29 @@
 const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
-const { OfflineRecognizer } = require("sherpa-onnx-node");
 const { removeRecordedDictationCues } = require("./recordedDictationCue");
 
 const directory = process.argv[2];
-const recognizer = new OfflineRecognizer({
-  featConfig: { sampleRate: 16000, featureDim: 80 },
-  modelConfig: {
-    transducer: {
-      encoder: path.join(directory, "encoder.int8.onnx"),
-      decoder: path.join(directory, "decoder.int8.onnx"),
-      joiner: path.join(directory, "joiner.int8.onnx"),
-    },
-    tokens: path.join(directory, "tokens.txt"),
-    modelType: "nemo_transducer",
-    provider: "cpu",
-    // 8 threads decoded 24% faster than 4 on a 32-thread CPU, with the same text.
-    // Half the logical cores keeps 4 on smaller machines.
-    numThreads: Math.min(8, Math.max(4, Math.floor(os.availableParallelism() / 2))),
-  },
-  decodingMethod: "greedy_search",
-});
+const recognizer =
+  process.argv[3] !== "--gpu"
+    ? new (require("sherpa-onnx-node").OfflineRecognizer)({
+        featConfig: { sampleRate: 16000, featureDim: 80 },
+        modelConfig: {
+          transducer: {
+            encoder: path.join(directory, "encoder.int8.onnx"),
+            decoder: path.join(directory, "decoder.int8.onnx"),
+            joiner: path.join(directory, "joiner.int8.onnx"),
+          },
+          tokens: path.join(directory, "tokens.txt"),
+          modelType: "nemo_transducer",
+          provider: "cpu",
+          // 8 threads decoded 24% faster than 4 on a 32-thread CPU, with the same text.
+          // Half the logical cores keeps 4 on smaller machines.
+          numThreads: Math.min(8, Math.max(4, Math.floor(os.availableParallelism() / 2))),
+        },
+        decodingMethod: "greedy_search",
+      })
+    : null;
 
 const BYTES_PER_SECOND = 16000 * 4;
 
@@ -46,11 +48,52 @@ function pauseCut(pcm) {
   return cut;
 }
 
-function decode(pcm, isStart, isEnd) {
+async function decodeWithGpu(samples, gpu) {
+  const wav = Buffer.alloc(44 + samples.length * 2);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(16000, 24);
+  wav.writeUInt32LE(32000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(wav.length - 44, 40);
+  for (let i = 0; i < samples.length; i++) {
+    wav.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(samples[i] * 32768))), 44 + 2 * i);
+  }
+  try {
+    const form = new FormData();
+    form.set("file", new Blob([wav], { type: "audio/wav" }), "dictation.wav");
+    form.set("response_format", "json");
+    const response = await fetch(gpu.url + "/v1/audio/transcriptions", {
+      method: "POST",
+      body: form,
+      headers: { Authorization: "Bearer " + gpu.key },
+      redirect: "error",
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error("GPU speech request failed.");
+    }
+    return (await response.json()).text.trim();
+  } catch {
+    throw Object.assign(new Error("GPU speech could not finish this recording."), {
+      gpuFailure: true,
+    });
+  }
+}
+
+function decode(pcm, isStart, isEnd, gpu) {
   if (!pcm.length) return "";
-  const stream = recognizer.createStream();
   const samples = new Float32Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.length / 4));
   removeRecordedDictationCues(samples, isStart, isEnd);
+  if (gpu) return decodeWithGpu(samples, gpu);
+  const stream = recognizer.createStream();
   stream.acceptWaveform({ samples, sampleRate: 16000 });
   recognizer.decode(stream);
   return recognizer.getResult(stream).text.trim();
@@ -58,7 +101,7 @@ function decode(pcm, isStart, isEnd) {
 
 let liveInput;
 
-async function transcribe(input, ffmpeg, live) {
+async function transcribe(input, ffmpeg, live, gpu) {
   const child = spawn(
     ffmpeg,
     [
@@ -104,7 +147,7 @@ async function transcribe(input, ffmpeg, live) {
         offset += count;
         if (used === pcm.length) {
           const cut = pauseCut(pcm);
-          words.push(decode(pcm.subarray(0, cut), words.length === 0, false));
+          words.push(await decode(pcm.subarray(0, cut), words.length === 0, false, gpu));
           used = pcm.copy(pcm, 0, cut);
         }
       }
@@ -112,7 +155,7 @@ async function transcribe(input, ffmpeg, live) {
     const error = await closed;
     if (error) throw new Error(error);
     if (live && !liveInput.writableEnded) throw new Error("The live audio stream ended early.");
-    words.push(decode(pcm.subarray(0, used), words.length === 0, true));
+    words.push(await decode(pcm.subarray(0, used), words.length === 0, true, gpu));
     return words.filter(Boolean).join(" ");
   } finally {
     liveInput = null;
@@ -121,7 +164,7 @@ async function transcribe(input, ffmpeg, live) {
 }
 
 process.on("disconnect", () => process.exit());
-process.on("message", async ({ input, ffmpeg, live, chunk, finish }) => {
+process.on("message", async ({ input, ffmpeg, live, chunk, finish, gpu }) => {
   if (chunk) {
     liveInput?.write(chunk, (error) => {
       if (!error) process.send({ written: true });
@@ -133,8 +176,8 @@ process.on("message", async ({ input, ffmpeg, live, chunk, finish }) => {
     return;
   }
   try {
-    process.send({ text: await transcribe(input, ffmpeg, live) });
+    process.send({ text: await transcribe(input, ffmpeg, live, gpu) });
   } catch (error) {
-    process.send({ error: error.message });
+    process.send({ error: error.message, gpuFailure: error.gpuFailure });
   }
 });

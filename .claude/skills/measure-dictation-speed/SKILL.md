@@ -46,6 +46,7 @@ Include a short control and several recordings longer than 30 seconds. Alternate
 - Use the same audio for every engine. Convert it once to mono 16 kHz PCM and apply the app's cue removal. Keep the models warm and run one at a time. Run the clips in both directions. Report the device, model version, median, and p90.
 - Score public clips against human transcripts. Score saved dictations separately against the archived speech text, which can have its own errors. Ignore case and punctuation. Check reported errors on their own clips.
 - Keep timing for raw speech separate from model load, audio conversion, cleanup, and paste. The benchmark can use a short-lived Whisper server bound to `127.0.0.1`. No audio or text needs to leave the PC.
+- For a GPU comparison, check the device and profile it as needed. A runner can use both CPU and GPU even when the GPU is selected. Record the model format and compare the same clips and cuts. With NeMo-Speech.cpp, turn off batching for single requests.
 
 ## 1. Timing of real dictations (the app's own logs)
 

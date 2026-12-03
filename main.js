@@ -420,6 +420,9 @@ async function startApp() {
   // Await so a stale sidecar is confirmed dead before new ones can spawn and
   // contend for its port or storage lock.
   await reapStaleSidecars();
+  if (process.platform === "win32" && process.arch === "x64") {
+    sidecarRegistry.register("gpu-speech", require("./src/helpers/localModel").stopGpuSpeech);
+  }
 
   // Phase 1: Core managers + IPC handlers before windows
   initializeCoreManagers();

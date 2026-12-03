@@ -4,7 +4,9 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
 const { createHash } = require("node:crypto");
+const { EventEmitter } = require("node:events");
 const { LocalSpeechModel } = require("../../src/helpers/localModel");
+const { GPU_REVISION } = require("../../src/helpers/gpuSpeech");
 
 test("warm starts the installed recognizer before the first clip and skips a missing model", async (t) => {
   const model = new LocalSpeechModel(os.tmpdir());
@@ -18,7 +20,37 @@ test("warm starts the installed recognizer before the first clip and skips a mis
   assert.equal(await model.warm(), true);
   assert.deepEqual(
     worker.mock.calls.map(({ arguments: args }) => args),
-    [[model.directory]]
+    [[model.directory, false]]
+  );
+});
+
+test("GPU results use the GPU revision, and a failed file decode retries with the CPU", async (t) => {
+  const model = new LocalSpeechModel(os.tmpdir());
+  const { directory } = model;
+  const connection = { url: "http://127.0.0.1:55321", key: "test" };
+  model.gpu = {
+    connection,
+    warm() {},
+    async stop() {
+      this.connection = null;
+    },
+  };
+  t.mock.method(model, "installedModel", async () => ({ model: "parakeet", directory }));
+  const decode = t.mock.method(model, "decode", async () => "gpu");
+  assert.equal((await model.transcribe("clip.wav")).modelRevision, GPU_REVISION);
+  assert.equal(decode.mock.calls[0].arguments[5], connection);
+
+  decode.mock.mockImplementation(async (_input, _ffmpeg, _live, _signal, _directory, gpu) => {
+    if (gpu) throw Object.assign(new Error("GPU stopped"), { gpuFailure: true });
+    return "cpu";
+  });
+  const result = await model.transcribe("clip.wav");
+  assert.equal(result.text, "cpu");
+  assert.equal(result.modelRevision, path.basename(directory));
+  assert.equal(model.gpu.runtimeError, true);
+  assert.deepEqual(
+    decode.mock.calls.slice(1).map(({ arguments: args }) => args[5]),
+    [connection, null]
   );
 });
 
@@ -42,6 +74,34 @@ test("live recordings deliver every byte in order and keep file jobs in the same
   assert.deepEqual(await live.finish(), { text: "live" });
   assert.deepEqual(await file, { text: "file" });
   assert.deepEqual(calls, ["onetwo", "next file"]);
+});
+
+test("the worker receives the live input before reporting a transcript", async (t) => {
+  const model = new LocalSpeechModel(os.tmpdir());
+  t.mock.method(model, "installedModel", async () => ({
+    model: "local",
+    directory: model.directory,
+  }));
+  const worker = new EventEmitter();
+  worker.ref = worker.unref = () => {};
+  worker.channel = { ref() {}, unref() {} };
+  worker.kill = () => {};
+  const bytes = [];
+  worker.send = (message) => {
+    if (message.chunk) {
+      bytes.push(message.chunk);
+      worker.emit("message", { written: true });
+    } else if (message.finish) {
+      worker.emit("message", { text: "done" });
+    }
+  };
+  t.mock.method(model, "getWorker", () => worker);
+
+  const recording = model.startRecording();
+  const input = Buffer.alloc(96 * 1024, 1);
+  await recording.write(input);
+  assert.equal((await recording.finish()).text, "done");
+  assert.deepEqual(bytes, [input]);
 });
 
 test("cancelling a queued recording settles its blocked write and finish before the worker is free", async () => {

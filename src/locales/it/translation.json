@@ -806,6 +806,12 @@
     "logs": "Log"
   },
   "localSpeech": {
+    "gpuTitle": "Riconoscimento vocale su GPU",
+    "gpuDescription": "Usa la scheda grafica per la dettatura locale. Se la GPU non è disponibile, viene usata la CPU.",
+    "gpuDownload": "Scarica il modello per GPU ({{size}})",
+    "gpuStarting": "Avvio del riconoscimento su GPU…",
+    "gpuReady": "Riconoscimento locale con {{device}}",
+    "gpuFallback": "GPU non disponibile. Viene usata la CPU.",
     "title": "Modello vocale locale",
     "description": "Scaricalo una volta per trascrivere su questo dispositivo. Only Whispers lo aggiorna quando serve.",
     "download": "Scarica modello",
