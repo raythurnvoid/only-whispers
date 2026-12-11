@@ -75,6 +75,14 @@ export default function LocalCleanupSettings({ disabled }: { disabled: boolean }
   }).format(status.totalBytes / 1_000_000_000);
   const percent = Math.floor((status.downloadedBytes / status.totalBytes) * 100);
   const download = t("localCleanup.download", { size });
+  // Before a download: this PC can't run it, so there is no Download button.
+  const unsupported = ready
+    ? ""
+    : status.unsupported === "driver"
+      ? t("localCleanup.oldDriver", { driver: status.driver })
+      : status.unsupported === "gpu"
+        ? t("localCleanup.noGpu")
+        : "";
   const problem =
     status.problem === "gpu"
       ? t("localCleanup.noGpu")
@@ -95,7 +103,7 @@ export default function LocalCleanupSettings({ disabled }: { disabled: boolean }
                 onChange={toggle}
               />
             )}
-            {!ready && (
+            {!ready && !unsupported && (
               <Button
                 type="button"
                 variant="outline"
@@ -117,15 +125,17 @@ export default function LocalCleanupSettings({ disabled }: { disabled: boolean }
           />
         )}
         <p role="status" className="text-sm text-muted-foreground">
-          {downloading
-            ? t("localSpeech.downloading", { percent })
-            : status.enabled && status.starting
-              ? t("localCleanup.starting")
-              : status.enabled && status.device
-                ? t("localCleanup.ready", { device: status.device })
-                : status.enabled && ready && status.runtimeError
-                  ? problem
-                  : null}
+          {unsupported
+            ? unsupported
+            : downloading
+              ? t("localSpeech.downloading", { percent })
+              : status.enabled && status.starting
+                ? t("localCleanup.starting")
+                : status.enabled && status.device
+                  ? t("localCleanup.ready", { device: status.device })
+                  : status.enabled && ready && status.runtimeError
+                    ? problem
+                    : null}
         </p>
         {(ready || status.state === "error") && (
           <div className="flex gap-2">

@@ -8,21 +8,36 @@ const { downloadSpeechFile } = require("./speechModelDownload");
 const { localPort } = require("./gpuSpeech");
 
 // Optional cleanup on this PC: llama.cpp's llama-server (MIT) runs Qwen3.5-4B
-// (Apache-2.0) on the GPU with Vulkan. Speed and quality tests:
-// .claude/skills/measure-dictation-speed/FINDINGS.md.
+// (Apache-2.0) on an NVIDIA GPU with CUDA. Its Vulkan build was slow (7 tokens/s
+// instead of 65) in about half of the starts on an RTX 4060, so NVIDIA only for now.
+// Speed and quality tests: .claude/skills/measure-dictation-speed/FINDINGS.md.
 const execFileAsync = promisify(execFile);
 const BUILD = "b13146";
 const MODEL_REVISION = "e87f176479d0855a907a41277aca2f8ee7a09523";
-const ZIP = `llama-${BUILD}-bin-win-vulkan-x64.zip`;
+// llama.cpp's own CUDA 12.4 build and its CUDA runtime zip (NVIDIA's cudart and
+// cuBLAS, which the CUDA EULA lets apps ship). CUDA 12.4 runs on more drivers
+// and GPUs than the 13.5 build, which needs driver 580.
+const ZIPS = [
+  [
+    `llama-${BUILD}-bin-win-cuda-12.4-x64.zip`,
+    377601578,
+    "e37933603b409a1e0d92e13ae335a8e06986300c72e930d7571174141dff4ca0",
+  ],
+  [
+    "cudart-llama-bin-win-cuda-12.4-x64.zip",
+    391443627,
+    "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
+  ],
+];
 const MODEL = "Qwen3.5-4B-Q4_K_M.gguf";
 const MODEL_NAME = "Qwen3.5 4B";
 const DOWNLOADS = [
-  [
-    ZIP,
-    `https://github.com/ggml-org/llama.cpp/releases/download/${BUILD}/${ZIP}`,
-    38788427,
-    "58b409381586c749e74fca92e13223056a1723180e15600c27fc421a69b32257",
-  ],
+  ...ZIPS.map(([zip, size, checksum]) => [
+    zip,
+    `https://github.com/ggml-org/llama.cpp/releases/download/${BUILD}/${zip}`,
+    size,
+    checksum,
+  ]),
   [
     MODEL,
     `https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/${MODEL_REVISION}/${MODEL}`,
@@ -31,11 +46,14 @@ const DOWNLOADS = [
   ],
 ];
 const TOTAL_BYTES = DOWNLOADS.reduce((total, [, , bytes]) => total + bytes, 0);
-// What llama-server needs from the zip (checked by starting it from only these
+// What llama-server needs from the zips (checked by starting it from only these
 // files). The other tools are deleted. ggml-cpu-*.dll: one per CPU type.
 const RUNTIME_FILES = [
+  "cublas64_12.dll",
+  "cublasLt64_12.dll",
+  "cudart64_12.dll",
   "ggml-base.dll",
-  "ggml-vulkan.dll",
+  "ggml-cuda.dll",
   "ggml.dll",
   "libomp.dll",
   "llama-common.dll",
@@ -46,27 +64,34 @@ const RUNTIME_FILES = [
 ];
 const KEEP = (file) =>
   RUNTIME_FILES.includes(file) || /^ggml-cpu-[\w-]+\.dll$/.test(file) || /^LICENSE/.test(file);
-// The 4B needs about 2.9 GB of GPU memory (measured). Integrated GPUs were not
-// tested, so only a dedicated GPU runs it.
+// The 4B needs about 2.9 GB of GPU memory (measured).
 const MIN_FREE_MIB = 3200;
-const DEDICATED_GPU = /NVIDIA|Radeon(?:\(TM\))? (?:RX|Pro)|Arc(?:\(TM\))? [AB]\d/i;
+// The CUDA 12.4 build has ready code for RTX 30 and 40 cards only. Other cards
+// compile it on first use, which needs a driver for CUDA 12.4 or newer.
+const MIN_DRIVER = 551.61;
 const SIDECAR = "local-cleanup";
-// The first request of a new build compiles Vulkan shaders (about 20 s once).
-const FIRST_REQUEST_MS = 60000;
+// On other cards the first start compiles the CUDA code: about 2.5 to 5 minutes
+// on an RTX 4060 forced to do it (CUDA_FORCE_PTX_JIT). CUDA keeps the result in
+// %APPDATA%\NVIDIA\ComputeCache, so later starts take seconds.
+const START_MS = 10 * 60000;
 const REQUEST_MS = 15000;
 
-// "  Vulkan0: NVIDIA GeForce RTX 4060 Laptop GPU (7956 MiB, 7179 MiB free)"
+// "  CUDA0: NVIDIA GeForce RTX 4060 Laptop GPU (8187 MiB, 7179 MiB free)"
 function pickDevice(listing) {
-  const devices = [];
   for (const line of listing.split(/\r?\n/)) {
-    const match = line.match(/^\s*(Vulkan\d+): (.+) \((\d+) MiB, (\d+) MiB free\)\s*$/);
-    if (match) devices.push({ id: match[1], name: match[2], freeMiB: Number(match[4]) });
+    const match = line.match(/^\s*(CUDA\d+): (.+) \((\d+) MiB, (\d+) MiB free\)\s*$/);
+    if (match) return { id: match[1], name: match[2], freeMiB: Number(match[4]) };
   }
-  return devices.find((device) => DEDICATED_GPU.test(device.name)) ?? null;
+  return null;
 }
 
+const SILENT = { info() {}, warn() {} };
+
 class LocalCleanup {
-  constructor(userData) {
+  // `logger` is the app's debugLogger; tests and scripts leave it out. Logs
+  // never hold dictated text.
+  constructor(userData, logger = SILENT) {
+    this.logger = logger;
     this.root = path.join(userData, "local-cleanup");
     this.directory = path.join(this.root, `${BUILD}-${MODEL_REVISION}`);
     this.executable = path.join(this.directory, "llama-server.exe");
@@ -82,7 +107,7 @@ class LocalCleanup {
         fs.promises.stat(path.join(this.directory, MODEL)),
       ]);
       return (
-        model.size === DOWNLOADS[1][2] &&
+        model.size === DOWNLOADS.at(-1)[2] &&
         RUNTIME_FILES.every((file) => files.includes(file)) &&
         files.some((file) => file.startsWith("ggml-cpu-"))
       );
@@ -102,6 +127,7 @@ class LocalCleanup {
           : "missing";
     return {
       state,
+      ...(await this.checkGpu()),
       enabled: this.enabled && (state === "ready" || fs.existsSync(this.directory)),
       starting: !!this.starting,
       device: this.connection?.device,
@@ -115,18 +141,49 @@ class LocalCleanup {
     };
   }
 
+  // Checked once per app run, before any download. nvidia-smi comes with the
+  // NVIDIA driver. `unsupported`: "gpu" (no NVIDIA GPU) or "driver" (too old).
+  checkGpu() {
+    this.gpuCheck ??= execFileAsync(
+      path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "nvidia-smi.exe"),
+      ["--query-gpu=driver_version", "--format=csv,noheader"],
+      { windowsHide: true, timeout: 10000 }
+    ).then(
+      ({ stdout }) => {
+        const driver = stdout.trim().split(/\r?\n/)[0];
+        return Number(driver) >= MIN_DRIVER ? {} : { unsupported: "driver", driver };
+      },
+      () => ({ unsupported: "gpu" })
+    );
+    return this.gpuCheck;
+  }
+
   // Ready for a dictation now; a dictation never waits for a start.
   isReady() {
     return !!this.connection && this.enabled && !this.runtimeError;
   }
 
   async install() {
+    if ((await this.checkGpu()).unsupported) {
+      throw new Error(`Local cleanup needs an NVIDIA GPU with driver ${MIN_DRIVER} or newer.`);
+    }
     if (!this.installing) {
       this.installError = undefined;
       this.downloadedBytes = 0;
+      const startedAt = Date.now();
+      this.logger.info("Local cleanup download started", { bytes: TOTAL_BYTES }, "local-cleanup");
       this.installing = this.installFiles()
+        .then(() => {
+          const seconds = Math.round((Date.now() - startedAt) / 1000);
+          this.logger.info("Local cleanup download done", { seconds }, "local-cleanup");
+        })
         .catch((error) => {
           this.installError = error.message;
+          this.logger.warn(
+            "Local cleanup download failed",
+            { error: error.message },
+            "local-cleanup"
+          );
           throw error;
         })
         .finally(() => {
@@ -148,12 +205,13 @@ class LocalCleanup {
         this.downloadedBytes += bytes;
       });
     }
-    const archive = path.join(staging, ZIP);
     const unzipper = require("unzipper");
-    await fs
-      .createReadStream(archive)
-      .pipe(unzipper.Extract({ path: staging }))
-      .promise();
+    for (const [zip] of ZIPS) {
+      await fs
+        .createReadStream(path.join(staging, zip))
+        .pipe(unzipper.Extract({ path: staging }))
+        .promise();
+    }
     for (const entry of await fs.promises.readdir(staging, { withFileTypes: true })) {
       if (entry.name === MODEL || (entry.isFile() && KEEP(entry.name))) continue;
       await fs.promises.rm(path.join(staging, entry.name), { recursive: true, force: true });
@@ -179,7 +237,7 @@ class LocalCleanup {
     return this.getStatus();
   }
 
-  // Deletes the download (about 2.8 GB). A later download starts turned on.
+  // Deletes the download (about 4.2 GB). A later download starts turned on.
   async remove() {
     if (this.installing) throw new Error("Wait for the download to finish.");
     await this.stop();
@@ -198,17 +256,30 @@ class LocalCleanup {
     const controller = new AbortController();
     this.controller = controller;
     this.problem = undefined;
+    const startedAt = Date.now();
     this.starting = this.isInstalled()
       .then(async (installed) => {
         if (!installed || controller.signal.aborted) return;
         const connection = await this.start(controller.signal);
-        if (!controller.signal.aborted) this.connection = connection;
+        if (!controller.signal.aborted) {
+          this.connection = connection;
+          this.logger.info(
+            "Local cleanup ready",
+            { device: connection.device, ms: Date.now() - startedAt },
+            "local-cleanup"
+          );
+        }
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
           this.problem = error.problem;
           this.runtimeError = true;
           controller.abort();
+          this.logger.warn(
+            "Local cleanup could not start",
+            { problem: error.problem, error: error.message },
+            "local-cleanup"
+          );
         }
       })
       .finally(() => {
@@ -218,7 +289,12 @@ class LocalCleanup {
   }
 
   async start(signal) {
-    const env = { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP };
+    // APPDATA: where CUDA keeps its compiled code between starts.
+    const env = {
+      SystemRoot: process.env.SystemRoot,
+      TEMP: process.env.TEMP,
+      APPDATA: process.env.APPDATA,
+    };
     const options = { cwd: this.directory, env, windowsHide: true, signal };
     const { stdout } = await execFileAsync(this.executable, ["--list-devices"], {
       ...options,
@@ -226,7 +302,7 @@ class LocalCleanup {
     });
     const device = pickDevice(stdout);
     if (!device) {
-      throw Object.assign(new Error("No dedicated GPU is available."), { problem: "gpu" });
+      throw Object.assign(new Error("No NVIDIA GPU is available."), { problem: "gpu" });
     }
     if (device.freeMiB < MIN_FREE_MIB) {
       throw Object.assign(new Error("Not enough free GPU memory."), { problem: "memory" });
@@ -284,7 +360,7 @@ class LocalCleanup {
 
     // /health answers without the key, so check the key on /v1/models: the
     // fresh key must work and no key must get 401, in case another app took the port.
-    const deadline = Date.now() + 60000;
+    const deadline = Date.now() + START_MS;
     while (Date.now() < deadline) {
       signal.throwIfAborted();
       if (childError || child.exitCode !== null) throw new Error("Local cleanup stopped.");
@@ -307,8 +383,8 @@ class LocalCleanup {
         ) {
           throw new Error("Could not verify the local cleanup runner.");
         }
-        // The first request of a new build compiles shaders, so a dictation never pays for it.
-        await this.complete(connection, "Hi", "ok", 1, FIRST_REQUEST_MS, signal);
+        // The first request sets up the GPU, so a dictation never pays for it.
+        await this.complete(connection, "Hi", "ok", 1, START_MS, signal);
         return connection;
       }
       await response?.body?.cancel();
@@ -343,8 +419,8 @@ class LocalCleanup {
         runnerFailure: response.status !== 400,
       });
     }
-    const { choices } = await response.json();
-    return choices?.[0];
+    const { choices, timings } = await response.json();
+    return { ...choices?.[0], timings };
   }
 
   // Fills the prompt cache with the cleanup prompt while the user speaks.
@@ -365,6 +441,7 @@ class LocalCleanup {
     const words = userText.split(/\s+/).filter(Boolean).length;
     // The same budget as the tests; a cut answer throws, so it is never pasted.
     const maxTokens = Math.min(1500, Math.round(words * 2.2 + 64));
+    const startedAt = Date.now();
     let choice;
     try {
       choice = await this.complete(
@@ -376,6 +453,8 @@ class LocalCleanup {
         this.controller.signal
       );
     } catch (error) {
+      const failed = { error: error.message, ms: Date.now() - startedAt };
+      this.logger.warn("Local cleanup request failed", failed, "local-cleanup");
       // A runner that does not answer is not used again until it is restarted.
       if (error.runnerFailure !== false && this.connection === connection) {
         this.runtimeError = true;
@@ -385,6 +464,19 @@ class LocalCleanup {
     }
     this.primedPrompt = systemPrompt;
     const text = choice?.message?.content?.trim();
+    this.logger.info(
+      "Local cleanup done",
+      {
+        ms: Date.now() - startedAt,
+        inputChars: userText.length,
+        outputChars: text?.length ?? 0,
+        finish: choice?.finish_reason,
+        promptTokens: choice?.timings?.prompt_n,
+        promptMs: Math.round(choice?.timings?.prompt_ms ?? 0),
+        tokensPerSecond: Math.round(choice?.timings?.predicted_per_second ?? 0),
+      },
+      "local-cleanup"
+    );
     if (choice?.finish_reason !== "stop" || !text) {
       throw new Error("Local cleanup returned an incomplete answer.");
     }
@@ -392,6 +484,7 @@ class LocalCleanup {
   }
 
   async stop() {
+    if (this.controller) this.logger.info("Local cleanup stopping", {}, "local-cleanup");
     this.connection = null;
     this.primedPrompt = null;
     this.controller?.abort();

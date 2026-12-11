@@ -9,13 +9,14 @@ const Module = require("node:module");
 const AdmZip = require("adm-zip");
 
 const MODEL = "Qwen3.5-4B-Q4_K_M.gguf";
-const NVIDIA = "  Vulkan0: NVIDIA GeForce RTX 4060 Laptop GPU (7956 MiB, 7179 MiB free)";
-const INTEL = "  Vulkan1: Intel(R) UHD Graphics (16000 MiB, 15000 MiB free)";
+const NVIDIA = "  CUDA0: NVIDIA GeForce RTX 4060 Laptop GPU (8187 MiB, 7179 MiB free)";
 
 // The runner's child processes, downloads and port are fakes: no process
 // starts and nothing goes over the network.
 let userDataDir;
 let deviceListing = "";
+// What nvidia-smi prints for the driver; null: nvidia-smi is missing (no NVIDIA driver).
+let driverVersion = "621.24";
 let downloads = [];
 let failDownload = false;
 let spawned = [];
@@ -25,6 +26,11 @@ const execFile = () => {
   throw new Error("only the promisified form is used");
 };
 execFile[util.promisify.custom] = async (file, args) => {
+  if (file.endsWith("nvidia-smi.exe")) {
+    assert.deepEqual(args, ["--query-gpu=driver_version", "--format=csv,noheader"]);
+    if (driverVersion === null) throw Object.assign(new Error("not found"), { code: "ENOENT" });
+    return { stdout: `${driverVersion}\r\n`, stderr: "" };
+  }
   assert.deepEqual(args, ["--list-devices"]);
   return { stdout: deviceListing, stderr: "" };
 };
@@ -66,8 +72,11 @@ test.after(() => {
 function fakeZip() {
   const zip = new AdmZip();
   for (const file of [
+    "cublas64_12.dll",
+    "cublasLt64_12.dll",
+    "cudart64_12.dll",
     "ggml-base.dll",
-    "ggml-vulkan.dll",
+    "ggml-cuda.dll",
     "ggml.dll",
     "libomp.dll",
     "llama-common.dll",
@@ -93,6 +102,7 @@ function setup(t) {
   failDownload = false;
   spawned = [];
   deviceListing = `Available devices:\n${NVIDIA}\n`;
+  driverVersion = "621.24";
   return dir;
 }
 
@@ -114,26 +124,25 @@ function mockServer(t, { openRoute = 401 } = {}) {
   return requests;
 }
 
-test("pickDevice takes a dedicated GPU, never an integrated one", () => {
-  assert.deepEqual(pickDevice(`${INTEL}\r\n${NVIDIA}\r\n`), {
-    id: "Vulkan0",
+test("pickDevice takes the first CUDA GPU", () => {
+  assert.deepEqual(pickDevice(`Available devices:\r\n${NVIDIA}\r\n`), {
+    id: "CUDA0",
     name: "NVIDIA GeForce RTX 4060 Laptop GPU",
     freeMiB: 7179,
   });
-  assert.equal(pickDevice(`Available devices:\n${INTEL}\n`), null, "Intel has more memory");
   assert.equal(pickDevice("Available devices:\n"), null);
   assert.equal(
-    pickDevice("  Vulkan0: AMD Radeon RX 7600 (8176 MiB, 7900 MiB free)")?.id,
-    "Vulkan0"
+    pickDevice("  Vulkan0: AMD Radeon RX 7600 (8176 MiB, 7900 MiB free)"),
+    null,
+    "only CUDA GPUs run it"
   );
-  assert.equal(pickDevice("  Vulkan0: AMD Radeon(TM) Graphics (2048 MiB, 1900 MiB free)"), null);
 });
 
-test("a PC without a dedicated GPU, or without free memory, reports why", async (t) => {
+test("a PC without a CUDA GPU, or without free memory, reports why", async (t) => {
   const dir = setup(t);
   for (const [listing, problem] of [
-    [`Available devices:\n${INTEL}\n`, "gpu"],
-    ["  Vulkan0: NVIDIA GeForce RTX 3050 (4096 MiB, 3199 MiB free)", "memory"],
+    ["Available devices:\n", "gpu"],
+    ["  CUDA0: NVIDIA GeForce RTX 3050 (4096 MiB, 3199 MiB free)", "memory"],
   ]) {
     deviceListing = listing;
     const runner = new LocalCleanup(dir);
@@ -158,9 +167,14 @@ test("downloads are checked and staged in .partial before they are used", async 
     downloads.map(({ file, size, checksum }) => [file, size, checksum]),
     [
       [
-        "llama-b13146-bin-win-vulkan-x64.zip",
-        38788427,
-        "58b409381586c749e74fca92e13223056a1723180e15600c27fc421a69b32257",
+        "llama-b13146-bin-win-cuda-12.4-x64.zip",
+        377601578,
+        "e37933603b409a1e0d92e13ae335a8e06986300c72e930d7571174141dff4ca0",
+      ],
+      [
+        "cudart-llama-bin-win-cuda-12.4-x64.zip",
+        391443627,
+        "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
       ],
       [MODEL, 2740937888, "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"],
     ]
@@ -175,10 +189,29 @@ test("downloads are checked and staged in .partial before they are used", async 
   for (const removed of [
     "llama-cli.exe",
     "rpc-server.exe",
-    "llama-b13146-bin-win-vulkan-x64.zip",
+    "llama-b13146-bin-win-cuda-12.4-x64.zip",
+    "cudart-llama-bin-win-cuda-12.4-x64.zip",
   ]) {
     assert.ok(!files.includes(removed), `${removed} is deleted`);
   }
+});
+
+test("a PC without an NVIDIA GPU, or with an old driver, never downloads", async (t) => {
+  const dir = setup(t);
+  for (const [driver, unsupported] of [
+    [null, "gpu"],
+    ["537.58", "driver"],
+  ]) {
+    driverVersion = driver;
+    const runner = new LocalCleanup(dir);
+    const status = await runner.getStatus();
+    assert.equal(status.unsupported, unsupported, String(driver));
+    assert.equal(status.driver, driver ?? undefined);
+    await assert.rejects(runner.install(), /NVIDIA GPU with driver 551.61/);
+    assert.equal(downloads.length, 0, "nothing is downloaded");
+  }
+  driverVersion = "551.61";
+  assert.equal((await new LocalCleanup(dir).getStatus()).unsupported, undefined);
 });
 
 test("a failed download is never used", async (t) => {
@@ -214,6 +247,7 @@ test("the runner is ready only when a request without its key gets 401", async (
   const key = options.env.LLAMA_API_KEY;
   assert.match(key, /^[0-9a-f-]{36}$/);
   assert.ok(!args.join(" ").includes(key), "the key is not on the command line");
+  assert.equal(options.env.APPDATA, process.env.APPDATA, "CUDA keeps compiled code in APPDATA");
   assert.deepEqual(args.slice(args.indexOf("--host"), args.indexOf("--host") + 2), [
     "--host",
     "127.0.0.1",

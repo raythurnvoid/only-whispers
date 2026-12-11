@@ -41,7 +41,11 @@ class LocalSpeechModel {
     this.queue = Promise.resolve();
     if (process.platform === "win32" && process.arch === "x64") {
       this.gpu = new GpuSpeech(userDataPath);
-      this.cleanup = new LocalCleanup(userDataPath);
+      // The app's logger needs Electron; scripts and tests run this in plain Node.
+      this.cleanup = new LocalCleanup(
+        userDataPath,
+        process.versions.electron ? require("./debugLogger") : undefined
+      );
     }
   }
 
