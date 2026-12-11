@@ -3488,10 +3488,12 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
   // Prefills and guesses go to Luna while Luna may still clean this dictation:
   // in local-and-luna until the route is local, since an unused one is only
-  // dropped. Never in local-only or none.
+  // dropped. Never in local-only or none, or once "Never use Luna" is on.
   _lunaMayClean() {
     return (
-      this.cleanupRoute === "luna" || (this.cleanupMode === "local-and-luna" && !this.cleanupRoute)
+      !getSettings().localCleanupOnly &&
+      (this.cleanupRoute === "luna" ||
+        (this.cleanupMode === "local-and-luna" && !this.cleanupRoute))
     );
   }
 
@@ -3544,7 +3546,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   async _decodeLocalLiveText(live) {
-    if (this._localLive !== live || !this.isRecording || this._batchSegments.length) {
+    // Ended: released (the GPU is for the final decode), cancelled, a new
+    // recording, or a mic swap (the chunks no longer hold the whole recording).
+    const ended = () =>
+      this._localLive !== live ||
+      !this.isRecording ||
+      this.stopRequestedAt != null ||
+      this._batchSegments.length > 0;
+    if (ended()) {
       clearInterval(live.timer);
       return;
     }
@@ -3567,9 +3576,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     live.decodedTo = live.chunkAt;
     try {
       const audio = await new Blob(chunks).arrayBuffer();
+      if (ended()) return;
       const text = await window.electronAPI.transcribeLiveText(audio);
       // Null: no GPU runner yet (it may start during the recording).
-      if (this._localLive !== live || !this.isRecording || typeof text !== "string") return;
+      if (ended() || typeof text !== "string") return;
       live.text = text;
       this._rollCleanupPrefill();
       // The decoded audio ends in a pause, so it has every word so far.

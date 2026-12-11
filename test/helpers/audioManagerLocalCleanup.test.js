@@ -261,6 +261,7 @@ test("local cleanup routing", async (t) => {
   });
 
   await t.test("(l) Luna reads ahead only while it may still clean", async () => {
+    useSettingsStore.setState({ ...baseSettings, localCleanupOnly: false });
     for (const [mode, route, reads] of [
       ["local-and-luna", null, true],
       ["local-and-luna", "luna", true],
@@ -436,6 +437,45 @@ test("local cleanup routing", async (t) => {
       }
     }
   );
+
+  await t.test("(p) a release or mic swap during a live decode drops it", async () => {
+    // Released while the audio is read: nothing goes to main.
+    await liveDictate({
+      liveText: () => LONG,
+      beforeRelease: async (manager, live) => {
+        manager.audioChunks.push(new Blob(["chunk"]));
+        const decode = manager._decodeLocalLiveText(live);
+        manager.stopRequestedAt = performance.now();
+        await decode;
+      },
+    });
+    assert.equal(count("transcribeLiveText"), 0, "no live decode after the key is released");
+
+    // Released, or the mic swapped, while main decodes: the text is dropped.
+    for (const change of [
+      (manager) => (manager.stopRequestedAt = performance.now()),
+      (manager) => manager._batchSegments.push(new Blob(["old mic"])),
+    ]) {
+      await liveDictate({
+        steps: [{ pause: true }],
+        liveText: (_n, manager) => {
+          change(manager);
+          return LONG;
+        },
+      });
+      assert.equal(count("transcribeLiveText"), 1);
+      assert.equal(count("chatgptSocketEarly"), 0, "no guess from a dropped decode");
+      assert.ok(
+        named("chatgptSocketPrefill").every((call) => call.args[1] === undefined),
+        "no rolling prefill from a dropped decode"
+      );
+    }
+  });
+
+  await t.test("(q) turning on Never use Luna while speaking stops the read-ahead", async () => {
+    await dictate({ speech: [SHORT], final: SHORT, onlyLater: true });
+    assert.deepEqual(lunaCalls(), [], "no prefill or guess after the switch");
+  });
 
   await t.test("(c) a final text past 49 words goes to Luna", async () => {
     const run = await dictate({ speech: growing(LONG_49), final: LONG });
