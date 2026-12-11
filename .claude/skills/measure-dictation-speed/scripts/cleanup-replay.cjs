@@ -266,7 +266,8 @@ async function loadLocal() {
     const ts = (file) => import(pathToFileURL(path.join(REPO, file)).href);
     const { applySpokenFormatting } = await ts("src/utils/spokenFormatting.ts");
     const { localCleanupRejection } = await ts("src/utils/localCleanupGuard.ts");
-    runner.warm();
+    // As the dictation window does in the app: the runner starts once cleanup is on.
+    await runner.setCleanupOn(true);
     await runner.starting;
     if (!runner.isReady()) throw new Error(`Local cleanup did not start (${runner.problem})`);
     // Like the app's warm-up at dictation start: the prompt is cached once.
