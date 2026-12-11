@@ -432,6 +432,7 @@ class AudioManager {
     this._streamingTextAt = 0;
     this._cleanupGuess = null; // { text, prefillWords, prefilling, releasedAt } while Luna may guess
     this._localLive = null; // Parakeet live text of a recording without Mistral
+    this._readAhead = null; // what Luna read before the cleanup, for its log (no text)
     // Set by beginCleanupMode for each dictation (src/utils/cleanupRoute.ts).
     this.cleanupMode = null;
     this.cleanupRoute = null;
@@ -2307,7 +2308,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       const targetModel = route.kind === "agent" ? route.model : cleanupModel;
       const reasoningConfig =
         route.kind === "cleanup"
-          ? { ...route.config, toneStyle: await this.consumeToneStyle() }
+          ? {
+              ...route.config,
+              toneStyle: await this.consumeToneStyle(),
+              readAhead: this._readAhead,
+            }
           : route.config;
 
       logger.logReasoning("SENDING_TO_REASONING", {
@@ -3503,7 +3508,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     return settings.useCleanupModel &&
       settings.cleanupProvider === "openai" &&
       !this.voiceAgentRequested
-      ? { text: "", prefillWords: 0, prefilling: false, releasedAt: null }
+      ? {
+          text: "",
+          prefillWords: 0,
+          prefilling: false,
+          releasedAt: null,
+          liveDecodes: 0,
+          rollingPrefills: 0,
+        }
       : null;
   }
 
@@ -3515,13 +3527,20 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   // Luna reads the live words while the final text is made, so the cleanup
   // request sends only the rest (chatgptResponsesSocket.js).
   _prefillAtRelease(releasedAt) {
-    if (!this._cleanupGuess) return;
-    this._cleanupGuess.releasedAt = releasedAt;
+    const guess = this._cleanupGuess;
+    this._readAhead = null;
+    if (!guess) return;
+    guess.releasedAt = releasedAt;
     const liveText = this._liveText();
     const prefillText = textBeforeLastWord(liveText);
-    if (prefillText && !isShortDictation(liveText) && this._lunaMayClean()) {
-      window.electronAPI?.chatgptSocketPrefill?.(cleanupTranscriptStart(prefillText));
-    }
+    const sent = prefillText && !isShortDictation(liveText) && this._lunaMayClean();
+    if (sent) window.electronAPI?.chatgptSocketPrefill?.(cleanupTranscriptStart(prefillText));
+    // Counts only, no text, for the cleanup timing log (chatgptPlan.ts).
+    this._readAhead = {
+      liveDecodes: guess.liveDecodes,
+      rollingPrefills: guess.rollingPrefills,
+      releasePrefillWords: sent ? prefillText.split(/\s+/).filter(Boolean).length : 0,
+    };
   }
 
   // A recording without Mistral gets live text from Parakeet on the GPU (see
@@ -3577,6 +3596,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     try {
       const audio = await new Blob(chunks).arrayBuffer();
       if (ended()) return;
+      this._cleanupGuess.liveDecodes += 1;
       const text = await window.electronAPI.transcribeLiveText(audio);
       // Null: no GPU runner yet (it may start during the recording).
       if (ended() || typeof text !== "string") return;
@@ -3630,6 +3650,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (words - guess.prefillWords < ROLLING_PREFILL_WORDS || isShortDictation(liveText)) return;
     guess.prefillWords = words;
     guess.prefilling = true;
+    guess.rollingPrefills += 1;
     logger.debug("Rolling prefill sent", { words }, "streaming");
     const done = () => {
       guess.prefilling = false;
@@ -3948,7 +3969,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
               cleanupRoute,
               finalText,
               agentName,
-              { ...route.config, toneStyle },
+              { ...route.config, toneStyle, readAhead: this._readAhead },
               wasCancelled,
               cleaningState
             );

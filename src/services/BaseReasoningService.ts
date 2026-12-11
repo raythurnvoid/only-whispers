@@ -17,6 +17,8 @@ export interface ReasoningConfig {
   screenContext?: ScreenContextImage;
   /** Dictation cleanup only: the Tone & Style tone for the app being dictated into. */
   toneStyle?: DictationToneStyle | null;
+  /** Dictation cleanup only: what Luna read ahead (counts, no text), for the timing log. */
+  readAhead?: { liveDecodes: number; rollingPrefills: number; releasePrefillWords: number } | null;
   /** Suffix-free prompt used when a screenshot-carrying request is retried text-only. */
   textOnlySystemPrompt?: string;
   language?: string;

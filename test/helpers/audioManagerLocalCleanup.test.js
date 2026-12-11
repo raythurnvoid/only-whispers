@@ -25,10 +25,14 @@ test("local cleanup routing", async (t) => {
   const vite = await createRendererServer(t, {
     cachePrefix: "only-whispers-audio-local-cleanup-",
     mockModules: {
+      // Info lines are kept, so a test can read the cleanup timing log.
       "/utils/logger":
-        "export default { debug() {}, info() {}, warn() {}, error() {}, logReasoning() {} };",
+        "export default { debug() {}, info(...args) { globalThis.__infoLogs?.push(args); }, warn() {}, error() {}, logReasoning() {} };",
     },
   });
+  t.after(() => delete globalThis.__infoLogs);
+  const timingLogs = () =>
+    globalThis.__infoLogs.filter(([message]) => message === "Luna cleanup timing");
   const AudioManager = (await vite.ssrLoadModule("/helpers/audioManager.js")).default;
   const service = (await vite.ssrLoadModule("/services/ReasoningService.ts")).default;
   t.after(() => service.destroy());
@@ -53,6 +57,7 @@ test("local cleanup routing", async (t) => {
   // recorded too, so no Luna call can hide.
   const installApi = ({ ready, signedIn, local }) => {
     calls = [];
+    globalThis.__infoLogs = [];
     const record =
       (name, fn) =>
       async (...args) => {
@@ -69,6 +74,10 @@ test("local cleanup routing", async (t) => {
       chatgptSocketResponse: record("chatgptSocketResponse", () => ({
         success: true,
         text: LUNA_TEXT,
+        prefilled: true,
+        early: false,
+        prefillWaitMs: 12,
+        firstTokenMs: 340,
       })),
       localCleanupRequest: async (systemPrompt, text) => {
         calls.push({ name: "localCleanupRequest", args: [systemPrompt, text] });
@@ -142,7 +151,14 @@ test("local cleanup routing", async (t) => {
       streamingPartialText: "",
       _streamingSpeechEndAt: performance.now() - 5000,
       _streamingTextAt: 0,
-      _cleanupGuess: { text: "", prefillWords: 0, prefilling: false, releasedAt: null },
+      _cleanupGuess: {
+        text: "",
+        prefillWords: 0,
+        prefilling: false,
+        releasedAt: null,
+        liveDecodes: 0,
+        rollingPrefills: 0,
+      },
       streamingCleanupFns: [],
       micRecovery: { stop() {} },
       finishStreamingFallbackSegment: async () => {},
@@ -246,6 +262,24 @@ test("local cleanup routing", async (t) => {
     assert.equal(count("localCleanupRequest"), 0);
     assert.equal(count("chatgptSocketResponse"), 1);
     assert.equal(run.result.text, LUNA_TEXT);
+    // One timing line per Luna cleanup, with counts and times but no dictated text.
+    const timings = timingLogs();
+    assert.equal(timings.length, 1, "one timing line per Luna cleanup");
+    const [timing] = timings;
+    const { cleanupMs, ...fields } = timing[1];
+    assert.equal(typeof cleanupMs, "number");
+    assert.deepEqual(fields, {
+      liveDecodes: 0,
+      rollingPrefills: prefills.filter((call) => call.args[1]?.rolling).length,
+      // All but the last of the 52 words.
+      releasePrefillWords: 51,
+      prefilled: true,
+      early: false,
+      prefillWaitMs: 12,
+      firstTokenMs: 340,
+    });
+    assert.ok(fields.rollingPrefills >= 1);
+    assert.equal(timing[2], "reasoning");
 
     const below = await dictate({ speech: growing(LONG_49), final: LONG_49 });
     assert.ok(below.routes.every((route) => route === null));
@@ -280,7 +314,14 @@ test("local cleanup routing", async (t) => {
         streamingPartialText: "",
         _streamingSpeechEndAt: performance.now() - 5000,
         _streamingTextAt: 0,
-        _cleanupGuess: { text: "", prefillWords: 0, prefilling: false, releasedAt: null },
+        _cleanupGuess: {
+          text: "",
+          prefillWords: 0,
+          prefilling: false,
+          releasedAt: null,
+          liveDecodes: 0,
+          rollingPrefills: 0,
+        },
       });
       manager._rollCleanupPrefill();
       manager._sendCleanupGuess();
@@ -381,6 +422,16 @@ test("local cleanup routing", async (t) => {
       "the release prefill goes out before the final decode"
     );
     assert.equal(run.manager._localLive, null, "live text ends at release");
+    assert.deepEqual(
+      run.manager._readAhead,
+      {
+        liveDecodes: 3,
+        rollingPrefills: 2,
+        // All but the last of the 52 words.
+        releasePrefillWords: 51,
+      },
+      "the timing log gets the live decode and prefill counts"
+    );
   });
 
   await t.test("(n) no guess while the user still speaks", async () => {

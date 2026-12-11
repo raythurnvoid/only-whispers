@@ -117,6 +117,21 @@ async function streamPlanResponse(
       restChars: viaSocket.restChars,
       socketMs,
     });
+    if (config.readAhead) {
+      // One line per dictation cleanup, with no text: kept at the default log level.
+      logger.info(
+        "Luna cleanup timing",
+        {
+          ...config.readAhead,
+          prefilled: viaSocket.prefilled,
+          early: viaSocket.early,
+          prefillWaitMs: viaSocket.prefillWaitMs,
+          firstTokenMs: viaSocket.firstTokenMs,
+          cleanupMs: socketMs,
+        },
+        "reasoning"
+      );
+    }
     return viaSocket.text.trim();
   }
   if (viaSocket) {
