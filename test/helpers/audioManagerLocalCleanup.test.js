@@ -75,6 +75,7 @@ test("local cleanup routing", async (t) => {
         success: true,
         text: LUNA_TEXT,
         prefilled: true,
+        prefillSends: 7,
         early: false,
         prefillWaitMs: 12,
         firstTokenMs: 340,
@@ -261,6 +262,18 @@ test("local cleanup routing", async (t) => {
     assert.deepEqual(prefills[0].args[1], { rolling: true });
     assert.equal(count("localCleanupRequest"), 0);
     assert.equal(count("chatgptSocketResponse"), 1);
+    const [warm] = calls.find((call) => call.name === "chatgptSocketWarmup").args;
+    const [body] = calls.find((call) => call.name === "chatgptSocketResponse").args;
+    assert.deepEqual(
+      warm,
+      {
+        model: body.model,
+        instructions: body.instructions,
+        reasoning: body.reasoning,
+        service_tier: body.service_tier,
+      },
+      "warm with the actual cleanup prompt"
+    );
     assert.equal(run.result.text, LUNA_TEXT);
     // One timing line per Luna cleanup, with counts and times but no dictated text.
     const timings = timingLogs();
@@ -273,6 +286,7 @@ test("local cleanup routing", async (t) => {
       rollingPrefills: prefills.filter((call) => call.args[1]?.rolling).length,
       // All but the last of the 52 words.
       releasePrefillWords: 51,
+      prefillSends: 7,
       prefilled: true,
       early: false,
       prefillWaitMs: 12,
@@ -674,6 +688,15 @@ test("local cleanup routing", async (t) => {
         assert.equal(run.result.text, raw);
         assert.equal(run.showedCleanup, false);
       }
+    }
+  });
+
+  await t.test("Never use Luna blocks a final and local failure fallback", async () => {
+    for (const final of [LONG, SHORT]) {
+      await dictate({ speech: [SHORT], final, onlyLater: true, local: "fail" });
+      assert.equal(count("chatgptSocketResponse"), 0, "no final after Never use Luna");
+      assert.equal(count("getChatGPTAccessToken"), 0, "no token after Never use Luna");
+      assert.equal(count("fetch"), 0);
     }
   });
 

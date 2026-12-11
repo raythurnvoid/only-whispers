@@ -895,7 +895,10 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   setXaiApiKey: createSecretSetter("xaiApiKey", "xai"),
   setMistralApiKey: createSecretSetter("mistralApiKey", "mistral", "mistral"),
   setMistralEnabled: createBooleanSetter("mistralEnabled"),
-  setLocalCleanupOnly: createBooleanSetter("localCleanupOnly"),
+  setLocalCleanupOnly: (value) => {
+    void window.electronAPI?.cancelCleanupReads?.(value);
+    createBooleanSetter("localCleanupOnly")(value);
+  },
   setDictationKey: (key: string) => {
     if (isBrowser) localStorage.setItem("dictationKey", key);
     set({ dictationKey: key });

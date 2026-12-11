@@ -30,10 +30,12 @@ const newLane = () => ({
 const main = newLane();
 const spares = Array.from({ length: SPARE_LANES }, newLane);
 
-let lastPrompt = null; // model, instructions, reasoning and tier of the last cleanup
+let lastPrompt = null;
 let guesses = []; // { key, userText, result } from this dictation's cleanup guesses
 // Counts dictations, so a prefill that ends after the next dictation started is dropped.
-let dictation = 0;
+let dictation = { prefillSends: 0 };
+let privacyVersion = 0;
+let disabled = false;
 
 const promptKey = (prompt) => JSON.stringify(prompt);
 const userMessage = (text) => ({ role: "user", content: [{ type: "input_text", text }] });
@@ -92,14 +94,33 @@ function touchIdleTimer(lane) {
 
 // Sends one response.create and collects its text deltas. Requests run one at
 // a time, so every event on the socket belongs to the current request.
-function send(lane, body, timeoutMs) {
+function send(lane, body, timeoutMs, { key, userText, speculative, current: recording, version }) {
   const run = async () => {
+    const check = () => {
+      if (disabled || version !== privacyVersion) throw new Error("Luna cleanup disabled");
+      if (speculative && (recording !== dictation || recording.finished)) {
+        throw new Error("Cleanup cancelled");
+      }
+    };
+    check();
     const token = await chatgptAuth.getAccessToken();
     if (!token) throw new Error("Not signed in with ChatGPT");
     const current = openSocket(lane, token);
     await current.opened;
+    check();
+    if (lane.socket !== current || current.ws.readyState !== WebSocket.OPEN) {
+      throw new Error("ChatGPT socket closed");
+    }
     touchIdleTimer(lane);
     const ws = current.ws;
+    const { request, prefilled, prefillMs } = continueLane(
+      lane,
+      body,
+      key,
+      userText,
+      ws,
+      recording
+    );
     return new Promise((resolve, reject) => {
       let text = "";
       let firstTokenMs;
@@ -130,7 +151,15 @@ function send(lane, body, timeoutMs) {
         }
         // With store:false the completed event has no text, so the deltas are the reply.
         if (event.type === "response.completed") {
-          finish(null, { id: event.response?.id, text, firstTokenMs });
+          finish(null, {
+            id: event.response?.id,
+            text,
+            firstTokenMs,
+            ws,
+            prefilled,
+            prefillMs,
+            restChars: prefilled ? request.input[0].content[0].text.length : undefined,
+          });
         }
         if (["response.failed", "response.incomplete", "error"].includes(event.type)) {
           const error = event.response?.error ?? event.error ?? {};
@@ -144,7 +173,8 @@ function send(lane, body, timeoutMs) {
       ws.on("message", onMessage);
       ws.on("close", onClose);
       const sentAt = Date.now();
-      ws.send(JSON.stringify({ type: "response.create", ...body }));
+      ws.send(JSON.stringify({ type: "response.create", ...request }));
+      if (request.generate === false) dictation.prefillSends++;
     });
   };
   const result = lane.queue.then(run, run);
@@ -152,12 +182,24 @@ function send(lane, body, timeoutMs) {
   return result;
 }
 
-// At recording start we only know that another dictation has begun.
-function warmup() {
-  dictation += 1;
+function cancelReads(localOnly) {
+  if (typeof localOnly === "boolean") {
+    disabled = localOnly;
+    if (disabled) privacyVersion++;
+  }
+  dictation = { prefillSends: 0 };
+  lastPrompt = null;
   guesses = [];
   for (const lane of [main, ...spares]) {
     lane.prefill = null;
+  }
+}
+
+function warmup(prompt) {
+  cancelReads();
+  if (disabled) return Promise.resolve({ success: false });
+  lastPrompt = prompt;
+  for (const lane of [main, ...spares]) {
     lane.warming = runWarmup(lane);
   }
   return main.warming;
@@ -195,16 +237,24 @@ async function runPrefill(lane, text) {
   const current = dictation;
   const startedAt = Date.now();
   await lane.warming;
-  if (!lastPrompt || !text) return { success: false };
+  if (current !== dictation || !lastPrompt || !text) return { success: false };
   const prompt = lastPrompt;
   try {
     const result = await send(
       lane,
       { ...prompt, store: false, input: [userMessage(text)], generate: false },
-      PREFILL_TIMEOUT_MS
+      PREFILL_TIMEOUT_MS,
+      { current, speculative: true, version: privacyVersion }
     );
-    if (current === dictation) {
-      lane.prefill = { key: promptKey(prompt), id: result.id, text, ms: Date.now() - startedAt };
+    if (current === dictation && result.id && result.ws === lane.socket?.ws) {
+      lane.prefill = {
+        key: promptKey(prompt),
+        id: result.id,
+        text,
+        ms: Date.now() - startedAt,
+        ws: result.ws,
+        current,
+      };
     }
     return { success: true };
   } catch (error) {
@@ -216,10 +266,16 @@ async function runPrefill(lane, text) {
 // Continues the lane's prefill when the user message starts with its text, so
 // only the rest is sent. A prefill is used once.
 // Instructions are not carried over by previous_response_id, so they are sent again.
-function continueLane(lane, body, key, userText) {
+function continueLane(lane, body, key, userText, ws, recording) {
   const { prefill } = lane;
   lane.prefill = null;
-  if (prefill?.key === key && userText.startsWith(prefill.text)) {
+  if (
+    prefill &&
+    prefill.ws === ws &&
+    prefill.current === recording &&
+    prefill.key === key &&
+    userText.startsWith(prefill.text)
+  ) {
     const rest = userMessage(userText.slice(prefill.text.length));
     return {
       request: { ...body, previous_response_id: prefill.id, input: [rest] },
@@ -244,13 +300,19 @@ function sendEarly(userText) {
   lane.guessing = true;
   const prompt = lastPrompt;
   const key = promptKey(prompt);
+  const current = dictation;
+  const version = privacyVersion;
   const result = (async () => {
     await lane.warming;
     await lane.prefilling;
     const body = { ...prompt, store: false, input: [userMessage(userText)] };
-    const { request, prefilled } = continueLane(lane, body, key, userText);
-    const reply = await send(lane, request, EARLY_TIMEOUT_MS);
-    return { ...reply, warm: !!request.previous_response_id, prefilled };
+    return send(lane, body, EARLY_TIMEOUT_MS, {
+      current,
+      version,
+      speculative: true,
+      key,
+      userText,
+    });
   })().finally(() => {
     lane.guessing = false;
   });
@@ -266,13 +328,15 @@ function sendEarly(userText) {
 
 // body is the HTTP request body without `stream`.
 async function createResponse(body, timeoutMs, spellingHint = "") {
+  const current = dictation;
+  const version = privacyVersion;
   const prompt = {
     model: body.model,
     instructions: body.instructions,
     reasoning: body.reasoning,
     service_tier: body.service_tier,
   };
-  // Keep the hint out of lastPrompt so it cannot reach the next dictation.
+  // The hint belongs only to this final request.
   const instructions = prompt.instructions + spellingHint;
   const key = promptKey({ ...prompt, instructions });
   const content = body.input?.length === 1 ? body.input[0].content : null;
@@ -288,10 +352,11 @@ async function createResponse(body, timeoutMs, spellingHint = "") {
     try {
       const result = await guess.result;
       if (result.text.trim()) {
-        lastPrompt = prompt;
+        current.finished = true;
         return {
           text: result.text,
-          warm: result.warm,
+          warm: result.prefilled,
+          prefillSends: current.prefillSends,
           prefilled: result.prefilled,
           early: "hit",
           guesses: sent.length,
@@ -308,27 +373,27 @@ async function createResponse(body, timeoutMs, spellingHint = "") {
   await main.warming;
   await main.prefilling;
   const prefillWaitMs = Date.now() - waitStart;
+  current.finished = true;
   // The prefilled response is reused only when the prompt is the same.
-  const { request, prefilled, prefillMs } = continueLane(
-    main,
-    { ...body, instructions },
+  const result = await send(main, { ...body, instructions }, timeoutMs, {
+    current,
+    version,
     key,
-    userText
-  );
-  lastPrompt = prompt;
-  const result = await send(main, request, timeoutMs);
+    userText,
+  });
   return {
     text: result.text,
-    warm: !!request.previous_response_id,
-    prefilled,
+    warm: result.prefilled,
+    prefilled: result.prefilled,
+    prefillSends: current.prefillSends,
     early: earlyResult,
     guesses: sent.length,
     prefillWaitMs,
-    prefillMs,
+    prefillMs: result.prefillMs,
     // How much of the transcript Luna still had to read.
-    restChars: prefilled ? request.input[0].content[0].text.length : undefined,
+    restChars: result.restChars,
     firstTokenMs: result.firstTokenMs,
   };
 }
 
-module.exports = { warmup, prefillTranscript, sendEarly, createResponse };
+module.exports = { warmup, cancelReads, prefillTranscript, sendEarly, createResponse };

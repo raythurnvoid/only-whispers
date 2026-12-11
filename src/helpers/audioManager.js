@@ -1,4 +1,5 @@
 import ReasoningService from "../services/ReasoningService";
+import { cleanupPlanPrompt } from "../services/ai/chatgptPlan";
 import logger from "../utils/logger";
 import {
   assertValidCleanupOutput,
@@ -2185,8 +2186,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         this.cleanupModeLocalOnly = settings.localCleanupOnly;
         if (mode !== "local-and-luna") this.cleanupRoute = cleanupRouteFor(mode, "");
         logger.logReasoning("CLEANUP_MODE", { mode });
-        if (mode === "local-and-luna" || mode === "luna-only") {
-          window.electronAPI?.chatgptSocketWarmup?.();
+        if (this._lunaMayClean()) {
+          window.electronAPI?.chatgptSocketWarmup?.(
+            cleanupPlanPrompt(
+              getEffectiveCleanupModel(),
+              ReasoningService.cleanupSystemPrompt(getAgentName()),
+              settings.cleanupReasoningEffort
+            )
+          );
         }
         if (mode === "local-and-luna" || mode === "local-only") {
           window.electronAPI?.localCleanupWarmup?.(
@@ -2233,6 +2240,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         this.onStateChange?.({ ...cleaningState, isCleaningUp: true, cleanupProvider: "openai" });
       }
     }
+    if (getSettings().localCleanupOnly) throw new Error("Luna cleanup is disabled.");
     return this.processWithReasoningModel(text, getEffectiveCleanupModel(), agentName, config);
   }
 

@@ -15,6 +15,12 @@ const SOCKET_TIMEOUT_MS = 15000;
 const T3_CODE_HINT =
   '\n\nPossible sound-alike for a product name: "tree code" or "tea three code" or "tea tree code" may mean "T3 Code", an app with conversation threads and AI providers. Use that spelling only when the sentence is referring to that app. Keep a clear mention of VS Code and literal uses of "tree code".';
 
+export function cleanupPlanPrompt(model: string, instructions: string, reasoningEffort?: string) {
+  // Auto defaults to medium on the server. Keep cleanup fast unless a level was chosen.
+  const effort = chosenReasoningEffort(model, { reasoningEffort }) ?? "none";
+  return { model, instructions, reasoning: { effort }, service_tier: "priority" };
+}
+
 /**
  * OpenAI cleanup on the user's ChatGPT plan ("Sign in with ChatGPT"). The plan
  * route takes the Responses API (WebSocket mode first, then HTTP with
@@ -62,12 +68,18 @@ async function streamPlanResponse(
     /\b(?:provider|thread|worktree|conversation|luna)\b/i.test(text)
       ? T3_CODE_HINT
       : "";
-  // "Auto" sends no effort, and the server then uses "medium". Cleanup must be fast,
-  // so turn reasoning off unless the user picked a level in Settings.
-  const effort = chosenReasoningEffort(model, config) ?? "none";
+  const checkPrivacy = () => {
+    if (config.inferenceScope === "dictationCleanup" && getSettings().localCleanupOnly) {
+      throw new Error("Luna cleanup is disabled.");
+    }
+  };
+  checkPrivacy();
   const body = {
-    model,
-    instructions: config.systemPrompt || ctx.getSystemPrompt(agentName, config.toneStyle),
+    ...cleanupPlanPrompt(
+      model,
+      config.systemPrompt || ctx.getSystemPrompt(agentName, config.toneStyle),
+      config.reasoningEffort
+    ),
     input: [
       {
         role: "user",
@@ -85,10 +97,6 @@ async function streamPlanResponse(
       },
     ],
     store: false,
-    // Fast mode, as opencode's "GPT-6 Luna (Fast)" sends it. About 0.4 s faster in
-    // tests; the reply still reports "default". Uses plan limits faster.
-    service_tier: "priority",
-    reasoning: { effort },
   };
 
   const timeoutSeconds = getLlmRequestTimeoutSeconds();
@@ -103,6 +111,9 @@ async function streamPlanResponse(
     spellingHint
   );
   const socketMs = Date.now() - socketStart;
+  if (viaSocket?.success === false && viaSocket.error === "Luna cleanup disabled") {
+    throw new Error(viaSocket.error);
+  }
   if (isRequestCancelled(config.requestId)) throw requestCancelledError();
   if (viaSocket?.success && viaSocket.text.trim()) {
     logger.logReasoning("CHATGPT_PLAN_SOCKET", {
@@ -123,6 +134,7 @@ async function streamPlanResponse(
         "Luna cleanup timing",
         {
           ...config.readAhead,
+          prefillSends: viaSocket.prefillSends,
           prefilled: viaSocket.prefilled,
           early: viaSocket.early,
           prefillWaitMs: viaSocket.prefillWaitMs,
@@ -144,6 +156,7 @@ async function streamPlanResponse(
     );
   }
 
+  checkPrivacy();
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutSeconds * 1000);
   const unlinkCancel = abortOnCancel(config.requestId, controller);

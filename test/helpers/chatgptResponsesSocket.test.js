@@ -5,6 +5,7 @@ const { EventEmitter } = require("node:events");
 
 const modulePath = require.resolve("../../src/helpers/chatgptResponsesSocket");
 const originalLoad = Module._load;
+let token;
 test.afterEach(() => {
   Module._load = originalLoad;
 });
@@ -42,12 +43,13 @@ class FakeSocket extends EventEmitter {
 
 // Loads a fresh socket module with ws, the auth and the logger stubbed.
 function loadSocket() {
+  token = "token";
   delete require.cache[modulePath];
   FakeSocket.instances = [];
   Module._load = function loadWithMocks(request, parent, isMain) {
     if (parent?.filename !== modulePath) return originalLoad.call(this, request, parent, isMain);
     if (request === "ws") return FakeSocket;
-    if (request === "./chatgptAuth") return { getAccessToken: async () => "token" };
+    if (request === "./chatgptAuth") return { getAccessToken: async () => token };
     if (request === "./debugLogger") return { debug() {} };
     return originalLoad.call(this, request, parent, isMain);
   };
@@ -64,11 +66,102 @@ const cleanupBody = (text) => ({
 });
 const inputText = (body) => body.input.map((item) => item.content[0].text);
 
-// One cleanup gives the next dictation a prompt for prefills and early cleanup.
+const prompt = {
+  model: "gpt-6-luna",
+  instructions: "Clean up the transcript.",
+  reasoning: { effort: "none" },
+  service_tier: "priority",
+};
+
+test("the first recording can prefill without a previous cleanup", async () => {
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  assert.equal(FakeSocket.instances.flatMap((ws) => ws.sent).length, 0, "warmup sends nothing");
+  await socket.prefillTranscript("hello ");
+  const result = await socket.createResponse(cleanupBody("hello there"), 1000);
+  assert.equal(result.prefilled, true, "first cleanup reused the prompt");
+  assert.equal(result.prefillSends, 4, "count each actual prefill send");
+  await socket.warmup(prompt);
+  await socket.prefillTranscript("");
+  assert.equal((await socket.createResponse(cleanupBody("again"), 1000)).prefillSends, 0);
+});
+
+for (const guess of [false, true]) {
+  test(`reconnect before a ${guess ? "guess" : "final"} sends the full message`, async () => {
+    const socket = loadSocket();
+    await socket.warmup(prompt);
+    await socket.prefillTranscript("hello ");
+    token = "new";
+    if (guess) await socket.sendEarly("hello there");
+    const result = await socket.createResponse(cleanupBody("hello there"), 1000);
+    const request = FakeSocket.instances[4].sent[0];
+    assert.equal(request.previous_response_id, undefined, "no old id after reconnect");
+    assert.deepEqual(inputText(request), ["hello there"]);
+    assert.equal(result.prefilled, false);
+    assert.equal(result.early, guess ? "hit" : "none");
+  });
+}
+
+test("changed instructions or spelling hint prevent reuse", async () => {
+  for (const hint of ["", " Spelling hint."]) {
+    const socket = loadSocket();
+    await socket.warmup(prompt);
+    await socket.prefillTranscript("hello ");
+    const body = cleanupBody("hello there");
+    if (!hint) body.instructions += " Tone and dictionary.";
+    const result = await socket.createResponse(body, 1000, hint);
+    assert.equal(result.prefilled, false, "changed prompt sends whole input");
+    assert.deepEqual(inputText(FakeSocket.instances[0].sent.at(-1)), ["hello there"]);
+  }
+});
+
+test("Never use Luna also blocks a stale window's later request", async () => {
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  socket.cancelReads(true);
+  await socket.warmup(prompt);
+  await socket.prefillTranscript("hello ");
+  await assert.rejects(socket.createResponse(cleanupBody("hello there"), 1000), /disabled/);
+  assert.equal(FakeSocket.instances.flatMap((ws) => ws.sent).length, 0);
+  socket.cancelReads(false);
+  await socket.warmup(prompt);
+  assert.ok((await socket.createResponse(cleanupBody("hello"), 1000)).text);
+});
+
+test("a slow spare cannot send after the final count", async () => {
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  const slow = Promise.withResolvers();
+  let calls = 0;
+  token = { then: (resolve) => (++calls === 4 ? slow.promise.then(resolve) : resolve("token")) };
+  const reads = socket.prefillTranscript("hello ");
+  const result = await socket.createResponse(cleanupBody("hello there"), 1000);
+  slow.resolve("token");
+  await reads;
+  const sent = FakeSocket.instances.flatMap((ws) => ws.sent).filter((r) => r.generate === false);
+  assert.equal(sent.length, result.prefillSends, "count includes all sends");
+  assert.equal(sent.length, 3);
+});
+
+test("Never use Luna stops sends waiting for a token", async () => {
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  const auth = Promise.withResolvers();
+  token = auth.promise;
+  const read = socket.prefillTranscript("hello ");
+  const final = socket.createResponse(cleanupBody("hello there"), 1000);
+  await new Promise(setImmediate);
+  socket.cancelReads(true);
+  auth.resolve("token");
+  await read;
+  await assert.rejects(final, /disabled/);
+  assert.equal(FakeSocket.instances.flatMap((ws) => ws.sent).length, 0, "no queued sends");
+});
+
 async function afterFirstCleanup() {
   const socket = loadSocket();
   await socket.createResponse(cleanupBody("<transcript>\nfirst one</transcript>"), 1000);
-  await socket.warmup();
+  await socket.warmup(prompt);
   const [main, spare, spare2, spare3] = FakeSocket.instances;
   return { socket, main, spare, spare2, spare3 };
 }
@@ -120,7 +213,7 @@ test("a final transcript that does not start with the prefill is sent whole", as
   assert.equal(result.prefilled, false);
 });
 
-test("no prefill is sent before the first cleanup of the app session", async () => {
+test("no prefill is sent without a prompt", async () => {
   const socket = loadSocket();
   await socket.warmup();
 
@@ -154,6 +247,7 @@ test("a spelling hint reaches only the final request it was chosen for", async (
   const hinted = await socket.createResponse(body, 1000, "\n\nPossible name: T3 Code.");
   assert.equal(hinted.early, "miss");
   assert.match(main.sent.at(-1).instructions, /Possible name: T3 Code/);
+  await socket.warmup(prompt);
   const following = "<transcript>check the tree code in the catalog</transcript>";
   await socket.sendEarly(following);
   assert.equal(spare.sent.at(-1).instructions, body.instructions);

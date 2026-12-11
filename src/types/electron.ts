@@ -717,7 +717,10 @@ declare global {
       onChatGPTStatusChanged?: (
         callback: (status: { signedIn: boolean; email: string; expired?: boolean }) => void
       ) => () => void;
-      chatgptSocketWarmup?: () => Promise<{ success: boolean; error?: string }>;
+      chatgptSocketWarmup?: (
+        prompt: Record<string, unknown>
+      ) => Promise<{ success: boolean; error?: string }>;
+      cancelCleanupReads?: (disabled?: boolean) => Promise<void>;
       chatgptSocketPrefill?: (
         text: string,
         options?: { rolling?: boolean }
@@ -733,6 +736,7 @@ declare global {
             text: string;
             warm: boolean;
             prefilled: boolean;
+            prefillSends: number;
             early: "none" | "hit" | "miss" | "failed";
             // How many cleanup guesses were sent for this dictation.
             guesses: number;
