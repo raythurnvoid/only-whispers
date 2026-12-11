@@ -86,7 +86,7 @@ export default function LocalSpeechModel({
       <p className="text-sm text-muted-foreground">{t("localSpeech.description")}</p>
       {status && (
         <p className="text-sm">
-          {status.name} · {size}
+          {status.name} <span className="text-muted-foreground">· {size}</span>
         </p>
       )}
       {busy && (
@@ -97,7 +97,7 @@ export default function LocalSpeechModel({
           value={percent}
         />
       )}
-      <p role="status" className="text-sm">
+      <p role="status" className={!busy && ready ? "text-sm text-muted-foreground" : "text-sm"}>
         {busy
           ? t("localSpeech.downloading", { percent })
           : ready
