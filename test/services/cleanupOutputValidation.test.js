@@ -157,6 +157,7 @@ test("cleanup validates completed provider output using the request's prompt set
     // The retry callback closes over this module-scope import (not a dynamic
     // `import()`), so it must be supplied as a global rather than via `require`.
     const { providerErrorToastProps } = await vite.ssrLoadModule("/utils/describeProviderError.ts");
+    const cleanupRoute = await vite.ssrLoadModule("/utils/cleanupRoute.ts");
     const toasts = [];
     let displayedRow;
     const retry = vm.runInNewContext(`${code}\nretry`, {
@@ -169,6 +170,9 @@ test("cleanup validates completed provider output using the request's prompt set
       getSettings: settingsModule.getSettings,
       shouldSkipDictationCleanup: (await vite.ssrLoadModule("/utils/cleanupOutput.ts"))
         .shouldSkipDictationCleanup,
+      resolveCleanupMode: cleanupRoute.resolveCleanupMode,
+      cleanupRouteFor: cleanupRoute.cleanupRouteFor,
+      LOCAL_CLEANUP_MODEL: cleanupRoute.LOCAL_CLEANUP_MODEL,
       useCleanupModel: true,
       getAgentName: () => "only-whispers",
       hasTextContent: (text) => typeof text === "string" && text.trim().length > 0,

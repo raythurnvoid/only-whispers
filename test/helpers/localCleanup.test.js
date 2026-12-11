@@ -1,0 +1,264 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const util = require("node:util");
+const Module = require("node:module");
+const AdmZip = require("adm-zip");
+
+const MODEL = "Qwen3.5-4B-Q4_K_M.gguf";
+const NVIDIA = "  Vulkan0: NVIDIA GeForce RTX 4060 Laptop GPU (7956 MiB, 7179 MiB free)";
+const INTEL = "  Vulkan1: Intel(R) UHD Graphics (16000 MiB, 15000 MiB free)";
+
+// The runner's child processes, downloads and port are fakes: no process
+// starts and nothing goes over the network.
+let userDataDir;
+let deviceListing = "";
+let downloads = [];
+let failDownload = false;
+let spawned = [];
+const sourcePath = require.resolve("../../src/helpers/localCleanup");
+const pidFilePath = require.resolve("../../src/helpers/sidecarPidFile");
+const execFile = () => {
+  throw new Error("only the promisified form is used");
+};
+execFile[util.promisify.custom] = async (file, args) => {
+  assert.deepEqual(args, ["--list-devices"]);
+  return { stdout: deviceListing, stderr: "" };
+};
+const spawn = (file, args, options) => {
+  const child = Object.assign(new EventEmitter(), { pid: 4242, exitCode: null });
+  spawned.push({ file, args, options, child });
+  return child;
+};
+const load = Module._load;
+let LocalCleanup;
+let pickDevice;
+test.before(() => {
+  Module._load = function (name, parent, isMain) {
+    if (parent?.filename === sourcePath) {
+      if (name === "child_process") return { execFile, spawn };
+      if (name === "./gpuSpeech") return { localPort: async () => 41234 };
+      if (name === "./speechModelDownload") {
+        return {
+          downloadSpeechFile: async (url, target, file, size, checksum, onBytes) => {
+            downloads.push({ url, target, file, size, checksum });
+            if (failDownload) throw new Error("checksum mismatch");
+            fs.writeFileSync(target, file.endsWith(".zip") ? fakeZip() : "model");
+            onBytes(size);
+          },
+        };
+      }
+    }
+    if (name === "electron" && parent?.filename === pidFilePath) {
+      return { app: { getPath: () => userDataDir } };
+    }
+    return load.call(this, name, parent, isMain);
+  };
+  ({ LocalCleanup, pickDevice } = require(sourcePath));
+});
+test.after(() => {
+  Module._load = load;
+});
+
+function fakeZip() {
+  const zip = new AdmZip();
+  for (const file of [
+    "ggml-base.dll",
+    "ggml-vulkan.dll",
+    "ggml.dll",
+    "libomp.dll",
+    "llama-common.dll",
+    "llama-server-impl.dll",
+    "llama-server.exe",
+    "llama.dll",
+    "mtmd.dll",
+    "ggml-cpu-haswell.dll",
+    "LICENSE-curl",
+    "llama-cli.exe",
+    "rpc-server.exe",
+  ]) {
+    zip.addFile(file, Buffer.from(file));
+  }
+  return zip.toBuffer();
+}
+
+function setup(t) {
+  userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "only-whispers-local-cleanup-"));
+  const dir = userDataDir;
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  downloads = [];
+  failDownload = false;
+  spawned = [];
+  deviceListing = `Available devices:\n${NVIDIA}\n`;
+  return dir;
+}
+
+// llama-server's answers, as start() reads them. `openRoute` is the status the
+// server gives a request without the key.
+function mockServer(t, { openRoute = 401 } = {}) {
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    const auth = init.headers?.Authorization;
+    requests.push({ url, auth, body: init.body });
+    const key = spawned.at(-1)?.options.env.LLAMA_API_KEY;
+    if (url.endsWith("/v1/models")) {
+      if (auth !== `Bearer ${key}`) return new Response("", { status: openRoute });
+      return Response.json({ data: [{ id: MODEL }] });
+    }
+    if (auth !== `Bearer ${key}`) return new Response("", { status: 401 });
+    return Response.json({ choices: [{ finish_reason: "stop", message: { content: "ok" } }] });
+  });
+  return requests;
+}
+
+test("pickDevice takes a dedicated GPU, never an integrated one", () => {
+  assert.deepEqual(pickDevice(`${INTEL}\r\n${NVIDIA}\r\n`), {
+    id: "Vulkan0",
+    name: "NVIDIA GeForce RTX 4060 Laptop GPU",
+    freeMiB: 7179,
+  });
+  assert.equal(pickDevice(`Available devices:\n${INTEL}\n`), null, "Intel has more memory");
+  assert.equal(pickDevice("Available devices:\n"), null);
+  assert.equal(
+    pickDevice("  Vulkan0: AMD Radeon RX 7600 (8176 MiB, 7900 MiB free)")?.id,
+    "Vulkan0"
+  );
+  assert.equal(pickDevice("  Vulkan0: AMD Radeon(TM) Graphics (2048 MiB, 1900 MiB free)"), null);
+});
+
+test("a PC without a dedicated GPU, or without free memory, reports why", async (t) => {
+  const dir = setup(t);
+  for (const [listing, problem] of [
+    [`Available devices:\n${INTEL}\n`, "gpu"],
+    ["  Vulkan0: NVIDIA GeForce RTX 3050 (4096 MiB, 3199 MiB free)", "memory"],
+  ]) {
+    deviceListing = listing;
+    const runner = new LocalCleanup(dir);
+    t.mock.method(runner, "isInstalled", async () => true);
+    runner.warm();
+    await runner.starting;
+    const status = await runner.getStatus();
+    assert.equal(status.runtimeError, true, listing);
+    assert.equal(status.problem, problem, listing);
+    assert.equal(runner.isReady(), false);
+    assert.equal(spawned.length, 0, "the server never starts");
+  }
+});
+
+test("downloads are checked and staged in .partial before they are used", async (t) => {
+  const dir = setup(t);
+  const runner = new LocalCleanup(dir);
+  t.mock.method(runner, "isInstalled", async () => false);
+  await runner.installFiles();
+
+  assert.deepEqual(
+    downloads.map(({ file, size, checksum }) => [file, size, checksum]),
+    [
+      [
+        "llama-b13146-bin-win-vulkan-x64.zip",
+        38788427,
+        "58b409381586c749e74fca92e13223056a1723180e15600c27fc421a69b32257",
+      ],
+      [MODEL, 2740937888, "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"],
+    ]
+  );
+  for (const { target } of downloads) {
+    assert.equal(path.dirname(target), `${runner.directory}.partial`);
+  }
+  assert.equal(fs.existsSync(`${runner.directory}.partial`), false);
+  const files = fs.readdirSync(runner.directory).sort();
+  assert.ok(files.includes("llama-server.exe") && files.includes(MODEL));
+  assert.ok(files.includes("ggml-cpu-haswell.dll") && files.includes("LICENSE-curl"));
+  for (const removed of [
+    "llama-cli.exe",
+    "rpc-server.exe",
+    "llama-b13146-bin-win-vulkan-x64.zip",
+  ]) {
+    assert.ok(!files.includes(removed), `${removed} is deleted`);
+  }
+});
+
+test("a failed download is never used", async (t) => {
+  const dir = setup(t);
+  const runner = new LocalCleanup(dir);
+  failDownload = true;
+  await assert.rejects(runner.install(), /checksum mismatch/);
+  assert.equal(fs.existsSync(runner.directory), false);
+  const status = await runner.getStatus();
+  assert.equal(status.state, "error");
+  assert.equal(status.error, "checksum mismatch");
+  assert.equal(spawned.length, 0);
+});
+
+test("the runner is ready only when a request without its key gets 401", async (t) => {
+  const dir = setup(t);
+  const accepted = new LocalCleanup(dir);
+  t.mock.method(accepted, "isInstalled", async () => true);
+  mockServer(t, { openRoute: 200 });
+  accepted.warm();
+  await accepted.starting;
+  assert.equal(accepted.isReady(), false, "a server that answers without the key is not ours");
+  assert.equal((await accepted.getStatus()).runtimeError, true);
+
+  globalThis.fetch.mock.restore();
+  const runner = new LocalCleanup(dir);
+  t.mock.method(runner, "isInstalled", async () => true);
+  const requests = mockServer(t);
+  runner.warm();
+  await runner.starting;
+  assert.equal(runner.isReady(), true);
+  const { args, options } = spawned.at(-1);
+  const key = options.env.LLAMA_API_KEY;
+  assert.match(key, /^[0-9a-f-]{36}$/);
+  assert.ok(!args.join(" ").includes(key), "the key is not on the command line");
+  assert.deepEqual(args.slice(args.indexOf("--host"), args.indexOf("--host") + 2), [
+    "--host",
+    "127.0.0.1",
+  ]);
+  assert.ok(requests.some((request) => request.url.endsWith("/v1/models") && !request.auth));
+  assert.equal((await runner.getStatus()).device, "NVIDIA GeForce RTX 4060 Laptop GPU");
+  assert.equal(await runner.clean("Clean up.", "send the report"), "ok");
+
+  const restart = new LocalCleanup(dir);
+  t.mock.method(restart, "isInstalled", async () => true);
+  // A fresh key for every start.
+  restart.warm();
+  await restart.starting;
+  assert.notEqual(spawned.at(-1).options.env.LLAMA_API_KEY, key);
+});
+
+test("turning local cleanup off is remembered, and removing it deletes the files", async (t) => {
+  const dir = setup(t);
+  const runner = new LocalCleanup(dir);
+  let installed = false;
+  t.mock.method(runner, "isInstalled", async () => installed);
+  await assert.rejects(runner.setEnabled(true), /Download local cleanup first/);
+
+  installed = true;
+  fs.mkdirSync(runner.directory, { recursive: true });
+  await runner.setEnabled(false);
+  assert.equal(fs.existsSync(path.join(dir, "local-cleanup", "disabled")), true);
+  const reopened = new LocalCleanup(dir);
+  const reopenedInstalled = t.mock.method(reopened, "isInstalled", async () => true);
+  const restart = t.mock.method(reopened, "start", async () => ({ device: "Test GPU" }));
+  reopened.warm();
+  await reopened.starting;
+  assert.equal((await reopened.getStatus()).enabled, false, "off stays off after restart");
+  assert.equal(restart.mock.callCount(), 0);
+  assert.equal(reopened.isReady(), false);
+
+  await reopened.setEnabled(true);
+  await reopened.starting;
+  assert.equal(reopened.isReady(), true);
+  assert.equal(restart.mock.callCount(), 1);
+
+  reopenedInstalled.mock.restore();
+  const removed = await reopened.remove();
+  assert.equal(fs.existsSync(path.join(dir, "local-cleanup")), false);
+  assert.equal(reopened.isReady(), false);
+  assert.equal(removed.enabled, false, "nothing is downloaded");
+  assert.equal(reopened.enabled, true, "a later download starts turned on");
+});

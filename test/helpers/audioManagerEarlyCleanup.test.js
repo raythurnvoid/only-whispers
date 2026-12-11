@@ -31,6 +31,8 @@ test("cleanup guesses and rolling prefills", async (t) => {
     preferredLanguage: "en",
   });
   window.electronAPI.getChatGPTAccessToken = async () => "plan-token";
+  // No local cleanup runner, so every dictation may use Luna (luna-only).
+  window.electronAPI.localCleanupReady = async () => false;
 
   // The guess loop runs every 50 ms from the start of the recording, as in startStreamingRecording.
   const finalize = async (speechEndAt, stopMs = 0, raw = RAW) => {
@@ -87,6 +89,8 @@ test("cleanup guesses and rolling prefills", async (t) => {
         result = value;
       },
     });
+    // useAudioRecording fixes the cleanup mode at recording start.
+    await manager.beginCleanupMode();
     const loop = setInterval(() => manager._sendCleanupGuess(), 50);
     manager._sendCleanupGuess();
     await manager._finalizeStreamingRecording(null);
@@ -147,6 +151,7 @@ test("cleanup guesses and rolling prefills", async (t) => {
       streamingPartialText: "",
       _cleanupGuess: { text: "", prefillWords: 0, prefilling: false, releasedAt: null },
     });
+    await manager.beginCleanupMode();
     const speak = (words) => {
       manager.streamingPartialText = ` ${Array.from({ length: words }, (_, i) => `w${i}`).join(" ")}`;
       manager._rollCleanupPrefill();

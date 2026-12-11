@@ -136,3 +136,57 @@ test("clears entries for processes that already exited", async (t) => {
 
   assert.deepEqual(sidecarPidFile.readAll(), []);
 });
+
+// Local cleanup runs llama-server.exe from userData/local-cleanup. Another copy
+// of llama-server (another app, or a reused PID) must never be stopped.
+const windowsOnly = { skip: process.platform !== "win32" };
+
+async function spawnFakeLlamaServer(t, folder) {
+  const dir = path.join(userDataDir, folder);
+  fs.mkdirSync(dir, { recursive: true });
+  const executable = path.join(dir, "llama-server.exe");
+  try {
+    fs.linkSync(process.execPath, executable);
+  } catch {
+    fs.copyFileSync(process.execPath, executable);
+  }
+  const script = path.join(userDataDir, "sidecar.js");
+  fs.writeFileSync(script, 'console.log("ready");setInterval(() => {}, 1000);');
+  const child = spawn(executable, [script], { stdio: ["ignore", "pipe", "ignore"] });
+  t.after(() => {
+    try {
+      process.kill(child.pid, "SIGKILL");
+    } catch {
+      // Already dead.
+    }
+  });
+  await new Promise((resolve) => child.stdout.once("data", resolve));
+  return child;
+}
+
+test("stops a local-cleanup runner only from its own folder", windowsOnly, async (t) => {
+  createUserDataDir(t);
+  const other = await spawnFakeLlamaServer(t, path.join("other-app", "bin"));
+  sidecarPidFile.write("local-cleanup", other.pid);
+  await reapStaleSidecars(GRACES);
+  assert.equal(isAlive(other.pid), true, "another app's llama-server keeps running");
+  assert.deepEqual(sidecarPidFile.readAll(), []);
+
+  const own = await spawnFakeLlamaServer(t, path.join("local-cleanup", "b13146-test"));
+  sidecarPidFile.write("local-cleanup", own.pid);
+  await reapStaleSidecars(GRACES);
+  assert.equal(await waitUntilDead(own.pid), true, "the stale runner is stopped");
+  assert.deepEqual(sidecarPidFile.readAll(), []);
+});
+
+test("never stops a local-cleanup entry where ownership can't be checked", posixOnly, async (t) => {
+  createUserDataDir(t);
+  const child = await spawnFakeSidecar(t, {
+    scriptName: "llama-server-local.js",
+    ignoreSigterm: false,
+  });
+  sidecarPidFile.write("local-cleanup", child.pid);
+  await reapStaleSidecars(GRACES);
+  assert.equal(isAlive(child.pid), true);
+  assert.deepEqual(sidecarPidFile.readAll(), []);
+});

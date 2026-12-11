@@ -1,0 +1,130 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
+const Module = require("node:module");
+
+const handlers = new Map();
+const ipcPath = require.resolve("../../src/helpers/ipcHandlers");
+const model = {};
+const electron = {
+  app: { getPath: () => "/tmp", getVersion: () => "test", on() {} },
+  ipcMain: { handle: (name, fn) => handlers.set(name, fn), on() {} },
+  systemPreferences: { getMediaAccessStatus: () => "granted" },
+};
+const load = Module._load;
+let IPCHandlers;
+test.before(() => {
+  Module._load = function (name, parent, main) {
+    if (name === "electron") return electron;
+    if (name === "./localModel" && parent.filename === ipcPath) return model;
+    return load.call(this, name, parent, main);
+  };
+  IPCHandlers = require(ipcPath);
+});
+test.after(() => {
+  Module._load = load;
+});
+
+const frame = (sender, senderFrame = sender.mainFrame) => ({ sender, senderFrame });
+
+function setup(t) {
+  const pill = Object.assign(new EventEmitter(), { mainFrame: {} });
+  const panel = Object.assign(new EventEmitter(), { mainFrame: {} });
+  const other = Object.assign(new EventEmitter(), { mainFrame: {} });
+  for (const name of [
+    "getLocalCleanupStatus",
+    "downloadLocalCleanup",
+    "setLocalCleanupEnabled",
+    "removeLocalCleanup",
+  ]) {
+    model[name] = t.mock.fn(async () => ({ state: "ready" }));
+  }
+  model.isLocalCleanupReady = t.mock.fn(() => true);
+  model.warmLocalCleanup = t.mock.fn();
+  model.cleanLocally = t.mock.fn(async () => "Cleaned.");
+  IPCHandlers.prototype.setupHandlers.call({
+    windowManager: {
+      mainWindow: { webContents: pill },
+      controlPanelWindow: { webContents: panel },
+    },
+  });
+  const call = (name, event, ...args) => handlers.get(name)(event, ...args);
+  return { pill, panel, other, call };
+}
+
+test("only the Settings page downloads, turns on or removes local cleanup", async (t) => {
+  const { pill, panel, other, call } = setup(t);
+  for (const event of [frame(pill), frame(other), frame(panel, {})]) {
+    assert.equal(await call("get-local-cleanup-status", event), null);
+    assert.equal(await call("download-local-cleanup", event), null);
+    assert.equal(await call("set-local-cleanup-enabled", event, true), null);
+    assert.equal(await call("remove-local-cleanup", event), null);
+  }
+  assert.equal(await call("set-local-cleanup-enabled", frame(panel), "yes"), null);
+  for (const name of [
+    "getLocalCleanupStatus",
+    "downloadLocalCleanup",
+    "setLocalCleanupEnabled",
+    "removeLocalCleanup",
+  ]) {
+    assert.equal(model[name].mock.callCount(), 0, name);
+  }
+
+  assert.deepEqual(await call("get-local-cleanup-status", frame(panel)), { state: "ready" });
+  await call("download-local-cleanup", frame(panel));
+  await call("set-local-cleanup-enabled", frame(panel), false);
+  await call("remove-local-cleanup", frame(panel));
+  assert.deepEqual(model.setLocalCleanupEnabled.mock.calls[0].arguments, [false]);
+  assert.equal(model.downloadLocalCleanup.mock.callCount(), 1);
+  assert.equal(model.removeLocalCleanup.mock.callCount(), 1);
+});
+
+test("only the pill and the control panel main frames clean up locally", async (t) => {
+  const { pill, panel, other, call } = setup(t);
+  for (const event of [frame(other), frame(pill, {}), frame(panel, {})]) {
+    assert.equal(await call("local-cleanup-ready", event), false);
+    await call("local-cleanup-warmup", event, "prompt");
+    assert.deepEqual(await call("local-cleanup-request", event, "prompt", "text"), {
+      success: false,
+      error: "Local cleanup request refused.",
+    });
+  }
+  assert.equal(model.isLocalCleanupReady.mock.callCount(), 0);
+  assert.equal(model.warmLocalCleanup.mock.callCount(), 0);
+  assert.equal(model.cleanLocally.mock.callCount(), 0);
+
+  for (const event of [frame(pill), frame(panel)]) {
+    assert.equal(await call("local-cleanup-ready", event), true);
+    assert.deepEqual(await call("local-cleanup-request", event, "prompt", "text"), {
+      success: true,
+      text: "Cleaned.",
+    });
+  }
+  await call("local-cleanup-warmup", frame(pill), "prompt");
+  await call("local-cleanup-warmup", frame(pill), "x".repeat(65537));
+  await call("local-cleanup-warmup", frame(pill), 42);
+  assert.deepEqual(
+    model.warmLocalCleanup.mock.calls.map((c) => c.arguments),
+    [["prompt"], [null], [null]],
+    "a bad prompt only starts the runner"
+  );
+});
+
+test("a bad or failed local request returns an error, never throws", async (t) => {
+  const { pill, call } = setup(t);
+  for (const args of [
+    [42, "text"],
+    ["prompt", null],
+    ["x".repeat(65536), "y"],
+  ]) {
+    assert.equal((await call("local-cleanup-request", frame(pill), ...args)).success, false);
+  }
+  assert.equal(model.cleanLocally.mock.callCount(), 0);
+  model.cleanLocally = t.mock.fn(async () => {
+    throw new Error("Local cleanup is not ready.");
+  });
+  assert.deepEqual(await call("local-cleanup-request", frame(pill), "prompt", "text"), {
+    success: false,
+    error: "Local cleanup is not ready.",
+  });
+});

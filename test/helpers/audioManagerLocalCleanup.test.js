@@ -1,0 +1,421 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const ts = require("typescript");
+const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
+
+// Made-up dictations: 30 words (local) and 52 words (Luna).
+const SHORT =
+  "um so I think we should move the team meeting to thursday afternoon because most of the people are out on friday and we still need to review the budget";
+const LONG = `${SHORT} after that we can plan the next release together and write the notes for the customer call on monday morning before lunch`;
+const firstWords = (text, count) => text.split(" ").slice(0, count).join(" ");
+const LONG_49 = firstWords(LONG, 49);
+// A good local answer: the same words, with a capital and a period.
+const tidy = (text) => `${text[0].toUpperCase()}${text.slice(1)}.`;
+const LUNA_TEXT = "Luna cleaned this dictation.";
+const LOCAL_FAILED = "hooks.audioRecording.errorDescriptions.localCleanupFailed";
+
+test("local cleanup routing", async (t) => {
+  const { window } = installBrowserGlobals(t, { window: { dispatchEvent() {} } });
+  Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
+  t.after(() => delete navigator.onLine);
+  const vite = await createRendererServer(t, {
+    cachePrefix: "only-whispers-audio-local-cleanup-",
+    mockModules: {
+      "/utils/logger":
+        "export default { debug() {}, info() {}, warn() {}, error() {}, logReasoning() {} };",
+    },
+  });
+  const AudioManager = (await vite.ssrLoadModule("/helpers/audioManager.js")).default;
+  const service = (await vite.ssrLoadModule("/services/ReasoningService.ts")).default;
+  t.after(() => service.destroy());
+  const { useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");
+  const baseSettings = {
+    useCleanupModel: true,
+    cleanupMode: "providers",
+    cleanupProvider: "openai",
+    cleanupModel: "gpt-6-luna",
+    useDictationAgent: false,
+    customPrompts: { cleanup: "" },
+    preferredLanguage: "en",
+  };
+  // Any Luna request over HTTP is recorded and fails.
+  let calls = [];
+  t.mock.method(globalThis, "fetch", async () => {
+    calls.push({ name: "fetch" });
+    throw new Error("no network in tests");
+  });
+
+  // Every electronAPI call is recorded in order. An unknown ChatGPT call is
+  // recorded too, so no Luna call can hide.
+  const installApi = ({ ready, signedIn, local }) => {
+    calls = [];
+    const record =
+      (name, fn) =>
+      async (...args) => {
+        calls.push({ name, args });
+        return fn(...args);
+      };
+    const api = {
+      localCleanupReady: record("localCleanupReady", () => ready),
+      chatgptStatus: record("chatgptStatus", () => ({ signedIn })),
+      getChatGPTAccessToken: record("getChatGPTAccessToken", () => "plan-token"),
+      chatgptSocketPrefill: record("chatgptSocketPrefill", () => ({ success: true })),
+      chatgptSocketEarly: record("chatgptSocketEarly", () => ({ success: true })),
+      chatgptSocketResponse: record("chatgptSocketResponse", () => ({
+        success: true,
+        text: LUNA_TEXT,
+      })),
+      localCleanupRequest: async (systemPrompt, text) => {
+        calls.push({ name: "localCleanupRequest", args: [systemPrompt, text] });
+        // A real request takes time, so a Luna request at the same time would show.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        calls.push({ name: "localCleanupSettled" });
+        if (local === "fail") return { success: false, error: "Local cleanup is not ready." };
+        if (local === "reply") return { success: true, text: "Sure, I can help you with that." };
+        const transcript = text.match(/<transcript>\n?([\s\S]*?)\n?<\/transcript>/)?.[1] ?? text;
+        return { success: true, text: tidy(transcript.trim()) };
+      },
+    };
+    window.electronAPI = new Proxy(api, {
+      get(target, key) {
+        if (key in target) return target[key];
+        if (typeof key === "string" && /chatgpt/i.test(key)) return record(key, () => ({}));
+        return undefined;
+      },
+    });
+  };
+  const count = (name) => calls.filter((call) => call.name === name).length;
+  const lunaCalls = () =>
+    calls.filter(
+      (call) =>
+        call.name === "fetch" || (/chatgpt/i.test(call.name) && call.name !== "chatgptStatus")
+    );
+  const indexOf = (name) => calls.findIndex((call) => call.name === name);
+
+  // One streaming dictation, as useAudioRecording and the live stream drive it:
+  // the mode is fixed at the start, the live text grows (each update rolls the
+  // prefill), the guess loop runs, then the key is released.
+  const dictate = async ({
+    ready = true,
+    signedIn = true,
+    only = false,
+    local = "clean",
+    speech = [],
+    final,
+    batch = null,
+    warmCache = false,
+  }) => {
+    useSettingsStore.setState({ ...baseSettings, localCleanupOnly: only });
+    installApi({ ready, signedIn, local });
+    let result;
+    let showedCleanup = false;
+    const manager = Object.assign(Object.create(AudioManager.prototype), {
+      voiceAgentRequested: false,
+      pendingCleanupFailure: null,
+      getEffectiveSttLanguage: () => "en",
+      isDictionaryEcho: () => false,
+      finalizeChineseScript: async (text) => text,
+      streamingFinalText: "",
+      streamingPartialText: "",
+      _streamingSpeechEndAt: performance.now() - 5000,
+      _streamingTextAt: 0,
+      _cleanupGuess: { text: "", prefillWords: 0, prefilling: false, releasedAt: null },
+      streamingCleanupFns: [],
+      micRecovery: { stop() {} },
+      finishStreamingFallbackSegment: async () => {},
+      mergeRecordedSegments: async () => ({ size: 10 }),
+      awaitStreamingTextSettled: async () => {
+        manager.streamingFinalText = final;
+      },
+      getStreamingProvider: () => ({
+        awaitsFinalTranscript: true,
+        failsOverToBatch: batch !== null,
+        stop: async () => ({ success: true }),
+      }),
+      getStreamingProviderName: () => "mistral-realtime",
+      shouldUseStreaming: () => false,
+      // The batch request itself is not under test: its text goes through
+      // processTranscription, as processWithOpenAIAPI does.
+      processWithOpenAIAPI: async (_blob, _metadata, wasCancelled) => ({
+        success: true,
+        text: await manager.processTranscription(batch, "mistral", wasCancelled),
+        rawText: batch,
+        source: "mistral",
+      }),
+      onStateChange: (state) => {
+        if (state.isCleaningUp) showedCleanup = true;
+      },
+      onTranscriptionComplete: (value) => {
+        result = value;
+      },
+    });
+    if (warmCache) {
+      // A check from before the sign-out is still cached.
+      manager.reasoningAvailabilityCache = { value: true, expiresAt: Date.now() + 60000 };
+      manager.cachedReasoningPreference = true;
+    } else {
+      manager.isReasoningAvailable = async () => true;
+    }
+    const mode = await manager.beginCleanupMode();
+    const routes = [];
+    for (const live of speech) {
+      manager.streamingPartialText = ` ${live}`;
+      manager._rollCleanupPrefill();
+      routes.push(manager.cleanupRoute);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    const loop = setInterval(() => manager._sendCleanupGuess(), 50);
+    manager._sendCleanupGuess();
+    await manager._finalizeStreamingRecording(null);
+    clearInterval(loop);
+    return { mode, routes, result, showedCleanup };
+  };
+  const growing = (text) =>
+    [10, 20, 30, 40, 49, 52]
+      .map((n) => firstWords(text, n))
+      .filter((s, i, all) => s !== all[i - 1]);
+
+  await t.test("(a) short dictations in local modes make no cloud request", async () => {
+    for (const signedIn of [true, false]) {
+      const run = await dictate({ signedIn, speech: growing(SHORT), final: SHORT });
+      assert.equal(run.mode, signedIn ? "local-and-luna" : "local-only");
+      assert.deepEqual(lunaCalls(), [], `no Luna call in ${run.mode}`);
+      assert.equal(count("localCleanupRequest"), 1, `one local request in ${run.mode}`);
+      assert.equal(run.result.text, tidy(SHORT));
+      assert.equal(run.result.cleanupFailure, undefined);
+    }
+  });
+
+  await t.test("(b) live text past 49 words before release goes to Luna", async () => {
+    const run = await dictate({ speech: growing(LONG), final: LONG });
+    assert.deepEqual(run.routes, [null, null, null, null, null, "luna"]);
+    const prefills = calls.filter((call) => call.name === "chatgptSocketPrefill");
+    assert.ok(prefills.length >= 1, "the rolling prefill starts once the route is Luna");
+    assert.deepEqual(prefills[0].args[1], { rolling: true });
+    assert.equal(count("localCleanupRequest"), 0);
+    assert.equal(count("chatgptSocketResponse"), 1);
+    assert.equal(run.result.text, LUNA_TEXT);
+
+    const below = await dictate({ speech: growing(LONG_49), final: LONG_49 });
+    assert.ok(below.routes.every((route) => route === null));
+    assert.deepEqual(lunaCalls(), [], "49 words send nothing to Luna");
+    assert.equal(count("localCleanupRequest"), 1);
+    assert.equal(below.result.text, tidy(LONG_49));
+  });
+
+  await t.test("(c) a final text past 49 words goes to Luna", async () => {
+    const run = await dictate({ speech: growing(LONG_49), final: LONG });
+    assert.ok(run.routes.every((route) => route === null));
+    assert.equal(count("chatgptSocketPrefill"), 0);
+    assert.equal(count("chatgptSocketEarly"), 0);
+    assert.equal(count("localCleanupRequest"), 0);
+    assert.equal(count("chatgptSocketResponse"), 1);
+    assert.equal(run.result.text, LUNA_TEXT);
+  });
+
+  await t.test("(d) a failed local cleanup goes to Luna once, after it settled", async () => {
+    const run = await dictate({ local: "fail", speech: growing(SHORT), final: SHORT });
+    assert.equal(run.mode, "local-and-luna");
+    assert.equal(count("localCleanupRequest"), 1);
+    assert.equal(count("chatgptSocketResponse"), 1);
+    assert.ok(
+      indexOf("chatgptSocketResponse") > indexOf("localCleanupSettled"),
+      "Luna starts only after the local request settled"
+    );
+    assert.ok(
+      lunaCalls().every((call) => calls.indexOf(call) > indexOf("localCleanupSettled")),
+      "no Luna call of any kind before the local request settled"
+    );
+    assert.equal(run.result.text, LUNA_TEXT);
+    assert.equal(run.result.cleanupFailure, undefined);
+  });
+
+  await t.test("(e) a failed local cleanup in local-only keeps the raw text", async () => {
+    const run = await dictate({ signedIn: false, local: "fail", speech: [SHORT], final: SHORT });
+    assert.equal(run.mode, "local-only");
+    assert.equal(count("localCleanupRequest"), 1);
+    assert.deepEqual(lunaCalls(), [], "no Luna call in local-only");
+    assert.equal(run.result.text, SHORT);
+    assert.equal(run.result.cleanupFailure?.messageKey, LOCAL_FAILED);
+
+    const setting = await dictate({ only: true, local: "fail", speech: [SHORT], final: SHORT });
+    assert.equal(setting.mode, "local-only", "localCleanupOnly while signed in");
+    assert.deepEqual(lunaCalls(), []);
+    assert.equal(setting.result.text, SHORT);
+    assert.equal(setting.result.cleanupFailure?.messageKey, LOCAL_FAILED);
+  });
+
+  await t.test("(f) a rejected local answer is never pasted", async () => {
+    const both = await dictate({ local: "reply", speech: [SHORT], final: SHORT });
+    assert.equal(count("chatgptSocketResponse"), 1, "a rejected answer goes to Luna once");
+    assert.ok(indexOf("chatgptSocketResponse") > indexOf("localCleanupSettled"));
+    assert.equal(both.result.text, LUNA_TEXT);
+
+    const localOnly = await dictate({ only: true, local: "reply", speech: [SHORT], final: SHORT });
+    assert.deepEqual(lunaCalls(), []);
+    assert.equal(localOnly.result.text, SHORT);
+    assert.equal(localOnly.result.cleanupFailure?.messageKey, LOCAL_FAILED);
+    assert.match(localOnly.result.cleanupFailure.message, /rejected/);
+  });
+
+  await t.test("(g) local cleanup only, runner not ready: raw text, no model", async () => {
+    const run = await dictate({ only: true, ready: false, speech: growing(LONG), final: LONG });
+    assert.equal(run.mode, "none", "no runner means no cleanup");
+    assert.deepEqual(lunaCalls(), []);
+    assert.equal(count("localCleanupRequest"), 0);
+    assert.equal(run.result.text, LONG);
+    assert.equal(run.showedCleanup, false);
+  });
+
+  await t.test("(h) the batch fallback keeps the route fixed before release", async () => {
+    const run = await dictate({ speech: growing(LONG), final: LONG, batch: SHORT });
+    assert.equal(run.routes.at(-1), "luna");
+    assert.equal(count("localCleanupRequest"), 0, "a short batch text keeps the Luna route");
+    assert.equal(count("chatgptSocketResponse"), 1);
+    assert.equal(run.result.text, LUNA_TEXT);
+    assert.equal(run.result.rawText, SHORT);
+  });
+
+  await t.test("(i) signed out with a warm cache: local only, never Luna", async () => {
+    const run = await dictate({
+      signedIn: false,
+      local: "fail",
+      warmCache: true,
+      speech: growing(SHORT),
+      final: SHORT,
+    });
+    assert.equal(run.mode, "local-only");
+    assert.deepEqual(lunaCalls(), []);
+    assert.equal(run.result.text, SHORT);
+    assert.equal(run.result.cleanupFailure?.messageKey, LOCAL_FAILED);
+  });
+
+  await t.test("(j) one to five words are not cleaned locally either", async () => {
+    for (const signedIn of [true, false]) {
+      for (const raw of ["Hello!", "Yes, I'm ready.", "Please send me the report."]) {
+        const run = await dictate({ signedIn, speech: [raw], final: raw });
+        assert.equal(count("localCleanupRequest"), 0, raw);
+        assert.deepEqual(lunaCalls(), [], raw);
+        assert.equal(run.result.text, raw);
+        assert.equal(run.showedCleanup, false);
+      }
+    }
+  });
+
+  await t.test("spoken commands are applied before the local model runs", async () => {
+    const raw = "please send the report new line thanks a lot for your help today";
+    const run = await dictate({ speech: [raw], final: raw });
+    const [, sent] = calls.find((call) => call.name === "localCleanupRequest").args;
+    assert.match(sent, /please send the report\nthanks a lot for your help today/);
+    assert.doesNotMatch(sent, /new line/);
+    assert.equal(run.result.text, tidy("please send the report\nthanks a lot for your help today"));
+  });
+
+  await t.test("(k) history retry and upload follow the same routes", async () => {
+    const source = fs.readFileSync(
+      path.resolve(__dirname, "../../src/components/ControlPanel.tsx"),
+      "utf8"
+    );
+    const parsed = ts.createSourceFile(
+      "ControlPanel.tsx",
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TSX
+    );
+    let callback;
+    const visit = (node) => {
+      if (ts.isVariableDeclaration(node) && node.name.getText(parsed) === "retryTranscription") {
+        callback = node.initializer.arguments[0].getText(parsed);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(parsed);
+    assert.ok(callback, "the history retry callback must be present");
+    const code = ts.transpileModule(`const retry = ${callback};`, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    }).outputText;
+    const settingsModule = await vite.ssrLoadModule("/stores/settingsStore.ts");
+    const cleanupRoute = await vite.ssrLoadModule("/utils/cleanupRoute.ts");
+    const { providerErrorToastProps } = await vite.ssrLoadModule("/utils/describeProviderError.ts");
+    const toasts = [];
+    let saved;
+    const retry = vm.runInNewContext(`${code}\nretry`, {
+      require: (id) => {
+        if (id === "../services/ReasoningService") return { __esModule: true, default: service };
+        if (id === "../stores/settingsStore") return settingsModule;
+        throw new Error(`Unexpected history retry import: ${id}`);
+      },
+      window,
+      getSettings: settingsModule.getSettings,
+      shouldSkipDictationCleanup: (await vite.ssrLoadModule("/utils/cleanupOutput.ts"))
+        .shouldSkipDictationCleanup,
+      resolveCleanupMode: cleanupRoute.resolveCleanupMode,
+      cleanupRouteFor: cleanupRoute.cleanupRouteFor,
+      LOCAL_CLEANUP_MODEL: cleanupRoute.LOCAL_CLEANUP_MODEL,
+      useCleanupModel: true,
+      getAgentName: () => "only-whispers",
+      hasTextContent: (text) => typeof text === "string" && text.trim().length > 0,
+      applyChineseScript: async (text) => text,
+      resolveChineseScriptTarget: () => null,
+      updateInStore: () => {},
+      toast: (value) => toasts.push({ ...value }),
+      t: (key) => key,
+      providerErrorToastProps,
+    });
+    const retryRow = async (text, options) => {
+      useSettingsStore.setState({ ...baseSettings, localCleanupOnly: !!options.only });
+      installApi(options);
+      saved = undefined;
+      toasts.length = 0;
+      window.electronAPI.retryTranscription = async () => ({
+        success: true,
+        transcription: { id: 7, text },
+      });
+      window.electronAPI.updateTranscriptionText = async (_id, cleaned) => {
+        saved = cleaned;
+        return { success: true, transcription: { id: 7, text: cleaned } };
+      };
+      await retry(7);
+    };
+
+    await retryRow(SHORT, { ready: true, signedIn: true, local: "clean" });
+    assert.deepEqual(lunaCalls(), [], "a short retry in local-and-luna stays local");
+    assert.equal(count("localCleanupRequest"), 1);
+    assert.equal(saved, tidy(SHORT));
+
+    await retryRow(LONG, { ready: true, signedIn: true, local: "clean" });
+    assert.equal(count("localCleanupRequest"), 0, "a long retry goes to Luna");
+    assert.equal(count("chatgptSocketResponse"), 1);
+    assert.equal(saved, LUNA_TEXT);
+
+    await retryRow(SHORT, { ready: true, signedIn: true, local: "fail" });
+    assert.equal(count("chatgptSocketResponse"), 1, "a failed local retry goes to Luna once");
+    assert.ok(indexOf("chatgptSocketResponse") > indexOf("localCleanupSettled"));
+    assert.equal(saved, LUNA_TEXT);
+
+    for (const options of [
+      { ready: true, signedIn: false, local: "fail" },
+      { ready: true, signedIn: true, local: "reply", only: true },
+    ]) {
+      await retryRow(SHORT, options);
+      assert.deepEqual(lunaCalls(), [], JSON.stringify(options));
+      assert.equal(saved, undefined, "the raw row stays");
+      assert.ok(
+        toasts.some((toast) => toast.description === LOCAL_FAILED),
+        JSON.stringify(toasts)
+      );
+    }
+
+    await retryRow(LONG, { ready: false, signedIn: true, local: "clean", only: true });
+    assert.deepEqual(lunaCalls(), [], "local cleanup only with no runner sends nothing");
+    assert.equal(count("localCleanupRequest"), 0);
+    assert.equal(saved, undefined);
+
+    await retryRow("Please send me the report.", { ready: true, signedIn: true, local: "clean" });
+    assert.equal(count("localCleanupRequest"), 0, "short retries skip local cleanup too");
+  });
+});

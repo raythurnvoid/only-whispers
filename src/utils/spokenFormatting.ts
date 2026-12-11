@@ -7,8 +7,9 @@
 // Adapted from Hex, src/dictation/spoken_formatting.rs:
 // https://github.com/anomalyco/hex
 // MIT License, Copyright (c) 2026 Christopher Langton.
-// Changes: written in TypeScript; the punctuation words are new. A "comma" is
-// kept as a word after "a", "the" and similar, or before "separated"; the
+// Changes: written in TypeScript; the punctuation words are new. A break or a
+// "comma" is kept as words after "a", "the" and similar ("a new line of
+// credit"), and a "comma" before "separated"; the
 // sentence marks apply only at the end of the text or before a break ("period"
 // only before a break).
 
@@ -39,9 +40,10 @@ const MARKS: [string[], string][] = [
   [["full", "stop"], "."],
   [["period"], "."],
 ];
-// "a comma", "the comma key", "comma separated" name the mark.
-const COMMA_NAMED_AFTER = new Set(
-  "a an the this that one no each every any another".split(" ")
+// After these words a command names a thing: "a comma", "a new line of credit",
+// "the new paragraph is better". "comma separated" names the mark too.
+const NAMED_AFTER = new Set(
+  "a an the this that no each every any another my your our their his her its".split(" ")
 );
 const COMMA_NAMED_BEFORE = new Set("separated delimited key splice".split(" "));
 
@@ -106,9 +108,10 @@ function breakAfter(chars: string[], index: number, orEnd: boolean) {
 }
 
 function commandAt(chars: string[], start: number, out: string): [Command, number] | null {
+  const named = NAMED_AFTER.has((previousWord(out) ?? "").toLowerCase());
   for (const [list, command] of COMMANDS) {
     const end = wordsAt(chars, start, list);
-    if (end !== null) return [command, end];
+    if (end !== null && !(named && command.kind === "break")) return [command, end];
   }
   for (const [list, mark] of MARKS) {
     const end = wordsAt(chars, start, list);
@@ -121,7 +124,7 @@ function commandAt(chars: string[], start: number, out: string): [Command, numbe
   if (
     end !== null &&
     out.trim() &&
-    !COMMA_NAMED_AFTER.has((previousWord(out) ?? "").toLowerCase()) &&
+    !named &&
     !COMMA_NAMED_BEFORE.has((nextWord(chars, end) ?? "").toLowerCase()) &&
     nextWord(chars, end) !== undefined
   ) {
