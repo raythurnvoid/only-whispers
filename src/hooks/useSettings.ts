@@ -195,6 +195,7 @@ function useSettingsInternal() {
     xaiApiKey: store.xaiApiKey,
     mistralApiKey: store.mistralApiKey,
     dictationKey: store.dictationKey,
+    activeDictationKey: store.activeDictationKey,
     voiceAgentKey: store.voiceAgentKey,
     pasteLastKey: store.pasteLastKey,
     theme: store.theme,

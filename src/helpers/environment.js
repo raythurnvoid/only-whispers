@@ -263,8 +263,9 @@ class EnvironmentManager {
   }
 
   getActivationMode() {
+    // Hold is the default; startup switches to Tap where Hold isn't supported.
     const mode = this._getKey("ACTIVATION_MODE");
-    return mode === "push" ? "push" : "tap";
+    return mode === "tap" ? "tap" : "push";
   }
 
   saveActivationMode(mode) {

@@ -188,6 +188,7 @@ export default function SettingsPage({ activeSection = "general" }: SettingsPage
 
   const {
     dictationKey,
+    activeDictationKey,
     activationMode,
     setActivationMode,
     microphoneSelectionMode,
@@ -972,7 +973,8 @@ EOF`,
               <SettingsPanel>
                 <SettingsPanelRow>
                   <HotkeyListInput
-                    value={dictationKey}
+                    // With none saved, show the hotkey main registered (the default).
+                    value={dictationKey || activeDictationKey || ""}
                     onChange={(list) => registerHotkey(list)}
                     validate={validateDictationHotkey}
                     disabled={isHotkeyRegistering}

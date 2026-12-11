@@ -673,7 +673,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   onboardingUseCases: readStringArray("onboardingUseCases", []),
   onboardingUseCaseNote: readString("onboardingUseCaseNote", ""),
   spokenLanguages: readStringArray("spokenLanguages", []),
-  activationMode: (readString("activationMode", "tap") === "push" ? "push" : "tap") as
+  // Hold is the default; main switches to Tap where Hold isn't supported.
+  activationMode: (readString("activationMode", "push") === "tap" ? "tap" : "push") as
     "tap" | "push",
 
   microphoneSelectionMode: (() => {
