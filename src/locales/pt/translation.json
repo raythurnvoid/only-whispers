@@ -308,7 +308,8 @@
         "agentReasoningFailed": "Seu assistente de voz não conseguiu processar o comando; a transcrição bruta foi inserida no lugar.",
         "screenContextSkipped": "Não foi possível enviar a captura, então seu comando foi executado sem contexto de tela.",
         "providerKeyMissing": "Nenhuma chave de API definida para {{provider}}. Adicione-a em Configurações → Modelos de IA.",
-        "cleanupDuplicated": "A limpeza por IA repetiu a transcrição. O texto original foi mantido."
+        "cleanupDuplicated": "A limpeza por IA repetiu a transcrição. O texto original foi mantido.",
+        "localCleanupFailed": "A limpeza local falhou. O texto original foi mantido."
       },
       "pushForceStopped": {
         "title": "Transcrição não colada",
@@ -804,6 +805,20 @@
     "collapse": "Recolher barra lateral",
     "expand": "Expandir barra lateral",
     "logs": "Logs"
+  },
+  "localCleanup": {
+    "title": "Limpeza local",
+    "description": "Limpe ditados de até 49 palavras na sua placa de vídeo. Os mais longos vão para a Luna.",
+    "download": "Baixar limpeza local ({{size}})",
+    "starting": "Iniciando a limpeza local…",
+    "ready": "Limpeza local em {{device}}",
+    "fallback": "A limpeza local não está em execução. A Luna limpa todos os ditados.",
+    "fallbackNoLuna": "A limpeza local não está em execução. Os ditados são colados como transcritos.",
+    "noGpu": "Nenhuma placa de vídeo compatível encontrada. A limpeza local precisa de uma placa NVIDIA, AMD Radeon ou Intel Arc.",
+    "lowMemory": "Memória de vídeo livre insuficiente. Feche os apps que usam a placa de vídeo e tente de novo.",
+    "remove": "Remover",
+    "neverLuna": "Nunca usar a Luna",
+    "neverLunaDescription": "A limpeza local limpa todos os ditados, e nenhum texto vai para a Luna. Se ela não puder rodar, o texto é colado como transcrito. Com uma chave da Mistral, seu áudio ainda vai para a Mistral."
   },
   "localSpeech": {
     "gpuTitle": "Reconhecimento de voz na GPU",

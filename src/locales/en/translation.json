@@ -308,7 +308,8 @@
         "agentReasoningFailed": "Your voice assistant couldn't process the command — the raw transcript was inserted instead.",
         "screenContextSkipped": "The screenshot couldn't be sent, so your command ran without screen context.",
         "providerKeyMissing": "No API key is set for {{provider}}. Add it in Settings → AI Models.",
-        "cleanupDuplicated": "AI cleanup repeated the transcript. The original text was kept."
+        "cleanupDuplicated": "AI cleanup repeated the transcript. The original text was kept.",
+        "localCleanupFailed": "Local cleanup failed. The original text was kept."
       },
       "pushForceStopped": {
         "title": "Transcription not pasted",
@@ -804,6 +805,20 @@
       },
       "addPlaceholder": "Add a trigger phrase — \"investor ask\", \"cal link\""
     }
+  },
+  "localCleanup": {
+    "title": "Local cleanup",
+    "description": "Clean up dictations of up to 49 words on your graphics card. Longer ones go to Luna.",
+    "download": "Download local cleanup ({{size}})",
+    "starting": "Starting local cleanup…",
+    "ready": "Using {{device}} for local cleanup",
+    "fallback": "Local cleanup is not running. Luna cleans up every dictation.",
+    "fallbackNoLuna": "Local cleanup is not running. Dictations are pasted as transcribed.",
+    "noGpu": "No supported graphics card found. Local cleanup needs an NVIDIA, AMD Radeon or Intel Arc card.",
+    "lowMemory": "Not enough free graphics memory. Close apps that use the graphics card, then retry.",
+    "remove": "Remove",
+    "neverLuna": "Never use Luna",
+    "neverLunaDescription": "Local cleanup cleans every dictation, and no text goes to Luna. If it can't run, the text is pasted as transcribed. With a Mistral key, your audio still goes to Mistral."
   },
   "localSpeech": {
     "gpuTitle": "GPU speech",

@@ -308,7 +308,8 @@
         "agentReasoningFailed": "语音助手无法处理该命令，已改为插入原始转录文本。",
         "screenContextSkipped": "截图无法发送，因此已在没有屏幕上下文的情况下执行你的命令。",
         "providerKeyMissing": "尚未为 {{provider}} 设置 API 密钥。请在“设置 → AI 模型”中添加。",
-        "cleanupDuplicated": "AI 清理重复了转录内容。已保留原始文本。"
+        "cleanupDuplicated": "AI 清理重复了转录内容。已保留原始文本。",
+        "localCleanupFailed": "本地清理失败。已保留原始文本。"
       },
       "pushForceStopped": {
         "title": "转录内容未粘贴",
@@ -804,6 +805,20 @@
     "collapse": "折叠侧边栏",
     "expand": "展开侧边栏",
     "logs": "日志"
+  },
+  "localCleanup": {
+    "title": "本地清理",
+    "description": "在显卡上清理不超过 49 个词的听写内容。更长的内容交给 Luna。",
+    "download": "下载本地清理（{{size}}）",
+    "starting": "正在启动本地清理…",
+    "ready": "正在使用 {{device}} 进行本地清理",
+    "fallback": "本地清理未运行。Luna 会清理每段听写。",
+    "fallbackNoLuna": "本地清理未运行。听写内容将按转录原样粘贴。",
+    "noGpu": "未找到支持的显卡。本地清理需要 NVIDIA、AMD Radeon 或 Intel Arc 显卡。",
+    "lowMemory": "可用显存不足。请关闭使用显卡的应用，然后重试。",
+    "remove": "移除",
+    "neverLuna": "从不使用 Luna",
+    "neverLunaDescription": "本地清理会清理每段听写，不会有文本发送给 Luna。如果无法运行，文本将按转录原样粘贴。如果设置了 Mistral 密钥，音频仍会发送给 Mistral。"
   },
   "localSpeech": {
     "gpuTitle": "GPU 语音识别",

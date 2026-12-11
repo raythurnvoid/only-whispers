@@ -9,6 +9,7 @@ import NixOsPasteInfo from "./ui/NixOsPasteInfo";
 import ChatGPTSignIn from "./ChatGPTSignIn";
 import LocalSpeechModel from "./settings/LocalSpeechModel";
 import GpuSpeechSettings from "./settings/GpuSpeechSettings";
+import LocalCleanupSettings from "./settings/LocalCleanupSettings";
 import {
   AlertDialog,
   Dialog,
@@ -116,7 +117,8 @@ function MistralKeyRow() {
   );
 }
 
-// Cleanup always runs on gpt-6-luna through the user's ChatGPT plan.
+// Cleanup runs on gpt-6-luna through the user's ChatGPT plan, and on the
+// optional local model for short dictations.
 function CleanupSection() {
   const { t } = useTranslation();
   const { useCleanupModel, updateCleanupSettings } = useSettings();
@@ -151,6 +153,7 @@ function CleanupSection() {
             />
           </SettingsRow>
         </SettingsPanelRow>
+        <LocalCleanupSettings disabled={!useCleanupModel} />
         <SettingsPanelRow>
           <ChatGPTSignIn />
         </SettingsPanelRow>

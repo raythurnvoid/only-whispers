@@ -308,7 +308,8 @@
         "agentReasoningFailed": "Votre assistant vocal n'a pas pu traiter la commande ; la transcription brute a été insérée à la place.",
         "screenContextSkipped": "La capture n'a pas pu être envoyée ; votre commande a été exécutée sans contexte d'écran.",
         "providerKeyMissing": "Aucune clé API n’est définie pour {{provider}}. Ajoutez-la dans Réglages → Modèles IA.",
-        "cleanupDuplicated": "Le nettoyage par IA a répété la transcription. Le texte original a été conservé."
+        "cleanupDuplicated": "Le nettoyage par IA a répété la transcription. Le texte original a été conservé.",
+        "localCleanupFailed": "Le nettoyage local a échoué. Le texte original a été conservé."
       },
       "pushForceStopped": {
         "title": "Transcription non collée",
@@ -804,6 +805,20 @@
       },
       "addPlaceholder": "Ajoutez une phrase déclencheur — « mon agenda », « mon LinkedIn »"
     }
+  },
+  "localCleanup": {
+    "title": "Nettoyage local",
+    "description": "Nettoie les dictées de 49 mots maximum sur ta carte graphique. Les plus longues vont à Luna.",
+    "download": "Télécharger le nettoyage local ({{size}})",
+    "starting": "Démarrage du nettoyage local…",
+    "ready": "Nettoyage local sur {{device}}",
+    "fallback": "Le nettoyage local ne tourne pas. Luna nettoie chaque dictée.",
+    "fallbackNoLuna": "Le nettoyage local ne tourne pas. Les dictées sont collées telles que transcrites.",
+    "noGpu": "Aucune carte graphique compatible trouvée. Le nettoyage local demande une carte NVIDIA, AMD Radeon ou Intel Arc.",
+    "lowMemory": "Pas assez de mémoire graphique libre. Ferme les apps qui utilisent la carte graphique, puis réessaie.",
+    "remove": "Supprimer",
+    "neverLuna": "Ne jamais utiliser Luna",
+    "neverLunaDescription": "Le nettoyage local nettoie chaque dictée, et aucun texte ne va à Luna. S'il ne peut pas tourner, le texte est collé tel que transcrit. Avec une clé Mistral, ton audio va toujours à Mistral."
   },
   "localSpeech": {
     "gpuTitle": "Reconnaissance vocale sur GPU",

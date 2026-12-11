@@ -308,7 +308,8 @@
         "agentReasoningFailed": "Ihr Sprachassistent konnte den Befehl nicht verarbeiten – stattdessen wurde das unbearbeitete Transkript eingefügt.",
         "screenContextSkipped": "Der Screenshot konnte nicht gesendet werden, daher lief Ihr Befehl ohne Bildschirmkontext.",
         "providerKeyMissing": "Für {{provider}} ist kein API-Schlüssel hinterlegt. Fügen Sie ihn unter Einstellungen → KI-Modelle hinzu.",
-        "cleanupDuplicated": "Die KI-Bereinigung hat das Transkript wiederholt. Der Originaltext wurde beibehalten."
+        "cleanupDuplicated": "Die KI-Bereinigung hat das Transkript wiederholt. Der Originaltext wurde beibehalten.",
+        "localCleanupFailed": "Die lokale Bereinigung ist fehlgeschlagen. Der Originaltext wurde beibehalten."
       },
       "pushForceStopped": {
         "title": "Transkription nicht eingefügt",
@@ -804,6 +805,20 @@
       },
       "addPlaceholder": "Auslöser-Phrase hinzufügen – „mein Kalender“, „mein LinkedIn“"
     }
+  },
+  "localCleanup": {
+    "title": "Lokale Bereinigung",
+    "description": "Diktate mit bis zu 49 Wörtern auf deiner Grafikkarte bereinigen. Längere gehen an Luna.",
+    "download": "Lokale Bereinigung herunterladen ({{size}})",
+    "starting": "Lokale Bereinigung wird gestartet…",
+    "ready": "Lokale Bereinigung auf {{device}}",
+    "fallback": "Die lokale Bereinigung läuft nicht. Luna bereinigt jedes Diktat.",
+    "fallbackNoLuna": "Die lokale Bereinigung läuft nicht. Diktate werden wie transkribiert eingefügt.",
+    "noGpu": "Keine unterstützte Grafikkarte gefunden. Die lokale Bereinigung braucht eine NVIDIA-, AMD-Radeon- oder Intel-Arc-Karte.",
+    "lowMemory": "Nicht genug freier Grafikspeicher. Schließe Apps, die die Grafikkarte nutzen, und versuche es erneut.",
+    "remove": "Entfernen",
+    "neverLuna": "Luna nie verwenden",
+    "neverLunaDescription": "Die lokale Bereinigung bereinigt jedes Diktat, und kein Text geht an Luna. Kann sie nicht laufen, wird der Text wie transkribiert eingefügt. Mit einem Mistral-Schlüssel geht dein Audio weiterhin an Mistral."
   },
   "localSpeech": {
     "gpuTitle": "GPU-Spracherkennung",

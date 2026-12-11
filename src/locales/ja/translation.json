@@ -308,7 +308,8 @@
         "agentReasoningFailed": "音声アシスタントがコマンドを処理できなかったため、未処理の文字起こしを挿入しました。",
         "screenContextSkipped": "スクリーンショットを送信できなかったため、画面コンテキストなしでコマンドを実行しました。",
         "providerKeyMissing": "{{provider}} のAPIキーが設定されていません。設定 → AIモデル から追加してください。",
-        "cleanupDuplicated": "AI クリーンアップが文字起こしを繰り返しました。元のテキストを保持しました。"
+        "cleanupDuplicated": "AI クリーンアップが文字起こしを繰り返しました。元のテキストを保持しました。",
+        "localCleanupFailed": "ローカルクリーンアップに失敗しました。元のテキストを保持しました。"
       },
       "pushForceStopped": {
         "title": "文字起こしは貼り付けられませんでした",
@@ -804,6 +805,20 @@
     "collapse": "サイドバーを折りたたむ",
     "expand": "サイドバーを展開",
     "logs": "ログ"
+  },
+  "localCleanup": {
+    "title": "ローカルクリーンアップ",
+    "description": "49 語までの音声入力をグラフィックカードでクリーンアップします。それより長いものは Luna に送られます。",
+    "download": "ローカルクリーンアップをダウンロード ({{size}})",
+    "starting": "ローカルクリーンアップを起動中…",
+    "ready": "{{device}} でローカルクリーンアップ中",
+    "fallback": "ローカルクリーンアップは動作していません。すべての音声入力を Luna がクリーンアップします。",
+    "fallbackNoLuna": "ローカルクリーンアップは動作していません。音声入力は文字起こしのまま貼り付けられます。",
+    "noGpu": "対応するグラフィックカードが見つかりません。NVIDIA、AMD Radeon、Intel Arc のいずれかが必要です。",
+    "lowMemory": "空きグラフィックメモリが足りません。グラフィックカードを使うアプリを閉じてから再試行してください。",
+    "remove": "削除",
+    "neverLuna": "Luna を使わない",
+    "neverLunaDescription": "ローカルクリーンアップがすべての音声入力をクリーンアップし、テキストは Luna に送られません。動作できない場合は文字起こしのまま貼り付けます。Mistral キーがある場合、音声は引き続き Mistral に送られます。"
   },
   "localSpeech": {
     "gpuTitle": "GPU 音声認識",

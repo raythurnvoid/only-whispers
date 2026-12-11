@@ -1,0 +1,174 @@
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { LocalCleanupStatus } from "../../types/electron";
+import { useSettingsStore } from "../../stores/settingsStore";
+import { Button } from "../ui/button";
+import { SettingsPanelRow, SettingsRow } from "../ui/SettingsSection";
+import { Toggle } from "../ui/toggle";
+
+// Optional local cleanup on the graphics card (src/helpers/localCleanup.js).
+// Like GpuSpeechSettings, plus Remove and "Never use Luna".
+export default function LocalCleanupSettings({ disabled }: { disabled: boolean }) {
+  const { t, i18n } = useTranslation();
+  const localCleanupOnly = useSettingsStore((s) => s.localCleanupOnly);
+  const setLocalCleanupOnly = useSettingsStore((s) => s.setLocalCleanupOnly);
+  const [status, setStatus] = useState<LocalCleanupStatus | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [statusError, setStatusError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const readStatus = async () => {
+      try {
+        const current = await window.electronAPI.getLocalCleanupStatus();
+        if (!active) return;
+        setStatus(current);
+        setStatusError("");
+        if (current) timer = setTimeout(readStatus, 1250);
+      } catch (cause) {
+        if (!active) return;
+        setStatusError(String(cause));
+        timer = setTimeout(readStatus, 1250);
+      }
+    };
+    void readStatus();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, []);
+
+  if (!status) {
+    return statusError ? (
+      <SettingsPanelRow>
+        <p role="alert" className="break-words text-xs text-destructive">
+          {statusError}
+        </p>
+      </SettingsPanelRow>
+    ) : null;
+  }
+
+  async function change(action: () => Promise<LocalCleanupStatus | null>) {
+    setPending(true);
+    setError("");
+    try {
+      setStatus(await action());
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const toggle = (enabled: boolean) =>
+    void change(() => window.electronAPI.setLocalCleanupEnabled(enabled));
+  const title = t("localCleanup.title");
+  const neverLuna = t("localCleanup.neverLuna");
+  const ready = status.state === "ready";
+  const downloading = status.state === "downloading";
+  const size = new Intl.NumberFormat(i18n.language, {
+    style: "unit",
+    unit: "gigabyte",
+    maximumFractionDigits: 1,
+  }).format(status.totalBytes / 1_000_000_000);
+  const percent = Math.floor((status.downloadedBytes / status.totalBytes) * 100);
+  const download = t("localCleanup.download", { size });
+  const problem =
+    status.problem === "gpu"
+      ? t("localCleanup.noGpu")
+      : status.problem === "memory"
+        ? t("localCleanup.lowMemory")
+        : t(localCleanupOnly ? "localCleanup.fallbackNoLuna" : "localCleanup.fallback");
+
+  return (
+    <>
+      <SettingsPanelRow className="space-y-2">
+        <SettingsRow label={title} description={t("localCleanup.description")}>
+          <div className="flex items-center gap-2">
+            {(ready || status.enabled) && (
+              <Toggle
+                ariaLabel={title}
+                checked={status.enabled}
+                disabled={pending || disabled}
+                onChange={toggle}
+              />
+            )}
+            {!ready && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={pending || downloading || disabled}
+                onClick={() => void change(() => window.electronAPI.downloadLocalCleanup())}
+              >
+                {download}
+              </Button>
+            )}
+          </div>
+        </SettingsRow>
+        {downloading && (
+          <progress
+            className="w-full accent-primary"
+            aria-label={download}
+            max={100}
+            value={percent}
+          />
+        )}
+        <p role="status" className="text-sm text-muted-foreground">
+          {downloading
+            ? t("localSpeech.downloading", { percent })
+            : status.enabled && status.starting
+              ? t("localCleanup.starting")
+              : status.enabled && status.device
+                ? t("localCleanup.ready", { device: status.device })
+                : status.enabled && ready && status.runtimeError
+                  ? problem
+                  : null}
+        </p>
+        {(ready || status.state === "error") && (
+          <div className="flex gap-2">
+            {status.enabled && status.runtimeError && ready && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={pending}
+                onClick={() => toggle(true)}
+              >
+                {t("common.retry")}
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={pending}
+              onClick={() => void change(() => window.electronAPI.removeLocalCleanup())}
+            >
+              {t("localCleanup.remove")}
+            </Button>
+          </div>
+        )}
+        {(error || status.error || statusError) && !downloading && (
+          <p role="alert" className="break-words text-xs text-destructive">
+            {error || status.error || statusError}
+          </p>
+        )}
+      </SettingsPanelRow>
+      {(ready || localCleanupOnly) && (
+        <SettingsPanelRow>
+          <SettingsRow label={neverLuna} description={t("localCleanup.neverLunaDescription")}>
+            <Toggle
+              ariaLabel={neverLuna}
+              checked={localCleanupOnly}
+              onChange={setLocalCleanupOnly}
+              disabled={disabled}
+            />
+          </SettingsRow>
+        </SettingsPanelRow>
+      )}
+    </>
+  );
+}

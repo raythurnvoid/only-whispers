@@ -308,7 +308,8 @@
         "agentReasoningFailed": "Tu asistente de voz no pudo procesar el comando; se insertó la transcripción sin procesar.",
         "screenContextSkipped": "No se pudo enviar la captura, así que tu comando se ejecutó sin contexto de pantalla.",
         "providerKeyMissing": "No hay ninguna clave de API configurada para {{provider}}. Añádela en Ajustes → Modelos de IA.",
-        "cleanupDuplicated": "La limpieza con IA repitió la transcripción. Se conservó el texto original."
+        "cleanupDuplicated": "La limpieza con IA repitió la transcripción. Se conservó el texto original.",
+        "localCleanupFailed": "La limpieza local falló. Se conservó el texto original."
       },
       "pushForceStopped": {
         "title": "Transcripción no pegada",
@@ -804,6 +805,20 @@
     "collapse": "Contraer barra lateral",
     "expand": "Expandir barra lateral",
     "logs": "Registros"
+  },
+  "localCleanup": {
+    "title": "Limpieza local",
+    "description": "Limpia los dictados de hasta 49 palabras en tu tarjeta gráfica. Los más largos van a Luna.",
+    "download": "Descargar limpieza local ({{size}})",
+    "starting": "Iniciando la limpieza local…",
+    "ready": "Limpieza local en {{device}}",
+    "fallback": "La limpieza local no está en marcha. Luna limpia cada dictado.",
+    "fallbackNoLuna": "La limpieza local no está en marcha. Los dictados se pegan tal como se transcribieron.",
+    "noGpu": "No se encontró una tarjeta gráfica compatible. La limpieza local necesita una tarjeta NVIDIA, AMD Radeon o Intel Arc.",
+    "lowMemory": "No hay suficiente memoria gráfica libre. Cierra las apps que usan la tarjeta gráfica y vuelve a intentarlo.",
+    "remove": "Quitar",
+    "neverLuna": "No usar nunca Luna",
+    "neverLunaDescription": "La limpieza local limpia cada dictado y ningún texto va a Luna. Si no puede funcionar, el texto se pega tal como se transcribió. Con una clave de Mistral, tu audio sigue yendo a Mistral."
   },
   "localSpeech": {
     "gpuTitle": "Reconocimiento con GPU",
