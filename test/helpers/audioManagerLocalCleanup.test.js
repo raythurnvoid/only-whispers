@@ -102,6 +102,9 @@ test("local cleanup routing", async (t) => {
           call.name !== "chatgptStatus" &&
           call.name !== "chatgptSocketWarmup")
     );
+  // A cleanup on Luna (a prefill or a guess only reads or guesses ahead).
+  const lunaCleanups = () =>
+    calls.filter((call) => call.name === "fetch" || call.name === "chatgptSocketResponse");
   const indexOf = (name) => calls.findIndex((call) => call.name === name);
 
   // One streaming dictation, as useAudioRecording and the live stream drive it:
@@ -213,11 +216,21 @@ test("local cleanup routing", async (t) => {
       .map((n) => firstWords(text, n))
       .filter((s, i, all) => s !== all[i - 1]);
 
-  await t.test("(a) short dictations in local modes make no cloud request", async () => {
+  await t.test("(a) short dictations clean up locally; Luna only reads ahead", async () => {
     for (const signedIn of [true, false]) {
       const run = await dictate({ signedIn, speech: growing(SHORT), final: SHORT });
       assert.equal(run.mode, signedIn ? "local-and-luna" : "local-only");
-      assert.deepEqual(lunaCalls(), [], `no Luna call in ${run.mode}`);
+      assert.deepEqual(lunaCleanups(), [], `no Luna cleanup in ${run.mode}`);
+      if (signedIn) {
+        // The route is open while the user speaks, so Luna may still clean.
+        assert.ok(
+          count("chatgptSocketPrefill") >= 2,
+          "local-and-luna prefills Luna while speaking"
+        );
+        assert.ok(count("chatgptSocketEarly") >= 1, "local-and-luna sends cleanup guesses");
+      } else {
+        assert.deepEqual(lunaCalls(), [], "no Luna call in local-only");
+      }
       assert.equal(count("localCleanupRequest"), 1, `one local request in ${run.mode}`);
       assert.equal(run.result.text, tidy(SHORT));
       assert.equal(run.result.cleanupFailure, undefined);
@@ -228,7 +241,7 @@ test("local cleanup routing", async (t) => {
     const run = await dictate({ speech: growing(LONG), final: LONG });
     assert.deepEqual(run.routes, [null, null, null, null, null, "luna"]);
     const prefills = calls.filter((call) => call.name === "chatgptSocketPrefill");
-    assert.ok(prefills.length >= 1, "the rolling prefill starts once the route is Luna");
+    assert.ok(prefills.length >= 1, "the rolling prefill runs while the user speaks");
     assert.deepEqual(prefills[0].args[1], { rolling: true });
     assert.equal(count("localCleanupRequest"), 0);
     assert.equal(count("chatgptSocketResponse"), 1);
@@ -236,21 +249,51 @@ test("local cleanup routing", async (t) => {
 
     const below = await dictate({ speech: growing(LONG_49), final: LONG_49 });
     assert.ok(below.routes.every((route) => route === null));
-    assert.deepEqual(lunaCalls(), [], "49 words send nothing to Luna");
+    assert.deepEqual(lunaCleanups(), [], "49 words are not cleaned on Luna");
     assert.equal(count("localCleanupRequest"), 1);
     assert.equal(below.result.text, tidy(LONG_49));
 
     // Text that arrives after release (during a mic swap) no longer fixes the route.
     const late = await dictate({ speech: growing(LONG_49), final: LONG_49, lateText: LONG });
-    assert.deepEqual(lunaCalls(), [], "live text after release sends nothing to Luna");
+    assert.deepEqual(lunaCleanups(), [], "live text after release keeps the local route");
+    assert.equal(count("localCleanupRequest"), 1);
     assert.equal(late.result.text, tidy(LONG_49));
+  });
+
+  await t.test("(l) Luna reads ahead only while it may still clean", async () => {
+    for (const [mode, route, reads] of [
+      ["local-and-luna", null, true],
+      ["local-and-luna", "luna", true],
+      ["local-and-luna", "local", false],
+      ["luna-only", "luna", true],
+      ["local-only", "local", false],
+      ["local-only", null, false],
+      ["none", null, false],
+    ]) {
+      installApi({ ready: true, signedIn: true, local: "clean" });
+      const manager = Object.assign(Object.create(AudioManager.prototype), {
+        cleanupMode: mode,
+        cleanupRoute: route,
+        isProcessing: false,
+        streamingFinalText: SHORT,
+        streamingPartialText: "",
+        _streamingSpeechEndAt: performance.now() - 5000,
+        _streamingTextAt: 0,
+        _cleanupGuess: { text: "", prefillWords: 0, prefilling: false, releasedAt: null },
+      });
+      manager._rollCleanupPrefill();
+      manager._sendCleanupGuess();
+      await new Promise((resolve) => setImmediate(resolve));
+      const label = `${mode} with route ${route}`;
+      assert.equal(count("chatgptSocketPrefill"), reads ? 1 : 0, label);
+      assert.equal(count("chatgptSocketEarly"), reads ? 1 : 0, label);
+    }
   });
 
   await t.test("(c) a final text past 49 words goes to Luna", async () => {
     const run = await dictate({ speech: growing(LONG_49), final: LONG });
     assert.ok(run.routes.every((route) => route === null));
-    assert.equal(count("chatgptSocketPrefill"), 0);
-    assert.equal(count("chatgptSocketEarly"), 0);
+    assert.ok(count("chatgptSocketPrefill") >= 1, "Luna read ahead while the route was open");
     assert.equal(count("localCleanupRequest"), 0);
     assert.equal(count("chatgptSocketResponse"), 1);
     assert.equal(run.result.text, LUNA_TEXT);
@@ -266,8 +309,8 @@ test("local cleanup routing", async (t) => {
       "Luna starts only after the local request settled"
     );
     assert.ok(
-      lunaCalls().every((call) => calls.indexOf(call) > indexOf("localCleanupSettled")),
-      "no Luna call of any kind before the local request settled"
+      lunaCleanups().every((call) => calls.indexOf(call) > indexOf("localCleanupSettled")),
+      "no Luna cleanup before the local request settled"
     );
     assert.equal(run.result.text, LUNA_TEXT);
     assert.equal(run.result.cleanupFailure, undefined);

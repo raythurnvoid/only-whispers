@@ -3472,6 +3472,15 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
   }
 
+  // Prefills and guesses go to Luna while Luna may still clean this dictation:
+  // in local-and-luna until the route is local, since an unused one is only
+  // dropped. Never in local-only or none.
+  _lunaMayClean() {
+    return (
+      this.cleanupRoute === "luna" || (this.cleanupMode === "local-and-luna" && !this.cleanupRoute)
+    );
+  }
+
   // Rolling prefill: while the user speaks, the spare sockets read the text so
   // far each time it grew by ROLLING_PREFILL_WORDS, one prefill at a time.
   _rollCleanupPrefill() {
@@ -3489,8 +3498,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     ) {
       this.cleanupRoute = "luna";
     }
-    // No dictated text goes to Luna before the route is Luna.
-    if (this.cleanupRoute !== "luna") return;
+    if (!this._lunaMayClean()) return;
     // After release, the prefill at release takes over.
     if (!guess || guess.prefilling || guess.releasedAt !== null) return;
     const text = textBeforeLastWord(liveText);
@@ -3512,7 +3520,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   _sendCleanupGuess() {
     const guess = this._cleanupGuess;
     const now = performance.now();
-    if (!guess || !this._streamingSpeechEndAt || this.cleanupRoute !== "luna") return;
+    if (!guess || !this._streamingSpeechEndAt || !this._lunaMayClean()) return;
     if (now < this._streamingSpeechEndAt + EARLY_CLEANUP_AFTER_SPEECH_MS) return;
     if (now < this._streamingTextAt + EARLY_CLEANUP_QUIET_MS) return;
     const text = (this.streamingFinalText || this.streamingPartialText || "").trim();
@@ -3588,7 +3596,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       this._cleanupGuess.releasedAt = t0;
       const liveText = this.streamingFinalText || this.streamingPartialText || "";
       const prefillText = textBeforeLastWord(liveText);
-      if (prefillText && !isShortDictation(liveText) && this.cleanupRoute === "luna") {
+      if (prefillText && !isShortDictation(liveText) && this._lunaMayClean()) {
         window.electronAPI?.chatgptSocketPrefill?.(cleanupTranscriptStart(prefillText));
       }
     }
