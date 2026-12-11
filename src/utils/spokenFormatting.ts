@@ -7,6 +7,25 @@
 // Adapted from Hex, src/dictation/spoken_formatting.rs:
 // https://github.com/anomalyco/hex
 // MIT License, Copyright (c) 2026 Christopher Langton.
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+//
 // Changes: written in TypeScript; the punctuation words are new. A break or a
 // "comma" is kept as words after "a", "the" and similar ("a new line of
 // credit"), and a "comma" before "separated"; the
@@ -43,7 +62,10 @@ const MARKS: [string[], string][] = [
 // After these words a command names a thing: "a comma", "a new line of credit",
 // "the new paragraph is better". "comma separated" names the mark too.
 const NAMED_AFTER = new Set(
-  "a an the this that no each every any another my your our their his her its".split(" ")
+  (
+    "a an the this that no each every any another my your our their his her its " +
+    "called named labeled labelled titled"
+  ).split(" ")
 );
 const COMMA_NAMED_BEFORE = new Set("separated delimited key splice".split(" "));
 

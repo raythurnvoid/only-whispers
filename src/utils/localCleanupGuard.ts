@@ -4,6 +4,25 @@
 // Adapted from Hex, src/dictation/apple_cleanup.rs (`rejection`):
 // https://github.com/anomalyco/hex
 // MIT License, Copyright (c) 2026 Christopher Langton.
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+//
 // Changes, tuned on the phase-1 local outputs that blind judges rated good
 // (the cleanup prompt here fixes grammar, which Hex's cleanup does not):
 // - new digits are allowed while every dictated digit stays ("three hundred" → "300");
@@ -144,12 +163,13 @@ export function localCleanupRejection(original: string, cleaned: string): string
   // Line breaks the speaker dictated ("new line") stay.
   if (cleaned.split("\n").length < original.split("\n").length) return "line_breaks_dropped";
   if ([...cleaned].length > ([...original].length * 3) / 2 + 16) return "much_longer";
-  // Every digit the speaker dictated stays; spoken numbers may become digits.
+  // Every digit the speaker dictated stays, in its order ("1234" never becomes
+  // "4321"); spoken numbers may become new digits.
   const cleanedDigits = digits(cleaned);
+  let next = 0;
   for (const digit of digits(original)) {
-    const index = cleanedDigits.indexOf(digit);
-    if (index === -1) return "number_changed";
-    cleanedDigits.splice(index, 1);
+    next = cleanedDigits.indexOf(digit, next) + 1;
+    if (next === 0) return "number_changed";
   }
   const originalWords = expanded(words(original));
   const cleanedWords = expanded(words(cleaned));

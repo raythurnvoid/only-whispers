@@ -75,14 +75,19 @@ const SIDECAR = "local-cleanup";
 // %APPDATA%\NVIDIA\ComputeCache, so later starts take seconds.
 const START_MS = 10 * 60000;
 const REQUEST_MS = 15000;
+const WORDS = new Intl.Segmenter("und", { granularity: "word" });
 
 // "  CUDA0: NVIDIA GeForce RTX 4060 Laptop GPU (8187 MiB, 7179 MiB free)"
+// With two NVIDIA GPUs, the one with the most free memory.
 function pickDevice(listing) {
+  let best = null;
   for (const line of listing.split(/\r?\n/)) {
     const match = line.match(/^\s*(CUDA\d+): (.+) \((\d+) MiB, (\d+) MiB free\)\s*$/);
-    if (match) return { id: match[1], name: match[2], freeMiB: Number(match[4]) };
+    if (match && (!best || Number(match[4]) > best.freeMiB)) {
+      best = { id: match[1], name: match[2], freeMiB: Number(match[4]) };
+    }
   }
-  return null;
+  return best;
 }
 
 const SILENT = { info() {}, warn() {} };
@@ -136,6 +141,8 @@ class LocalCleanup {
       // "gpu": no dedicated GPU; "memory": not enough free GPU memory.
       problem: this.runtimeError ? this.problem : undefined,
       error: this.installError,
+      // Files from a download that stopped (the app quit), so Remove can delete them.
+      partial: state === "missing" && fs.existsSync(this.directory + ".partial"),
       totalBytes: TOTAL_BYTES,
       downloadedBytes: state === "ready" ? TOTAL_BYTES : this.downloadedBytes,
     };
@@ -438,7 +445,9 @@ class LocalCleanup {
   async clean(systemPrompt, userText) {
     const connection = this.isReady() && this.connection;
     if (!connection) throw new Error("Local cleanup is not ready.");
-    const words = userText.split(/\s+/).filter(Boolean).length;
+    // Words as the routing counts them, so Chinese or Japanese text without
+    // spaces gets a fair budget too.
+    const words = [...WORDS.segment(userText)].filter((part) => part.isWordLike).length;
     // The same budget as the tests; a cut answer throws, so it is never pasted.
     const maxTokens = Math.min(1500, Math.round(words * 2.2 + 64));
     const startedAt = Date.now();
@@ -449,7 +458,8 @@ class LocalCleanup {
         systemPrompt,
         userText,
         maxTokens,
-        REQUEST_MS,
+        // A long answer takes longer: 30 ms per token is half the normal speed.
+        REQUEST_MS + maxTokens * 30,
         this.controller.signal
       );
     } catch (error) {

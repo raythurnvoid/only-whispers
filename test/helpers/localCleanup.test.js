@@ -124,7 +124,12 @@ function mockServer(t, { openRoute = 401 } = {}) {
   return requests;
 }
 
-test("pickDevice takes the first CUDA GPU", () => {
+test("pickDevice takes the CUDA GPU with the most free memory", () => {
+  assert.equal(
+    pickDevice(`${NVIDIA}\n  CUDA1: NVIDIA RTX A4000 (16376 MiB, 16000 MiB free)\n`).id,
+    "CUDA1",
+    "the GPU with more free memory"
+  );
   assert.deepEqual(pickDevice(`Available devices:\r\n${NVIDIA}\r\n`), {
     id: "CUDA0",
     name: "NVIDIA GeForce RTX 4060 Laptop GPU",
@@ -224,6 +229,12 @@ test("a failed download is never used", async (t) => {
   assert.equal(status.state, "error");
   assert.equal(status.error, "checksum mismatch");
   assert.equal(spawned.length, 0);
+
+  // After a restart the stopped download's files can still be removed.
+  const reopened = new LocalCleanup(dir);
+  assert.equal((await reopened.getStatus()).partial, true, "a stopped download can be removed");
+  assert.equal((await reopened.remove()).partial, false);
+  assert.equal(fs.existsSync(`${runner.directory}.partial`), false);
 });
 
 test("the runner is ready only when a request without its key gets 401", async (t) => {
@@ -254,7 +265,16 @@ test("the runner is ready only when a request without its key gets 401", async (
   ]);
   assert.ok(requests.some((request) => request.url.endsWith("/v1/models") && !request.auth));
   assert.equal((await runner.getStatus()).device, "NVIDIA GeForce RTX 4060 Laptop GPU");
+  const timeouts = [];
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, "timeout", (ms) => (timeouts.push(ms), timeout(ms)));
   assert.equal(await runner.clean("Clean up.", "send the report"), "ok");
+  assert.equal(JSON.parse(requests.at(-1).body).max_tokens, 71);
+  // Chinese has no spaces: 6 words here, not 1.
+  await runner.clean("Clean up.", "请把报告发给我们");
+  assert.equal(JSON.parse(requests.at(-1).body).max_tokens, 77, "Chinese words are counted");
+  // A long answer gets more time: 30 ms per token on top of 15 s.
+  assert.deepEqual(timeouts, [15000 + 71 * 30, 15000 + 77 * 30]);
 
   const restart = new LocalCleanup(dir);
   t.mock.method(restart, "isInstalled", async () => true);

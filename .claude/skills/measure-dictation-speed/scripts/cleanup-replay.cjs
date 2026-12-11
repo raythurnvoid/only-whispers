@@ -61,8 +61,11 @@ const prefillText = (text) => {
   return live.slice(0, live.lastIndexOf(" ") + 1);
 };
 const wordCount = (text) => text.split(/\s+/).filter(Boolean).length;
-// The route's limit (LOCAL_CLEANUP_MAX_WORDS in src/utils/cleanupOutput.ts).
+// The route's limit (LOCAL_CLEANUP_MAX_WORDS in src/utils/cleanupOutput.ts), with words
+// counted the same way (Intl.Segmenter, as isLongDictation and isShortDictation do).
 const LOCAL_MAX_WORDS = 49;
+const segmenter = new Intl.Segmenter("und", { granularity: "word" });
+const appWords = (text) => [...segmenter.segment(text)].filter((s) => s.isWordLike).length;
 const LUNA_CAP = Number(process.env.LUNA_CAP || 30);
 let lunaCalls = 0;
 // Counts every Luna request; past the cap it throws, and the run prints `skipped`.
@@ -118,7 +121,7 @@ async function replay(file, copy, mode, local) {
   let rollingInFlight = false;
   const rollPrefill = () => {
     const start = prefillText(text);
-    if (routed && !released && wordCount(text) > LOCAL_MAX_WORDS) crossed = true;
+    if (routed && !released && appWords(text) > LOCAL_MAX_WORDS) crossed = true;
     if (routed && !crossed) return;
     if (!afterSpeech || released || rollingInFlight) return;
     if (wordCount(start) - rollingWords < ROLLING_STEP) return;
@@ -206,19 +209,26 @@ async function replay(file, copy, mode, local) {
   ws.close();
   let route = "luna";
   let result = {};
-  if (routed && !crossed && wordCount(final.text) <= LOCAL_MAX_WORDS) {
-    // The local provider (src/services/ai/inferenceProviders/local.ts).
+  // The app cleans nothing up to 5 words (isShortDictation).
+  if (routed && appWords(final.text) <= 5) route = "none";
+  else if (routed && !crossed && appWords(final.text) <= LOCAL_MAX_WORDS) {
+    // The local provider (src/services/ai/inferenceProviders/local.ts): spoken
+    // formatting, the line-break note, the trim and the output guard.
     route = "local";
     const input = local.applySpokenFormatting(final.text);
+    const note = /[^\n]\n[^\n]/.test(input)
+      ? "\n\nThe speaker dictated the line breaks in the transcript. Keep every line break."
+      : "";
     try {
-      const cleaned = await local.runner.clean(prompts.cleanupPrompt, wrap(input));
+      const answer = await local.runner.clean(prompts.cleanupPrompt, wrap(input) + note);
+      const cleaned = answer.replace(/[ \t]+\n/g, "\n");
       const reason = local.localCleanupRejection(input, cleaned);
       if (reason) throw new Error(reason);
     } catch (error) {
       route = `local-then-luna: ${error.message}`;
     }
   }
-  if (route !== "local") {
+  if (route !== "local" && route !== "none") {
     result = await luna(() => copy.createResponse(body(wrap(final.text)), 15000));
   }
   return {
@@ -267,9 +277,10 @@ async function loadLocal() {
   }
 }
 
+let local = null;
 (async () => {
   const copy = loadSocketModule();
-  const local = modes.includes("route") ? await loadLocal() : null;
+  local = modes.includes("route") ? await loadLocal() : null;
   // One cleanup, so later dictations have a prompt to warm, prefill and send early with.
   await luna(() => copy.createResponse(body(wrap("hello this is a test")), 15000));
   const files = fs
@@ -291,7 +302,9 @@ async function loadLocal() {
   console.error(`Luna requests: ${lunaCalls} of ${LUNA_CAP}`);
   await local?.runner.shutdown();
   process.exit(0);
-})().catch((error) => {
+})().catch(async (error) => {
   console.error(error.message);
+  // The PID file is stubbed out, so the app would not find a server left running.
+  await local?.runner.shutdown();
   process.exit(1);
 });

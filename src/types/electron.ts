@@ -42,6 +42,8 @@ export interface LocalCleanupStatus extends GpuSpeechStatus {
   // Found before any download: no NVIDIA GPU, or a driver older than 551.61.
   unsupported?: "gpu" | "driver";
   driver?: string;
+  // Files left by a download that stopped.
+  partial?: boolean;
 }
 
 export type TranscriptionStatus = "completed" | "failed" | "pending" | "discarded";

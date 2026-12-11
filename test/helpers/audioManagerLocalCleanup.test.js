@@ -114,6 +114,8 @@ test("local cleanup routing", async (t) => {
     final,
     batch = null,
     warmCache = false,
+    // Live text that arrives after release, while a mic swap settles.
+    lateText = null,
   }) => {
     useSettingsStore.setState({ ...baseSettings, localCleanupOnly: only });
     installApi({ ready, signedIn, local });
@@ -174,6 +176,15 @@ test("local cleanup routing", async (t) => {
       routes.push(manager.cleanupRoute);
       await new Promise((resolve) => setImmediate(resolve));
     }
+    if (lateText) {
+      manager._streamingMicSwapPromise = new Promise((resolve) =>
+        setImmediate(() => {
+          manager.streamingPartialText = ` ${lateText}`;
+          manager._rollCleanupPrefill();
+          resolve();
+        })
+      );
+    }
     const loop = setInterval(() => manager._sendCleanupGuess(), 50);
     manager._sendCleanupGuess();
     await manager._finalizeStreamingRecording(null);
@@ -211,6 +222,11 @@ test("local cleanup routing", async (t) => {
     assert.deepEqual(lunaCalls(), [], "49 words send nothing to Luna");
     assert.equal(count("localCleanupRequest"), 1);
     assert.equal(below.result.text, tidy(LONG_49));
+
+    // Text that arrives after release (during a mic swap) no longer fixes the route.
+    const late = await dictate({ speech: growing(LONG_49), final: LONG_49, lateText: LONG });
+    assert.deepEqual(lunaCalls(), [], "live text after release sends nothing to Luna");
+    assert.equal(late.result.text, tidy(LONG_49));
   });
 
   await t.test("(c) a final text past 49 words goes to Luna", async () => {

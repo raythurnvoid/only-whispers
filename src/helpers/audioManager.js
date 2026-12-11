@@ -3464,11 +3464,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   _rollCleanupPrefill() {
     const guess = this._cleanupGuess;
     const liveText = this.streamingFinalText || this.streamingPartialText || "";
-    // A dictation that reaches 50 words before release goes to Luna.
+    // A dictation that reaches 50 words before release goes to Luna. The stop
+    // sets isProcessing before it waits for a mic swap, so text that arrives
+    // during that wait does not count.
     if (
       this.cleanupMode === "local-and-luna" &&
       !this.cleanupRoute &&
       guess?.releasedAt === null &&
+      !this.isProcessing &&
       isLongDictation(liveText)
     ) {
       this.cleanupRoute = "luna";

@@ -137,7 +137,7 @@ export default function LocalCleanupSettings({ disabled }: { disabled: boolean }
                     ? problem
                     : null}
         </p>
-        {(ready || status.state === "error") && (
+        {(ready || status.state === "error" || status.partial) && (
           <div className="flex gap-2">
             {status.enabled && status.runtimeError && ready && (
               <Button

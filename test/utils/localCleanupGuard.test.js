@@ -14,6 +14,7 @@ test("a local cleanup answer is rejected for each reason", () => {
     ["line_breaks_dropped", "we ship on friday\nthen we rest", "We ship on Friday, then we rest."],
     ["much_longer", "send it", "Send it now, please, right away today, my friends."],
     ["number_changed", "meet at 5 pm", "Meet at 6 pm."],
+    ["number_changed", "please use code 1234 for the door", "Please use code 4321 for the door."],
     ["negation_changed", "I can go tomorrow", "I can't go tomorrow."],
     ["negation_changed", "I can't go tomorrow", "I can go tomorrow."],
     ["many_more_words", "ok go", "a b c d e f g h i"],
