@@ -17,6 +17,7 @@ import {
 import {
   createLocalSpeechGateState,
   getLocalSpeechGateDecision,
+  isSpeechWindow,
   recordLocalSpeechWindow,
   recordPcm16SpeechWindow,
 } from "./localSpeechGate";
@@ -254,6 +255,14 @@ const EARLY_CLEANUP_SPEECH_LEVEL = 300;
 // Rolling prefill: the spare sockets read the text again each time it grew by
 // this many words, so a guess sends only the last words.
 const ROLLING_PREFILL_WORDS = 15;
+// Parakeet live text for those prefills while Mistral is off: the GPU decodes
+// the recording so far once it is LOCAL_LIVE_START_MS long, then
+// LOCAL_LIVE_GAP_MS after each decode ends, and at once in a pause.
+const LOCAL_LIVE_START_MS = 3000;
+const LOCAL_LIVE_GAP_MS = 1000;
+// A pause: this long without speech. A decode with this much audio after the
+// last speech has every word, so its text also goes out as a cleanup guess.
+const LOCAL_LIVE_PAUSE_MS = 400;
 
 // The live text without its last word, which may still be cut in half.
 const textBeforeLastWord = (text) => {
@@ -422,6 +431,7 @@ class AudioManager {
     this._streamingSpeechEndAt = null;
     this._streamingTextAt = 0;
     this._cleanupGuess = null; // { text, prefillWords, prefilling, releasedAt } while Luna may guess
+    this._localLive = null; // Parakeet live text of a recording without Mistral
     // Set by beginCleanupMode for each dictation (src/utils/cleanupRoute.ts).
     this.cleanupMode = null;
     this.cleanupRoute = null;
@@ -1134,6 +1144,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           }
           const rms = Math.sqrt(sum / dataArray.length);
           recordLocalSpeechWindow(this._localSpeechGateState, rms, peak);
+          if (this._localLive && isSpeechWindow(rms, peak)) {
+            this._localLive.speechEndAt = performance.now();
+          }
         }, 100);
       } catch (e) {
         logger.warn("Audio level gate setup failed, skipping", { error: e.message }, "audio");
@@ -1162,6 +1175,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       preparedAdopted = true;
       this.isRecording = true;
       this.warmLocalRecording();
+      this._startLocalLiveText();
       this.onStateChange?.({
         isRecording: true,
         isProcessing: false,
@@ -1252,6 +1266,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         segmentChunks.push(event.data);
         spoolChunk?.(event.data);
         this.liveLocalRecording?.update(segmentChunks);
+        if (this._localLive) this._localLive.chunkAt = performance.now();
       }
     };
 
@@ -1316,6 +1331,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       isProcessing: true,
       micCaptureStatus: "inactive",
     });
+    // Live text stops here, so Parakeet has the GPU for the final decode.
+    this._prefillAtRelease(performance.now());
+    clearInterval(this._localLive?.timer);
+    this._localLive = null;
+    this._cleanupGuess = null;
 
     const segments = finalSegment ? [...this._batchSegments, finalSegment] : this._batchSegments;
     this._batchSegments = [];
@@ -3154,14 +3174,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       });
 
       this.streamingCleanupFns = [partialCleanup, finalCleanup, errorCleanup, sessionEndCleanup];
-      // Cleanup guesses and rolling prefills, only when Luna on the plan cleans up.
-      const cleanupSettings = getSettings();
-      this._cleanupGuess =
-        cleanupSettings.useCleanupModel &&
-        cleanupSettings.cleanupProvider === "openai" &&
-        !this.voiceAgentRequested
-          ? { text: "", prefillWords: 0, prefilling: false, releasedAt: null }
-          : null;
+      this._cleanupGuess = this._newCleanupGuess();
+      this._localLive = null;
       const guessTimer = setInterval(() => this._sendCleanupGuess(), 50);
       this.streamingCleanupFns.push(() => clearInterval(guessTimer));
       if (startWasCancelled()) {
@@ -3481,11 +3495,111 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     );
   }
 
+  // Cleanup guesses and prefills, only when Luna on the plan cleans up.
+  _newCleanupGuess() {
+    const settings = getSettings();
+    return settings.useCleanupModel &&
+      settings.cleanupProvider === "openai" &&
+      !this.voiceAgentRequested
+      ? { text: "", prefillWords: 0, prefilling: false, releasedAt: null }
+      : null;
+  }
+
+  // The words so far: Mistral's, or Parakeet's while Mistral is off.
+  _liveText() {
+    return this.streamingFinalText || this.streamingPartialText || this._localLive?.text || "";
+  }
+
+  // Luna reads the live words while the final text is made, so the cleanup
+  // request sends only the rest (chatgptResponsesSocket.js).
+  _prefillAtRelease(releasedAt) {
+    if (!this._cleanupGuess) return;
+    this._cleanupGuess.releasedAt = releasedAt;
+    const liveText = this._liveText();
+    const prefillText = textBeforeLastWord(liveText);
+    if (prefillText && !isShortDictation(liveText) && this._lunaMayClean()) {
+      window.electronAPI?.chatgptSocketPrefill?.(cleanupTranscriptStart(prefillText));
+    }
+  }
+
+  // A recording without Mistral gets live text from Parakeet on the GPU (see
+  // LOCAL_LIVE_START_MS). Main returns null without a ready GPU runner: the CPU
+  // would compete with the final decode, so the recording then has none.
+  _startLocalLiveText() {
+    this._cleanupGuess = this._newCleanupGuess();
+    this._localLive = null;
+    if (!this._cleanupGuess || !window.electronAPI?.transcribeLiveText) return;
+    const live = {
+      text: "",
+      startedAt: performance.now(),
+      chunkAt: 0,
+      speechEndAt: null,
+      decoding: false,
+      doneAt: 0,
+      chunks: 0,
+      decodedTo: 0,
+    };
+    live.timer = setInterval(() => this._decodeLocalLiveText(live), RECORDING_TIMESLICE_MS);
+    this._localLive = live;
+  }
+
+  async _decodeLocalLiveText(live) {
+    if (this._localLive !== live || !this.isRecording || this._batchSegments.length) {
+      clearInterval(live.timer);
+      return;
+    }
+    const chunks = this.audioChunks;
+    const now = performance.now();
+    const pauseEnd = live.speechEndAt + LOCAL_LIVE_PAUSE_MS;
+    const paused =
+      live.speechEndAt !== null && live.chunkAt >= pauseEnd && live.decodedTo < pauseEnd;
+    if (
+      live.decoding ||
+      !this._lunaMayClean() ||
+      chunks.length === live.chunks ||
+      now - live.startedAt < LOCAL_LIVE_START_MS ||
+      (now - live.doneAt < LOCAL_LIVE_GAP_MS && !paused)
+    ) {
+      return;
+    }
+    live.decoding = true;
+    live.chunks = chunks.length;
+    live.decodedTo = live.chunkAt;
+    try {
+      const audio = await new Blob(chunks).arrayBuffer();
+      const text = await window.electronAPI.transcribeLiveText(audio);
+      // Null: no GPU runner yet (it may start during the recording).
+      if (this._localLive !== live || !this.isRecording || typeof text !== "string") return;
+      live.text = text;
+      this._rollCleanupPrefill();
+      // The decoded audio ends in a pause, so it has every word so far.
+      const guess = this._cleanupGuess;
+      const words = text.trim();
+      if (
+        guess &&
+        live.speechEndAt !== null &&
+        live.decodedTo >= live.speechEndAt + LOCAL_LIVE_PAUSE_MS &&
+        words !== guess.text &&
+        !isShortDictation(words) &&
+        this._lunaMayClean()
+      ) {
+        guess.text = words;
+        logger.debug("Early cleanup sent", { afterReleaseMs: null }, "streaming");
+        window.electronAPI?.chatgptSocketEarly?.(wrapCleanupTranscript(words));
+      }
+    } catch (error) {
+      logger.debug("Live text failed", { error: error.message }, "audio");
+    } finally {
+      live.decoding = false;
+      live.doneAt = performance.now();
+    }
+  }
+
   // Rolling prefill: while the user speaks, the spare sockets read the text so
   // far each time it grew by ROLLING_PREFILL_WORDS, one prefill at a time.
   _rollCleanupPrefill() {
     const guess = this._cleanupGuess;
-    const liveText = this.streamingFinalText || this.streamingPartialText || "";
+    const liveText = this._liveText();
     // A dictation that reaches 50 words before release goes to Luna. The stop
     // sets isProcessing before it waits for a mic swap, so text that arrives
     // during that wait does not count.
@@ -3590,16 +3704,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
     const t0 = performance.now();
 
-    // Luna reads the words Mistral has so far while Mistral finishes, so the
-    // cleanup request sends only the rest (chatgptResponsesSocket.js).
-    if (this._cleanupGuess) {
-      this._cleanupGuess.releasedAt = t0;
-      const liveText = this.streamingFinalText || this.streamingPartialText || "";
-      const prefillText = textBeforeLastWord(liveText);
-      if (prefillText && !isShortDictation(liveText) && this._lunaMayClean()) {
-        window.electronAPI?.chatgptSocketPrefill?.(cleanupTranscriptStart(prefillText));
-      }
-    }
+    this._prefillAtRelease(t0);
 
     const provider = this.getStreamingProvider(providerName);
     let acknowledgedFinal = null;

@@ -277,6 +277,24 @@ class LocalSpeechModel {
     };
   }
 
+  // The words so far while the user speaks, for the Luna prefill
+  // (audioManager.js). GPU only, and outside the queue, so it never waits for a
+  // dictation's decode or holds one up. Null when the GPU runner is not ready.
+  async transcribeLive(audio) {
+    const gpu = this.gpu?.connection;
+    const ffmpeg = gpu && getFFmpegPath();
+    if (!ffmpeg) return null;
+    const temp = path.join(getSafeTempDir(), `only-whispers-${randomUUID()}.audio`);
+    try {
+      await fs.promises.writeFile(temp, audio, { mode: 0o600 });
+      return await require("./parakeetWorker").transcribe(temp, ffmpeg, false, gpu);
+    } catch {
+      return null;
+    } finally {
+      await fs.promises.rm(temp, { force: true, maxRetries: 8 });
+    }
+  }
+
   async run(audio, signal) {
     signal?.throwIfAborted();
     const installed = await this.installedModel();
@@ -407,6 +425,7 @@ module.exports = {
   setGpuSpeechEnabled: (enabled) => getModel().setGpuEnabled(enabled),
   stopGpuSpeech: () => getModel().gpu?.shutdown(),
   transcribeLocalAudio: (audio, options) => getModel().transcribe(audio, options),
+  transcribeLiveText: (audio) => getModel().transcribeLive(audio),
   getLocalCleanupStatus: () => getModel().cleanup?.getStatus() ?? null,
   downloadLocalCleanup: () => getModel().cleanup?.install() ?? null,
   setLocalCleanupEnabled: (enabled) => getModel().cleanup?.setEnabled(enabled) ?? null,

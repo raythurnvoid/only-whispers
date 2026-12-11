@@ -12,6 +12,9 @@ export const createLocalSpeechGateState = () => ({
   maxConsecutiveSpeechWindows: 0,
 });
 
+export const isSpeechWindow = (rms, peak) =>
+  rms >= SPEECH_WINDOW_RMS_THRESHOLD && peak >= SPEECH_WINDOW_PEAK_THRESHOLD;
+
 export const recordLocalSpeechWindow = (state, rms, peak) => {
   if (!state) {
     return null;
@@ -21,8 +24,7 @@ export const recordLocalSpeechWindow = (state, rms, peak) => {
   state.peakRms = Math.max(state.peakRms, rms);
   state.peakAmplitude = Math.max(state.peakAmplitude, peak);
 
-  const isSpeechWindow = rms >= SPEECH_WINDOW_RMS_THRESHOLD && peak >= SPEECH_WINDOW_PEAK_THRESHOLD;
-  if (!isSpeechWindow) {
+  if (!isSpeechWindow(rms, peak)) {
     state.consecutiveSpeechWindows = 0;
     return state;
   }

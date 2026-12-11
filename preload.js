@@ -285,6 +285,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("write-local-recording-chunk", id, bytes),
   finishLocalRecording: (id) => ipcRenderer.invoke("finish-local-recording", id),
   cancelLocalRecording: (id) => ipcRenderer.invoke("cancel-local-recording", id),
+  transcribeLiveText: (audio) => ipcRenderer.invoke("transcribe-live-text", audio),
   cancelBatchDictation: (requestId) => ipcRenderer.invoke("cancel-batch-dictation", requestId),
   onBatchDictationProvider: registerListener(
     "batch-dictation-provider",

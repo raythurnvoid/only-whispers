@@ -1465,6 +1465,18 @@ class IPCHandlers {
       const owner = recordingOwner(event, id);
       if (owner) cancelLocalRecording(owner, id);
     });
+    ipcMain.handle("transcribe-live-text", ({ sender, senderFrame }, audio) => {
+      if (
+        sender !== this.windowManager.mainWindow?.webContents ||
+        senderFrame !== sender.mainFrame ||
+        !(audio instanceof ArrayBuffer) ||
+        !audio.byteLength ||
+        audio.byteLength > 16 * 1024 * 1024
+      ) {
+        return null;
+      }
+      return localModel.transcribeLiveText(Buffer.from(audio));
+    });
 
     const pendingDictations = new Map();
     ipcMain.handle("cancel-batch-dictation", (event, requestId) => {

@@ -5,6 +5,7 @@ const path = require("node:path");
 const os = require("node:os");
 const { createHash } = require("node:crypto");
 const { EventEmitter } = require("node:events");
+const http = require("node:http");
 const { LocalSpeechModel } = require("../../src/helpers/localModel");
 const { GPU_REVISION } = require("../../src/helpers/gpuSpeech");
 
@@ -175,4 +176,46 @@ test("a failed model update keeps the old files and can be retried", async (t) =
   assert.deepEqual(await next.installedModel(), { model: "new", directory: next.directory });
   assert.deepEqual(await fs.readdir(next.root), [path.basename(next.directory)]);
   assert.equal(await fs.readFile(path.join(next.directory, "tokens"), "utf8"), "tokens");
+});
+
+test("live text decodes on the GPU outside the dictation queue, and only with a GPU", async (t) => {
+  const model = new LocalSpeechModel(os.tmpdir());
+  // One second of silence, 16 kHz mono WAV.
+  const wav = Buffer.alloc(44 + 32000);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(16000, 24);
+  wav.writeUInt32LE(32000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(32000, 40);
+
+  model.gpu = { connection: null };
+  assert.equal(await model.transcribeLive(wav), null, "no GPU runner: no live text");
+
+  let status = 200;
+  const keys = [];
+  const server = http.createServer((request, response) => {
+    keys.push(request.headers.authorization);
+    request.resume();
+    request.on("end", () => {
+      response.statusCode = status;
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ text: " live words " }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  model.gpu.connection = { url: `http://127.0.0.1:${server.address().port}`, key: "live-key" };
+  // A dictation's decode holds the queue; live text must not wait for it.
+  model.queue = new Promise(() => {});
+  assert.equal(await model.transcribeLive(wav), "live words");
+  assert.deepEqual(keys, ["Bearer live-key"]);
+  status = 500;
+  assert.equal(await model.transcribeLive(wav), null, "a failed GPU request gives no text");
 });

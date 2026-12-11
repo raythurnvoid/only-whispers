@@ -46,8 +46,11 @@ test("the live worker decodes a full segment before release and keeps the batch 
     },
     "./recordedDictationCue": require("../../src/helpers/recordedDictationCue"),
   };
+  // Run as the forked worker: it is the main module.
+  const workerModule = { exports: {} };
   runInNewContext(readFileSync(require.resolve("../../src/helpers/parakeetWorker"), "utf8"), {
-    require: (name) => modules[name],
+    require: Object.assign((name) => modules[name], { main: workerModule }),
+    module: workerModule,
     process: worker,
     Buffer,
   });
@@ -73,21 +76,26 @@ test("the live worker decodes a full segment before release and keeps the batch 
 test("the worker uses half the logical cores, from 4 up to 8 threads", () => {
   const threads = (cores) => {
     let config;
+    const workerModule = { exports: {} };
     runInNewContext(readFileSync(require.resolve("../../src/helpers/parakeetWorker"), "utf8"), {
-      require: (name) =>
-        ({
-          os: { availableParallelism: () => cores },
-          path: require("node:path"),
-          child_process: {},
-          "sherpa-onnx-node": {
-            OfflineRecognizer: class {
-              constructor(value) {
-                config = value;
-              }
+      module: workerModule,
+      require: Object.assign(
+        (name) =>
+          ({
+            os: { availableParallelism: () => cores },
+            path: require("node:path"),
+            child_process: {},
+            "sherpa-onnx-node": {
+              OfflineRecognizer: class {
+                constructor(value) {
+                  config = value;
+                }
+              },
             },
-          },
-          "./recordedDictationCue": {},
-        })[name],
+            "./recordedDictationCue": {},
+          })[name],
+        { main: workerModule }
+      ),
       process: { argv: ["node", "worker", "/model"], on() {} },
       Buffer,
     });
@@ -97,4 +105,34 @@ test("the worker uses half the logical cores, from 4 up to 8 threads", () => {
   assert.equal(threads(12), 6);
   assert.equal(threads(8), 4);
   assert.equal(threads(2), 4);
+});
+
+test("main loads the worker code for GPU live text without the CPU model or worker handlers", () => {
+  const on = [];
+  const workerModule = { exports: {} };
+  runInNewContext(readFileSync(require.resolve("../../src/helpers/parakeetWorker"), "utf8"), {
+    module: workerModule,
+    // Loaded by main: another file is the main module.
+    require: Object.assign(
+      (name) =>
+        ({
+          os: require("node:os"),
+          path: require("node:path"),
+          child_process: {},
+          "sherpa-onnx-node": {
+            OfflineRecognizer: class {
+              constructor() {
+                throw new Error("the CPU model must not load in main");
+              }
+            },
+          },
+          "./recordedDictationCue": {},
+        })[name],
+      { main: { exports: {} } }
+    ),
+    process: { argv: ["electron", "main.js"], on: (name) => on.push(name) },
+    Buffer,
+  });
+  assert.deepEqual(on, [], "main's process gets no worker handlers");
+  assert.equal(typeof workerModule.exports.transcribe, "function");
 });

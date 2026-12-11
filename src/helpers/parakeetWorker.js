@@ -5,9 +5,11 @@ const path = require("path");
 const { spawn } = require("child_process");
 const { removeRecordedDictationCues } = require("./recordedDictationCue");
 
+// Main also loads this file for GPU live text (localModel.js), without the CPU model.
+const isWorker = require.main === module;
 const directory = process.argv[2];
 const recognizer =
-  process.argv[3] !== "--gpu"
+  isWorker && process.argv[3] !== "--gpu"
     ? new (require("sherpa-onnx-node").OfflineRecognizer)({
         featConfig: { sampleRate: 16000, featureDim: 80 },
         modelConfig: {
@@ -163,21 +165,25 @@ async function transcribe(input, ffmpeg, live, gpu) {
   }
 }
 
-process.on("disconnect", () => process.exit());
-process.on("message", async ({ input, ffmpeg, live, chunk, finish, gpu }) => {
-  if (chunk) {
-    liveInput?.write(chunk, (error) => {
-      if (!error) process.send({ written: true });
-    });
-    return;
-  }
-  if (finish) {
-    liveInput?.end();
-    return;
-  }
-  try {
-    process.send({ text: await transcribe(input, ffmpeg, live, gpu) });
-  } catch (error) {
-    process.send({ error: error.message, gpuFailure: error.gpuFailure });
-  }
-});
+module.exports = { transcribe };
+
+if (isWorker) {
+  process.on("disconnect", () => process.exit());
+  process.on("message", async ({ input, ffmpeg, live, chunk, finish, gpu }) => {
+    if (chunk) {
+      liveInput?.write(chunk, (error) => {
+        if (!error) process.send({ written: true });
+      });
+      return;
+    }
+    if (finish) {
+      liveInput?.end();
+      return;
+    }
+    try {
+      process.send({ text: await transcribe(input, ffmpeg, live, gpu) });
+    } catch (error) {
+      process.send({ error: error.message, gpuFailure: error.gpuFailure });
+    }
+  });
+}

@@ -290,6 +290,153 @@ test("local cleanup routing", async (t) => {
     }
   });
 
+  // A recording without Mistral: Parakeet's live text (main decodes the audio so
+  // far on the GPU) drives the prefills. Each step is one live decode; `pause`
+  // means the decoded audio ends 1 s after the last speech. `liveText` answers
+  // each decode; the test sets the clock fields the timer and analyser would.
+  const liveDictate = async ({
+    signedIn = true,
+    only = false,
+    steps = [],
+    liveText,
+    // Let the real timer run for this long instead of the steps.
+    timerMs = 0,
+    beforeRelease = async () => {},
+  }) => {
+    useSettingsStore.setState({ ...baseSettings, localCleanupOnly: only });
+    installApi({ ready: true, signedIn, local: "clean" });
+    const decoded = [];
+    const manager = Object.assign(Object.create(AudioManager.prototype), {
+      voiceAgentRequested: false,
+      isRecording: true,
+      isProcessing: false,
+      audioChunks: [],
+      _batchSegments: [],
+      _receivedAudioData: true,
+      recordingMimeType: "audio/webm",
+      streamingFinalText: "",
+      streamingPartialText: "",
+      micRecovery: { stop() {} },
+      teardownSpeechGate() {},
+      cleanupPreview() {},
+      shouldShowPreviewCleanupState: () => false,
+      mergeRecordedSegments: async (segments) => new Blob(segments),
+      processAudio: async () => calls.push({ name: "processAudio" }),
+    });
+    window.electronAPI.transcribeLiveText = async (audio) => {
+      calls.push({ name: "transcribeLiveText" });
+      decoded.push(audio.byteLength);
+      return liveText(decoded.length, manager);
+    };
+    const mode = await manager.beginCleanupMode();
+    manager._startLocalLiveText();
+    const live = manager._localLive;
+    if (live) {
+      live.startedAt -= 60000;
+      if (timerMs) {
+        manager.audioChunks.push(new Blob(["chunk"]));
+        const more = setInterval(() => manager.audioChunks.push(new Blob(["chunk"])), 100);
+        await new Promise((resolve) => setTimeout(resolve, timerMs));
+        clearInterval(more);
+      } else {
+        // The test runs each decode itself.
+        clearInterval(live.timer);
+      }
+    }
+    for (const step of steps) {
+      manager.audioChunks.push(new Blob(["chunk"]));
+      if (!live) continue;
+      live.chunkAt = performance.now();
+      live.speechEndAt = live.chunkAt - (step.pause ? 1000 : 0);
+      live.doneAt = 0;
+      await manager._decodeLocalLiveText(live);
+    }
+    await beforeRelease(manager, live);
+    await manager._finalizeBatchRecording(new Blob([new Uint8Array(4096)]), null);
+    return { mode, manager, decoded };
+  };
+  const named = (name) => calls.filter((call) => call.name === name);
+
+  await t.test("(m) without Mistral, Parakeet's live text feeds Luna", async () => {
+    const texts = [firstWords(LONG, 12), firstWords(LONG, 30), LONG];
+    const run = await liveDictate({
+      steps: [{}, {}, { pause: true }],
+      liveText: (n) => texts[n - 1],
+    });
+    assert.equal(run.mode, "local-and-luna");
+    assert.deepEqual(run.decoded, [5, 10, 15], "each decode reads the whole recording so far");
+    const prefills = named("chatgptSocketPrefill");
+    assert.deepEqual(
+      prefills.map((call) => call.args[1]),
+      [{ rolling: true }, { rolling: true }, undefined],
+      "Parakeet's live text rolls the prefill, then the prefill at release"
+    );
+    assert.match(prefills.at(-1).args[0], /on monday morning before $/);
+    const guesses = named("chatgptSocketEarly");
+    assert.equal(guesses.length, 1, "one guess, from the decode that ends in a pause");
+    assert.match(guesses[0].args[0], /before lunch\n<\/transcript>/);
+    assert.ok(
+      indexOf("processAudio") > calls.indexOf(prefills.at(-1)),
+      "the release prefill goes out before the final decode"
+    );
+    assert.equal(run.manager._localLive, null, "live text ends at release");
+  });
+
+  await t.test("(n) no guess while the user still speaks", async () => {
+    await liveDictate({
+      steps: [{ pause: true }],
+      // Speech came back while the decode ran: its text may miss words.
+      liveText: (_n, manager) => {
+        manager._localLive.speechEndAt = performance.now();
+        return LONG;
+      },
+    });
+    assert.equal(count("chatgptSocketEarly"), 0);
+    assert.equal(count("chatgptSocketPrefill"), 2, "the prefills still run");
+  });
+
+  await t.test(
+    "(o) live text stops at release, waits for the GPU, and stays off in local modes",
+    async () => {
+      // A decode still running at release: its text is dropped.
+      let answer;
+      let pending;
+      await liveDictate({
+        liveText: () => new Promise((resolve) => (answer = resolve)),
+        beforeRelease: async (manager, live) => {
+          manager.audioChunks.push(new Blob(["chunk"]));
+          live.chunkAt = performance.now();
+          live.speechEndAt = live.chunkAt - 1000;
+          pending = manager._decodeLocalLiveText(live);
+          await new Promise((resolve) => setImmediate(resolve));
+        },
+      });
+      const sent = calls.length;
+      answer(LONG);
+      await pending;
+      assert.equal(calls.length, sent, "a decode that ends after release sends nothing");
+
+      // No GPU runner yet (main answers null): the timer tries again after the gap.
+      await liveDictate({
+        liveText: (n) => (n === 1 ? null : firstWords(LONG, 30)),
+        timerMs: 1500,
+      });
+      assert.equal(count("transcribeLiveText"), 2, "one decode per second at most");
+      assert.deepEqual(named("chatgptSocketPrefill")[0].args[1], { rolling: true });
+
+      for (const options of [{ signedIn: false }, { only: true }]) {
+        const run = await liveDictate({
+          ...options,
+          steps: [{}, { pause: true }],
+          liveText: () => LONG,
+        });
+        assert.equal(run.mode, "local-only", JSON.stringify(options));
+        assert.equal(count("transcribeLiveText"), 0, "no live decode when Luna can't clean");
+        assert.deepEqual(lunaCalls(), [], "no Luna call in local-only");
+      }
+    }
+  );
+
   await t.test("(c) a final text past 49 words goes to Luna", async () => {
     const run = await dictate({ speech: growing(LONG_49), final: LONG });
     assert.ok(run.routes.every((route) => route === null));
