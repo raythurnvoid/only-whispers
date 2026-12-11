@@ -808,7 +808,7 @@
   },
   "localCleanup": {
     "title": "Local cleanup",
-    "description": "Clean up dictations of up to 49 words on your NVIDIA graphics card. Longer ones go to Luna.",
+    "description": "Clean up dictations of up to 49 words on your NVIDIA graphics card. Longer ones go to Luna while you're signed in to ChatGPT. When you're signed out, local cleanup cleans them too.",
     "download": "Download local cleanup ({{size}})",
     "starting": "Starting local cleanup… The first start can take a few minutes.",
     "ready": "Using {{device}} for local cleanup",

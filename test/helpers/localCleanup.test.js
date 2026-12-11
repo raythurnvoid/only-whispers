@@ -108,7 +108,7 @@ function setup(t) {
 
 // llama-server's answers, as start() reads them. `openRoute` is the status the
 // server gives a request without the key.
-function mockServer(t, { openRoute = 401 } = {}) {
+function mockServer(t, { openRoute = 401, cleanStatus = 200 } = {}) {
   const requests = [];
   t.mock.method(globalThis, "fetch", async (url, init = {}) => {
     const auth = init.headers?.Authorization;
@@ -119,6 +119,10 @@ function mockServer(t, { openRoute = 401 } = {}) {
       return Response.json({ data: [{ id: MODEL }] });
     }
     if (auth !== `Bearer ${key}`) return new Response("", { status: 401 });
+    // The start's "Hi" request always works; the cleanups answer cleanStatus.
+    if (cleanStatus !== 200 && !init.body.includes('"Hi"')) {
+      return new Response("", { status: cleanStatus });
+    }
     return Response.json({ choices: [{ finish_reason: "stop", message: { content: "ok" } }] });
   });
   return requests;
@@ -282,6 +286,25 @@ test("the runner is ready only when a request without its key gets 401", async (
   restart.warm();
   await restart.starting;
   assert.notEqual(spawned.at(-1).options.env.LLAMA_API_KEY, key);
+});
+
+test("a failed request stops the runner until Retry; a request too big for it does not", async (t) => {
+  const dir = setup(t);
+  for (const [cleanStatus, stops] of [
+    [500, true],
+    [400, false],
+  ]) {
+    const runner = new LocalCleanup(dir);
+    t.mock.method(runner, "isInstalled", async () => true);
+    mockServer(t, { cleanStatus });
+    runner.warm();
+    await runner.starting;
+    assert.equal(runner.isReady(), true);
+    await assert.rejects(runner.clean("Clean up.", "send the report"), /HTTP/);
+    assert.equal(runner.isReady(), !stops, `HTTP ${cleanStatus}`);
+    assert.equal((await runner.getStatus()).runtimeError, stops);
+    globalThis.fetch.mock.restore();
+  }
 });
 
 test("turning local cleanup off is remembered, and removing it deletes the files", async (t) => {

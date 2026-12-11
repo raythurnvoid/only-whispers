@@ -2187,8 +2187,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
   // Cleans up on the route's model. A failed or rejected local cleanup goes to
   // Luna once in local-and-luna; otherwise the caller keeps the raw text.
-  async _cleanUp(text, agentName, config, wasCancelled, cleaningState) {
-    if (this.cleanupRoute === "local") {
+  // `route` is the one the caller resolved: the shared field can be reset by
+  // the next recording while this one awaits.
+  async _cleanUp(route, text, agentName, config, wasCancelled, cleaningState) {
+    if (route === "local") {
       try {
         return await this.processWithReasoningModel(text, LOCAL_CLEANUP_MODEL, agentName, {
           ...config,
@@ -2253,8 +2255,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       this._noteCleanupRoute(settings, route);
       if (route.kind === "skip") return normalizedText;
       const cleaningState = { isRecording: false, isProcessing: true };
+      let cleanupRoute = null;
       if (route.kind === "cleanup") {
-        const cleanupRoute = await this._resolveCleanupRoute(normalizedText);
+        cleanupRoute = await this._resolveCleanupRoute(normalizedText);
         if (wasCancelled() || !cleanupRoute) return normalizedText;
         if (cleanupRoute === "luna") {
           const available = await this.isReasoningAvailable();
@@ -2299,6 +2302,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
               wasCancelled
             )
           : await this._cleanUp(
+              cleanupRoute,
               normalizedText,
               agentName,
               reasoningConfig,
@@ -3809,6 +3813,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
               cleanupProvider: cleanupRoute === "local" ? "local" : "openai",
             });
             const reasoned = await this._cleanUp(
+              cleanupRoute,
               finalText,
               agentName,
               { ...route.config, toneStyle },

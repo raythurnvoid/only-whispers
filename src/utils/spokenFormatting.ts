@@ -27,8 +27,9 @@
 // SOFTWARE.
 //
 // Changes: written in TypeScript; the punctuation words are new. A break or a
-// "comma" is kept as words after "a", "the" and similar ("a new line of
-// credit"), and a "comma" before "separated"; the
+// punctuation word is kept as words after "a", "the", "called" and similar ("a
+// new line of credit", "add a question mark"), a break before "of" ("a whole new
+// line of products"), and a "comma" before "separated"; the
 // sentence marks apply only at the end of the text or before a break ("period"
 // only before a break).
 
@@ -133,12 +134,17 @@ function commandAt(chars: string[], start: number, out: string): [Command, numbe
   const named = NAMED_AFTER.has((previousWord(out) ?? "").toLowerCase());
   for (const [list, command] of COMMANDS) {
     const end = wordsAt(chars, start, list);
-    if (end !== null && !(named && command.kind === "break")) return [command, end];
+    if (end === null) continue;
+    // "a whole new line of products" names a thing.
+    const of = nextWord(chars, end)?.toLowerCase() === "of";
+    if (command.kind === "break" && (named || of)) continue;
+    return [command, end];
   }
   for (const [list, mark] of MARKS) {
     const end = wordsAt(chars, start, list);
     // "the grace period" ends many sentences, so "period" counts only before a break.
-    if (end !== null && out.trim() && breakAfter(chars, end, list[0] !== "period")) {
+    // "add a question mark" names the mark.
+    if (end !== null && !named && out.trim() && breakAfter(chars, end, list[0] !== "period")) {
       return [{ kind: "mark", text: mark }, end];
     }
   }

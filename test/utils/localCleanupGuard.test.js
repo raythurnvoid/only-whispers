@@ -48,6 +48,7 @@ test("a good local cleanup answer is accepted", () => {
     // Contractions read as their expansions.
     ["it is not ready and we are not done", "It isn't ready, and we aren't done."],
     ["I cannot come today", "I can't come today."],
+    ["let's meet at five", "Let us meet at five."],
     // Grammar words may be added.
     ["send report to anna", "Send the report to Anna."],
     // A self-correction drops the text before the marker.

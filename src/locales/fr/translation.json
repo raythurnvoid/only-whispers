@@ -808,7 +808,7 @@
   },
   "localCleanup": {
     "title": "Nettoyage local",
-    "description": "Nettoie les dictées de 49 mots maximum sur ta carte graphique NVIDIA. Les plus longues vont à Luna.",
+    "description": "Nettoie les dictées de 49 mots maximum sur ta carte graphique NVIDIA. Les plus longues vont à Luna tant que tu es connecté à ChatGPT. Si tu es déconnecté, le nettoyage local les traite aussi.",
     "download": "Télécharger le nettoyage local ({{size}})",
     "starting": "Démarrage du nettoyage local… Le premier démarrage peut prendre quelques minutes.",
     "ready": "Nettoyage local sur {{device}}",

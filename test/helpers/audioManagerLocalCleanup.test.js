@@ -116,6 +116,8 @@ test("local cleanup routing", async (t) => {
     warmCache = false,
     // Live text that arrives after release, while a mic swap settles.
     lateText = null,
+    // The next recording resets the shared route while this one awaits.
+    resetRoute = false,
   }) => {
     useSettingsStore.setState({ ...baseSettings, localCleanupOnly: only });
     installApi({ ready, signedIn, local });
@@ -161,6 +163,11 @@ test("local cleanup routing", async (t) => {
         result = value;
       },
     });
+    if (resetRoute) {
+      manager.consumeToneStyle = async () => {
+        manager.cleanupRoute = null;
+      };
+    }
     if (warmCache) {
       // A check from before the sign-out is still cached.
       manager.reasoningAvailabilityCache = { value: true, expiresAt: Date.now() + 60000 };
@@ -300,6 +307,19 @@ test("local cleanup routing", async (t) => {
     assert.equal(count("chatgptSocketResponse"), 1);
     assert.equal(run.result.text, LUNA_TEXT);
     assert.equal(run.result.rawText, SHORT);
+  });
+
+  await t.test("a route reset during the cleanup step never sends text to Luna", async () => {
+    const run = await dictate({
+      signedIn: false,
+      resetRoute: true,
+      speech: growing(SHORT),
+      final: SHORT,
+      batch: SHORT,
+    });
+    assert.deepEqual(lunaCalls(), [], "local-only keeps the route it resolved");
+    assert.equal(count("localCleanupRequest"), 1);
+    assert.equal(run.result.text, tidy(SHORT));
   });
 
   await t.test("(i) signed out with a warm cache: local only, never Luna", async () => {

@@ -29,6 +29,8 @@ test("a break command after 'a', 'the' or 'my' names a thing and stays", () => {
     ["the new paragraph is better", "the new paragraph is better"],
     ["add my new line here", "add my new line here"],
     ["press the button called new line to save", "press the button called new line to save"],
+    ["we launched a whole new line of products", "we launched a whole new line of products"],
+    ["can you add a question mark", "can you add a question mark"],
     ["thanks new line the plan", "thanks\nthe plan"],
   ]);
 });

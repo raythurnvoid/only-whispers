@@ -808,7 +808,7 @@
   },
   "localCleanup": {
     "title": "本地清理",
-    "description": "在 NVIDIA 显卡上清理不超过 49 个词的听写内容。更长的内容交给 Luna。",
+    "description": "在 NVIDIA 显卡上清理不超过 49 个词的听写内容。登录 ChatGPT 时，更长的内容交给 Luna；未登录时，也由本地清理处理。",
     "download": "下载本地清理（{{size}}）",
     "starting": "正在启动本地清理… 首次启动可能需要几分钟。",
     "ready": "正在使用 {{device}} 进行本地清理",

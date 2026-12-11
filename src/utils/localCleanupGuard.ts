@@ -90,6 +90,7 @@ const negationCount = (list: string[]) =>
   ).length;
 
 function expandWord(word: string): string[] {
+  if (word === "let's") return ["let", "us"];
   if (IRREGULAR_NOT[word]) return [IRREGULAR_NOT[word], "not"];
   if (word.endsWith("n't")) return [word.slice(0, -3), "not"];
   for (const [suffix, full] of Object.entries(SUFFIXES)) {

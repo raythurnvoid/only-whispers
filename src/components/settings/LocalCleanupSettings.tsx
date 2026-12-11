@@ -99,7 +99,8 @@ export default function LocalCleanupSettings({ disabled }: { disabled: boolean }
               <Toggle
                 ariaLabel={title}
                 checked={status.enabled}
-                disabled={pending || disabled}
+                // Turning it off frees the GPU memory even while cleanup is off.
+                disabled={pending || (disabled && !status.enabled)}
                 onChange={toggle}
               />
             )}

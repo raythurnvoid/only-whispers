@@ -808,7 +808,7 @@
   },
   "localCleanup": {
     "title": "Limpeza local",
-    "description": "Limpa ditados de até 49 palavras na sua placa de vídeo NVIDIA. Os mais longos vão para o Luna.",
+    "description": "Limpa ditados de até 49 palavras na sua placa de vídeo NVIDIA. Os mais longos vão para o Luna enquanto você estiver conectado ao ChatGPT. Se você não estiver conectado, a limpeza local também os limpa.",
     "download": "Baixar limpeza local ({{size}})",
     "starting": "Iniciando a limpeza local… A primeira inicialização pode levar alguns minutos.",
     "ready": "Limpeza local em {{device}}",

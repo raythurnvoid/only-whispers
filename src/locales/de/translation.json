@@ -808,7 +808,7 @@
   },
   "localCleanup": {
     "title": "Lokale Bereinigung",
-    "description": "Diktate mit bis zu 49 Wörtern auf deiner NVIDIA-Grafikkarte bereinigen. Längere gehen an Luna.",
+    "description": "Diktate mit bis zu 49 Wörtern auf deiner NVIDIA-Grafikkarte bereinigen. Längere gehen an Luna, solange du bei ChatGPT angemeldet bist. Bist du abgemeldet, bereinigt die lokale Bereinigung auch diese.",
     "download": "Lokale Bereinigung herunterladen ({{size}})",
     "starting": "Lokale Bereinigung wird gestartet… Der erste Start kann einige Minuten dauern.",
     "ready": "Lokale Bereinigung auf {{device}}",
