@@ -62,6 +62,7 @@ test("local cleanup routing", async (t) => {
       localCleanupReady: record("localCleanupReady", () => ready),
       chatgptStatus: record("chatgptStatus", () => ({ signedIn })),
       getChatGPTAccessToken: record("getChatGPTAccessToken", () => "plan-token"),
+      localCleanupWarmup: record("localCleanupWarmup", () => {}),
       chatgptSocketPrefill: record("chatgptSocketPrefill", () => ({ success: true })),
       chatgptSocketEarly: record("chatgptSocketEarly", () => ({ success: true })),
       chatgptSocketResponse: record("chatgptSocketResponse", () => ({
@@ -90,10 +91,14 @@ test("local cleanup routing", async (t) => {
     });
   };
   const count = (name) => calls.filter((call) => call.name === name).length;
+  // The socket warm-up sends no text, so it is not a Luna call.
   const lunaCalls = () =>
     calls.filter(
       (call) =>
-        call.name === "fetch" || (/chatgpt/i.test(call.name) && call.name !== "chatgptStatus")
+        call.name === "fetch" ||
+        (/chatgpt/i.test(call.name) &&
+          call.name !== "chatgptStatus" &&
+          call.name !== "chatgptSocketWarmup")
     );
   const indexOf = (name) => calls.findIndex((call) => call.name === name);
 
@@ -304,6 +309,18 @@ test("local cleanup routing", async (t) => {
         assert.equal(run.result.text, raw);
         assert.equal(run.showedCleanup, false);
       }
+    }
+  });
+
+  await t.test("the start warms only the models the mode may use", async () => {
+    for (const [options, warms] of [
+      [{}, ["chatgptSocketWarmup", "localCleanupWarmup"]],
+      [{ only: true }, ["localCleanupWarmup"]],
+      [{ ready: false }, ["chatgptSocketWarmup"]],
+    ]) {
+      await dictate({ ...options, speech: [SHORT], final: SHORT });
+      const warmed = ["chatgptSocketWarmup", "localCleanupWarmup"].filter((name) => count(name));
+      assert.deepEqual(warmed, warms, JSON.stringify(options));
     }
   });
 

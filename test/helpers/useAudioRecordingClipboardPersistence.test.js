@@ -32,6 +32,9 @@ export default class FakeAudioManager {
   shouldUseStreaming() {
     return false;
   }
+  async beginCleanupMode() {
+    return "none";
+  }
   cleanup() {}
 }
 `;

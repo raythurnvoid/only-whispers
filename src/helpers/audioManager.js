@@ -2150,8 +2150,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (failure?.setupKey) this._shownCleanupSetupKey = failure.setupKey;
   }
 
-  // Fixes which cleanup models this dictation may use. Called at recording
-  // start, before any warm-up; the route waits for it.
+  // Fixes which cleanup models this dictation may use, then warms them while
+  // the user speaks: the ChatGPT plan socket skips the connect (no text is
+  // sent), and the local runner reads the cleanup prompt. Called at recording
+  // start, before any other warm-up; the route waits for it.
   beginCleanupMode() {
     this.cleanupMode = null;
     this.cleanupRoute = null;
@@ -2160,6 +2162,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         this.cleanupMode = mode;
         if (mode !== "local-and-luna") this.cleanupRoute = cleanupRouteFor(mode, "");
         logger.logReasoning("CLEANUP_MODE", { mode });
+        if (mode === "local-and-luna" || mode === "luna-only") {
+          window.electronAPI?.chatgptSocketWarmup?.();
+        }
+        if (mode === "local-and-luna" || mode === "local-only") {
+          window.electronAPI?.localCleanupWarmup?.(
+            ReasoningService.cleanupSystemPrompt(getAgentName())
+          );
+        }
       }
       return mode;
     });

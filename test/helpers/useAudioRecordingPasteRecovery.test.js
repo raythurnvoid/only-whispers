@@ -68,6 +68,7 @@ async function mount(t) {
       setCallbacks(callbacks) { this.callbacks=callbacks; }
       getState() { return { isRecording:false, isProcessing:false }; }
       shouldUseStreaming() { return false; }
+      async beginCleanupMode() { return "none"; }
       isSttConfigStale() { return false; }
       setVoiceAgentRequested(value) { this.voiceAgentRequested=value; }
       setAssistantSelectionContext() {}

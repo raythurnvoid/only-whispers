@@ -1,8 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import AudioManager from "../helpers/audioManager";
-import ReasoningService from "../services/ReasoningService";
-import { getAgentName } from "../utils/agentName";
 import logger from "../utils/logger";
 import { playStartCue, playStopCue } from "../utils/dictationCues";
 import { getSettings } from "../stores/settingsStore";
@@ -188,19 +186,8 @@ export const useAudioRecording = (toast, options = {}) => {
         // Tone & Style is hidden in this release, so its app capture never starts,
         // even when an older build saved toneStyleEnabled.
 
-        // Fixes which cleanup models this dictation may use, then warms them while
-        // the user speaks: the ChatGPT plan socket skips the connect (no text is
-        // sent), and the local runner reads the cleanup prompt.
-        void audioManagerRef.current.beginCleanupMode().then((mode) => {
-          if (mode === "local-and-luna" || mode === "luna-only") {
-            window.electronAPI?.chatgptSocketWarmup?.();
-          }
-          if (mode === "local-and-luna" || mode === "local-only") {
-            window.electronAPI?.localCleanupWarmup?.(
-              ReasoningService.cleanupSystemPrompt(getAgentName())
-            );
-          }
-        });
+        // Fixes which cleanup models this dictation may use and warms them.
+        void audioManagerRef.current.beginCleanupMode();
 
         const didStart = audioManagerRef.current.shouldUseStreaming()
           ? await audioManagerRef.current.startStreamingRecording()
