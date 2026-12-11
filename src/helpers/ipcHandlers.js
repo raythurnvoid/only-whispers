@@ -1347,6 +1347,9 @@ class IPCHandlers {
     ipcMain.handle("local-cleanup-ready", (event) =>
       isCleanupFrame(event) ? localModel.isLocalCleanupReady() : false
     );
+    ipcMain.handle("set-cleanup-on", (event, on) => {
+      if (isCleanupFrame(event) && typeof on === "boolean") localModel.setCleanupOn(on);
+    });
     ipcMain.handle("local-cleanup-warmup", (event, systemPrompt) => {
       if (isCleanupFrame(event)) {
         localModel.warmLocalCleanup(

@@ -309,7 +309,8 @@
         "screenContextSkipped": "Não foi possível enviar a captura, então seu comando foi executado sem contexto de tela.",
         "providerKeyMissing": "Nenhuma chave de API definida para {{provider}}. Adicione-a em Configurações → Modelos de IA.",
         "cleanupDuplicated": "A limpeza por IA repetiu a transcrição. O texto original foi mantido.",
-        "localCleanupFailed": "A limpeza local falhou. O texto original foi mantido."
+        "localCleanupFailed": "A limpeza local falhou. O texto original foi mantido.",
+        "localCleanupNotReady": "A limpeza local não está pronta, então o texto não foi limpo."
       },
       "pushForceStopped": {
         "title": "Transcrição não colada",

@@ -309,7 +309,8 @@
         "screenContextSkipped": "The screenshot couldn't be sent, so your command ran without screen context.",
         "providerKeyMissing": "No API key is set for {{provider}}. Add it in Settings → AI Models.",
         "cleanupDuplicated": "AI cleanup repeated the transcript. The original text was kept.",
-        "localCleanupFailed": "Local cleanup failed. The original text was kept."
+        "localCleanupFailed": "Local cleanup failed. The original text was kept.",
+        "localCleanupNotReady": "Local cleanup isn't ready, so the text wasn't cleaned up."
       },
       "pushForceStopped": {
         "title": "Transcription not pasted",

@@ -104,6 +104,12 @@ export default function App() {
     };
   }, []);
 
+  // Main runs the local cleanup runner (about 3 GB of GPU memory) only while cleanup is on.
+  const useCleanupModel = useSettingsStore((s) => s.useCleanupModel);
+  useEffect(() => {
+    window.electronAPI?.setCleanupOn?.(useCleanupModel);
+  }, [useCleanupModel]);
+
   useWindowResizeCompensation();
   useMainProcessNotifications({ toast, dismiss, t });
 

@@ -102,6 +102,8 @@ class LocalCleanup {
     this.executable = path.join(this.directory, "llama-server.exe");
     this.preference = path.join(this.root, "disabled");
     this.enabled = !fs.existsSync(this.preference);
+    // Whether cleanup is on in the app; the dictation window reports it (setCleanupOn).
+    this.cleanupOn = false;
     this.downloadedBytes = 0;
   }
 
@@ -256,8 +258,25 @@ class LocalCleanup {
     return this.getStatus();
   }
 
+  // The dictation window reports at start and on each change whether cleanup is
+  // on. The runner (about 3 GB of GPU memory) runs only while it is. Changes run
+  // in order and read the latest value, so a quick off and on ends running.
+  setCleanupOn(on) {
+    this.cleanupOn = on;
+    this.cleanupOnChange = (this.cleanupOnChange ?? Promise.resolve()).then(() =>
+      this.cleanupOn ? this.warm() : this.stop()
+    );
+    return this.cleanupOnChange;
+  }
+
   warm() {
-    if (this.shuttingDown || !this.enabled || this.runtimeError || this.controller) {
+    if (
+      this.shuttingDown ||
+      !this.cleanupOn ||
+      !this.enabled ||
+      this.runtimeError ||
+      this.controller
+    ) {
       return;
     }
     const controller = new AbortController();

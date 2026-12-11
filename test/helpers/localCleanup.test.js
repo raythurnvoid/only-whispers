@@ -156,7 +156,7 @@ test("a PC without a CUDA GPU, or without free memory, reports why", async (t) =
     deviceListing = listing;
     const runner = new LocalCleanup(dir);
     t.mock.method(runner, "isInstalled", async () => true);
-    runner.warm();
+    await runner.setCleanupOn(true);
     await runner.starting;
     const status = await runner.getStatus();
     assert.equal(status.runtimeError, true, listing);
@@ -246,7 +246,7 @@ test("the runner is ready only when a request without its key gets 401", async (
   const accepted = new LocalCleanup(dir);
   t.mock.method(accepted, "isInstalled", async () => true);
   mockServer(t, { openRoute: 200 });
-  accepted.warm();
+  await accepted.setCleanupOn(true);
   await accepted.starting;
   assert.equal(accepted.isReady(), false, "a server that answers without the key is not ours");
   assert.equal((await accepted.getStatus()).runtimeError, true);
@@ -255,7 +255,7 @@ test("the runner is ready only when a request without its key gets 401", async (
   const runner = new LocalCleanup(dir);
   t.mock.method(runner, "isInstalled", async () => true);
   const requests = mockServer(t);
-  runner.warm();
+  await runner.setCleanupOn(true);
   await runner.starting;
   assert.equal(runner.isReady(), true);
   const { args, options } = spawned.at(-1);
@@ -283,7 +283,7 @@ test("the runner is ready only when a request without its key gets 401", async (
   const restart = new LocalCleanup(dir);
   t.mock.method(restart, "isInstalled", async () => true);
   // A fresh key for every start.
-  restart.warm();
+  await restart.setCleanupOn(true);
   await restart.starting;
   assert.notEqual(spawned.at(-1).options.env.LLAMA_API_KEY, key);
 });
@@ -297,7 +297,7 @@ test("a failed request stops the runner until Retry; a request too big for it do
     const runner = new LocalCleanup(dir);
     t.mock.method(runner, "isInstalled", async () => true);
     mockServer(t, { cleanStatus });
-    runner.warm();
+    await runner.setCleanupOn(true);
     await runner.starting;
     assert.equal(runner.isReady(), true);
     await assert.rejects(runner.clean("Clean up.", "send the report"), /HTTP/);
@@ -321,7 +321,7 @@ test("turning local cleanup off is remembered, and removing it deletes the files
   const reopened = new LocalCleanup(dir);
   const reopenedInstalled = t.mock.method(reopened, "isInstalled", async () => true);
   const restart = t.mock.method(reopened, "start", async () => ({ device: "Test GPU" }));
-  reopened.warm();
+  await reopened.setCleanupOn(true);
   await reopened.starting;
   assert.equal((await reopened.getStatus()).enabled, false, "off stays off after restart");
   assert.equal(restart.mock.callCount(), 0);
@@ -338,4 +338,92 @@ test("turning local cleanup off is remembered, and removing it deletes the files
   assert.equal(reopened.isReady(), false);
   assert.equal(removed.enabled, false, "nothing is downloaded");
   assert.equal(reopened.enabled, true, "a later download starts turned on");
+});
+
+test("the runner runs only while cleanup is on", async (t) => {
+  const dir = setup(t);
+  const runner = new LocalCleanup(dir);
+  t.mock.method(runner, "isInstalled", async () => true);
+  const start = t.mock.method(runner, "start", async () => ({ device: "Test GPU" }));
+  runner.warm();
+  await runner.starting;
+  assert.equal(start.mock.callCount(), 0, "nothing starts before the app says cleanup is on");
+
+  await runner.setCleanupOn(true);
+  await runner.starting;
+  assert.equal(runner.isReady(), true);
+  await runner.setCleanupOn(false);
+  assert.equal(runner.isReady(), false, "cleanup off stops the runner");
+  runner.warm();
+  await runner.starting;
+  assert.equal(start.mock.callCount(), 1, "a dictation's warm-up does not start it while off");
+
+  // Quick changes end in the last state.
+  runner.setCleanupOn(true);
+  runner.setCleanupOn(false);
+  await runner.setCleanupOn(true);
+  await runner.starting;
+  assert.equal(runner.isReady(), true, "off and on again ends running");
+  runner.setCleanupOn(false);
+  runner.setCleanupOn(true);
+  await runner.setCleanupOn(false);
+  await runner.starting;
+  assert.equal(runner.isReady(), false, "on and off again ends stopped");
+});
+
+test("Settings changed during a start never leave a runner the user turned off", async (t) => {
+  const dir = setup(t);
+  for (const turnOff of [
+    (runner) => runner.setEnabled(false),
+    (runner) => runner.setCleanupOn(false),
+  ]) {
+    const runner = new LocalCleanup(dir);
+    t.mock.method(runner, "isInstalled", async () => true);
+    let finish;
+    const start = t.mock.method(
+      runner,
+      "start",
+      () => new Promise((resolve) => (finish = () => resolve({ device: "Test GPU" })))
+    );
+    await runner.setCleanupOn(true);
+    assert.ok(runner.starting, "the start is running");
+    const off = turnOff(runner);
+    finish();
+    await off;
+    assert.equal(runner.isReady(), false, "a start that ends after the change is not used");
+    assert.equal((await runner.getStatus()).runtimeError, false);
+
+    // Turning it back on starts it again.
+    await runner.setEnabled(true);
+    await runner.setCleanupOn(true);
+    finish();
+    await runner.starting;
+    assert.equal(runner.isReady(), true);
+    assert.equal(start.mock.callCount(), 2);
+  }
+});
+
+test("a runner that exits after it was ready is not used until Retry", async (t) => {
+  const dir = setup(t);
+  const runner = new LocalCleanup(dir);
+  t.mock.method(runner, "isInstalled", async () => true);
+  mockServer(t);
+  await runner.setCleanupOn(true);
+  await runner.starting;
+  assert.equal(runner.isReady(), true);
+
+  // The runner process crashes.
+  spawned.at(-1).child.exitCode = 3221225477;
+  spawned.at(-1).child.emit("close");
+  await runner.closed;
+  assert.equal(runner.isReady(), false, "the next dictation sees no runner");
+  const status = await runner.getStatus();
+  assert.equal(status.runtimeError, true, "Settings shows Retry");
+  assert.equal(status.enabled, true);
+
+  // Retry in Settings turns it on again.
+  await runner.setEnabled(true);
+  await runner.starting;
+  assert.equal(runner.isReady(), true, "Retry starts a new runner");
+  assert.equal(spawned.length, 2);
 });

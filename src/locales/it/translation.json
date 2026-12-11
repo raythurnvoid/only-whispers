@@ -309,7 +309,8 @@
         "screenContextSkipped": "Non è stato possibile inviare lo screenshot, quindi il comando è stato eseguito senza contesto dello schermo.",
         "providerKeyMissing": "Nessuna chiave API impostata per {{provider}}. Aggiungila in Impostazioni → Modelli IA.",
         "cleanupDuplicated": "La pulizia con IA ha ripetuto la trascrizione. Il testo originale è stato conservato.",
-        "localCleanupFailed": "La pulizia locale non è riuscita. Il testo originale è stato conservato."
+        "localCleanupFailed": "La pulizia locale non è riuscita. Il testo originale è stato conservato.",
+        "localCleanupNotReady": "La pulizia locale non è pronta, quindi il testo non è stato ripulito."
       },
       "pushForceStopped": {
         "title": "Trascrizione non incollata",

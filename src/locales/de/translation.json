@@ -309,7 +309,8 @@
         "screenContextSkipped": "Der Screenshot konnte nicht gesendet werden, daher lief Ihr Befehl ohne Bildschirmkontext.",
         "providerKeyMissing": "Für {{provider}} ist kein API-Schlüssel hinterlegt. Fügen Sie ihn unter Einstellungen → KI-Modelle hinzu.",
         "cleanupDuplicated": "Die KI-Bereinigung hat das Transkript wiederholt. Der Originaltext wurde beibehalten.",
-        "localCleanupFailed": "Die lokale Bereinigung ist fehlgeschlagen. Der Originaltext wurde beibehalten."
+        "localCleanupFailed": "Die lokale Bereinigung ist fehlgeschlagen. Der Originaltext wurde beibehalten.",
+        "localCleanupNotReady": "Die lokale Bereinigung ist nicht bereit, daher wurde der Text nicht bereinigt."
       },
       "pushForceStopped": {
         "title": "Transkription nicht eingefügt",

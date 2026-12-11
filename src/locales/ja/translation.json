@@ -309,7 +309,8 @@
         "screenContextSkipped": "スクリーンショットを送信できなかったため、画面コンテキストなしでコマンドを実行しました。",
         "providerKeyMissing": "{{provider}} のAPIキーが設定されていません。設定 → AIモデル から追加してください。",
         "cleanupDuplicated": "AI クリーンアップが文字起こしを繰り返しました。元のテキストを保持しました。",
-        "localCleanupFailed": "ローカルクリーンアップに失敗しました。元のテキストを保持しました。"
+        "localCleanupFailed": "ローカルクリーンアップに失敗しました。元のテキストを保持しました。",
+        "localCleanupNotReady": "ローカルクリーンアップの準備ができていないため、テキストはクリーンアップされませんでした。"
       },
       "pushForceStopped": {
         "title": "文字起こしは貼り付けられませんでした",

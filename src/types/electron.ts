@@ -856,6 +856,7 @@ declare global {
       setLocalCleanupEnabled: (enabled: boolean) => Promise<LocalCleanupStatus | null>;
       removeLocalCleanup: () => Promise<LocalCleanupStatus | null>;
       localCleanupReady: () => Promise<boolean>;
+      setCleanupOn?: (on: boolean) => Promise<void>;
       localCleanupWarmup: (systemPrompt?: string) => Promise<void>;
       localCleanupRequest: (
         systemPrompt: string,

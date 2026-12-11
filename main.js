@@ -422,10 +422,8 @@ async function startApp() {
   await reapStaleSidecars();
   if (process.platform === "win32" && process.arch === "x64") {
     sidecarRegistry.register("gpu-speech", require("./src/helpers/localModel").stopGpuSpeech);
+    // The runner starts once the dictation window reports that cleanup is on.
     sidecarRegistry.register("local-cleanup", require("./src/helpers/localModel").stopLocalCleanup);
-    // A dictation uses local cleanup only when it is already running, so start
-    // it now (it does nothing when not downloaded or turned off).
-    require("./src/helpers/localModel").warmLocalCleanup();
   }
 
   // Phase 1: Core managers + IPC handlers before windows

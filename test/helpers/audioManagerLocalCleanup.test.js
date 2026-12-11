@@ -16,6 +16,7 @@ const LONG_49 = firstWords(LONG, 49);
 const tidy = (text) => `${text[0].toUpperCase()}${text.slice(1)}.`;
 const LUNA_TEXT = "Luna cleaned this dictation.";
 const LOCAL_FAILED = "hooks.audioRecording.errorDescriptions.localCleanupFailed";
+const NOT_READY = "hooks.audioRecording.errorDescriptions.localCleanupNotReady";
 
 test("local cleanup routing", async (t) => {
   const { window } = installBrowserGlobals(t, { window: { dispatchEvent() {} } });
@@ -123,6 +124,8 @@ test("local cleanup routing", async (t) => {
     installApi({ ready, signedIn, local });
     let result;
     let showedCleanup = false;
+    // The cleanup model the pill names, in order.
+    const providers = [];
     const manager = Object.assign(Object.create(AudioManager.prototype), {
       voiceAgentRequested: false,
       pendingCleanupFailure: null,
@@ -157,7 +160,10 @@ test("local cleanup routing", async (t) => {
         source: "mistral",
       }),
       onStateChange: (state) => {
-        if (state.isCleaningUp) showedCleanup = true;
+        if (state.isCleaningUp) {
+          showedCleanup = true;
+          providers.push(state.cleanupProvider);
+        }
       },
       onTranscriptionComplete: (value) => {
         result = value;
@@ -196,7 +202,7 @@ test("local cleanup routing", async (t) => {
     manager._sendCleanupGuess();
     await manager._finalizeStreamingRecording(null);
     clearInterval(loop);
-    return { mode, routes, result, showedCleanup };
+    return { mode, routes, result, showedCleanup, manager, providers };
   };
   const growing = (text) =>
     [10, 20, 30, 40, 49, 52]
@@ -298,6 +304,23 @@ test("local cleanup routing", async (t) => {
     assert.equal(count("localCleanupRequest"), 0);
     assert.equal(run.result.text, LONG);
     assert.equal(run.showedCleanup, false);
+    assert.equal(run.result.cleanupFailure?.messageKey, NOT_READY, "a toast says why");
+    assert.equal(run.manager.pendingCleanupFailure, null, "the hint is used once");
+
+    // The batch fallback still ends in one result with one hint.
+    const batch = await dictate({ only: true, ready: false, speech: [SHORT], final: SHORT, batch: SHORT });
+    assert.equal(batch.result.text, SHORT);
+    assert.equal(batch.result.cleanupFailure?.messageKey, NOT_READY);
+    assert.equal(batch.manager.pendingCleanupFailure, null);
+
+    // One to five words are never cleaned, so there is nothing to explain.
+    const short = await dictate({ only: true, ready: false, speech: ["Hello!"], final: "Hello!" });
+    assert.equal(short.result.cleanupFailure, undefined);
+
+    // Without "Never use Luna" a missing runner sends the text to Luna, with no hint.
+    const luna = await dictate({ ready: false, speech: [SHORT], final: SHORT });
+    assert.equal(luna.mode, "luna-only");
+    assert.equal(luna.result.cleanupFailure, undefined);
   });
 
   await t.test("(h) the batch fallback keeps the route fixed before release", async () => {
@@ -380,6 +403,36 @@ test("local cleanup routing", async (t) => {
     assert.equal(plain.result.text, tidy(SHORT));
     const [, plainSent] = calls.find((call) => call.name === "localCleanupRequest").args;
     assert.doesNotMatch(plainSent, /line break/, "no note without a dictated line break");
+  });
+
+  await t.test("the pill names the model that cleans up", async () => {
+    const source = fs.readFileSync(path.resolve(__dirname, "../../src/App.jsx"), "utf8");
+    const parsed = ts.createSourceFile("App.jsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JSX);
+    let status;
+    const visit = (node) => {
+      if (ts.isVariableDeclaration(node) && node.name.getText(parsed) === "dictationStatus") {
+        status = node.initializer.getText(parsed);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(parsed);
+    assert.ok(status, "the pill status must be present");
+    const label = (cleanupProvider) =>
+      vm.runInNewContext(`(${status}).model`, {
+        dictationPhase: "processing",
+        isCleaningUp: true,
+        cleanupProvider,
+        speechProvider: "mistral",
+        t: (key) => key,
+      });
+
+    const local = await dictate({ speech: [SHORT], final: SHORT });
+    assert.deepEqual(local.providers, ["local"]);
+    assert.equal(label(local.providers[0]), "Qwen 3.5");
+
+    const fallback = await dictate({ local: "fail", speech: [SHORT], final: SHORT });
+    assert.deepEqual(fallback.providers, ["local", "openai"], "the pill moves to Luna on a fallback");
+    assert.equal(label(fallback.providers[1]), "GPT-6 Luna");
   });
 
   await t.test("(k) history retry and upload follow the same routes", async () => {
@@ -482,6 +535,10 @@ test("local cleanup routing", async (t) => {
     assert.deepEqual(lunaCalls(), [], "local cleanup only with no runner sends nothing");
     assert.equal(count("localCleanupRequest"), 0);
     assert.equal(saved, undefined);
+    assert.ok(
+      toasts.some((toast) => toast.description === NOT_READY),
+      "a retry with no runner says why"
+    );
 
     await retryRow("Please send me the report.", { ready: true, signedIn: true, local: "clean" });
     assert.equal(count("localCleanupRequest"), 0, "short retries skip local cleanup too");

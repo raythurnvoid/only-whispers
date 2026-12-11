@@ -2182,6 +2182,13 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (!this._cleanupModePromise) this.beginCleanupMode();
     await this._cleanupModePromise;
     this.cleanupRoute ??= cleanupRouteFor(this.cleanupMode, text);
+    // "Never use Luna" with the runner not ready: the raw text goes in, and a toast says why.
+    if (!this.cleanupRoute && getSettings().localCleanupOnly && !this.pendingCleanupFailure) {
+      this.pendingCleanupFailure = {
+        message: "Local cleanup is not ready.",
+        messageKey: "hooks.audioRecording.errorDescriptions.localCleanupNotReady",
+      };
+    }
     return this.cleanupRoute;
   }
 

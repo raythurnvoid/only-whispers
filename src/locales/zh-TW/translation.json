@@ -309,7 +309,8 @@
         "screenContextSkipped": "截圖無法傳送，因此已在沒有螢幕內容的情況下執行你的指令。",
         "providerKeyMissing": "尚未為 {{provider}} 設定 API 金鑰。請在「設定 → AI 模型」中新增。",
         "cleanupDuplicated": "AI 清理重複了轉錄內容。已保留原始文字。",
-        "localCleanupFailed": "本機清理失敗。已保留原始文字。"
+        "localCleanupFailed": "本機清理失敗。已保留原始文字。",
+        "localCleanupNotReady": "本機清理尚未就緒，因此文字未經清理。"
       },
       "pushForceStopped": {
         "title": "轉錄內容未貼上",

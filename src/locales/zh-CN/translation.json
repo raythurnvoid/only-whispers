@@ -309,7 +309,8 @@
         "screenContextSkipped": "截图无法发送，因此已在没有屏幕上下文的情况下执行你的命令。",
         "providerKeyMissing": "尚未为 {{provider}} 设置 API 密钥。请在“设置 → AI 模型”中添加。",
         "cleanupDuplicated": "AI 清理重复了转录内容。已保留原始文本。",
-        "localCleanupFailed": "本地清理失败。已保留原始文本。"
+        "localCleanupFailed": "本地清理失败。已保留原始文本。",
+        "localCleanupNotReady": "本地清理尚未就绪，因此文本未经清理。"
       },
       "pushForceStopped": {
         "title": "转录内容未粘贴",

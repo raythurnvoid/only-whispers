@@ -412,6 +412,7 @@ module.exports = {
   setLocalCleanupEnabled: (enabled) => getModel().cleanup?.setEnabled(enabled) ?? null,
   removeLocalCleanup: () => getModel().cleanup?.remove() ?? null,
   isLocalCleanupReady: () => !!getModel().cleanup?.isReady(),
+  setCleanupOn: (on) => getModel().cleanup?.setCleanupOn(on),
   warmLocalCleanup: (systemPrompt) => {
     const cleanup = getModel().cleanup;
     cleanup?.warm();
