@@ -6,6 +6,15 @@
 //                of the recording (speech end + 880 ms, then 150 ms with no new words, again each
 //                time the text changed) + a rolling prefill of the spares every ROLLING_STEP words
 //   guess-fast:  guess, but speech end + 630 ms (more guesses, sooner)
+//   route:       local cleanup on, signed in (local-and-luna, src/utils/cleanupRoute.ts): up to
+//                49 words go to the local model (LocalCleanup, spoken formatting, output guard);
+//                from 50 words, or once the live text passed 49 words before release, guess.
+//                Nothing goes to Luna before that. A failed or rejected local answer goes to Luna
+//                once. Needs the local model: LOCAL_CLEANUP_USERDATA = the app's userData folder
+//                that holds local-cleanup/ (close the app first, it uses the same runner files).
+//                Run with Node 26 (`vp env exec node` picks it in the repo folder, not here).
+// LUNA_CAP (default 30): at most this many Luna requests (cleanups and guesses) in the whole
+// run. A run that would need more prints `skipped`.
 // The modes from before 0.1.11 (early, rolling...) need the socket module of that time (git log).
 // Audio goes to Mistral at real-time speed (50 ms chunks, delay 480). Prints one JSON line per run
 // with the time from release to the cleaned text. `changed: false` means the mode did the same as
@@ -52,6 +61,16 @@ const prefillText = (text) => {
   return live.slice(0, live.lastIndexOf(" ") + 1);
 };
 const wordCount = (text) => text.split(/\s+/).filter(Boolean).length;
+// The route's limit (LOCAL_CLEANUP_MAX_WORDS in src/utils/cleanupOutput.ts).
+const LOCAL_MAX_WORDS = 49;
+const LUNA_CAP = Number(process.env.LUNA_CAP || 30);
+let lunaCalls = 0;
+// Counts every Luna request; past the cap it throws, and the run prints `skipped`.
+const luna = (send) => {
+  if (lunaCalls >= LUNA_CAP) throw Object.assign(new Error("Luna cap reached"), { cap: true });
+  lunaCalls += 1;
+  return send();
+};
 
 // One copy of the app's socket module, with the token read (not refreshed) from the app's store.
 const socketPath = path.join(REPO, "src/helpers/chatgptResponsesSocket.js");
@@ -77,8 +96,11 @@ const loadPcm = (file) => {
   return buf.subarray(buf.indexOf("data") + 8);
 };
 
-async function replay(file, copy, mode) {
-  const afterSpeech = AFTER_SPEECH_MS[mode]; // undefined: no guesses, no rolling prefill
+async function replay(file, copy, mode, local) {
+  // undefined: no guesses, no rolling prefill
+  const afterSpeech = AFTER_SPEECH_MS[mode === "route" ? "guess" : mode];
+  const routed = mode === "route";
+  let crossed = false; // route: the live text passed LOCAL_MAX_WORDS before release
   const pcm = loadPcm(file);
   copy.warmup(); // dictation start
   const ws = new WebSocket(
@@ -96,11 +118,14 @@ async function replay(file, copy, mode) {
   let rollingInFlight = false;
   const rollPrefill = () => {
     const start = prefillText(text);
+    if (routed && !released && wordCount(text) > LOCAL_MAX_WORDS) crossed = true;
+    if (routed && !crossed) return;
     if (!afterSpeech || released || rollingInFlight) return;
     if (wordCount(start) - rollingWords < ROLLING_STEP) return;
     rollingInFlight = true;
     rollingWords = wordCount(start);
     rollingPrefills += 1;
+    // A prefill does not generate, so it is not counted as a Luna request.
     copy.prefillTranscript(transcriptStart(start), { rolling: true }).finally(() => {
       rollingInFlight = false;
     });
@@ -110,13 +135,13 @@ async function replay(file, copy, mode) {
   let lastGuess = "";
   const tryGuess = () => {
     const now = performance.now();
-    if (!afterSpeech || finished || !speechEndAt) return;
+    if (!afterSpeech || finished || !speechEndAt || (routed && !crossed)) return;
     if (now < speechEndAt + afterSpeech || now < textAt + QUIET_MS) return;
     const live = text.trim();
-    if (!live || live === lastGuess) return;
+    if (!live || live === lastGuess || lunaCalls >= LUNA_CAP) return;
     lastGuess = live;
     guessTimes.push(now);
-    copy.sendEarly(wrap(live));
+    luna(() => copy.sendEarly(wrap(live)));
   };
   const done = new Promise((resolve, reject) => {
     ws.on("message", (data) => {
@@ -173,15 +198,32 @@ async function replay(file, copy, mode) {
   ws.send(JSON.stringify({ type: "input_audio.end" }));
 
   const start = prefillText(text);
-  if (start) copy.prefillTranscript(transcriptStart(start));
+  if (start && (!routed || crossed)) copy.prefillTranscript(transcriptStart(start));
 
   const final = await done;
   finished = true;
   clearInterval(loop);
   ws.close();
-  const result = await copy.createResponse(body(wrap(final.text)), 15000);
+  let route = "luna";
+  let result = {};
+  if (routed && !crossed && wordCount(final.text) <= LOCAL_MAX_WORDS) {
+    // The local provider (src/services/ai/inferenceProviders/local.ts).
+    route = "local";
+    const input = local.applySpokenFormatting(final.text);
+    try {
+      const cleaned = await local.runner.clean(prompts.cleanupPrompt, wrap(input));
+      const reason = local.localCleanupRejection(input, cleaned);
+      if (reason) throw new Error(reason);
+    } catch (error) {
+      route = `local-then-luna: ${error.message}`;
+    }
+  }
+  if (route !== "local") {
+    result = await luna(() => copy.createResponse(body(wrap(final.text)), 15000));
+  }
   return {
     mode,
+    route,
     file: path.basename(file),
     seconds: +(pcm.length / 32000).toFixed(1),
     words: wordCount(final.text),
@@ -200,10 +242,36 @@ async function replay(file, copy, mode) {
   };
 }
 
+// The app's local runner and the renderer's spoken formatting and output guard (TypeScript).
+async function loadLocal() {
+  const original = Module._load;
+  Module._load = function load(request, parent, isMain) {
+    if (request === "./sidecarPidFile") return { write() {}, clear() {} };
+    return original.call(this, request, parent, isMain);
+  };
+  try {
+    const { LocalCleanup } = require(path.join(REPO, "src/helpers/localCleanup.js"));
+    const runner = new LocalCleanup(process.env.LOCAL_CLEANUP_USERDATA);
+    const { pathToFileURL } = require("url");
+    const ts = (file) => import(pathToFileURL(path.join(REPO, file)).href);
+    const { applySpokenFormatting } = await ts("src/utils/spokenFormatting.ts");
+    const { localCleanupRejection } = await ts("src/utils/localCleanupGuard.ts");
+    runner.warm();
+    await runner.starting;
+    if (!runner.isReady()) throw new Error(`Local cleanup did not start (${runner.problem})`);
+    // Like the app's warm-up at dictation start: the prompt is cached once.
+    await runner.clean(prompts.cleanupPrompt, wrap("hello this is a test"));
+    return { runner, applySpokenFormatting, localCleanupRejection };
+  } finally {
+    Module._load = original;
+  }
+}
+
 (async () => {
   const copy = loadSocketModule();
+  const local = modes.includes("route") ? await loadLocal() : null;
   // One cleanup, so later dictations have a prompt to warm, prefill and send early with.
-  await copy.createResponse(body(wrap("hello this is a test")), 15000);
+  await luna(() => copy.createResponse(body(wrap("hello this is a test")), 15000));
   const files = fs
     .readdirSync(folder)
     .filter((f) => f.endsWith(".wav"))
@@ -213,12 +281,15 @@ async function replay(file, copy, mode) {
     const turn = index % modes.length;
     for (const mode of [...modes.slice(turn), ...modes.slice(0, turn)]) {
       try {
-        console.log(JSON.stringify(await replay(file, copy, mode)));
+        console.log(JSON.stringify(await replay(file, copy, mode, local)));
       } catch (error) {
-        console.log(JSON.stringify({ mode, file: path.basename(file), error: error.message }));
+        const result = error.cap ? { skipped: error.message } : { error: error.message };
+        console.log(JSON.stringify({ mode, file: path.basename(file), ...result }));
       }
     }
   }
+  console.error(`Luna requests: ${lunaCalls} of ${LUNA_CAP}`);
+  await local?.runner.shutdown();
   process.exit(0);
 })().catch((error) => {
   console.error(error.message);

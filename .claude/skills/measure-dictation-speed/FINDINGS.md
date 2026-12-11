@@ -285,6 +285,65 @@ Lag rule: after release, send once the time is at least local speech end + delay
 - `guess-fast` hits more often, but saves less. Kept +880 ms.
 - **Luna's first token is most of its time**: in this replay, 1.38–1.48 s from request to first token (median), even with only ~70 characters left to read, and about 0.3 s more to write the answer. So the earlier guess from the 0.1.10 logs ("mostly writing") was wrong. `firstTokenMs` is now in the app log (0.1.11) to check it on real dictations.
 
+## Local cleanup models on the GPU (2026-12-10)
+
+Research only, no app change. Full report, scripts and plan: `only-whispers-+personal/+ai/local-cleanup-models-2026-12-10/` (`report.md`, `plan.md`). PC: RTX 4060 Laptop 8 GB, Vulkan. Reviewed by a GPT 6.2 Sol helper (text-free copy); its fixes are in the report (R7).
+
+Speed of the cleanup request only, warm server, 15 short (6–12 words) and 15 long (50+ words, up to 252) saved dictations, 3 runs each (45 per band), median / p90 from sending the request until the stream closes. These are the tested setups only:
+
+| Model and runtime | Short | Long | GPU memory |
+| --- | ---: | ---: | ---: |
+| Qwen3.5-4B Q4_K_M, llama-server b13146 Vulkan, plain decoding | 283 / 350 ms | 1518 / 4123 ms | 2886 MiB |
+| Same with speculative decoding and Parakeet loaded | 324 / 394 ms | 1100 / 2283 ms | 2900 MiB |
+| Qwen3.5-2B Q4_K_M, llama-server Vulkan, short prompt | 206 / 249 ms | 1037 / 2410 ms | 1496 MiB |
+| Same model family (int4 ONNX), Foundry Local WebGPU | 1306 / 2121 ms | 8919 / 19872 ms | 2077 MiB |
+| OpenWhispr Text Edit 2B, llama-server CPU, 8 threads (15 per band) | 1589 / 2139 ms | 8894 / 19461 ms | – |
+
+- The Luna numbers above in this file came from other inputs and dates, so the time saved before paste was not measured. A direct claim needs a small same-input test in the app.
+- The 850-token cleanup prompt stays cached in llama-server (`--parallel 1`); first token after 50–140 ms. Most of the time is writing the answer.
+- Speculative decoding (`--spec-type ngram-cache`) saves 30–45% on long dictations; on short ones the effect varies by model. For the 4B it changed 9 of 90 replies (not judged), so the plan ships plain decoding first.
+- With Parakeet loaded on the same GPU, the LLM times showed small changes in this test (separate runs, used one after the other). GPU memory in use with both and the desktop: 6103–6215 MiB of 8 GB.
+- node-llama-cpp was about as fast as llama-server (same text 30/30) but is bigger and runs in the app process. One-time observations: a new llama.cpp build took 20.6 s on its first request (likely the Vulkan shader compile); node-llama-cpp 11.7 s once.
+- CPU-only is too slow for cleanup. Foundry Local's CUDA engine needs a system CUDA 12 + cuDNN 9 install (not tried).
+
+Quality, blind judging by Opus helpers of saved history rows where the outputs differ. Fairest comparison, the same 40 rows: Luna rated higher on 13, Qwen3.5-4B (app prompt) on 6, tied on 21 (Luna 30 good / 2 fail; 4B 22 good / 1 fail). On the Flow clips the 4B was good in 18 of 33 and failed in 2. Other local models were rated lower in their packs (Qwen3.5-2B short prompt, OpenWhispr Text Edit 2B, 0.6–0.8B fine-tunes). Fail counts are too small to compare fail rates with Luna. The clear pattern: local models edit less, so fillers, rough sentences and misheard names stay.
+
+- Word-difference scores against Luna were misleading: they ranked the models that change least as best. Use blind judging for quality.
+- Rule checks (32 synthetic): OpenWhispr 2B 32/32, Qwen3.5-4B 26/32 (2 of 5 self-corrections kept, spoken "period" and "new paragraph" kept as words). With a short prompt the 4B once followed an instruction inside the text; with the app prompt it never did.
+- Recommendation (phase 1, replaced below): local cleanup as an opt-in next to Luna. The route is chosen at recording start and kept (no race, no deadline, no Luna prefill or guesses in local mode). After a local failure: Luna or raw text, as a user setting.
+
+### Follow-up: speed and quality by length (2026-12-11)
+
+Same folder, `report.md` R2 follow-up and R11/R12. No new Luna calls.
+
+Luna in the app, cleanup request to result, from the debug logs (2026-10-31..11-02, 138 calls; words estimated from the result length), against local Qwen3.5-4B Q4_K_M on llama-server Vulkan, plain decoding (45 requests per band), median / p90 ms:
+
+| Words | Luna | Qwen3.5-4B | Qwen3-4B-2507 | Qwen3-4B-2507, CUDA + spec |
+| --- | ---: | ---: | ---: | ---: |
+| 6–12 | 1395 / 1975 | 320 / 386 | 177 / 245 | 95 / 158 |
+| 13–25 | 1397 / 1968 | 463 / 600 | 298 / 426 | 105 / 206 |
+| 26–49 | 1486 / 1757 | 845 / 1033 | 631 / 825 | 184 / 418 |
+| 50–99 | 1868 / 2513 | 1400 / 1685 | 1077 / 1424 | 290 / 730 |
+| 100+ | 2393 / 9828 | 3221 / 5282 | 2028 / 4705 | 790 / 1635 |
+
+- CUDA is at most 16% faster than Vulkan per request (decode is limited by memory speed). Ollama (same engine) is no faster. Q8_0 4B spilled out of GPU memory on Vulkan (8 t/s).
+- Qwen3.5-4B is slower than the plain-attention Qwen3-4B-2507 mainly when reading the new transcript (time to first token 139 vs 32 ms) and from a bigger output layer; its hybrid kernels are about 3% of decode time on Vulkan. Speculative decoding helps plain-attention models 3–4x, Qwen3.5-4B only about 1.3x.
+- Quality by length, blind and paired (Opus judges, 60 rows per band per reference): up to 12 words no clear difference from Luna or Wispr Flow in this sample (a small gap could be missed); 13–49 words Luna is a little better (good vs minor, no Qwen3.5-4B fails on the Luna set; a fragile lead, one flipped row removes it) and no clear difference from Flow; 50+ words Luna (26 rated higher, 0 lower, 23 tied) and Flow are clearly better. Fillers, names and sentence count gave no clear extra signal beyond length, but those groups are small. Luna's times in the table are saved successful calls from an older build, with words estimated from the answer length.
+- History data: rows from 2026-11-21/22 (ChatGPT sign-in outage, commit `3eac49e9`) are marked as cleaned but are most likely not Luna output (44 of 46 unchanged); leave them out of any Luna comparison or training. Live Mistral dictations are never marked as cleaned.
+- Recommendation (waiting for the user): once downloaded, route by length by default: under 50 words local, 50+ Luna. The mode is fixed at recording start, before any warm-up; the route is fixed when the live text passes 49 words or once the final text is known after key release; no text goes to Luna before the route is Luna. "Never use Luna" or signed out: local, or raw text when the runner is down, also for Retry and upload.
+
+### In the app: CUDA, guard and quality (2026-12-11)
+
+Branch `local-cleanup`. Notes, logs and patches: same folder, `phase2/notes.md`.
+
+- **Vulkan was slow in about half of the server starts** on this RTX 4060: 6–7 tokens/s instead of 60–67 (5 of 8, 3 of 6, 0 of 4 starts per batch), and a slow server stayed slow. Same from plain Node and with the app's flags and env; cause not found (some slow starts had ~1.1 GB in shared memory, some had none). CUDA (b13146, same model and flags) was fast in 22 of 22 starts; 6 alternating pairs: Vulkan slow 3/6, CUDA 0/6. So the app ships CUDA 12.4, NVIDIA only. The slow condition was gone after about 14:40 that day, so later Vulkan controls were all fast.
+- CUDA in the dev app, 10 runner starts × 3 cleanups through the app's IPC and prompt: 30/30 at 59–70 tokens/s, 230–675 ms, ready in 4.6–5.4 s. GPU memory: cleanup 2973 MiB, GPU speech with its model 797 MiB, whole GPU peak ~6.1 of 8 GB.
+- GPUs without ready-made CUDA code (forced with `CUDA_FORCE_PTX_JIT=1`) take 2.5–5.3 min on the first start and every start without `APPDATA` (no code cache). With `APPDATA` later starts take ~6 s.
+- GPU speech (`gpuSpeech.js`, Vulkan) was fast in 6 starts, but the Vulkan controls were fast at the same time, so it is not settled. Repeat when the slow condition is back.
+- Output guard on the phase-1 outputs (shipping model, outage rows left out): good rows wrongly rejected 3 of 201, fails caught 4 of 8.
+- Spoken "new line": the model joined dictated lines unless the request says to keep them. With that note (added only when the transcript has a line break) 6 of 6 break checks pass; an answer with fewer lines than dictated is rejected. Rule checks on the local path: 26/32, the same misses as phase 1 apart from two dictionary words the dev app lacked; spoken punctuation 2/2.
+- Held-out Luna-set rows (6–49 words, none judged before), shipped local route: 122 of 129 cleaned locally, 7 rejected by the guard (5 negation, 1 added words, 1 number). Blind Opus judge on 60 rows where the local text differs from Luna: local 26 good / 31 minor / 3 fail, Luna 41 / 15 / 4; paired, Luna better on 18, local on 7, same on 35. Local edits less (more "minor"), with no more fails.
+
 ## Known issues to fix later
 
 - On a usage-limit (`subscription_sharing_usage_limit_exceeded`) or sign-in error, the socket fails and `chatgptPlan.ts` still tries HTTP, which fails the same way. That adds 1.3–2 s before the raw text is pasted. The user called this an exception, to handle later.

@@ -23,7 +23,7 @@ Keep responses focused, brief, and concise. Keep disclaimers and caveats short, 
 
 ## Project Overview
 
-only-whispers is an Electron desktop dictation app for Windows, macOS and Linux. Hold the hotkey (Ctrl+Win by default on Windows and Linux), speak, and the cleaned-up text is pasted into the focused app. Speech-to-text runs on local Parakeet. Adding a Mistral API key enables live Voxtral transcription. Cleanup uses OpenAI Luna through the user's ChatGPT plan. If cleanup fails, the app pastes the raw transcript.
+only-whispers is an Electron desktop dictation app for Windows, macOS and Linux. Hold the hotkey (Ctrl+Win by default on Windows and Linux), speak, and the cleaned-up text is pasted into the focused app. Speech-to-text runs on local Parakeet. Adding a Mistral API key enables live Voxtral transcription. Cleanup uses OpenAI Luna through the user's ChatGPT plan. On Windows x64 with an NVIDIA GPU, an optional local model can clean up short dictations instead (see Local cleanup). If cleanup fails, the app pastes the raw transcript.
 
 ### Hidden in this release
 
@@ -199,12 +199,24 @@ These features are still in the code, but their UI is hidden in this release. Th
 ### Services
 
 - **ReasoningService.ts**: AI processing for cleanup (`processText`) and the hidden assistant's chat stream (`processTextStreamingAI`)
-  - The provider registry in `src/services/ai/inferenceProviders/index.ts` has only `openai`, which implements the `InferenceProvider` interface from `types.ts`
+  - The provider registry in `src/services/ai/inferenceProviders/index.ts` has `openai` and `local` (local cleanup, see below), which implement the `InferenceProvider` interface from `types.ts`
   - The chat stream uses the ChatGPT plan token as its key when the user is signed in; an OpenAI API key is the fallback
   - Per-scope LLM config: scopes are defined in `src/config/inferenceScopes.ts` (`dictationCleanup`, `dictationAgent`, `dictationAgentVision`, `chatIntelligence`)
   - `selectResolvedLLMConfig(state, scope)` in `settingsStore.ts` resolves provider/model per scope with fallback chains
 - **ai/chatgptPlan.ts**: Cleanup on the user's ChatGPT plan (Responses API, WebSocket first, then HTTP). There is no fallback model: on a failure the raw transcript is pasted with the cleanup-failed toast
   - The sockets live in the main process (`chatgptResponsesSocket.js`), opened and warmed at dictation start. At key release `audioManager.js` prefills the sockets with the words Mistral has so far. While the user speaks, the 3 spare sockets also read the text every 15 words, and once Mistral's text may be complete (even before release, and again when it changes) a cleanup guess goes to a free spare; the cleanup uses a guess only for exactly the same transcript. Timings and results: the `measure-dictation-speed` skill
+
+### Local cleanup (Windows x64)
+
+- NVIDIA GPUs only, on CUDA. The Vulkan build was slow (6–7 instead of 60–67 tokens/s) in about half of the server starts on an RTX 4060, with no cause found; CUDA was fast in every start. AMD and Intel GPUs stay out until Vulkan can be tested on that hardware
+- Optional download in Settings → AI Models → Local cleanup (`settings/LocalCleanupSettings.tsx`): llama.cpp b13146 CUDA 12.4 and its cudart package (trimmed to the files `llama-server` needs, CUDA DLLs included) and Qwen3.5-4B Q4_K_M, about 3.5 GB to download and 4.2 GB on disk, pinned by SHA-256 in `src/helpers/localCleanup.js`. Download, on/off, Retry and Remove. Files live in `userData/local-cleanup/`; a `disabled` file there remembers "off". The CUDA DLLs come from llama.cpp's GitHub release at the user's click and are never hosted by us (CUDA EULA, Attachment A)
+- Before any download, `checkGpu()` reads the driver with `%SystemRoot%\System32\nvidia-smi.exe` (installed with the driver). No NVIDIA GPU → `unsupported: "gpu"`; a driver older than 551.61 (`MIN_DRIVER`, the CUDA 12.4 driver, which GPUs without ready-made code need) → `unsupported: "driver"`. Settings then says why and hides Download, `install()` refuses, and the mode stays `luna-only`
+- Downloads resume (`speechModelDownload.js`, shared with Parakeet and GPU speech): a broken download keeps its `.download` file, the next try sends `Range` and appends on a 206, and a file that fails its SHA-256 is deleted
+- The runner (`localCleanup.js`, wired in `localModel.js`) follows `gpuSpeech.js`: a free local port, a fresh key in `LLAMA_API_KEY` (never on the command line), a readiness check that the key works and no key gets 401, a PID file, a `sidecarReaper.js` entry that kills only a `llama-server` under `local-cleanup/`, and shutdown in `main.js`. It starts at launch, so a dictation never waits for it. It takes the first CUDA GPU from `--list-devices` and needs 3200 MiB free (Settings says `problem: "gpu"` or `"memory"`). The first request sets up the GPU, so the start sends one. A runner that fails a request is not used again until Retry
+  - GPUs without ready-made code for their architecture compile it on the first start (2.5–5 minutes), so the start limits are 10 minutes. The runner gets `APPDATA`, where CUDA keeps that code (`%APPDATA%\NVIDIA\ComputeCache`); without it every start compiles again
+- Routing (`src/utils/cleanupRoute.ts`): at recording start, before any warm-up, `audioManager.beginCleanupMode()` fixes the mode: `none` (cleanup off, voice assistant, or "Never use Luna" with the runner not ready), `luna-only` (runner not ready), `local-only` ("Never use Luna", or signed out of ChatGPT) or `local-and-luna`. In `local-and-luna` the route is fixed when the live text passes 49 words before release (Luna; blind tests found Luna clearly better from 50 words), else on the final text. No dictated text goes to Luna before the route is Luna: the rolling prefill, the cleanup guesses and the release prefill check `cleanupRoute === "luna"`. Local and Luna never run at the same time: a failed or rejected local answer goes to Luna once in `local-and-luna`, else the raw text is pasted with the cleanup-failed toast (`localCleanupFailed`). The route stays fixed through the batch fallbacks. Retry and Upload (`ControlPanel.tsx`) use the same mode and route. The 5-word skip still applies first
+- The `local` provider (`inferenceProviders/local.ts`) applies spoken formatting (`src/utils/spokenFormatting.ts`: "new line", "new paragraph", quotes, and "comma", "question mark", "period" before a break; adapted from Hex, MIT), sends the app's cleanup prompt over IPC (with a note to keep every line break when the transcript has a dictated one, since the model joins them otherwise) (`local-cleanup-request`, allowed from the control panel and the dictation window's top frame), and rejects an answer that fails the output guard (`src/utils/localCleanupGuard.ts`, adapted from Hex, MIT: changed or dropped dictated digits, fewer lines than dictated, a changed negation count, many added words, a new pronoun, a reply opener, a preamble, mostly different or dropped text)
+- The pill shows "Qwen 3.5" while the local model cleans up
 
 ### Speech-to-text
 
@@ -276,6 +288,7 @@ Settings stored in localStorage with these keys:
 - `pasteLastKey`: The paste-last hotkey (empty when unset; main holds the registered one in `PASTE_LAST_KEY`)
 - `copyUnpastedToClipboard`: Put a dictation on the clipboard when no text field has focus (default on)
 - `mistralEnabled`: Use the saved Mistral key (default on). Off sends every transcription to Parakeet
+- `localCleanupOnly`: "Never use Luna" (default off). Local cleanup cleans every dictation and no text goes to Luna; when the runner can't run, the raw text is pasted. Audio still goes to Mistral with a key
 - `onboardingCompleted`: First-run setup completion flag
 - `customDictionary`: JSON array of words/phrases for improved transcription accuracy
 - `toneStyleEnabled`, `toneStyles`: whether Tone & Style is on and the tone picked per kind of app (JSON, normalized by `normalizeToneStyles`). Hidden: there is no UI to change them in this release
@@ -580,7 +593,7 @@ UI icons come from `src/components/icons/` (vendored Nucleo core outline compone
 3. **New UI Component**: Follow shadcn/ui patterns in src/components/ui
 4. **New Manager**: Create in src/helpers/, initialize in main.js
 5. **New UI Strings**: Add translation keys to all 11 language files (see i18n section above)
-6. **New Sidecar Binary**: For a bundled runner, add the download to the build scripts. For an optional runner, download it from Settings. For Unix, give the child its own process group with `detached: process.platform !== "win32"`. Write the PID with `sidecarPidFile.write(name, child.pid)` after spawn and clear it on close. Add its name to `EXPECTED_BINARY_FRAGMENTS` in `sidecarReaper.js` and register its shutdown in `main.js`. The Windows GPU speech runner uses this pattern.
+6. **New Sidecar Binary**: For a bundled runner, add the download to the build scripts. For an optional runner, download it from Settings. For Unix, give the child its own process group with `detached: process.platform !== "win32"`. Write the PID with `sidecarPidFile.write(name, child.pid)` after spawn and clear it on close. Add its name to `EXPECTED_BINARY_FRAGMENTS` in `sidecarReaper.js` and register its shutdown in `main.js`. The Windows GPU speech and local cleanup runners use this pattern.
 
 ### Testing Checklist
 
