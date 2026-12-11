@@ -294,4 +294,4 @@ class GpuSpeech {
   }
 }
 
-module.exports = { GpuSpeech, GPU_REVISION };
+module.exports = { GpuSpeech, GPU_REVISION, localPort };

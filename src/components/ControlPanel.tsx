@@ -25,6 +25,7 @@ import { getCachedPlatform } from "../utils/platform";
 import { isAccessibilitySkipped } from "../utils/permissions";
 import { hasTextContent } from "../helpers/textContent";
 import { shouldSkipDictationCleanup } from "../utils/cleanupOutput";
+import { LOCAL_CLEANUP_MODEL, cleanupRouteFor, resolveCleanupMode } from "../utils/cleanupRoute";
 import { applyChineseScript, resolveChineseScriptTarget } from "../utils/chineseScript";
 import { getAgentName } from "../utils/agentName";
 import HistoryView from "./HistoryView";
@@ -278,11 +279,30 @@ export default function ControlPanel() {
               const model = getEffectiveCleanupModel();
               if (model && !shouldSkipDictationCleanup(model, rawText)) {
                 const agentName = getAgentName();
-                const reasonedText = await ReasoningService.processText(rawText, model, agentName, {
-                  disableThinking: getSettings().cleanupDisableThinking,
-                  reasoningEffort: getSettings().cleanupReasoningEffort,
-                  requireCompleteOutput: true,
-                });
+                // The same models and fallback as dictation (src/utils/cleanupRoute.ts).
+                const mode = await resolveCleanupMode(getSettings());
+                const route = cleanupRouteFor(mode, rawText);
+                const clean = (local: boolean) =>
+                  ReasoningService.processText(
+                    rawText,
+                    local ? LOCAL_CLEANUP_MODEL : model,
+                    agentName,
+                    {
+                      disableThinking: getSettings().cleanupDisableThinking,
+                      reasoningEffort: getSettings().cleanupReasoningEffort,
+                      requireCompleteOutput: true,
+                      ...(local ? { provider: "local" } : {}),
+                    }
+                  );
+                const reasonedText =
+                  route === "local"
+                    ? await clean(true).catch((error) => {
+                        if (mode !== "local-and-luna") throw error;
+                        return clean(false);
+                      })
+                    : route === "luna"
+                      ? await clean(false)
+                      : rawText;
                 if (hasTextContent(reasonedText) && reasonedText !== rawText) {
                   const updated = await window.electronAPI.updateTranscriptionText(
                     id,

@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import AudioManager from "../helpers/audioManager";
+import ReasoningService from "../services/ReasoningService";
+import { getAgentName } from "../utils/agentName";
 import logger from "../utils/logger";
 import { playStartCue, playStopCue } from "../utils/dictationCues";
 import { getSettings } from "../stores/settingsStore";
@@ -48,6 +50,8 @@ export const useAudioRecording = (toast, options = {}) => {
   const [speechProvider, setSpeechProvider] = useState(null);
   // True once the cleanup model works on this dictation's text.
   const [isCleaningUp, setIsCleaningUp] = useState(false);
+  // "local" or "openai" (Luna) while cleaning up.
+  const [cleanupProvider, setCleanupProvider] = useState(null);
   const [isAssistantVoice, setIsAssistantVoice] = useState(false);
   const [isPreparing, setIsPreparing] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
@@ -184,11 +188,19 @@ export const useAudioRecording = (toast, options = {}) => {
         // Tone & Style is hidden in this release, so its app capture never starts,
         // even when an older build saved toneStyleEnabled.
 
-        // Opens the ChatGPT plan socket while the user speaks, so cleanup skips
-        // the connect. It does nothing when not signed in with ChatGPT.
-        if (getSettings().useCleanupModel && getSettings().cleanupProvider === "openai") {
-          window.electronAPI?.chatgptSocketWarmup?.();
-        }
+        // Fixes which cleanup models this dictation may use, then warms them while
+        // the user speaks: the ChatGPT plan socket skips the connect (no text is
+        // sent), and the local runner reads the cleanup prompt.
+        void audioManagerRef.current.beginCleanupMode().then((mode) => {
+          if (mode === "local-and-luna" || mode === "luna-only") {
+            window.electronAPI?.chatgptSocketWarmup?.();
+          }
+          if (mode === "local-and-luna" || mode === "local-only") {
+            window.electronAPI?.localCleanupWarmup?.(
+              ReasoningService.cleanupSystemPrompt(getAgentName())
+            );
+          }
+        });
 
         const didStart = audioManagerRef.current.shouldUseStreaming()
           ? await audioManagerRef.current.startStreamingRecording()
@@ -466,6 +478,7 @@ export const useAudioRecording = (toast, options = {}) => {
         isProcessing,
         isStreaming,
         isCleaningUp,
+        cleanupProvider,
         micCaptureStatus,
       }) => {
         reportLifecycle(isRecording ? "recording" : isProcessing ? "processing" : "idle");
@@ -485,7 +498,10 @@ export const useAudioRecording = (toast, options = {}) => {
         // Cleanup stays marked until the next recording, so the pill keeps
         // its cleanup look through the paste and the fade out.
         if (isRecording) setIsCleaningUp(false);
-        if (isCleaningUp) setIsCleaningUp(true);
+        if (isCleaningUp) {
+          setIsCleaningUp(true);
+          setCleanupProvider(cleanupProvider ?? "openai");
+        }
         if (isRecording) setIsPreparing(false);
         if (!isRecording) setIsStopping(false);
         // The panel only mirrors assistant-routed recordings; a plain
@@ -1090,6 +1106,7 @@ export const useAudioRecording = (toast, options = {}) => {
     isProcessing: isProcessing || (isPasting && !isRecording),
     speechProvider,
     isCleaningUp,
+    cleanupProvider,
     isAssistantVoice,
     cancellingRef,
     isPreparing,

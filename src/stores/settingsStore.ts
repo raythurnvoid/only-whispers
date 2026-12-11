@@ -131,6 +131,7 @@ const BOOLEAN_SETTINGS = new Set([
   "keepTranscriptionInClipboard",
   "copyUnpastedToClipboard",
   "mistralEnabled",
+  "localCleanupOnly",
   "dataRetentionEnabled",
   "saveDiscardedTranscriptions",
   "showTranscriptionPreview",
@@ -371,6 +372,8 @@ export interface SettingsState
   copyUnpastedToClipboard: boolean;
   /** Use the saved Mistral key. When off, every transcription runs on Parakeet. */
   mistralEnabled: boolean;
+  /** Never send dictated text to Luna: local cleanup or the raw transcript. */
+  localCleanupOnly: boolean;
 
   cleanupMode: InferenceMode;
   cleanupRemoteUrl: string;
@@ -438,6 +441,7 @@ export interface SettingsState
   setXaiApiKey: (key: string) => void;
   setMistralApiKey: (key: string) => void;
   setMistralEnabled: (value: boolean) => void;
+  setLocalCleanupOnly: (value: boolean) => void;
 
   setDictationKey: (key: string) => void;
   setVoiceAgentKey: (key: string) => Promise<HotkeyRegistrationResult>;
@@ -635,6 +639,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   // A non-Voxtral value reads as the default (resolveMistralModel).
   cloudTranscriptionModel: readString("cloudTranscriptionModel", "voxtral-mini-transcribe-3-0"),
   mistralEnabled: readBoolean("mistralEnabled", true),
+  localCleanupOnly: readBoolean("localCleanupOnly", false),
   cleanupCloudMode: readString("cleanupCloudMode", "byok"),
   cleanupCloudBaseUrl: readString("cleanupCloudBaseUrl", API_ENDPOINTS.OPENAI_BASE),
   customDictionary: readStringArray("customDictionary", []),
@@ -889,6 +894,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   setXaiApiKey: createSecretSetter("xaiApiKey", "xai"),
   setMistralApiKey: createSecretSetter("mistralApiKey", "mistral", "mistral"),
   setMistralEnabled: createBooleanSetter("mistralEnabled"),
+  setLocalCleanupOnly: createBooleanSetter("localCleanupOnly"),
   setDictationKey: (key: string) => {
     if (isBrowser) localStorage.setItem("dictationKey", key);
     set({ dictationKey: key });

@@ -1,0 +1,209 @@
+// Checks a local cleanup answer before it replaces the transcript. A small local
+// model can answer a question instead of cleaning it, or drop or invent words.
+//
+// Adapted from Hex, src/dictation/apple_cleanup.rs (`rejection`):
+// https://github.com/anomalyco/hex
+// MIT License, Copyright (c) 2026 Christopher Langton.
+// Changes, tuned on the phase-1 local outputs that blind judges rated good
+// (the cleanup prompt here fixes grammar, which Hex's cleanup does not):
+// - new digits are allowed while every dictated digit stays ("three hundred" → "300");
+// - contractions are read as their expansions ("is not" → "isn't" changes nothing);
+// - the total count of negations must match; "no" is left out, since cleanup
+//   drops it as a filler or a self-correction ("no, wait");
+// - only content words count as added ("a", "it" or "then" fix grammar);
+// - a pronoun counts as new only when the speaker never used it.
+
+// "not" covers every n't contraction once contractions are expanded.
+const NEGATIONS = new Set(
+  "not never none nothing nobody nowhere neither nor cannot cant dont doesnt didnt wont wouldnt shouldnt couldnt isnt arent wasnt werent hasnt havent hadnt mustnt neednt aint".split(
+    " "
+  )
+);
+const IRREGULAR_NOT: Record<string, string> = { "can't": "can", "won't": "will", "ain't": "am", "shan't": "shall" };
+const SUFFIXES: Record<string, string> = { "'m": "am", "'re": "are", "'ve": "have", "'ll": "will", "'d": "would", "'s": "is" };
+// Words a grammar fix may add.
+const FUNCTION_WORDS = new Set(
+  (
+    "a an the it its is are was were be been am to of in on at for with and or but so then " +
+    "that this there here as by from do does did have has had will would can could should " +
+    "just also too very still now up out if when which who what"
+  ).split(" ")
+);
+const PEOPLE = new Set("i me my mine myself you your yours yourself we us our ours".split(" "));
+const SELF_CORRECTIONS = [["no", "wait"], ["wait"], ["i", "mean"], ["actually"], ["scratch", "that"], ["sorry"], ["rather"]];
+const OPENERS = new Set(
+  "yes yeah yep no nope sure okay ok certainly absolutely here here's sorry".split(" ")
+);
+const FILLERS = new Set(["um", "uh", "er", "ah", "so", "well", "like"]);
+const PREAMBLES = ["here's the", "here is the", "cleaned transcript", "cleaned text"];
+
+export function words(text: string): string[] {
+  const result: string[] = [];
+  let current = "";
+  const push = () => {
+    if (current) result.push(current.replace(/'+$/u, ""));
+    current = "";
+  };
+  for (const character of text.toLowerCase()) {
+    if (/[\p{L}\p{N}]/u.test(character)) current += character;
+    else if (character === "'" || character === "’") {
+      if (current) current += "'";
+    } else push();
+  }
+  push();
+  return result;
+}
+
+const digits = (text: string): string[] => text.match(/\p{N}/gu) ?? [];
+
+function countBy(list: string[], keep: (word: string) => boolean) {
+  const counts = new Map<string, number>();
+  for (const word of list) if (keep(word)) counts.set(word, (counts.get(word) ?? 0) + 1);
+  return counts;
+}
+
+// Negations, with a stutter ("not not") read once. "No longer" is one.
+const negationCount = (list: string[]) =>
+  list.filter(
+    (word, index) =>
+      (NEGATIONS.has(word) && word !== list[index - 1]) ||
+      (word === "no" && list[index + 1] === "longer")
+  ).length;
+
+function expandWord(word: string): string[] {
+  if (IRREGULAR_NOT[word]) return [IRREGULAR_NOT[word], "not"];
+  if (word.endsWith("n't")) return [word.slice(0, -3), "not"];
+  for (const [suffix, full] of Object.entries(SUFFIXES)) {
+    if (word.endsWith(suffix) && word.length > suffix.length) {
+      return [word.slice(0, -suffix.length), full];
+    }
+  }
+  return [word];
+}
+
+const expanded = (list: string[]) => list.flatMap(expandWord);
+
+function sharedWords(original: string[], cleaned: string[]) {
+  const remaining = new Map<string, number>();
+  for (const word of original) remaining.set(word, (remaining.get(word) ?? 0) + 1);
+  let shared = 0;
+  for (const word of cleaned) {
+    const count = remaining.get(word) ?? 0;
+    if (count > 0) {
+      remaining.set(word, count - 1);
+      shared++;
+    }
+  }
+  return shared;
+}
+
+function opener(list: string[]) {
+  if (list[0] === "of" && list[1] === "course") return "of course";
+  if (!list[0] || !OPENERS.has(list[0])) return null;
+  return list[0] === "ok" ? "okay" : list[0];
+}
+
+function keepsSelfCorrectionTail(original: string[], cleaned: string[]) {
+  let last: [number, number] | null = null;
+  for (let start = 0; start < original.length; start++) {
+    for (const marker of SELF_CORRECTIONS) {
+      if (!marker.every((word, offset) => original[start + offset] === word)) continue;
+      const end = start + marker.length;
+      if (!last || end > last[0]) last = [end, start];
+      else if (end === last[0]) last = [end, Math.min(last[1], start)];
+    }
+  }
+  if (!last) return false;
+  const [end, markerStart] = last;
+  const tail = original.slice(end);
+  if (!tail.length) return false;
+  for (let kept = 0; kept <= markerStart; kept++) {
+    if (
+      markerStart - kept <= tail.length + 2 &&
+      cleaned.length === kept + tail.length &&
+      original.slice(0, kept).every((word, index) => cleaned[index] === word) &&
+      tail.every((word, index) => cleaned[kept + index] === word)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// A colon the speaker never said, outside a time like 5:30.
+const hasRealColon = (text: string) => /(?<!\p{N})[:：]|[:：](?!\p{N})/u.test(text);
+// A preamble's colon comes within its first few words ("Here's the text:").
+const firstClause = (text: string) =>
+  text.split(/[.!?;\n。！？；]/u)[0].split(/\s+/u).slice(0, 5).join(" ");
+
+/** Why a local cleanup answer may not replace the transcript, or null when it may. */
+export function localCleanupRejection(original: string, cleaned: string): string | null {
+  original = original.trim();
+  cleaned = cleaned.trim();
+  if (!original || !cleaned) return "empty";
+  if ([...cleaned].length > ([...original].length * 3) / 2 + 16) return "much_longer";
+  // Every digit the speaker dictated stays; spoken numbers may become digits.
+  const cleanedDigits = digits(cleaned);
+  for (const digit of digits(original)) {
+    const index = cleanedDigits.indexOf(digit);
+    if (index === -1) return "number_changed";
+    cleanedDigits.splice(index, 1);
+  }
+  const originalWords = expanded(words(original));
+  const cleanedWords = expanded(words(cleaned));
+  if (!originalWords.length || !cleanedWords.length) return "empty";
+  // An added negation flips the meaning as surely as a dropped one.
+  if (negationCount(originalWords) !== negationCount(cleanedWords)) return "negation_changed";
+  if (cleanedWords.length > originalWords.length * 2 + 4) return "many_more_words";
+  // A cleanup may fix a misheard word, but it may not add more than a quarter
+  // of the transcript (or three words, for a short one) of its own content.
+  const originalSet = new Set(originalWords);
+  const added = cleanedWords.filter(
+    (word) => !originalSet.has(word) && !FUNCTION_WORDS.has(word) && !/^\p{N}+$/u.test(word)
+  ).length;
+  if (added > Math.max(3, Math.floor(originalWords.length / 4))) return "added_words";
+  // An answer brings its own speaker ("I can help with that").
+  const originalPeople = countBy(originalWords, (w) => PEOPLE.has(w));
+  for (const word of cleanedWords) {
+    if (PEOPLE.has(word) && !originalPeople.has(word)) return "new_pronoun";
+  }
+  // "Yes, ..." or "Sure, ..." the speaker did not say is a reply.
+  const hearFix =
+    originalWords[0] === "hear" &&
+    originalWords.length === cleanedWords.length &&
+    originalWords.slice(1).every((word, index) => cleanedWords[index + 1] === word);
+  const cleanedOpener = opener(cleanedWords);
+  if (cleanedOpener) {
+    const firstSpoken = originalWords.findIndex((word) => !FILLERS.has(word));
+    const originalOpener = opener(firstSpoken === -1 ? [] : originalWords.slice(firstSpoken));
+    if (originalOpener !== cleanedOpener && !(cleanedOpener === "here" && hearFix)) {
+      return "reply_opener";
+    }
+  }
+  // "Here's the cleaned text: ..." is a preamble.
+  if (!hasRealColon(original) && hasRealColon(firstClause(cleaned))) return "preamble";
+  const lowerOriginal = original.toLowerCase().replace(/’/gu, "'");
+  const lowerCleaned = cleaned.toLowerCase().replace(/’/gu, "'");
+  if (
+    PREAMBLES.some(
+      (phrase) =>
+        lowerCleaned.includes(phrase) &&
+        !lowerOriginal.includes(phrase) &&
+        !(hearFix && phrase === "here is the")
+    )
+  ) {
+    return "preamble";
+  }
+  const shared = sharedWords(originalWords, cleanedWords);
+  if (shared / cleanedWords.length < 0.5) return "different_text";
+  // A long transcript may lose at most half its words, unless it kept the tail
+  // after the speaker's last self-correction marker.
+  if (
+    !(originalWords.length <= 6 && cleanedWords.length <= 3) &&
+    shared / originalWords.length < 0.5 &&
+    !(added === 0 && keepsSelfCorrectionTail(originalWords, cleanedWords))
+  ) {
+    return "dropped_text";
+  }
+  return null;
+}

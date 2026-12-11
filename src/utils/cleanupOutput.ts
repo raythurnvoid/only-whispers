@@ -12,6 +12,18 @@ export function isShortDictation(text: string): boolean {
   return true;
 }
 
+// Local cleanup takes dictations up to this many words; longer ones go to Luna,
+// which was clearly better from 50 words in blind tests (FINDINGS.md).
+export const LOCAL_CLEANUP_MAX_WORDS = 49;
+
+export function isLongDictation(text: string): boolean {
+  let words = 0;
+  for (const segment of wordSegmenter.segment(text)) {
+    if (segment.isWordLike && ++words > LOCAL_CLEANUP_MAX_WORDS) return true;
+  }
+  return false;
+}
+
 export function shouldSkipDictationCleanup(model: string, text: string): boolean {
   return model === "gpt-6-luna" && isShortDictation(text);
 }

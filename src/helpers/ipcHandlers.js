@@ -1324,6 +1324,51 @@ class IPCHandlers {
         ? localModel.setGpuSpeechEnabled(enabled)
         : null
     );
+    ipcMain.handle("get-local-cleanup-status", (event) =>
+      isSettingsFrame(event) ? localModel.getLocalCleanupStatus() : null
+    );
+    ipcMain.handle("download-local-cleanup", (event) =>
+      isSettingsFrame(event) ? localModel.downloadLocalCleanup() : null
+    );
+    ipcMain.handle("set-local-cleanup-enabled", (event, enabled) =>
+      isSettingsFrame(event) && typeof enabled === "boolean"
+        ? localModel.setLocalCleanupEnabled(enabled)
+        : null
+    );
+    ipcMain.handle("remove-local-cleanup", (event) =>
+      isSettingsFrame(event) ? localModel.removeLocalCleanup() : null
+    );
+    // Dictation (the pill window) and Retry or upload (the control panel) clean up locally.
+    const isCleanupFrame = (event) =>
+      isSettingsFrame(event) ||
+      (event.sender === this.windowManager.mainWindow?.webContents &&
+        event.senderFrame &&
+        event.senderFrame === event.sender.mainFrame);
+    ipcMain.handle("local-cleanup-ready", (event) =>
+      isCleanupFrame(event) ? localModel.isLocalCleanupReady() : false
+    );
+    ipcMain.handle("local-cleanup-warmup", (event, systemPrompt) => {
+      if (isCleanupFrame(event)) {
+        localModel.warmLocalCleanup(
+          typeof systemPrompt === "string" && systemPrompt.length <= 65536 ? systemPrompt : null
+        );
+      }
+    });
+    ipcMain.handle("local-cleanup-request", async (event, systemPrompt, text) => {
+      if (
+        !isCleanupFrame(event) ||
+        typeof systemPrompt !== "string" ||
+        typeof text !== "string" ||
+        systemPrompt.length + text.length > 65536
+      ) {
+        return { success: false, error: "Local cleanup request refused." };
+      }
+      try {
+        return { success: true, text: await localModel.cleanLocally(systemPrompt, text) };
+      } catch (error) {
+        return { success: false, error: error.message };
+      }
+    });
 
     const localRecordingOwners = new WeakMap();
     const ownerEndEvents = ["destroyed", "render-process-gone", "did-navigate"];

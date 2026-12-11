@@ -8,7 +8,11 @@ const EXPECTED_BINARY_FRAGMENTS = {
   // older build is still stopped.
   llama: ["llama-server"],
   "gpu-speech": ["nemo-speech.exe"],
+  "local-cleanup": ["llama-server"],
 };
+// Sidecars whose executable must sit in this userData folder: a reused PID
+// could belong to another copy of the same program.
+const OWNED_FOLDERS = { "gpu-speech": "gpu-speech", "local-cleanup": "local-cleanup" };
 
 // A wedged sidecar can ignore SIGTERM entirely, so reaping must verify death
 // and escalate rather than fire-and-forget.
@@ -45,10 +49,10 @@ function processCommand(pid) {
   }
 }
 
-function ownsGpuProcess(pid) {
+function ownsProcessUnder(pid, folder) {
   if (process.platform !== "win32") return false;
   try {
-    const root = path.join(require("electron").app.getPath("userData"), "gpu-speech");
+    const root = path.join(require("electron").app.getPath("userData"), folder);
     const powershell = path.join(
       process.env.SystemRoot,
       "System32",
@@ -68,7 +72,6 @@ function ownsGpuProcess(pid) {
     ).trim();
     if (!executable) return false;
     const relative = path.relative(root, executable);
-    // A reused PID could belong to another copy of nemo-speech.exe.
     return !!relative && !relative.startsWith("..") && !path.isAbsolute(relative);
   } catch {
     return false;
@@ -124,7 +127,7 @@ async function reapStaleSidecars({
         const command = processCommand(pid);
         if (
           fragments.some((fragment) => command.includes(fragment)) &&
-          (name !== "gpu-speech" || ownsGpuProcess(pid))
+          (!OWNED_FOLDERS[name] || ownsProcessUnder(pid, OWNED_FOLDERS[name]))
         ) {
           const dead = await killStaleSidecar(name, pid, { sigtermGraceMs, sigkillGraceMs });
           if (!dead) return;

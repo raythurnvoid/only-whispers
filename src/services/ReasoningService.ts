@@ -49,6 +49,11 @@ class ReasoningService extends BaseReasoningService {
     }
   }
 
+  // The cleanup prompt, so local cleanup can cache it while the user speaks.
+  cleanupSystemPrompt(agentName: string | null): string {
+    return this.getSystemPrompt(agentName);
+  }
+
   // The OpenAI API key, used only by the assistant panel's chat stream.
   private async getApiKey(provider: "openai"): Promise<string> {
     let apiKey = this.apiKeyCache.get(provider);

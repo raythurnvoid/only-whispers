@@ -199,6 +199,7 @@ export default function App() {
     isPreparing,
     isStopping,
     isCleaningUp,
+    cleanupProvider,
     micCaptureStatus,
     cancelRecording,
     cancelProcessing,
@@ -485,8 +486,8 @@ export default function App() {
     : dictationPhase === "processing" && isCleaningUp
       ? {
           phase: dictationPhase,
-          provider: "openai",
-          model: "GPT-6 Luna",
+          provider: cleanupProvider === "local" ? "dictation" : "openai",
+          model: cleanupProvider === "local" ? "Qwen 3.5" : "GPT-6 Luna",
           activity: t("app.mic.isProcessing"),
         }
       : {

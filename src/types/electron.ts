@@ -36,6 +36,11 @@ export interface GpuSpeechStatus extends Omit<LocalModelStatus, "name"> {
   runtimeError: boolean;
 }
 
+export interface LocalCleanupStatus extends GpuSpeechStatus {
+  model: string;
+  problem?: "gpu" | "memory";
+}
+
 export type TranscriptionStatus = "completed" | "failed" | "pending" | "discarded";
 
 export interface PolicyFailureMetadata {
@@ -841,6 +846,16 @@ declare global {
       getGpuSpeechStatus: () => Promise<GpuSpeechStatus | null>;
       downloadGpuSpeech: () => Promise<GpuSpeechStatus | null>;
       setGpuSpeechEnabled: (enabled: boolean) => Promise<GpuSpeechStatus | null>;
+      getLocalCleanupStatus: () => Promise<LocalCleanupStatus | null>;
+      downloadLocalCleanup: () => Promise<LocalCleanupStatus | null>;
+      setLocalCleanupEnabled: (enabled: boolean) => Promise<LocalCleanupStatus | null>;
+      removeLocalCleanup: () => Promise<LocalCleanupStatus | null>;
+      localCleanupReady: () => Promise<boolean>;
+      localCleanupWarmup: (systemPrompt?: string) => Promise<void>;
+      localCleanupRequest: (
+        systemPrompt: string,
+        text: string
+      ) => Promise<{ success: boolean; text?: string; error?: string }>;
       warmLocalModel: () => Promise<boolean>;
       writeLocalRecordingChunk: (id: number, bytes: ArrayBuffer | Uint8Array) => Promise<boolean>;
       finishLocalRecording: (id: number) => Promise<{

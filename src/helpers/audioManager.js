@@ -2,9 +2,11 @@ import ReasoningService from "../services/ReasoningService";
 import logger from "../utils/logger";
 import {
   assertValidCleanupOutput,
+  isLongDictation,
   isShortDictation,
   shouldSkipDictationCleanup,
 } from "../utils/cleanupOutput";
+import { LOCAL_CLEANUP_MODEL, cleanupRouteFor, resolveCleanupMode } from "../utils/cleanupRoute";
 import { getBaseLanguageCode } from "../utils/languageSupport";
 import {
   applyChineseScript,
@@ -420,6 +422,10 @@ class AudioManager {
     this._streamingSpeechEndAt = null;
     this._streamingTextAt = 0;
     this._cleanupGuess = null; // { text, prefillWords, prefilling, releasedAt } while Luna may guess
+    // Set by beginCleanupMode for each dictation (src/utils/cleanupRoute.ts).
+    this.cleanupMode = null;
+    this.cleanupRoute = null;
+    this._cleanupModePromise = null;
     this.warmupFailureStreak = 0;
     this.lastAudioBlob = null;
     this.lastAudioMetadata = null;
@@ -2144,6 +2150,50 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (failure?.setupKey) this._shownCleanupSetupKey = failure.setupKey;
   }
 
+  // Fixes which cleanup models this dictation may use. Called at recording
+  // start, before any warm-up; the route waits for it.
+  beginCleanupMode() {
+    this.cleanupMode = null;
+    this.cleanupRoute = null;
+    const promise = resolveCleanupMode(getSettings(), this.voiceAgentRequested).then((mode) => {
+      if (this._cleanupModePromise === promise) {
+        this.cleanupMode = mode;
+        if (mode !== "local-and-luna") this.cleanupRoute = cleanupRouteFor(mode, "");
+        logger.logReasoning("CLEANUP_MODE", { mode });
+      }
+      return mode;
+    });
+    this._cleanupModePromise = promise;
+    return promise;
+  }
+
+  // The cleanup route, fixed once per dictation: a fallback keeps it.
+  async _resolveCleanupRoute(text) {
+    if (!this._cleanupModePromise) this.beginCleanupMode();
+    await this._cleanupModePromise;
+    this.cleanupRoute ??= cleanupRouteFor(this.cleanupMode, text);
+    return this.cleanupRoute;
+  }
+
+  // Cleans up on the route's model. A failed or rejected local cleanup goes to
+  // Luna once in local-and-luna; otherwise the caller keeps the raw text.
+  async _cleanUp(text, agentName, config, wasCancelled, cleaningState) {
+    if (this.cleanupRoute === "local") {
+      try {
+        return await this.processWithReasoningModel(text, LOCAL_CLEANUP_MODEL, agentName, {
+          ...config,
+          provider: "local",
+        });
+      } catch (error) {
+        if (wasCancelled() || this.cleanupMode !== "local-and-luna") throw error;
+        logger.warn("Local cleanup failed, using Luna", { error: error.message }, "notes");
+        this.cleanupRoute = "luna";
+        this.onStateChange?.({ ...cleaningState, isCleaningUp: true, cleanupProvider: "openai" });
+      }
+    }
+    return this.processWithReasoningModel(text, getEffectiveCleanupModel(), agentName, config);
+  }
+
   async processTranscription(text, source, wasCancelled = neverCancelled, onReasoned) {
     try {
       const result = await this.processTranscriptionCore(text, source, wasCancelled, onReasoned);
@@ -2192,15 +2242,24 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       );
       this._noteCleanupRoute(settings, route);
       if (route.kind === "skip") return normalizedText;
+      const cleaningState = { isRecording: false, isProcessing: true };
       if (route.kind === "cleanup") {
-        const available = await this.isReasoningAvailable();
-        if (wasCancelled()) return normalizedText;
-        if (!available) {
-          this._noteMissingCleanupKey(settings);
-          return normalizedText;
+        const cleanupRoute = await this._resolveCleanupRoute(normalizedText);
+        if (wasCancelled() || !cleanupRoute) return normalizedText;
+        if (cleanupRoute === "luna") {
+          const available = await this.isReasoningAvailable();
+          if (wasCancelled()) return normalizedText;
+          if (!available) {
+            this._noteMissingCleanupKey(settings);
+            return normalizedText;
+          }
         }
         // Tells the pill that the cleanup model now works on the text.
-        this.onStateChange?.({ isRecording: false, isProcessing: true, isCleaningUp: true });
+        this.onStateChange?.({
+          ...cleaningState,
+          isCleaningUp: true,
+          cleanupProvider: cleanupRoute === "local" ? "local" : "openai",
+        });
       }
 
       const targetModel = route.kind === "agent" ? route.model : cleanupModel;
@@ -2229,11 +2288,12 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
               },
               wasCancelled
             )
-          : await this.processWithReasoningModel(
+          : await this._cleanUp(
               normalizedText,
-              targetModel,
               agentName,
-              reasoningConfig
+              reasoningConfig,
+              wasCancelled,
+              cleaningState
             );
 
       logger.logReasoning("REASONING_SUCCESS", {
@@ -3393,9 +3453,20 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   // far each time it grew by ROLLING_PREFILL_WORDS, one prefill at a time.
   _rollCleanupPrefill() {
     const guess = this._cleanupGuess;
+    const liveText = this.streamingFinalText || this.streamingPartialText || "";
+    // A dictation that reaches 50 words before release goes to Luna.
+    if (
+      this.cleanupMode === "local-and-luna" &&
+      !this.cleanupRoute &&
+      guess?.releasedAt === null &&
+      isLongDictation(liveText)
+    ) {
+      this.cleanupRoute = "luna";
+    }
+    // No dictated text goes to Luna before the route is Luna.
+    if (this.cleanupRoute !== "luna") return;
     // After release, the prefill at release takes over.
     if (!guess || guess.prefilling || guess.releasedAt !== null) return;
-    const liveText = this.streamingFinalText || this.streamingPartialText || "";
     const text = textBeforeLastWord(liveText);
     const words = text.split(/\s+/).filter(Boolean).length;
     if (words - guess.prefillWords < ROLLING_PREFILL_WORDS || isShortDictation(liveText)) return;
@@ -3415,7 +3486,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   _sendCleanupGuess() {
     const guess = this._cleanupGuess;
     const now = performance.now();
-    if (!guess || !this._streamingSpeechEndAt) return;
+    if (!guess || !this._streamingSpeechEndAt || this.cleanupRoute !== "luna") return;
     if (now < this._streamingSpeechEndAt + EARLY_CLEANUP_AFTER_SPEECH_MS) return;
     if (now < this._streamingTextAt + EARLY_CLEANUP_QUIET_MS) return;
     const text = (this.streamingFinalText || this.streamingPartialText || "").trim();
@@ -3491,7 +3562,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       this._cleanupGuess.releasedAt = t0;
       const liveText = this.streamingFinalText || this.streamingPartialText || "";
       const prefillText = textBeforeLastWord(liveText);
-      if (prefillText && !isShortDictation(liveText)) {
+      if (prefillText && !isShortDictation(liveText) && this.cleanupRoute === "luna") {
         window.electronAPI?.chatgptSocketPrefill?.(cleanupTranscriptStart(prefillText));
       }
     }
@@ -3715,19 +3786,21 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
             "streaming"
           );
         } else if (route.kind === "cleanup") {
-          const effectiveModel = getEffectiveCleanupModel();
-          if (effectiveModel) {
+          const cleanupRoute = await this._resolveCleanupRoute(finalText);
+          if (wasCancelled()) return true;
+          if (cleanupRoute && getEffectiveCleanupModel()) {
+            const cleaningState = { isRecording: false, isProcessing: true, isStreaming: false };
             this.onStateChange?.({
-              isRecording: false,
-              isProcessing: true,
-              isStreaming: false,
+              ...cleaningState,
               isCleaningUp: true,
+              cleanupProvider: cleanupRoute === "local" ? "local" : "openai",
             });
-            const reasoned = await this.processWithReasoningModel(
+            const reasoned = await this._cleanUp(
               finalText,
-              effectiveModel,
               agentName,
-              { ...route.config, toneStyle }
+              { ...route.config, toneStyle },
+              wasCancelled,
+              cleaningState
             );
             if (hasTextContent(reasoned)) finalText = reasoned;
             logger.info(

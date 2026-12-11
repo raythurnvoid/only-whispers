@@ -7,6 +7,7 @@ const { getFFmpegPath } = require("./ffmpegUtils");
 const { getSafeTempDir } = require("./safeTempDir");
 const { downloadSpeechFile } = require("./speechModelDownload");
 const { GpuSpeech, GPU_REVISION } = require("./gpuSpeech");
+const { LocalCleanup } = require("./localCleanup");
 
 // NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0), quantized by the sherpa-onnx project.
 // The revision identifies the files on disk across app updates.
@@ -40,6 +41,7 @@ class LocalSpeechModel {
     this.queue = Promise.resolve();
     if (process.platform === "win32" && process.arch === "x64") {
       this.gpu = new GpuSpeech(userDataPath);
+      this.cleanup = new LocalCleanup(userDataPath);
     }
   }
 
@@ -401,4 +403,16 @@ module.exports = {
   setGpuSpeechEnabled: (enabled) => getModel().setGpuEnabled(enabled),
   stopGpuSpeech: () => getModel().gpu?.shutdown(),
   transcribeLocalAudio: (audio, options) => getModel().transcribe(audio, options),
+  getLocalCleanupStatus: () => getModel().cleanup?.getStatus() ?? null,
+  downloadLocalCleanup: () => getModel().cleanup?.install() ?? null,
+  setLocalCleanupEnabled: (enabled) => getModel().cleanup?.setEnabled(enabled) ?? null,
+  removeLocalCleanup: () => getModel().cleanup?.remove() ?? null,
+  isLocalCleanupReady: () => !!getModel().cleanup?.isReady(),
+  warmLocalCleanup: (systemPrompt) => {
+    const cleanup = getModel().cleanup;
+    cleanup?.warm();
+    if (systemPrompt) cleanup?.prime(systemPrompt);
+  },
+  cleanLocally: (systemPrompt, text) => getModel().cleanup.clean(systemPrompt, text),
+  stopLocalCleanup: () => getModel().cleanup?.shutdown(),
 };
