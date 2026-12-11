@@ -814,7 +814,7 @@
     "starting": "正在啟動本機清理… 首次啟動可能需要幾分鐘。",
     "ready": "正在使用 {{device}} 進行本機清理",
     "fallback": "本機清理未執行。Luna 會清理每段聽寫。",
-    "fallbackNoLuna": "本機清理未執行。聽寫內容將按轉錄原樣貼上。",
+    "fallbackNoLuna": "本機清理未執行。在它恢復執行前，聽寫內容將按轉錄原樣貼上。",
     "noGpu": "找不到 NVIDIA 顯示卡。本機清理需要 NVIDIA 顯示卡。",
     "oldDriver": "你的 NVIDIA 驅動程式（{{driver}}）版本太舊，無法進行本機清理。請更新到 551.61 或更新版本，然後重新啟動 Only Whispers。",
     "lowMemory": "可用顯示記憶體不足。請關閉使用顯示卡的應用程式，然後重試。",

@@ -16,6 +16,13 @@ export default function LocalCleanupSettings({ disabled }: { disabled: boolean }
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [statusError, setStatusError] = useState("");
+  // Luna cleans up only while the user is signed in to ChatGPT.
+  const [signedIn, setSignedIn] = useState(false);
+
+  useEffect(() => {
+    void window.electronAPI.chatgptStatus().then((current) => setSignedIn(current.signedIn));
+    return window.electronAPI.onChatGPTStatusChanged?.((current) => setSignedIn(current.signedIn));
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -88,7 +95,7 @@ export default function LocalCleanupSettings({ disabled }: { disabled: boolean }
       ? t("localCleanup.noGpu")
       : status.problem === "memory"
         ? t("localCleanup.lowMemory")
-        : t(localCleanupOnly ? "localCleanup.fallbackNoLuna" : "localCleanup.fallback");
+        : t(signedIn && !localCleanupOnly ? "localCleanup.fallback" : "localCleanup.fallbackNoLuna");
 
   return (
     <>

@@ -814,7 +814,7 @@
     "starting": "Lokale Bereinigung wird gestartet… Der erste Start kann einige Minuten dauern.",
     "ready": "Lokale Bereinigung auf {{device}}",
     "fallback": "Die lokale Bereinigung läuft nicht. Luna bereinigt jedes Diktat.",
-    "fallbackNoLuna": "Die lokale Bereinigung läuft nicht. Diktate werden wie transkribiert eingefügt.",
+    "fallbackNoLuna": "Die lokale Bereinigung läuft nicht. Diktate werden wie transkribiert eingefügt, bis sie wieder läuft.",
     "noGpu": "Keine NVIDIA-Grafikkarte gefunden. Die lokale Bereinigung braucht eine.",
     "oldDriver": "Dein NVIDIA-Treiber ({{driver}}) ist zu alt für die lokale Bereinigung. Aktualisiere ihn auf Version 551.61 oder neuer und starte Only Whispers neu.",
     "lowMemory": "Nicht genug freier Grafikspeicher. Schließe Apps, die die Grafikkarte nutzen, und versuche es erneut.",

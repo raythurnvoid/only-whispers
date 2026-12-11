@@ -814,7 +814,7 @@
     "starting": "Starting local cleanup… The first start can take a few minutes.",
     "ready": "Using {{device}} for local cleanup",
     "fallback": "Local cleanup is not running. Luna cleans up every dictation.",
-    "fallbackNoLuna": "Local cleanup is not running. Dictations are pasted as transcribed.",
+    "fallbackNoLuna": "Local cleanup is not running. Dictations are pasted as transcribed until it runs again.",
     "noGpu": "No NVIDIA graphics card found. Local cleanup needs one.",
     "oldDriver": "Your NVIDIA driver ({{driver}}) is too old for local cleanup. Update it to version 551.61 or newer, then restart Only Whispers.",
     "lowMemory": "Not enough free graphics memory. Close apps that use the graphics card, then retry.",

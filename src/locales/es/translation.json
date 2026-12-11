@@ -814,7 +814,7 @@
     "starting": "Iniciando la limpieza local… El primer inicio puede tardar unos minutos.",
     "ready": "Limpieza local en {{device}}",
     "fallback": "La limpieza local no está en marcha. Luna limpia cada dictado.",
-    "fallbackNoLuna": "La limpieza local no está en marcha. Los dictados se pegan tal como se transcribieron.",
+    "fallbackNoLuna": "La limpieza local no está en marcha. Los dictados se pegan tal como se transcribieron hasta que vuelva a funcionar.",
     "noGpu": "No se encontró una tarjeta gráfica NVIDIA. La limpieza local necesita una.",
     "oldDriver": "Tu controlador de NVIDIA ({{driver}}) es demasiado antiguo para la limpieza local. Actualízalo a la versión 551.61 o posterior y reinicia Only Whispers.",
     "lowMemory": "No hay suficiente memoria gráfica libre. Cierra las apps que usan la tarjeta gráfica y vuelve a intentarlo.",

@@ -814,7 +814,7 @@
     "starting": "正在启动本地清理… 首次启动可能需要几分钟。",
     "ready": "正在使用 {{device}} 进行本地清理",
     "fallback": "本地清理未运行。Luna 会清理每段听写。",
-    "fallbackNoLuna": "本地清理未运行。听写内容将按转录原样粘贴。",
+    "fallbackNoLuna": "本地清理未运行。在它恢复运行前，听写内容将按转录原样粘贴。",
     "noGpu": "未找到 NVIDIA 显卡。本地清理需要 NVIDIA 显卡。",
     "oldDriver": "你的 NVIDIA 驱动（{{driver}}）版本太旧，无法进行本地清理。请更新到 551.61 或更高版本，然后重启 Only Whispers。",
     "lowMemory": "可用显存不足。请关闭使用显卡的应用，然后重试。",

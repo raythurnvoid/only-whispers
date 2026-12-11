@@ -814,7 +814,7 @@
     "starting": "Démarrage du nettoyage local… Le premier démarrage peut prendre quelques minutes.",
     "ready": "Nettoyage local sur {{device}}",
     "fallback": "Le nettoyage local ne tourne pas. Luna nettoie chaque dictée.",
-    "fallbackNoLuna": "Le nettoyage local ne tourne pas. Les dictées sont collées telles que transcrites.",
+    "fallbackNoLuna": "Le nettoyage local ne tourne pas. Les dictées sont collées telles que transcrites jusqu'à ce qu'il redémarre.",
     "noGpu": "Aucune carte graphique NVIDIA trouvée. Le nettoyage local en a besoin.",
     "oldDriver": "Ton pilote NVIDIA ({{driver}}) est trop ancien pour le nettoyage local. Mets-le à jour vers la version 551.61 ou plus récente, puis redémarre Only Whispers.",
     "lowMemory": "Pas assez de mémoire graphique libre. Ferme les apps qui utilisent la carte graphique, puis réessaie.",
