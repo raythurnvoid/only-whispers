@@ -141,6 +141,8 @@ export function localCleanupRejection(original: string, cleaned: string): string
   original = original.trim();
   cleaned = cleaned.trim();
   if (!original || !cleaned) return "empty";
+  // Line breaks the speaker dictated ("new line") stay.
+  if (cleaned.split("\n").length < original.split("\n").length) return "line_breaks_dropped";
   if ([...cleaned].length > ([...original].length * 3) / 2 + 16) return "much_longer";
   // Every digit the speaker dictated stays; spoken numbers may become digits.
   const cleanedDigits = digits(cleaned);
@@ -180,8 +182,16 @@ export function localCleanupRejection(original: string, cleaned: string): string
       return "reply_opener";
     }
   }
-  // "Here's the cleaned text: ..." is a preamble.
-  if (!hasRealColon(original) && hasRealColon(firstClause(cleaned))) return "preamble";
+  // "Here's the cleaned text: ..." is a preamble: a colon after words the
+  // speaker did not say ("The agenda is as follows:" was said).
+  const lead = firstClause(cleaned);
+  if (
+    !hasRealColon(original) &&
+    hasRealColon(lead) &&
+    !expanded(words(lead.split(/[:：]/u)[0])).every((word) => originalSet.has(word))
+  ) {
+    return "preamble";
+  }
   const lowerOriginal = original.toLowerCase().replace(/’/gu, "'");
   const lowerCleaned = cleaned.toLowerCase().replace(/’/gu, "'");
   if (

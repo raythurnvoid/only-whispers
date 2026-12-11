@@ -11,6 +11,7 @@ test("a local cleanup answer is rejected for each reason", () => {
   for (const [reason, original, cleaned] of [
     ["empty", "send the report today", "   "],
     ["empty", "...", "!!!"],
+    ["line_breaks_dropped", "we ship on friday\nthen we rest", "We ship on Friday, then we rest."],
     ["much_longer", "send it", "Send it now, please, right away today, my friends."],
     ["number_changed", "meet at 5 pm", "Meet at 6 pm."],
     ["negation_changed", "I can go tomorrow", "I can't go tomorrow."],
@@ -57,6 +58,10 @@ test("a good local cleanup answer is accepted", () => {
       "there are three things to bring tomorrow bread milk and eggs",
       "There are three things to bring tomorrow: bread, milk and eggs.",
     ],
+    // A colon after words the speaker said is not a preamble.
+    ["the agenda is as follows\nbudget\nhiring", "The agenda is as follows:\nBudget\nHiring"],
+    // Dictated line breaks kept.
+    ["buy milk\nbuy eggs", "Buy milk\nBuy eggs"],
     // Spoken numbers may become digits; dictated digits stay.
     ["meet me at three thirty", "Meet me at 3:30."],
     ["the budget is three hundred dollars", "The budget is $300."],

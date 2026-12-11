@@ -76,6 +76,8 @@ test("local cleanup routing", async (t) => {
         if (local === "fail") return { success: false, error: "Local cleanup is not ready." };
         if (local === "reply") return { success: true, text: "Sure, I can help you with that." };
         const transcript = text.match(/<transcript>\n?([\s\S]*?)\n?<\/transcript>/)?.[1] ?? text;
+        // "spaces": a Markdown line break (spaces before the newline).
+        if (local === "spaces") return { success: true, text: tidy(transcript.trim()).replace("\n", "  \n") };
         return { success: true, text: tidy(transcript.trim()) };
       },
     };
@@ -311,7 +313,20 @@ test("local cleanup routing", async (t) => {
     const [, sent] = calls.find((call) => call.name === "localCleanupRequest").args;
     assert.match(sent, /please send the report\nthanks a lot for your help today/);
     assert.doesNotMatch(sent, /new line/);
+    assert.match(sent, /Keep every line break\.$/, "a dictated line break asks the model to keep it");
     assert.equal(run.result.text, tidy("please send the report\nthanks a lot for your help today"));
+
+    const spaces = await dictate({ local: "spaces", speech: [raw], final: raw });
+    assert.equal(
+      spaces.result.text,
+      tidy("please send the report\nthanks a lot for your help today"),
+      "spaces before a line break are trimmed"
+    );
+
+    const plain = await dictate({ speech: [SHORT], final: SHORT });
+    assert.equal(plain.result.text, tidy(SHORT));
+    const [, plainSent] = calls.find((call) => call.name === "localCleanupRequest").args;
+    assert.doesNotMatch(plainSent, /line break/, "no note without a dictated line break");
   });
 
   await t.test("(k) history retry and upload follow the same routes", async () => {
