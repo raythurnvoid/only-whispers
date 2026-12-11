@@ -16,7 +16,7 @@ export default function LocalCleanupSettings({ disabled }: { disabled: boolean }
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [statusError, setStatusError] = useState("");
-  // Luna cleans up only while the user is signed in to ChatGPT.
+  // Luna cleans up only while cleanup is on and the user is signed in to ChatGPT.
   const [signedIn, setSignedIn] = useState(false);
 
   useEffect(() => {
@@ -95,7 +95,11 @@ export default function LocalCleanupSettings({ disabled }: { disabled: boolean }
       ? t("localCleanup.noGpu")
       : status.problem === "memory"
         ? t("localCleanup.lowMemory")
-        : t(signedIn && !localCleanupOnly ? "localCleanup.fallback" : "localCleanup.fallbackNoLuna");
+        : t(
+            signedIn && !localCleanupOnly && !disabled
+              ? "localCleanup.fallback"
+              : "localCleanup.fallbackNoLuna"
+          );
 
   return (
     <>

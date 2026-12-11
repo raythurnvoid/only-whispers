@@ -79,7 +79,8 @@ test("local cleanup routing", async (t) => {
         if (local === "reply") return { success: true, text: "Sure, I can help you with that." };
         const transcript = text.match(/<transcript>\n?([\s\S]*?)\n?<\/transcript>/)?.[1] ?? text;
         // "spaces": a Markdown line break (spaces before the newline).
-        if (local === "spaces") return { success: true, text: tidy(transcript.trim()).replace("\n", "  \n") };
+        if (local === "spaces")
+          return { success: true, text: tidy(transcript.trim()).replace("\n", "  \n") };
         return { success: true, text: tidy(transcript.trim()) };
       },
     };
@@ -119,6 +120,8 @@ test("local cleanup routing", async (t) => {
     lateText = null,
     // The next recording resets the shared route while this one awaits.
     resetRoute = false,
+    // "Never use Luna" as the user sets it while speaking.
+    onlyLater = only,
   }) => {
     useSettingsStore.setState({ ...baseSettings, localCleanupOnly: only });
     installApi({ ready, signedIn, local });
@@ -182,6 +185,7 @@ test("local cleanup routing", async (t) => {
       manager.isReasoningAvailable = async () => true;
     }
     const mode = await manager.beginCleanupMode();
+    useSettingsStore.setState({ localCleanupOnly: onlyLater });
     const routes = [];
     for (const live of speech) {
       manager.streamingPartialText = ` ${live}`;
@@ -307,8 +311,29 @@ test("local cleanup routing", async (t) => {
     assert.equal(run.result.cleanupFailure?.messageKey, NOT_READY, "a toast says why");
     assert.equal(run.manager.pendingCleanupFailure, null, "the hint is used once");
 
+    // The hint follows the setting from the start, as the route does.
+    const changed = await dictate({
+      only: true,
+      onlyLater: false,
+      ready: false,
+      speech: [SHORT],
+      final: SHORT,
+    });
+    assert.equal(changed.result.text, SHORT);
+    assert.equal(
+      changed.result.cleanupFailure?.messageKey,
+      NOT_READY,
+      "turning Never use Luna off while speaking keeps the hint"
+    );
+
     // The batch fallback still ends in one result with one hint.
-    const batch = await dictate({ only: true, ready: false, speech: [SHORT], final: SHORT, batch: SHORT });
+    const batch = await dictate({
+      only: true,
+      ready: false,
+      speech: [SHORT],
+      final: SHORT,
+      batch: SHORT,
+    });
     assert.equal(batch.result.text, SHORT);
     assert.equal(batch.result.cleanupFailure?.messageKey, NOT_READY);
     assert.equal(batch.manager.pendingCleanupFailure, null);
@@ -389,7 +414,11 @@ test("local cleanup routing", async (t) => {
     const [, sent] = calls.find((call) => call.name === "localCleanupRequest").args;
     assert.match(sent, /please send the report\nthanks a lot for your help today/);
     assert.doesNotMatch(sent, /new line/);
-    assert.match(sent, /Keep every line break\.$/, "a dictated line break asks the model to keep it");
+    assert.match(
+      sent,
+      /Keep every line break\.$/,
+      "a dictated line break asks the model to keep it"
+    );
     assert.equal(run.result.text, tidy("please send the report\nthanks a lot for your help today"));
 
     const spaces = await dictate({ local: "spaces", speech: [raw], final: raw });
@@ -407,7 +436,13 @@ test("local cleanup routing", async (t) => {
 
   await t.test("the pill names the model that cleans up", async () => {
     const source = fs.readFileSync(path.resolve(__dirname, "../../src/App.jsx"), "utf8");
-    const parsed = ts.createSourceFile("App.jsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JSX);
+    const parsed = ts.createSourceFile(
+      "App.jsx",
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.JSX
+    );
     let status;
     const visit = (node) => {
       if (ts.isVariableDeclaration(node) && node.name.getText(parsed) === "dictationStatus") {
@@ -431,7 +466,11 @@ test("local cleanup routing", async (t) => {
     assert.equal(label(local.providers[0]), "Qwen 3.5");
 
     const fallback = await dictate({ local: "fail", speech: [SHORT], final: SHORT });
-    assert.deepEqual(fallback.providers, ["local", "openai"], "the pill moves to Luna on a fallback");
+    assert.deepEqual(
+      fallback.providers,
+      ["local", "openai"],
+      "the pill moves to Luna on a fallback"
+    );
     assert.equal(label(fallback.providers[1]), "GPT-6 Luna");
   });
 

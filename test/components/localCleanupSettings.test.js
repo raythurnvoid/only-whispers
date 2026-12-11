@@ -48,10 +48,9 @@ test("the card says Luna cleans up only when Luna can", async (t) => {
 
   const container = installInteractiveDom(t);
   root = createRoot(container);
-  const render = () =>
-    React.act(async () =>
-      root.render(React.createElement(LocalCleanupSettings, { disabled: false }))
-    );
+  // disabled: "Enable text cleanup" is off.
+  const render = (disabled = false) =>
+    React.act(async () => root.render(React.createElement(LocalCleanupSettings, { disabled })));
   const line = () =>
     [...container.textContent.matchAll(/localCleanup\.(fallbackNoLuna|fallback|lowMemory)/g)].map(
       (match) => match[1]
@@ -68,8 +67,11 @@ test("the card says Luna cleans up only when Luna can", async (t) => {
   await React.act(async () => useSettingsStore.setState({ localCleanupOnly: true }));
   assert.deepEqual(line(), ["fallbackNoLuna"], "Never use Luna: nothing cleans up");
 
-  // The other states make no claim about Luna.
   await React.act(async () => useSettingsStore.setState({ localCleanupOnly: false }));
+  await render(true);
+  assert.deepEqual(line(), ["fallbackNoLuna"], "cleanup off: nothing cleans up");
+
+  // The other states make no claim about Luna.
   status = { ...status, problem: "memory" };
   await React.act(async () => {
     root.unmount();

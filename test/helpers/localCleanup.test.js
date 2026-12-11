@@ -403,6 +403,27 @@ test("Settings changed during a start never leave a runner the user turned off",
   }
 });
 
+test("nothing starts while Remove deletes the files", async (t) => {
+  const dir = setup(t);
+  const runner = new LocalCleanup(dir);
+  t.mock.method(runner, "isInstalled", async () => true);
+  let fail;
+  const start = t.mock.method(
+    runner,
+    "start",
+    () => new Promise((resolve, reject) => (fail = () => reject(new Error("files are gone"))))
+  );
+  // Cleanup is off. The user clicks Remove, then turns cleanup on before it ends.
+  const removed = runner.remove();
+  const on = runner.setCleanupOn(true);
+  await removed;
+  await on;
+  fail?.();
+  await runner.starting;
+  assert.equal(start.mock.callCount(), 0, "nothing starts while Remove deletes the files");
+  assert.equal((await runner.getStatus()).runtimeError, false, "a later download is not blocked");
+});
+
 test("a runner that exits after it was ready is not used until Retry", async (t) => {
   const dir = setup(t);
   const runner = new LocalCleanup(dir);

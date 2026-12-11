@@ -249,8 +249,14 @@ class LocalCleanup {
   // Deletes the download (about 4.2 GB). A later download starts turned on.
   async remove() {
     if (this.installing) throw new Error("Wait for the download to finish.");
-    await this.stop();
-    await fs.promises.rm(this.root, { recursive: true, force: true });
+    // No start while the files are being deleted (warm checks this).
+    this.removing = true;
+    try {
+      await this.stop();
+      await fs.promises.rm(this.root, { recursive: true, force: true });
+    } finally {
+      this.removing = false;
+    }
     this.enabled = true;
     this.runtimeError = false;
     this.installError = undefined;
@@ -272,6 +278,7 @@ class LocalCleanup {
   warm() {
     if (
       this.shuttingDown ||
+      this.removing ||
       !this.cleanupOn ||
       !this.enabled ||
       this.runtimeError ||

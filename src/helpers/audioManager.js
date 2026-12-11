@@ -2157,9 +2157,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   beginCleanupMode() {
     this.cleanupMode = null;
     this.cleanupRoute = null;
-    const promise = resolveCleanupMode(getSettings(), this.voiceAgentRequested).then((mode) => {
+    const settings = getSettings();
+    const promise = resolveCleanupMode(settings, this.voiceAgentRequested).then((mode) => {
       if (this._cleanupModePromise === promise) {
         this.cleanupMode = mode;
+        this.cleanupModeLocalOnly = settings.localCleanupOnly;
         if (mode !== "local-and-luna") this.cleanupRoute = cleanupRouteFor(mode, "");
         logger.logReasoning("CLEANUP_MODE", { mode });
         if (mode === "local-and-luna" || mode === "luna-only") {
@@ -2183,7 +2185,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     await this._cleanupModePromise;
     this.cleanupRoute ??= cleanupRouteFor(this.cleanupMode, text);
     // "Never use Luna" with the runner not ready: the raw text goes in, and a toast says why.
-    if (!this.cleanupRoute && getSettings().localCleanupOnly && !this.pendingCleanupFailure) {
+    if (!this.cleanupRoute && this.cleanupModeLocalOnly && !this.pendingCleanupFailure) {
       this.pendingCleanupFailure = {
         message: "Local cleanup is not ready.",
         messageKey: "hooks.audioRecording.errorDescriptions.localCleanupNotReady",
