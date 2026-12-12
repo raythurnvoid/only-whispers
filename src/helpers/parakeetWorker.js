@@ -7,28 +7,36 @@ const { removeRecordedDictationCues } = require("./recordedDictationCue");
 
 const isWorker = require.main === module;
 const directory = process.argv[2];
-const recognizer =
-  isWorker && process.argv[3] !== "--gpu"
-    ? new (require("sherpa-onnx-node").OfflineRecognizer)({
-        featConfig: { sampleRate: 16000, featureDim: 80 },
-        modelConfig: {
-          transducer: {
-            encoder: path.join(directory, "encoder.int8.onnx"),
-            decoder: path.join(directory, "decoder.int8.onnx"),
-            joiner: path.join(directory, "joiner.int8.onnx"),
-          },
-          tokens: path.join(directory, "tokens.txt"),
-          modelType: "nemo_transducer",
-          provider: "cpu",
-          // 8 threads decoded 24% faster than 4 on a 32-thread CPU, with the same text.
-          // Half the logical cores keeps 4 on smaller machines.
-          numThreads: Math.min(8, Math.max(4, Math.floor(os.availableParallelism() / 2))),
-        },
-        decodingMethod: "greedy_search",
-      })
-    : null;
+let recognizer;
+// The CPU model. A GPU worker loads it only when a clip needs a second try (see transcribe).
+function cpuModel() {
+  recognizer ??= new (require("sherpa-onnx-node").OfflineRecognizer)({
+    featConfig: { sampleRate: 16000, featureDim: 80 },
+    modelConfig: {
+      transducer: {
+        encoder: path.join(directory, "encoder.int8.onnx"),
+        decoder: path.join(directory, "decoder.int8.onnx"),
+        joiner: path.join(directory, "joiner.int8.onnx"),
+      },
+      tokens: path.join(directory, "tokens.txt"),
+      modelType: "nemo_transducer",
+      provider: "cpu",
+      // 8 threads decoded 24% faster than 4 on a 32-thread CPU, with the same text.
+      // Half the logical cores keeps 4 on smaller machines.
+      numThreads: Math.min(8, Math.max(4, Math.floor(os.availableParallelism() / 2))),
+    },
+    decodingMethod: "greedy_search",
+  });
+  return recognizer;
+}
+if (isWorker && process.argv[3] !== "--gpu") cpuModel();
 
 const BYTES_PER_SECOND = 16000 * 4;
+// Dictation is English only, but the GPU model sometimes writes a short clip in
+// Cyrillic letters. The CPU model did not on the same clips (FINDINGS, 2026-12-12).
+// When a language picker comes back, skip this for languages that use these letters.
+const OTHER_SCRIPT = /[\p{Script=Cyrillic}\p{Script=Greek}]/u;
+const SECOND_TRY_BYTES = 10 * BYTES_PER_SECOND;
 
 // Find the quietest 100 ms near the end, so a long recording usually
 // splits between words. Keep all samples on both sides of the cut.
@@ -94,7 +102,7 @@ function decode(pcm, isStart, isEnd, gpu) {
   const samples = new Float32Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.length / 4));
   removeRecordedDictationCues(samples, isStart, isEnd);
   if (gpu) return decodeWithGpu(samples, gpu);
-  const stream = recognizer.createStream();
+  const stream = cpuModel().createStream();
   stream.acceptWaveform({ samples, sampleRate: 16000 });
   recognizer.decode(stream);
   return recognizer.getResult(stream).text.trim();
@@ -187,8 +195,22 @@ async function transcribe(input, ffmpeg, live, gpu) {
     const error = await closed;
     if (error) throw new Error(error);
     if (live && !liveInput.writableEnded) throw new Error("The live audio stream ended early.");
-    words.push(await decode(pcm.subarray(0, used), words.length === 0, true, gpu));
-    return words.filter(Boolean).join(" ");
+    let text = await decode(pcm.subarray(0, used), words.length === 0, true, gpu);
+    let cpuRetry = false;
+    if (gpu && !words.length && used <= SECOND_TRY_BYTES && OTHER_SCRIPT.test(text)) {
+      try {
+        // The cues are already gone from these samples.
+        const second = decode(pcm.subarray(0, used), false, false);
+        if (second && !OTHER_SCRIPT.test(second)) {
+          text = second;
+          cpuRetry = true;
+        }
+      } catch {
+        // The GPU text stays.
+      }
+    }
+    words.push(text);
+    return { text: words.filter(Boolean).join(" "), cpuRetry };
   } finally {
     draft = null;
     liveInput = null;
@@ -216,7 +238,7 @@ if (isWorker) {
       return;
     }
     try {
-      process.send({ text: await transcribe(input, ffmpeg, live, gpu) });
+      process.send(await transcribe(input, ffmpeg, live, gpu));
     } catch (error) {
       process.send({ error: error.message, gpuFailure: error.gpuFailure });
     }

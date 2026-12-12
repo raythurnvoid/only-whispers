@@ -36,20 +36,30 @@ test("GPU results use the GPU revision, and a failed file decode retries with th
     },
   };
   t.mock.method(model, "installedModel", async () => ({ model: "parakeet", directory }));
-  const decode = t.mock.method(model, "decode", async () => "gpu");
+  const decode = t.mock.method(model, "decode", async () => ({ text: "gpu" }));
   assert.equal((await model.transcribe("clip.wav")).modelRevision, GPU_REVISION);
   assert.equal(decode.mock.calls[0].arguments[5], connection);
 
+  // The GPU worker's CPU model wrote this text (its second try).
+  decode.mock.mockImplementation(async () => ({ text: "second try", cpuRetry: true }));
+  const second = await model.transcribe("clip.wav");
+  assert.equal(second.text, "second try");
+  assert.equal(
+    second.modelRevision,
+    path.basename(directory),
+    "a second try is saved under the CPU model"
+  );
+
   decode.mock.mockImplementation(async (_input, _ffmpeg, _live, _signal, _directory, gpu) => {
     if (gpu) throw Object.assign(new Error("GPU stopped"), { gpuFailure: true });
-    return "cpu";
+    return { text: "cpu" };
   });
   const result = await model.transcribe("clip.wav");
   assert.equal(result.text, "cpu");
   assert.equal(result.modelRevision, path.basename(directory));
   assert.equal(model.gpu.runtimeError, true);
   assert.deepEqual(
-    decode.mock.calls.slice(1).map(({ arguments: args }) => args[5]),
+    decode.mock.calls.slice(2).map(({ arguments: args }) => args[5]),
     [connection, null]
   );
 });
@@ -82,7 +92,7 @@ test("a lost GPU does not start CPU recognition early", async (t) => {
     model: "local",
     directory: model.directory,
   }));
-  const decode = t.mock.method(model, "decode", async () => "");
+  const decode = t.mock.method(model, "decode", async () => ({ text: "" }));
   const live = model.startRecording(true);
   await assert.rejects(live.finish(), /no longer ready/, "missing GPU uses saved file");
   assert.equal(decode.mock.callCount(), 0);

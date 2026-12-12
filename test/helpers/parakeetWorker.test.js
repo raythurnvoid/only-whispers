@@ -227,3 +227,155 @@ test("main loads the worker code for GPU live text without the CPU model or work
   assert.deepEqual(on, [], "main's process gets no worker handlers");
   assert.equal(typeof workerModule.exports.transcribe, "function");
 });
+
+test("a short GPU clip in Cyrillic or Greek letters gets one second try on the CPU model", async () => {
+  // A GPU worker with a fake runner, a fake CPU model and a recording of `seconds`.
+  const gpuWorker = () => {
+    const worker = new EventEmitter();
+    const replies = new EventEmitter();
+    worker.argv = ["node", "worker", "model", "--gpu"];
+    worker.send = (reply) => replies.emit("reply", reply);
+    const state = {
+      seconds: 2,
+      gpuText: "",
+      cpuText: "",
+      loads: 0,
+      loadFails: false,
+      gpu: [],
+      cpu: [],
+    };
+    const modules = {
+      os: require("node:os"),
+      path: require("node:path"),
+      child_process: {
+        spawn(_file, args) {
+          const child = new EventEmitter();
+          child.stdin = new PassThrough();
+          child.stdout = new PassThrough();
+          child.kill = () => {};
+          child.stdout.once("end", () => child.emit("close", 0));
+          if (args.includes("pipe:0")) child.stdin.pipe(child.stdout);
+          else child.stdout.end(Buffer.alloc(state.seconds * 64000));
+          return child;
+        },
+      },
+      "sherpa-onnx-node": {
+        OfflineRecognizer: class {
+          constructor() {
+            state.loads++;
+            if (state.loadFails) throw new Error("The CPU model did not load.");
+          }
+          createStream() {
+            return {
+              acceptWaveform({ samples }) {
+                state.cpu.push([samples.length, samples[0]]);
+              },
+            };
+          }
+          decode() {}
+          getResult() {
+            return { text: state.cpuText };
+          }
+        },
+      },
+      // Like the real one: it changes the samples only at the start or the end.
+      "./recordedDictationCue": {
+        removeRecordedDictationCues(data, isStart, isEnd) {
+          if (isStart || isEnd) data[0] += 0.25;
+        },
+      },
+    };
+    const mod = {};
+    runInNewContext(readFileSync(require.resolve("../../src/helpers/parakeetWorker"), "utf8"), {
+      module: mod,
+      process: worker,
+      require: Object.assign((name) => modules[name], { main: mod }),
+      Buffer,
+      FormData,
+      Blob,
+      AbortSignal,
+      fetch: async (_url, opts) => {
+        const wav = Buffer.from(await opts.body.get("file").arrayBuffer());
+        state.gpu.push([(wav.length - 44) / 2, wav.readInt16LE(44)]);
+        return { ok: true, json: async () => ({ text: state.gpuText }) };
+      },
+    });
+    const ask = async (message) => {
+      const reply = once(replies, "reply");
+      worker.emit("message", message);
+      // A plain copy: the reply was made inside the worker's context.
+      return { ...(await reply)[0] };
+    };
+    const gpu = { url: "fake", key: "test" };
+    return { state, worker, ask, clip: () => ask({ input: "clip", ffmpeg: "fake", gpu }), gpu };
+  };
+  const CYRILLIC = "\u041f\u0440\u0438\u0432\u0435\u0442, \u043c\u0438\u0440.";
+  const GREEK = "\u039a\u03b1\u03bb\u03b7\u03bc\u03ad\u03c1\u03b1.";
+
+  const { state, worker, ask, clip, gpu } = gpuWorker();
+  state.cpuText = "Hello, world.";
+  // German words on purpose are Latin letters.
+  state.gpuText = "Sch\u00f6ne Gr\u00fc\u00dfe, okay.";
+  assert.deepEqual(await clip(), { text: state.gpuText, cpuRetry: false });
+  assert.equal(state.loads, 0, "Latin text never loads the CPU model");
+
+  state.gpuText = CYRILLIC;
+  state.gpu.length = 0;
+  assert.deepEqual(
+    await clip(),
+    { text: "Hello, world.", cpuRetry: true },
+    "a short Cyrillic clip takes the CPU model's Latin text"
+  );
+  assert.deepEqual(state.gpu, [[32000, 8192]]);
+  assert.deepEqual(
+    state.cpu,
+    [[32000, 0.25]],
+    "the second try reads the same samples, cues removed once"
+  );
+
+  state.gpuText = GREEK;
+  assert.equal((await clip()).cpuRetry, true, "Greek letters get a second try too");
+  assert.equal(state.loads, 1, "the CPU model loads once");
+
+  state.gpuText = CYRILLIC;
+  state.cpuText = "\u041f\u0440\u0438\u0432\u0435\u0442.";
+  assert.deepEqual(
+    await clip(),
+    { text: CYRILLIC, cpuRetry: false },
+    "a second try in the same letters keeps the GPU text"
+  );
+  state.cpuText = "";
+  assert.deepEqual(
+    await clip(),
+    { text: CYRILLIC, cpuRetry: false },
+    "an empty second try keeps the GPU text"
+  );
+
+  state.cpuText = "Hello, world.";
+  state.cpu.length = 0;
+  state.seconds = 11;
+  assert.deepEqual(await clip(), { text: CYRILLIC, cpuRetry: false });
+  assert.deepEqual(state.cpu, [], "no second try for a clip over 10 s");
+  state.seconds = 32;
+  assert.equal((await clip()).cpuRetry, false);
+  assert.deepEqual(state.cpu, [], "no second try for a recording with more than one window");
+
+  // A live recording: the draft stays as it is, the final gets the second try.
+  state.seconds = 2;
+  worker.emit("message", { live: true, ffmpeg: "fake", gpu });
+  assert.ok((await ask({ chunk: Buffer.alloc(2 * 64000) })).written);
+  await new Promise(setImmediate);
+  assert.equal((await ask({ draftId: 1 })).draft.text, CYRILLIC);
+  assert.deepEqual(state.cpu, [], "a draft never gets a second try");
+  assert.deepEqual(await ask({ finish: true }), { text: "Hello, world.", cpuRetry: true });
+
+  const broken = gpuWorker();
+  broken.state.loadFails = true;
+  broken.state.gpuText = CYRILLIC;
+  assert.deepEqual(
+    await broken.clip(),
+    { text: CYRILLIC, cpuRetry: false },
+    "a CPU model that cannot load keeps the GPU text"
+  );
+  assert.equal(broken.state.loads, 1);
+});

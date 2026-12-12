@@ -302,9 +302,9 @@ class LocalSpeechModel {
       let gpu = this.gpu?.connection;
       // The runner can exit between warm-up and the first queued write.
       if (live && input.early && !gpu) throw new Error("GPU speech is no longer ready.");
-      let text;
+      let reply;
       try {
-        text = await this.decode(input, ffmpeg, live, signal, installed.directory, gpu);
+        reply = await this.decode(input, ffmpeg, live, signal, installed.directory, gpu);
       } catch (error) {
         if (!gpu) throw error;
         if (signal?.aborted) {
@@ -316,12 +316,13 @@ class LocalSpeechModel {
         await this.gpu.stop();
         if (live) throw error; // The renderer still has the complete recording.
         gpu = null;
-        text = await this.decode(input, ffmpeg, false, signal, installed.directory, gpu);
+        reply = await this.decode(input, ffmpeg, false, signal, installed.directory, gpu);
       }
       return {
-        text,
+        text: reply.text,
         model: installed.model,
-        modelRevision: gpu ? GPU_REVISION : path.basename(installed.directory),
+        // The worker's CPU model wrote the text of a second try (parakeetWorker.js).
+        modelRevision: gpu && !reply.cpuRetry ? GPU_REVISION : path.basename(installed.directory),
       };
     } finally {
       // On Windows, FFmpeg can hold this file briefly after cancellation kills the worker.
@@ -371,7 +372,7 @@ class LocalSpeechModel {
         cleanup();
         if (reply.error)
           reject(Object.assign(new Error(reply.error), { gpuFailure: reply.gpuFailure }));
-        else resolve(reply.text);
+        else resolve(reply);
       };
       const onWorkerError = (error) => onError(Object.assign(error, { gpuFailure: usesGpu }));
       const onExit = () => onWorkerError(new Error("The local speech engine stopped."));
