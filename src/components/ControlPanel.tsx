@@ -500,7 +500,7 @@ export default function ControlPanel() {
                   : "border-s"
             }`}
           >
-            <div className="scrollbar-hidden flex-1 overflow-y-auto">
+            <div className="flex-1 overflow-y-auto">
               {activeView === "home" && (
                 <HistoryView
                   history={history}

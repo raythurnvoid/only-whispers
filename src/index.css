@@ -616,40 +616,11 @@ a:hover {
   }
 }
 
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-/* Scroll containers whose chrome should stay clean (the main-window content
-   scroller): trackpad and wheel still scroll, the bar just never draws. */
-.scrollbar-hidden {
-  scrollbar-width: none;
-}
-
-.scrollbar-hidden::-webkit-scrollbar {
-  display: none;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: transparent;
-  border-radius: 3px;
-}
-
-:hover::-webkit-scrollbar-thumb {
-  background: var(--color-border);
-}
-
-:hover::-webkit-scrollbar-thumb:hover {
-  background: var(--color-border-hover);
-}
-
-::-webkit-scrollbar-corner {
-  background: transparent;
+/* Native scrollbars, tinted to the theme. Set on body too, since body
+   redefines the theme tokens. */
+html,
+body {
+  scrollbar-color: var(--color-border-hover) transparent;
 }
 
 @keyframes agent-message-in {
@@ -673,19 +644,7 @@ a:hover {
   }
 }
 
-.agent-chat-scroll::-webkit-scrollbar {
-  width: 4px;
-}
-
-.agent-chat-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.agent-chat-scroll::-webkit-scrollbar-thumb {
-  background: oklch(0.5 0 0 / 0.2);
-  border-radius: 2px;
-}
-
-.agent-chat-scroll::-webkit-scrollbar-thumb:hover {
-  background: oklch(0.5 0 0 / 0.3);
+.agent-chat-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: oklch(0.5 0 0 / 0.2) transparent;
 }
