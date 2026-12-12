@@ -52,6 +52,16 @@ function setup(t) {
   return { pill, panel, other, call };
 }
 
+test("only the dictation window can use live guesses for its Luna final", async (t) => {
+  const { pill, panel, call } = setup(t);
+  const socket = require("../../src/helpers/chatgptResponsesSocket");
+  const respond = t.mock.method(socket, "createResponse", async () => ({ text: "Cleaned." }));
+  for (const sender of [pill, panel]) {
+    await call("chatgpt-socket-response", frame(sender), {}, 1000, "hint");
+  }
+  assert.deepEqual(respond.mock.calls.map((c) => c.arguments[3]), [false, true]);
+});
+
 test("only the Settings page downloads, turns on or removes local cleanup", async (t) => {
   const { pill, panel, other, call } = setup(t);
   for (const event of [frame(pill), frame(other), frame(panel, {})]) {

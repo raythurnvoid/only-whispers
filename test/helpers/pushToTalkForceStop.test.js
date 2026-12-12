@@ -88,6 +88,7 @@ function startPush(t) {
   harness.manager.startWindowsPushToTalk("Control+Space");
   t.mock.timers.tick(150); // MIN_HOLD_DURATION_MS — recording actually begins
   assert.deepEqual(harness.channels(), ["prepare-dictation", "start-dictation"]);
+  assert.equal(harness.sent[0].payload.hotkeyAt, harness.manager.winPushState.downTime);
   return harness;
 }
 

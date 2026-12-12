@@ -715,7 +715,7 @@ class WindowManager {
 
     const targetPidPromise = this.textEditMonitor?.captureTargetPid?.();
     this.showDictationPanel({ reposition: true, targetPidPromise });
-    this.sendPrepareDictation();
+    this.sendPrepareDictation({ hotkeyAt: downTime });
 
     const safetyTimeoutId = setTimeout(() => {
       if (this.macCompoundPushState?.active) {
@@ -882,7 +882,7 @@ class WindowManager {
     const downTime = Date.now();
 
     this.showDictationPanel({ reposition: true });
-    this.sendPrepareDictation();
+    this.sendPrepareDictation({ hotkeyAt: downTime });
 
     const safetyTimeoutId = setTimeout(() => {
       if (!this.winPushState || this.winPushState.downTime !== downTime) return;
@@ -1164,7 +1164,7 @@ class WindowManager {
     }
   }
 
-  sendPrepareDictation({ inputKind = "dictation" } = {}) {
+  sendPrepareDictation({ inputKind = "dictation", hotkeyAt = Date.now() } = {}) {
     if (!this._isOnboardingInputAllowed()) return;
     if (this._shouldBlockDictationInput(inputKind)) {
       return;
@@ -1176,7 +1176,7 @@ class WindowManager {
       return;
     }
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
-      this.mainWindow.webContents.send("prepare-dictation", { inputKind });
+      this.mainWindow.webContents.send("prepare-dictation", { inputKind, hotkeyAt });
     }
   }
 

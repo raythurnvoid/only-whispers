@@ -44,6 +44,12 @@ test("Luna gets the spelling hint only for matching dictation with the switch on
   });
   assert.equal(await cleanup(spoken), "Cleaned text.");
   assert.equal(fetch.mock.callCount(), 1);
+  window.electronAPI.chatgptSocketResponse = async () => ({
+    success: false,
+    error: "Luna cleanup disabled",
+  });
+  await assert.rejects(cleanup(spoken), /Luna cleanup disabled/);
+  assert.equal(fetch.mock.callCount(), 1, "a privacy rejection must not fall through to HTTP");
   fetch.mock.restore();
   window.electronAPI.chatgptSocketResponse = respond;
   for (const [text, config] of [

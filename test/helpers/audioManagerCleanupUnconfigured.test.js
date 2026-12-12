@@ -75,6 +75,26 @@ test("cleanup on with no model warns once it is shown, and again after a fix bre
   assert.equal(await dictate(manager, "cleanup off"), undefined);
 });
 
+test("the next batch dictation sees a fresh sign-in", async (t) => {
+  const { window, manager, setSettings } = await loadRealAudioManager(t);
+  delete manager.isReasoningAvailable;
+  setSettings({ cleanupModel: "gpt-6-luna" });
+  let signedIn = false;
+  window.electronAPI.chatgptStatus = async () => ({ signedIn });
+  window.electronAPI.getChatGPTAccessToken = async () => "plan-token";
+  const respond = t.mock.fn(async () => ({ success: true, text: "Cleaned." }));
+  window.electronAPI.chatgptSocketResponse = respond;
+  const raw = "Please send the report to Anna.";
+  await manager.beginCleanupMode();
+  await dictate(manager, raw);
+  assert.equal(respond.mock.callCount(), 0);
+
+  signedIn = true;
+  await manager.beginCleanupMode();
+  assert.equal(await manager.processTranscriptionCore(raw, "local"), "Cleaned.");
+  assert.equal(respond.mock.callCount(), 1);
+});
+
 test("short local dictation skips Luna before checking sign-in or showing its label", async (t) => {
   const { manager, setSettings } = await loadRealAudioManager(t);
   setSettings({ cleanupModel: "gpt-6-luna" });

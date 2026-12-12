@@ -286,6 +286,51 @@ test("changed instructions or spelling hint prevent reuse", async () => {
   }
 });
 
+test("a history final before the first live read leaves the recording open", async () => {
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  await socket.createResponse(cleanupBody("history"), 1000, "", true);
+  const read = await socket.prefillTranscript("hello ", rolling);
+  assert.equal(read.success, true, "history must leave live reads open");
+  assert.equal((await socket.createResponse(cleanupBody("hello there"), 1000)).prefilled, true);
+});
+
+test("history sends its full input and invalidates a spent main socket prefix", async () => {
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  await socket.prefillTranscript("hello ");
+  const body = cleanupBody("hello there");
+  assert.equal((await socket.createResponse(body, 1000, "", true)).prefilled, false);
+  assert.equal((await socket.createResponse(body, 1000)).prefilled, false);
+});
+
+test("a matching history final leaves the live guess for release", async () => {
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  await socket.sendEarly("hello there", local);
+  const body = cleanupBody("hello there");
+  const history = await socket.createResponse(body, 1000, "", true);
+  assert.equal(history.early, "none", "history cannot take a live guess");
+  assert.equal((await socket.createResponse(body, 1000)).early, "hit");
+});
+
+test("Never use Luna blocks a queued history final even if switched back", async () => {
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  const [main] = FakeSocket.instances;
+  main.hold = true;
+  const first = socket.createResponse(cleanupBody("first"), 1000, "", true);
+  await new Promise(setImmediate);
+  const queued = socket.createResponse(cleanupBody("second"), 1000, "", true);
+  await new Promise(setImmediate);
+  socket.cancelReads(true);
+  socket.cancelReads(false);
+  main.release();
+  await first;
+  await assert.rejects(queued, /disabled/);
+  assert.equal(main.sent.length, 1);
+});
+
 test("Never use Luna also blocks a stale window's later request", async () => {
   const socket = loadSocket();
   await socket.warmup(prompt);

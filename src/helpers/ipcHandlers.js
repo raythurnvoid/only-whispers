@@ -534,9 +534,14 @@ class IPCHandlers {
     ipcMain.handle("chatgpt-socket-early", (_event, text, options) =>
       chatgptResponsesSocket.sendEarly(text, options)
     );
-    ipcMain.handle("chatgpt-socket-response", (_event, body, timeoutMs, spellingHint) =>
+    ipcMain.handle("chatgpt-socket-response", (event, body, timeoutMs, spellingHint) =>
       chatgptResponsesSocket
-        .createResponse(body, timeoutMs, spellingHint)
+        .createResponse(
+          body,
+          timeoutMs,
+          spellingHint,
+          event.sender !== this.windowManager.mainWindow?.webContents
+        )
         .then((result) => ({ success: true, ...result }))
         .catch((error) => ({ success: false, error: error.message }))
     );

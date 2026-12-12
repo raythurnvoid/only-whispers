@@ -118,6 +118,23 @@ test("cancelling while batch segments merge never starts transcription", async (
   assert.equal(manager.lastAudioBlob, null);
 });
 
+test("a cancelled batch cannot clear reads while the next recording is live", async (t) => {
+  const { AudioManager, window } = await loadManagerClass(t);
+  const transcription = deferred();
+  const { manager, calls } = createManager(AudioManager, transcription);
+  const first = manager.processAudio(new Blob(["first"]));
+  assert.equal(manager.cancelProcessing(), true);
+
+  manager.isRecording = true;
+  const cancelReads = t.mock.fn();
+  window.electronAPI.cancelCleanupReads = cancelReads;
+  transcription.resolve({ success: true, text: "old", source: "local", timings: {} });
+  await first;
+  assert.equal(cancelReads.mock.callCount(), 0, "keep the new recording's prompt and guesses");
+  assert.equal(manager.isRecording, true);
+  assert.equal(calls.completed, 0, "no old paste");
+});
+
 test("a cancelled older pipeline cannot publish or clear a newer pipeline", async (t) => {
   const { AudioManager } = await loadManagerClass(t);
   const firstTranscription = deferred();

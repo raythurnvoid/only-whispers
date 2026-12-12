@@ -32,9 +32,9 @@ const main = newLane();
 const spares = Array.from({ length: SPARE_LANES }, newLane);
 
 let lastPrompt = null;
-let guesses = []; // { key, userText, result } from this dictation's cleanup guesses
-// Counts dictations, so a prefill that ends after the next dictation started is dropped.
-let dictation = { prefillSends: 0 };
+// Each recording owns its guesses and its live reads.
+const newDictation = () => ({ prefillSends: 0, guesses: [] });
+let dictation = newDictation();
 let privacyVersion = 0;
 let disabled = false;
 
@@ -192,9 +192,8 @@ function cancelReads(localOnly) {
     disabled = localOnly;
     if (disabled) privacyVersion++;
   }
-  dictation = { prefillSends: 0 };
+  dictation = newDictation();
   lastPrompt = null;
-  guesses = [];
   for (const lane of [main, ...spares]) {
     lane.prefill = null;
     lane.pendingText = null;
@@ -391,7 +390,7 @@ function sendEarly(userText, { parakeet = false } = {}) {
   })().finally(() => {
     lane.guessing = false;
   });
-  guesses.push({ key, userText, result });
+  current.guesses.push({ key, userText, result });
   return result.then(
     () => ({ success: true }),
     (error) => {
@@ -402,8 +401,8 @@ function sendEarly(userText, { parakeet = false } = {}) {
 }
 
 // body is the HTTP request body without `stream`.
-async function createResponse(body, timeoutMs, spellingHint = "") {
-  const current = dictation;
+async function createResponse(body, timeoutMs, spellingHint = "", standalone = false) {
+  const current = standalone ? newDictation() : dictation;
   const version = privacyVersion;
   const timing = () => ({
     prefillSends: current.prefillSends,
@@ -424,8 +423,8 @@ async function createResponse(body, timeoutMs, spellingHint = "") {
 
   // "hit": a guess had this exact transcript (the first such guess is the furthest
   // along), "miss": none did.
-  const sent = guesses;
-  guesses = [];
+  const sent = current.guesses;
+  current.guesses = [];
   const guess = sent.find((item) => item.key === key && item.userText === userText);
   let earlyResult = sent.length ? "miss" : "none";
   if (guess) {

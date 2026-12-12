@@ -25,7 +25,7 @@
 //
 // Changes, tuned on the phase-1 local outputs that blind judges rated good
 // (the cleanup prompt here fixes grammar, which Hex's cleanup does not):
-// - new digits are allowed while every dictated digit stays ("three hundred" → "300");
+// - spoken numbers may become digits while written numbers stay in order.
 // - contractions are read as their expansions ("is not" → "isn't" changes nothing);
 // - the total count of negations must match; "no" is left out, since cleanup
 //   drops it as a filler or a self-correction ("no, wait");
@@ -73,7 +73,28 @@ export function words(text: string): string[] {
   return result;
 }
 
-const digits = (text: string): string[] => text.match(/\p{N}/gu) ?? [];
+const numbers = (text: string): string[] =>
+  (text.match(/\p{N}+(?:,\p{N}{3}(?!\p{N}))*(?:\.\p{N}+)?|\.\p{N}+/gu) ?? []).map((n) =>
+    n.replaceAll(",", "").replace(/^\./, "0.")
+  );
+
+// Several spoken words may become one number. All other words must stay.
+const NUMBER_WORDS = new Set(
+  ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen " +
+    "fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy " +
+    "eighty ninety hundred thousand million billion").split(" ")
+);
+
+function onlySpokenNumberChanged(original: string[], cleaned: string[]) {
+  const at = cleaned.findIndex((word) => /^\d+$/.test(word));
+  if (at < 0 || original.length <= cleaned.length) return false;
+  const end = at + 1 + original.length - cleaned.length;
+  return (
+    original.slice(at, end).every((word) => NUMBER_WORDS.has(word)) &&
+    original.slice(0, at).every((word, i) => cleaned[i] === word) &&
+    original.slice(end).every((word, i) => cleaned[at + 1 + i] === word)
+  );
+}
 
 function countBy(list: string[], keep: (word: string) => boolean) {
   const counts = new Map<string, number>();
@@ -164,12 +185,11 @@ export function localCleanupRejection(original: string, cleaned: string): string
   // Line breaks the speaker dictated ("new line") stay.
   if (cleaned.split("\n").length < original.split("\n").length) return "line_breaks_dropped";
   if ([...cleaned].length > ([...original].length * 3) / 2 + 16) return "much_longer";
-  // Every digit the speaker dictated stays, in its order ("1234" never becomes
-  // "4321"); spoken numbers may become new digits.
-  const cleanedDigits = digits(cleaned);
+  // Match whole numbers so 50 cannot become 500. Ignore thousands commas.
+  const cleanedNumbers = numbers(cleaned);
   let next = 0;
-  for (const digit of digits(original)) {
-    next = cleanedDigits.indexOf(digit, next) + 1;
+  for (const number of numbers(original)) {
+    next = cleanedNumbers.indexOf(number, next) + 1;
     if (next === 0) return "number_changed";
   }
   const originalWords = expanded(words(original));
@@ -227,11 +247,11 @@ export function localCleanupRejection(original: string, cleaned: string): string
   }
   const shared = sharedWords(originalWords, cleanedWords);
   if (shared / cleanedWords.length < 0.5) return "different_text";
-  // A long transcript may lose at most half its words, unless it kept the tail
+  // A transcript may lose at most half its words, unless it kept the tail
   // after the speaker's last self-correction marker.
   if (
-    !(originalWords.length <= 6 && cleanedWords.length <= 3) &&
     shared / originalWords.length < 0.5 &&
+    !onlySpokenNumberChanged(originalWords, cleanedWords) &&
     !(added === 0 && keepsSelfCorrectionTail(originalWords, cleanedWords))
   ) {
     return "dropped_text";

@@ -129,7 +129,6 @@ test("local cleanup routing", async (t) => {
     speech = [],
     final,
     batch = null,
-    warmCache = false,
     // Live text that arrives after release, while a mic swap settles.
     lateText = null,
     // The next recording resets the shared route while this one awaits.
@@ -198,13 +197,7 @@ test("local cleanup routing", async (t) => {
         manager.cleanupRoute = null;
       };
     }
-    if (warmCache) {
-      // A check from before the sign-out is still cached.
-      manager.reasoningAvailabilityCache = { value: true, expiresAt: Date.now() + 60000 };
-      manager.cachedReasoningPreference = true;
-    } else {
-      manager.isReasoningAvailable = async () => true;
-    }
+    manager.isReasoningAvailable = async () => true;
     const mode = await manager.beginCleanupMode();
     useSettingsStore.setState({ localCleanupOnly: onlyLater });
     const routes = [];
@@ -756,11 +749,10 @@ test("local cleanup routing", async (t) => {
     assert.equal(run.result.text, tidy(SHORT));
   });
 
-  await t.test("(i) signed out with a warm cache: local only, never Luna", async () => {
+  await t.test("(i) signed out stays local even if the availability check says yes", async () => {
     const run = await dictate({
       signedIn: false,
       local: "fail",
-      warmCache: true,
       speech: growing(SHORT),
       final: SHORT,
     });

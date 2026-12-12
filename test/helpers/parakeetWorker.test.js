@@ -198,7 +198,7 @@ test("the worker uses half the logical cores, from 4 up to 8 threads", () => {
   assert.equal(threads(2), 4);
 });
 
-test("main loads the worker code for GPU live text without the CPU model or worker handlers", () => {
+test("importing transcribe for a replay loads no CPU model or worker handlers", () => {
   const on = [];
   const workerModule = { exports: {} };
   runInNewContext(readFileSync(require.resolve("../../src/helpers/parakeetWorker"), "utf8"), {

@@ -62,6 +62,7 @@ export const useAudioRecording = (toast, options = {}) => {
   const pushForceStoppedRef = useRef(false);
   const stopLockRef = useRef(false);
   const preparationGenerationRef = useRef(0);
+  const hotkeyAtRef = useRef(null);
   const dictationErrorGenerationRef = useRef(0);
   const wasRecordingRef = useRef(false);
   const pastesInFlightRef = useRef(0);
@@ -134,6 +135,8 @@ export const useAudioRecording = (toast, options = {}) => {
           : null;
 
         const preparationGeneration = ++preparationGenerationRef.current;
+        const hotkeyAt = hotkeyAtRef.current;
+        hotkeyAtRef.current = null;
         setIsStopping(false);
         setIsPreparing(true);
         setSpeechProvider(audioManagerRef.current.shouldUseStreaming() ? "mistral" : "parakeet");
@@ -146,7 +149,7 @@ export const useAudioRecording = (toast, options = {}) => {
         // Start acquisition only after the listening chip has reached
         // the compositor. startRecording() joins this prepared capture, so the
         // device still opens exactly once.
-        void audioManagerRef.current.prepareMicCapture?.();
+        void audioManagerRef.current.prepareMicCapture?.(hotkeyAt);
 
         // The floating dictation panel only takes focus while the assistant panel
         // is open, so the foreground app is otherwise still the user's actual
@@ -958,6 +961,7 @@ export const useAudioRecording = (toast, options = {}) => {
       if (!audioManagerRef.current || startLockRef.current) return;
       if (!canStartDictation(audioManagerRef.current.getState())) return;
       const generation = ++preparationGenerationRef.current;
+      hotkeyAtRef.current = options?.hotkeyAt;
       setIsAssistantVoice(false);
       setIsPreparing(true);
       setSpeechProvider(audioManagerRef.current.shouldUseStreaming() ? "mistral" : "parakeet");
@@ -967,10 +971,11 @@ export const useAudioRecording = (toast, options = {}) => {
       reportLifecycle("preparing", options?.inputKind);
       await waitForVisualFrames();
       if (generation !== preparationGenerationRef.current || startLockRef.current) return;
-      void audioManagerRef.current.prepareMicCapture?.();
+      void audioManagerRef.current.prepareMicCapture?.(options?.hotkeyAt);
     });
 
     const disposeCancelPreparation = window.electronAPI.onCancelDictationPreparation?.(() => {
+      hotkeyAtRef.current = null;
       preparationGenerationRef.current += 1;
       setIsPreparing(false);
       audioManagerRef.current?.cancelPreparedMicCapture?.();
@@ -1018,6 +1023,7 @@ export const useAudioRecording = (toast, options = {}) => {
 
   const cancelRecording = useCallback(async () => {
     if (audioManagerRef.current) {
+      hotkeyAtRef.current = null;
       preparationGenerationRef.current += 1;
       setIsPreparing(false);
       setIsStopping(false);
