@@ -2,6 +2,48 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## Parakeet GPU, Parakeet CPU and Whisper on 520 real clips (2026-12-12)
+
+520 Wispr Flow WAV clips from 2026-12-01 to 12-11 (8,536 s: 80 under 3 s, 211 of 3–10 s, 153 of 10–30 s, 76 of 30 s or more). Each clip ran once per engine through the app's own worker code, so FFmpeg, cue removal and the 30 s windows were the same. Engines: NeMo Parakeet v3 Q8 on Vulkan (the app's GPU runner), Whisper large-v3-turbo Q5 on CUDA (whisper.cpp server, English mode) and the app's sherpa INT8 CPU model. RTX 4060 Laptop, with the dev app's own runners loaded on the same GPU. Nothing left the PC. The reference is Flow's saved speech text (509 clips have one). It is not a human transcript.
+
+**Filler words decide the raw score.** Parakeet writes "uh" and "um" (922 in the GPU text, 823 on CPU). Flow's text has 29 and Whisper's 16. Cleanup removes them later. So score with fillers removed from every text.
+
+| Against Flow, 18,878 words | NeMo GPU | Whisper | Sherpa CPU |
+| --- | ---: | ---: | ---: |
+| Word differences, all words | 2,142 (11.3%) | 1,394 (7.4%) | 2,501 (13.2%) |
+| Word differences, fillers removed | 1,275 (6.8%) | 1,365 (7.2%) | 1,731 (9.2%) |
+| Changed words | 716 | 663 | 928 |
+| Extra words | 334 | 244 | 443 |
+| Missing words | 225 | 458 | 360 |
+| Under 3 s (71 clips) | 13.0% | 11.5% | 10.5% |
+| 3–10 s (209 clips) | 8.5% | 7.7% | 9.3% |
+| 10–30 s (153 clips) | 6.1% | 7.1% | 8.7% |
+| 30 s or more (76 clips) | 6.3% | 7.0% | 9.4% |
+| First word differs | 33 | 34 | 30 |
+| Clips in Cyrillic letters | 7 | 0 | 0 |
+| Empty text where Flow has text | 1 | 0 | 1 |
+| Total time, median / p90 | 290 / 729 ms | 405 / 1,014 ms | 1,474 / 5,228 ms |
+| Recognition request, median / p90 | 163 / 574 ms | 275 / 867 ms | — |
+
+- Per clip, fillers removed: NeMo closer to Flow on 171, Whisper on 152, tie on 186. NeMo against sherpa: 197, 95, 217.
+- On the 63 clips the user left unchanged in Flow (1,628 words): NeMo 6.7%, Whisper 7.7%, sherpa 8.8%.
+- Whisper leaves out twice as many words as NeMo (458 against 225). Three Whisper clips have 30% fewer words than Flow, and no NeMo clip does.
+- Person words that differ from Flow ("I" against "you" or "they"): NeMo 10 clips, Whisper 9, sherpa 7. A different count of "not" words: 14, 21, 19.
+- Load time 3.8 s (NeMo) and 3.9 s (Whisper). GPU memory when loaded: about +750 MiB and +890 MiB.
+- Six known error clips on Whisper, two runs each, the same result both times: both Cyrillic clips came out in Latin letters, the wrong person on one clip was right, and the extra first word on another was gone. Of that clip's two wrong phrases, one stayed wrong and the other came out in different words.
+
+**Verdict: keep Parakeet on the GPU.** Whisper is not clearly better on the user's speech. It is about 115 ms slower at the median, drops more words, needs CUDA (NVIDIA only) and a second download (574 MB model, and a 735 MB runtime archive). Its real gains are no Cyrillic, which the second try below now covers, and no filler words. The earlier Whisper leads (2026-12-02 and 2026-12-03 below) may have the same cause. They were not scored again without fillers.
+
+### Second try on the CPU for Cyrillic clips (built, e12a1140 and 5e7fe058)
+
+All 7 Cyrillic clips are 1.2–4.6 s. The CPU model wrote every one in Latin letters: 18 word differences from Flow on the GPU, 1 on the CPU, none empty. So when the GPU text of a whole recording of up to 10 s has Cyrillic or Greek letters, the GPU worker decodes the same samples on the CPU model and takes that text.
+
+- Through the new worker with the real runner and model: all 7 Flow clips and both known app clips came out in Latin letters, with the same text as the CPU run. The four known Latin clips kept their text and time.
+- Cost: the first second try in a worker loads the CPU model. That took 4.7–7.2 s in all (4 runs; the load alone 4.4–4.6 s, 3 runs) and about 720 MB of memory. Later ones took 296–807 ms in all (15 runs), against 131–154 ms for the GPU alone on the two app clips (3 runs).
+- Signals that do not earn a retry (clips with Flow text, fillers left in): empty GPU text (9 clips, the CPU is empty on 8 too); every clip under 2 s on the CPU (18 against 17 differences once the Cyrillic clips are out); every clip under 3 s (44 against 48) or 5 s (worse); few words per second (6 clips, 7 against 5).
+
+Scripts and numbers: the personal local-cleanup-models-2026-12-10/phase7 folder (`run520.cjs`, `score520.cjs`, `fillers2.cjs`, `retry-analysis.cjs`, `known.cjs`, `summary.txt`). No dictated text is included here.
+
 ## Windows microphone start delay (2026-12-12)
 
 Before the fix, 9 of 71 timed dev starts over seven days waited more than 1 s for the mic. This includes 7 of the 11 starts after the last restart. No installed-app timing logs covered those days. These are start events and can include a cancelled press.
@@ -152,7 +194,7 @@ Each model ran 70 clips twice, in forward and reverse order. The set had 20 publ
 
 Warm times are from 96 runs on the saved dictations. They start with prepared 16 kHz audio and end at raw text. Model loading, audio conversion, cleanup, and paste are separate. On the 12 saved clips under 5 s, the median was 140 ms for Whisper and 456 ms for Parakeet v3.
 
-Whisper was closer to the archived text than Parakeet v3 on 32 of 48 clips and farther away on five. It had the most errors on the public set. Moonshine returned empty text on three saved dictations. All five missed the intended word on the short sound-alike clip. The other clip had no confirmed reference for that phrase.
+Whisper was closer to the archived text than Parakeet v3 on 32 of 48 clips and farther away on five. (2026-12-12: this lead may be filler words that Parakeet writes and the archived text leaves out. See the 520-clip test at the top.) It had the most errors on the public set. Moonshine returned empty text on three saved dictations. All five missed the intended word on the short sound-alike clip. The other clip had no confirmed reference for that phrase.
 
 Scripts and aggregate scores are in `+ai/local-speech-benchmark-2026-12-02/`.
 
@@ -169,7 +211,7 @@ The same 41 Wispr Flow WAV files ran twice per engine with the same cuts. The CP
 
 Sherpa used the app's INT8 ONNX weights in both runs. Its CUDA profile showed both CPU and GPU work. The Vulkan runner used NVIDIA's Q8 GGUF export. Vulkan changed 38 of the 41 transcripts compared with Sherpa CPU and kept the same text across its two runs. The Vulkan runtime is about 22 MB, and the model is about 714 MB. The Sherpa CUDA archive alone is about 597 MB and also needs CUDA libraries.
 
-Selected Vulkan for the optional Windows x64 app setting. It keeps Parakeet and the existing recording cuts. Whisper stayed closest to Flow in this test. All replays used the audio stored on the PC.
+Selected Vulkan for the optional Windows x64 app setting. It keeps Parakeet and the existing recording cuts. Whisper stayed closest to Flow in this test. (2026-12-12: with filler words removed, Parakeet was closer on 520 clips. See the top.) All replays used the audio stored on the PC.
 
 In Electron, a 60-second test recording used the GPU before release and returned raw text 383 ms after release. A separate 38-second test killed the GPU runner during capture. The CPU replay saved the complete audio and returned raw text after 15.7 s, including CPU startup. Both saved transcripts matched a new decode of their saved audio.
 

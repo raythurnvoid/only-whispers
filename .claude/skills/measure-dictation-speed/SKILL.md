@@ -45,6 +45,8 @@ Include a short control and several recordings longer than 30 seconds. Alternate
 
 - Use the same audio for every engine. Convert it once to mono 16 kHz PCM and apply the app's cue removal. Keep the models warm and run one at a time. Run the clips in both directions. Report the device, model version, median, and p90.
 - Score public clips against human transcripts. Score saved dictations separately against the archived speech text, which can have its own errors. Ignore case and punctuation. Report whether the new model got a known missed word right, even when its average score improves.
+- Remove filler words ("uh", "um") from every text before you score against Flow or Voxtral text. Parakeet writes them and those texts do not. On 520 clips this moved Parakeet from 11.3% to 6.8% and changed the winner (FINDINGS, 2026-12-12). Also split the differences into changed, extra and missing words.
+- To run another engine through the app's own cuts and cue removal, start its server with the app's request path (`whisper-server --inference-path /v1/audio/transcriptions`) and pass its address as the `gpu` argument of `transcribe` in `parakeetWorker.js`. Scripts: `run520.cjs`, `score520.cjs` and `fillers2.cjs` in the personal local-cleanup-models-2026-12-10/phase7 folder.
 - Keep timing for raw speech separate from model load, audio conversion, cleanup, and paste. The benchmark can use a short-lived Whisper server bound to `127.0.0.1`. No audio or text needs to leave the PC.
 - For a GPU comparison, check the device and profile it as needed. A runner can use both CPU and GPU even when the GPU is selected. Record the model format and compare the same clips and cuts. With NeMo-Speech.cpp, turn off batching for single requests.
 
