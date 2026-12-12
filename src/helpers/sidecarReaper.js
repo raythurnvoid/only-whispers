@@ -49,7 +49,7 @@ function processCommand(pid) {
   }
 }
 
-function ownsProcessUnder(pid, folder) {
+function ownsProcessUnder(pid, folder, timeout) {
   if (process.platform !== "win32") return false;
   try {
     const root = path.join(require("electron").app.getPath("userData"), folder);
@@ -68,12 +68,13 @@ function ownsProcessUnder(pid, folder) {
         "-Command",
         `[Console]::OutputEncoding = [Text.Encoding]::UTF8; (Get-Process -Id ${pid}).Path`,
       ],
-      { encoding: "utf8", windowsHide: true, timeout: 4000, stdio: ["ignore", "pipe", "ignore"] }
+      { encoding: "utf8", windowsHide: true, timeout, stdio: ["ignore", "pipe", "ignore"] }
     ).trim();
     if (!executable) return false;
     const relative = path.relative(root, executable);
     return !!relative && !relative.startsWith("..") && !path.isAbsolute(relative);
-  } catch {
+  } catch (error) {
+    if (error.code === "ETIMEDOUT") return null;
     return false;
   }
 }
@@ -118,6 +119,7 @@ async function killStaleSidecar(name, pid, { sigtermGraceMs, sigkillGraceMs }) {
 async function reapStaleSidecars({
   sigtermGraceMs = SIGTERM_GRACE_MS,
   sigkillGraceMs = SIGKILL_GRACE_MS,
+  ownershipTimeoutMs = 4000,
 } = {}) {
   const entries = sidecarPidFile.readAll();
   await Promise.all(
@@ -125,12 +127,14 @@ async function reapStaleSidecars({
       const fragments = EXPECTED_BINARY_FRAGMENTS[name];
       if (fragments && isProcessAlive(pid)) {
         const command = processCommand(pid);
-        if (
-          fragments.some((fragment) => command.includes(fragment)) &&
-          (!OWNED_FOLDERS[name] || ownsProcessUnder(pid, OWNED_FOLDERS[name]))
-        ) {
-          const dead = await killStaleSidecar(name, pid, { sigtermGraceMs, sigkillGraceMs });
-          if (!dead) return;
+        if (fragments.some((fragment) => command.includes(fragment))) {
+          const folder = OWNED_FOLDERS[name];
+          const owned = !folder || ownsProcessUnder(pid, folder, ownershipTimeoutMs);
+          if (owned === null) return; // Keep the PID for another check after a timeout.
+          if (owned) {
+            const dead = await killStaleSidecar(name, pid, { sigtermGraceMs, sigkillGraceMs });
+            if (!dead) return;
+          }
         }
       }
       sidecarPidFile.clear(name);

@@ -21,7 +21,8 @@ const { reapStaleSidecars, waitForExit } = require("../../src/helpers/sidecarRea
 
 // Short graces keep the escalation path fast; the poll interval is 200ms so
 // anything comfortably above that works.
-const GRACES = { sigtermGraceMs: 1000, sigkillGraceMs: 1000 };
+// Starting PowerShell can take over four seconds during a full Windows test run.
+const GRACES = { sigtermGraceMs: 1000, sigkillGraceMs: 1000, ownershipTimeoutMs: 12000 };
 
 // The reaper matches processes by command line, which tasklist on Windows
 // reports as the bare image name — these process-identity tests are POSIX-only.
@@ -174,6 +175,14 @@ test("stops a local-cleanup runner only from its own folder", windowsOnly, async
 
   const own = await spawnFakeLlamaServer(t, path.join("local-cleanup", "b13146-test"));
   sidecarPidFile.write("local-cleanup", own.pid);
+  await reapStaleSidecars({ ...GRACES, ownershipTimeoutMs: 1 });
+  assert.equal(isAlive(own.pid), true, "a timed-out lookup cannot prove ownership");
+  assert.deepEqual(
+    sidecarPidFile.readAll(),
+    [{ name: "local-cleanup", pid: own.pid }],
+    "retry after a timeout"
+  );
+
   await reapStaleSidecars(GRACES);
   assert.equal(await waitUntilDead(own.pid), true, "the stale runner is stopped");
   assert.deepEqual(sidecarPidFile.readAll(), []);
