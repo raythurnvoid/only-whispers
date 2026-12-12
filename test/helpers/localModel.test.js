@@ -82,7 +82,7 @@ test("a GPU worker that dies in its CPU second try still returns the GPU text", 
   const stop = t.mock.fn();
   model.gpu = { connection: { key: "fake" }, warm() {}, stop };
 
-  const result = await model.transcribe("clip.wav");
+  const result = await model.transcribe("clip.wav").catch((error) => error);
   assert.equal(result.text, "GPU text", "the GPU text survives the CPU model's crash");
   assert.equal(result.modelRevision, GPU_REVISION);
   assert.equal(stop.mock.callCount(), 0, "the GPU runner stays on");

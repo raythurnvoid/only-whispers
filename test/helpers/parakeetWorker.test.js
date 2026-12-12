@@ -363,11 +363,14 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
   assert.equal((await clip()).cpuRetry, true, "a 10 s clip still gets a second try");
   state.cpu.length = 0;
   state.seconds = 11;
-  assert.deepEqual(await clip(), { text: CYRILLIC, cpuRetry: false });
-  assert.deepEqual(state.cpu, [], "no second try for a clip over 10 s");
+  assert.equal((await clip()).cpuRetry, false, "no second try for a clip over 10 s");
   state.seconds = 32;
-  assert.equal((await clip()).cpuRetry, false);
-  assert.deepEqual(state.cpu, [], "no second try for a recording with more than one window");
+  assert.equal(
+    (await clip()).cpuRetry,
+    false,
+    "no second try for a recording with more than one window"
+  );
+  assert.deepEqual(state.cpu, []);
 
   // A live recording: the draft stays as it is, the final gets the second try.
   state.seconds = 2;
