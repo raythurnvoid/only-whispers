@@ -27,7 +27,11 @@ class FakeSocket extends EventEmitter {
     const body = JSON.parse(json);
     body.id = `resp_${++FakeSocket.count}`;
     this.sent.push(body);
-    setImmediate(() => {
+    const reply = () => {
+      if (this.fail) {
+        this.emit("message", JSON.stringify({ type: "error", error: { code: "fake" } }));
+        return;
+      }
       if (body.generate !== false) {
         const delta = `Hi from socket ${this.index}.`;
         this.emit("message", JSON.stringify({ type: "response.output_text.delta", delta }));
@@ -36,9 +40,14 @@ class FakeSocket extends EventEmitter {
         "message",
         JSON.stringify({ type: "response.completed", response: { id: body.id } })
       );
-    });
+    };
+    if (this.hold) this.release = reply;
+    else setImmediate(reply);
   }
-  close() {}
+  close() {
+    this.readyState = 3;
+    this.emit("close");
+  }
 }
 
 // Loads a fresh socket module with ws, the auth and the logger stubbed.
@@ -65,6 +74,168 @@ const cleanupBody = (text) => ({
   input: [{ role: "user", content: [{ type: "input_text", text }] }],
 });
 const inputText = (body) => body.input.map((item) => item.content[0].text);
+
+const local = { parakeet: true };
+const rolling = { ...local, rolling: true };
+
+test("release preserves the only matching read until its replacement finishes", async () => {
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  const [main, ...lanes] = FakeSocket.instances;
+  for (const text of ["one ", "bad start ", "another bad start "]) {
+    await socket.prefillTranscript(text, rolling);
+  }
+  for (const lane of lanes) lane.hold = true;
+  const pending = socket.prefillTranscript("one two three four ", local);
+  await new Promise(setImmediate);
+  for (const lane of lanes) lane.hold = false;
+  const final = await socket.createResponse(cleanupBody("one two three four five"), 1000);
+  for (const lane of lanes) lane.release?.();
+  await pending;
+  assert.equal(final.prefilled, true, "preserve the only ready match");
+  assert.equal(main.sent.length, 0);
+});
+
+test("warmup with a new token cannot close an active final", async () => {
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  const [, lane] = FakeSocket.instances;
+  await socket.prefillTranscript("one ", rolling);
+  lane.hold = true;
+  const final = socket.createResponse(cleanupBody("one two"), 1000).catch(() => null);
+  await new Promise(setImmediate);
+  token = "rotated";
+  await socket.warmup(prompt);
+  lane.release();
+  assert.ok((await final)?.text, "active final survives warmup");
+});
+
+test("pending reads never delay the final and release cannot duplicate them", async () => {
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  const [main, spare] = FakeSocket.instances;
+  spare.hold = true;
+  const pending = socket.prefillTranscript("hello ", rolling);
+  await new Promise(setImmediate);
+  const release = socket.prefillTranscript("hello ", local);
+  await new Promise(setImmediate);
+  assert.equal(FakeSocket.instances.flatMap((s) => s.sent).length, 1, "no duplicate release read");
+  const final = socket.createResponse(cleanupBody("hello there"), 1000);
+  await new Promise(setImmediate);
+  assert.equal(main.sent.length, 1, "pending read cannot delay final");
+  spare.release();
+  await Promise.all([pending, release]);
+  assert.equal((await final).prefilled, false);
+});
+
+test("final uses the longest ready prefix on its own socket once", async () => {
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  const [main, first, second] = FakeSocket.instances;
+  await socket.prefillTranscript("one ", rolling);
+  await socket.prefillTranscript("one two ", rolling);
+  await socket.prefillTranscript("one two ", local);
+  const body = cleanupBody("one two three");
+  const result = await socket.createResponse(body, 1000);
+  assert.equal(result.prefillSends, 2, "one read per update");
+  assert.equal(second.sent.length, 2, "longest matching spare");
+  assert.equal(second.sent[1].previous_response_id, second.sent[0].id);
+  assert.deepEqual(inputText(second.sent[1]), ["three"]);
+  await socket.createResponse(body, 1000);
+  assert.equal(second.sent.length, 2, "consume the id once");
+  assert.equal(first.sent.length, 2);
+  assert.equal(main.sent.length, 0);
+});
+
+test("a guess leaves the closed read intact even when the tentative read fails", async () => {
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  const [main, first, second] = FakeSocket.instances;
+  await socket.prefillTranscript("One.", { ...rolling, closed: true });
+  await socket.prefillTranscript("One. two ", rolling);
+  second.fail = true;
+  const guess = await socket.sendEarly("One. two three", local);
+  assert.equal(first.sent.length, 1, "preserve the closed read");
+  assert.equal(guess.success, false);
+  const result = await socket.createResponse(cleanupBody("One. two three"), 1000);
+  assert.equal(result.early, "failed");
+  assert.deepEqual(inputText(first.sent.at(-1)), [" two three"]);
+  assert.equal(main.sent.length, 0);
+});
+
+test("full local guess wins and changed punctuation or hint sends the full final", async () => {
+  for (const change of ["", "punctuation", "hint"]) {
+    const socket = loadSocket();
+    await socket.warmup(prompt);
+    const [main] = FakeSocket.instances;
+    await socket.prefillTranscript("One.", { ...rolling, closed: true });
+    await socket.sendEarly("One. two", local);
+    const text = change === "punctuation" ? "One, two" : "One. two";
+    const result = await socket.createResponse(
+      cleanupBody(text),
+      1000,
+      change === "hint" ? " hint" : ""
+    );
+    if (!change) {
+      assert.equal(result.early, "hit", "exact guess wins");
+      assert.equal(main.sent.length, 0);
+      assert.equal(typeof result.guessedAt, "number");
+    } else {
+      assert.equal(result.prefilled, false, "mismatch sends full input");
+      assert.deepEqual(inputText(main.sent[0]), [text]);
+    }
+  }
+});
+
+test("old recordings cannot send a queued guess or read after cancellation", async () => {
+  for (const next of [false, true]) {
+    const socket = loadSocket();
+    await socket.warmup(prompt);
+    const auth = Promise.withResolvers();
+    token = auth.promise;
+    const guess = socket.sendEarly("one two", local);
+    const read = socket.prefillTranscript("one ", rolling);
+    await new Promise(setImmediate);
+    if (next) void socket.warmup(prompt);
+    else socket.cancelReads();
+    auth.resolve("token");
+    await Promise.all([guess, read]);
+    assert.equal(
+      FakeSocket.instances.flatMap((s) => s.sent).length,
+      0,
+      "old recording sends nothing"
+    );
+  }
+});
+
+test("all three pending spares skip a guess and the final goes straight to main", async () => {
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  const [main, ...spares] = FakeSocket.instances;
+  for (const s of spares) s.hold = true;
+  const reads = ["one ", "one two ", "one two three "].map((t) =>
+    socket.prefillTranscript(t, rolling)
+  );
+  await new Promise(setImmediate);
+  const guess = socket.sendEarly("one two three four", local);
+  const end = socket.createResponse(cleanupBody("one two three four"), 1000);
+  await new Promise(setImmediate);
+  assert.equal(main.sent.length, 1, "all busy sends on main");
+  for (const s of spares) s.release();
+  await Promise.all(reads);
+  assert.equal((await guess).success, false, "no guess behind a read");
+  assert.equal((await end).skip, "busy");
+});
+
+test("a reconnect also drops a local spare id", async () => {
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  await socket.prefillTranscript("one ", rolling);
+  token = "new";
+  const result = await socket.createResponse(cleanupBody("one two"), 1000);
+  assert.equal(result.prefilled, false);
+  assert.deepEqual(inputText(FakeSocket.instances.at(-1).sent[0]), ["one two"]);
+});
 
 const prompt = {
   model: "gpt-6-luna",

@@ -66,6 +66,7 @@ test("local cleanup routing", async (t) => {
       };
     const api = {
       localCleanupReady: record("localCleanupReady", () => ready),
+      cancelCleanupReads: record("cancelCleanupReads", () => {}),
       chatgptStatus: record("chatgptStatus", () => ({ signedIn })),
       getChatGPTAccessToken: record("getChatGPTAccessToken", () => "plan-token"),
       localCleanupWarmup: record("localCleanupWarmup", () => {}),
@@ -346,8 +347,7 @@ test("local cleanup routing", async (t) => {
     }
   });
 
-  // A recording without Mistral: Parakeet's live text (main decodes the audio so
-  // far on the GPU) drives the prefills. Each step is one live decode; `pause`
+  // Parakeet's draft drives the prefills. Each step is one live decode. A pause
   // means the decoded audio ends 1 s after the last speech. `liveText` answers
   // each decode; the test sets the clock fields the timer and analyser would.
   const liveDictate = async ({
@@ -379,10 +379,14 @@ test("local cleanup routing", async (t) => {
       mergeRecordedSegments: async (segments) => new Blob(segments),
       processAudio: async () => calls.push({ name: "processAudio" }),
     });
-    window.electronAPI.transcribeLiveText = async (audio) => {
+    manager.liveLocalRecording = { draftId: 73 };
+    manager._captureStart = performance.now() - 60000;
+    window.electronAPI.transcribeLiveText = async (id) => {
       calls.push({ name: "transcribeLiveText" });
-      decoded.push(audio.byteLength);
-      return liveText(decoded.length, manager);
+      decoded.push(id);
+      const samples = Math.floor((performance.now() - manager._captureStart) * 16);
+      const text = await liveText(decoded.length, manager);
+      return typeof text === "string" ? { text, samples, finished: 0 } : text;
     };
     const mode = await manager.beginCleanupMode();
     manager._startLocalLiveText();
@@ -420,11 +424,11 @@ test("local cleanup routing", async (t) => {
       liveText: (n) => texts[n - 1],
     });
     assert.equal(run.mode, "local-and-luna");
-    assert.deepEqual(run.decoded, [5, 10, 15], "each decode reads the whole recording so far");
+    assert.deepEqual(run.decoded, [73, 73, 73], "draft uses this recording");
     const prefills = named("chatgptSocketPrefill");
     assert.deepEqual(
       prefills.map((call) => call.args[1]),
-      [{ rolling: true }, { rolling: true }, undefined],
+      [{ rolling: true, parakeet: true }, { rolling: true, parakeet: true }, { parakeet: true }],
       "Parakeet's live text rolls the prefill, then the prefill at release"
     );
     assert.match(prefills.at(-1).args[0], /on monday morning before $/);
@@ -436,10 +440,14 @@ test("local cleanup routing", async (t) => {
       "the release prefill goes out before the final decode"
     );
     assert.equal(run.manager._localLive, null, "live text ends at release");
+    const { firstDraftMs, draftAgeMs, releasedAt, draftSkip, ...counts } = run.manager._readAhead;
+    assert.ok(firstDraftMs >= 0 && draftAgeMs >= 0 && releasedAt > 0);
+    assert.equal(draftSkip, undefined);
     assert.deepEqual(
-      run.manager._readAhead,
+      counts,
       {
         liveDecodes: 3,
+        drafts: 3,
         rollingPrefills: 2,
         // All but the last of the 52 words.
         releasePrefillWords: 51,
@@ -478,6 +486,11 @@ test("local cleanup routing", async (t) => {
         },
       });
       const sent = calls.length;
+      const settled = await Promise.race([
+        pending.then(() => true),
+        new Promise((resolve) => setImmediate(() => resolve(false))),
+      ]);
+      assert.equal(settled, true, "release settles an outstanding draft");
       answer(LONG);
       await pending;
       assert.equal(calls.length, sent, "a decode that ends after release sends nothing");
@@ -488,7 +501,7 @@ test("local cleanup routing", async (t) => {
         timerMs: 1500,
       });
       assert.equal(count("transcribeLiveText"), 2, "one decode per second at most");
-      assert.deepEqual(named("chatgptSocketPrefill")[0].args[1], { rolling: true });
+      assert.deepEqual(named("chatgptSocketPrefill")[0].args[1], { rolling: true, parakeet: true });
 
       for (const options of [{ signedIn: false }, { only: true }]) {
         const run = await liveDictate({
@@ -504,14 +517,13 @@ test("local cleanup routing", async (t) => {
   );
 
   await t.test("(p) a release or mic swap during a live decode drops it", async () => {
-    // Released while the audio is read: nothing goes to main.
+    // The timer fired just after release.
     await liveDictate({
       liveText: () => LONG,
       beforeRelease: async (manager, live) => {
         manager.audioChunks.push(new Blob(["chunk"]));
-        const decode = manager._decodeLocalLiveText(live);
         manager.stopRequestedAt = performance.now();
-        await decode;
+        await manager._decodeLocalLiveText(live);
       },
     });
     assert.equal(count("transcribeLiveText"), 0, "no live decode after the key is released");
@@ -531,10 +543,89 @@ test("local cleanup routing", async (t) => {
       assert.equal(count("transcribeLiveText"), 1);
       assert.equal(count("chatgptSocketEarly"), 0, "no guess from a dropped decode");
       assert.ok(
-        named("chatgptSocketPrefill").every((call) => call.args[1] === undefined),
+        named("chatgptSocketPrefill").every((call) => !call.args[1]?.rolling),
         "no rolling prefill from a dropped decode"
       );
     }
+  });
+
+  await t.test(
+    "pause coverage includes adopted pre-roll and uses the latest speech time",
+    async () => {
+      for (const [preRoll, samples, expected] of [
+        [1800, 64000, 0],
+        [1800, 84799, 0],
+        [1800, 84800, 1],
+        [0, 55999, 0],
+        [0, 56000, 1],
+      ]) {
+        await liveDictate({
+          steps: [{ pause: true }],
+          liveText: (_n, manager) => {
+            const live = manager._localLive;
+            live.startedAt = Math.floor(performance.now()) - 4000;
+            live.captureStart = live.startedAt - preRoll;
+            live.speechEndAt = live.startedAt + 3100;
+            return { text: LONG, finished: 0, samples };
+          },
+        });
+        assert.equal(
+          count("chatgptSocketEarly"),
+          expected,
+          "pause needs recorded samples " + samples
+        );
+      }
+    }
+  );
+
+  await t.test("closed words have priority and a retraction keeps the 50-word route", async () => {
+    const final = firstWords(LONG, 20) + ".";
+    const drafts = [firstWords(LONG, 18), LONG, LONG_49];
+    const run = await liveDictate({
+      steps: [{}, {}, {}],
+      liveText: (n) => ({
+        text: n === 2 ? final + LONG.slice(final.length - 1) : drafts[n - 1],
+        finished: n === 2 ? final.length : 0,
+        samples: n * 16000,
+      }),
+    });
+    const reads = named("chatgptSocketPrefill");
+    assert.ok(reads[1].args[0].endsWith(final), "closed text keeps punctuation");
+    assert.equal(reads[1].args[1].closed, true);
+    assert.ok(
+      reads.at(-1).args[0].endsWith(firstWords(LONG, 48) + " "),
+      "latest without partial word"
+    );
+    assert.equal(run.manager.cleanupRoute, "luna", "route stays on Luna");
+  });
+
+  await t.test("local success revokes reads before a waiting guess can send", async () => {
+    const run = await dictate({ speech: [SHORT], final: SHORT });
+    assert.equal(run.result.text, tidy(SHORT));
+    const settled = indexOf("localCleanupSettled");
+    assert.ok(
+      calls.slice(settled + 1).some((call) => call.name === "cancelCleanupReads"),
+      "stop reads on local success"
+    );
+  });
+
+  await t.test("retry a refused closed window on the next draft", async () => {
+    const manager = Object.assign(Object.create(AudioManager.prototype), {
+      cleanupMode: "local-and-luna",
+      cleanupRoute: null,
+      _localLive: { text: LONG, finished: SHORT },
+      _cleanupGuess: { releasedAt: null, prefillWords: 0, rollingPrefills: 0 },
+    });
+    const reads = [];
+    window.electronAPI.chatgptSocketPrefill = async (_text, opts) => {
+      reads.push(opts.closed);
+      return { success: reads.length > 1 };
+    };
+    for (let i = 0; i < 2; i++) {
+      manager._rollCleanupPrefill();
+      await new Promise(setImmediate);
+    }
+    assert.deepEqual(reads, [true, true], "retry failed closed read");
   });
 
   await t.test("(q) turning on Never use Luna while speaking stops the read-ahead", async () => {

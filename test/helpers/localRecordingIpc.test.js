@@ -183,24 +183,23 @@ test("closing, reloading or crashing the renderer releases its recording", async
   }
 });
 
-test("live text is only for the dictation window's top frame", async () => {
-  const { sender, event } = setup();
-  const received = [];
-  model.transcribeLiveText = async (audio) => {
-    received.push([...audio]);
-    return "live words";
-  };
-  const live = (from, audio) => handlers.get("transcribe-live-text")(from, audio);
+test("drafts belong only to the current recording in the main frame", async () => {
+  const { sender, event, write, session, finish, cancel } = setup();
+  const live = (from, id) => handlers.get("transcribe-live-text")(from, id);
   const other = Object.assign(new EventEmitter(), { mainFrame: {} });
-  assert.equal(
-    await live({ sender: other, senderFrame: other.mainFrame }, Uint8Array.of(1).buffer),
-    null
-  );
-  assert.equal(await live({ sender, senderFrame: {} }, Uint8Array.of(1).buffer), null);
-  for (const invalid of ["audio", new ArrayBuffer(0), new ArrayBuffer(16 * 1024 * 1024 + 1)]) {
-    assert.equal(await live(event, invalid), null);
-  }
-  assert.deepEqual(received, []);
-  assert.equal(await live(event, Uint8Array.of(1, 2).buffer), "live words");
-  assert.deepEqual(received, [[1, 2]]);
+  session.draft = test.mock.fn(() => "draft");
+  assert.equal(await live(event, 1), null);
+  await write(Uint8Array.of(1));
+  assert.equal(await live({ sender: other, senderFrame: other.mainFrame }, 1), null);
+  assert.equal(await live({ sender, senderFrame: {} }, 1), null);
+  assert.equal(await live(event, 2), null, "wrong draft id");
+  assert.equal(session.draft.mock.callCount(), 0);
+  assert.equal(await live(event, 1), "draft");
+  const pending = live(event, 1);
+  cancel();
+  assert.equal(await pending, null, "drop a cancelled draft");
+  await write(Uint8Array.of(2), event, 2);
+  const done = finish(event, 2);
+  assert.equal(await live(event, 2), null, "no draft during finish");
+  await done;
 });

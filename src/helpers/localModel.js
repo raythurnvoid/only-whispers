@@ -201,7 +201,10 @@ class LocalSpeechModel {
     return worker;
   }
 
-  warm() {
+  warm(details = false) {
+    if (details === "waitForGpu") {
+      return Promise.resolve(this.gpu?.starting).then(() => !!this.gpu?.connection);
+    }
     // The child loads its weights while the mic records. The first clip can
     // reach the same worker as soon as the key is released.
     this.gpu?.warm();
@@ -211,7 +214,7 @@ class LocalSpeechModel {
       const usesGpu = !!this.gpu?.connection;
       await this.retireWorker(installed.directory, usesGpu);
       this.getWorker(installed.directory, usesGpu);
-      return true;
+      return details ? { gpuReady: usesGpu, starting: !!this.gpu?.starting } : true;
     });
     this.queue = result.catch(() => {});
     return result;
@@ -235,8 +238,9 @@ class LocalSpeechModel {
     return result;
   }
 
-  startRecording() {
+  startRecording(early = false) {
     const input = new PassThrough({ highWaterMark: 64 * 1024 });
+    input.early = early;
     const controller = new AbortController();
     // Cancel immediately, even when a file transcription still owns the worker.
     const result = Promise.race([
@@ -245,10 +249,12 @@ class LocalSpeechModel {
     ]);
     result.catch((error) => input.destroy(error));
     const cancel = (error) => {
+      input.dropDraft?.();
       controller.abort(error);
       input.destroy(controller.signal.reason);
     };
     return {
+      draft: () => input.draft?.() ?? null,
       write(chunk) {
         if (input.destroyed || input.writableEnded) {
           return Promise.reject(input.errored || new Error("Local recording has ended."));
@@ -270,29 +276,12 @@ class LocalSpeechModel {
         });
       },
       finish() {
+        input.dropDraft?.();
         input.end();
         return result;
       },
       cancel: () => cancel(),
     };
-  }
-
-  // The words so far while the user speaks, for the Luna prefill
-  // (audioManager.js). GPU only, and outside the queue, so it never waits for a
-  // dictation's decode or holds one up. Null when the GPU runner is not ready.
-  async transcribeLive(audio) {
-    const gpu = this.gpu?.connection;
-    const ffmpeg = gpu && getFFmpegPath();
-    if (!ffmpeg) return null;
-    const temp = path.join(getSafeTempDir(), `only-whispers-${randomUUID()}.audio`);
-    try {
-      await fs.promises.writeFile(temp, audio, { mode: 0o600 });
-      return await require("./parakeetWorker").transcribe(temp, ffmpeg, false, gpu);
-    } catch {
-      return null;
-    } finally {
-      await fs.promises.rm(temp, { force: true, maxRetries: 8 });
-    }
   }
 
   async run(audio, signal) {
@@ -311,6 +300,8 @@ class LocalSpeechModel {
       this.gpu?.warm();
       const input = temp || audio;
       let gpu = this.gpu?.connection;
+      // The runner can exit between warm-up and the first queued write.
+      if (live && input.early && !gpu) throw new Error("GPU speech is no longer ready.");
       let text;
       try {
         text = await this.decode(input, ffmpeg, live, signal, installed.directory, gpu);
@@ -348,7 +339,31 @@ class LocalSpeechModel {
       worker.channel.ref();
       let settled = false;
       let written;
+      let pending;
+      if (live && usesGpu) {
+        input.dropDraft = () => {
+          pending?.resolve(null);
+          pending = null;
+        };
+        input.draft = () => {
+          if (settled || pending || input.destroyed || input.writableEnded) return null;
+          const draftId = randomUUID();
+          return new Promise((resolve) => {
+            pending = { draftId, resolve };
+            worker.send({ draftId }, (error) => {
+              if (error && pending?.draftId === draftId) input.dropDraft();
+            });
+          });
+        };
+      }
       const onMessage = (reply) => {
+        if (reply.draftId) {
+          if (pending?.draftId === reply.draftId) {
+            pending.resolve(reply.draft);
+            pending = null;
+          }
+          return;
+        }
         if (reply.written) {
           written?.();
           return;
@@ -363,6 +378,7 @@ class LocalSpeechModel {
       const onAbort = () => onError(signal.reason);
       const cleanup = () => {
         settled = true;
+        input.dropDraft?.();
         written?.();
         worker.off("message", onMessage);
         worker.off("exit", onExit);
@@ -417,15 +433,14 @@ module.exports = {
   LocalSpeechModel,
   getLocalModelStatus: () => getModel().getStatus(),
   canTranscribeLocalAudio: async () => !!(await getModel().installedModel()),
-  warmLocalModel: () => getModel().warm(),
-  startLocalRecording: () => getModel().startRecording(),
+  warmLocalModel: (details) => getModel().warm(details),
+  startLocalRecording: (early) => getModel().startRecording(early),
   downloadLocalModel: () => getModel().install(),
   getGpuSpeechStatus: () => getModel().gpu?.getStatus() ?? null,
   downloadGpuSpeech: () => getModel().gpu?.install() ?? null,
   setGpuSpeechEnabled: (enabled) => getModel().setGpuEnabled(enabled),
   stopGpuSpeech: () => getModel().gpu?.shutdown(),
   transcribeLocalAudio: (audio, options) => getModel().transcribe(audio, options),
-  transcribeLiveText: (audio) => getModel().transcribeLive(audio),
   getLocalCleanupStatus: () => getModel().cleanup?.getStatus() ?? null,
   downloadLocalCleanup: () => getModel().cleanup?.install() ?? null,
   setLocalCleanupEnabled: (enabled) => getModel().cleanup?.setEnabled(enabled) ?? null,

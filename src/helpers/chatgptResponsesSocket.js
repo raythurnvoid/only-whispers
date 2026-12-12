@@ -24,6 +24,7 @@ const newLane = () => ({
   warming: null,
   prefill: null, // { key, id, text, ms } from the generate:false prefill
   prefilling: null,
+  pendingText: null,
   guessing: false, // a cleanup guess runs on it (spare lanes only)
   idleTimer: null,
 });
@@ -174,10 +175,14 @@ function send(lane, body, timeoutMs, { key, userText, speculative, current: reco
       ws.on("close", onClose);
       const sentAt = Date.now();
       ws.send(JSON.stringify({ type: "response.create", ...request }));
+      if (speculative && request.generate !== false) recording.guessedAt = sentAt;
       if (request.generate === false) dictation.prefillSends++;
     });
   };
-  const result = lane.queue.then(run, run);
+  const result = lane.queue.then(run, run).finally(() => {
+    if (lane.sending === result) lane.sending = null;
+  });
+  lane.sending = result;
   lane.queue = result.catch(() => {});
   return result;
 }
@@ -192,6 +197,7 @@ function cancelReads(localOnly) {
   guesses = [];
   for (const lane of [main, ...spares]) {
     lane.prefill = null;
+    lane.pendingText = null;
   }
 }
 
@@ -206,9 +212,10 @@ function warmup(prompt) {
 }
 
 async function runWarmup(lane) {
+  const current = dictation;
   try {
     const token = await chatgptAuth.getAccessToken();
-    if (!token) return { success: false };
+    if (!token || current !== dictation || lane.sending) return { success: false };
     await openSocket(lane, token).opened;
     touchIdleTimer(lane);
     return { success: true };
@@ -222,13 +229,53 @@ async function runWarmup(lane) {
 // key release, and while the user speaks (`rolling`). Luna reads it with
 // generate:false, so a cleanup or a guess then sends only the rest. Rolling prefills
 // skip the main socket: its prefill at release already ends before Mistral does.
-function prefillTranscript(text, { rolling = false } = {}) {
-  const lanes = spares.filter((lane) => !lane.guessing);
-  if (!rolling) lanes.unshift(main);
+function prefillTranscript(text, { rolling = false, parakeet = false, closed = false } = {}) {
+  let lanes = spares.filter((lane) => !lane.guessing);
+  if (parakeet) {
+    dictation.local = true;
+    const existing = lanes.find((lane) =>
+      lane.prefilling ? lane.pendingText === text : lane.prefill?.text === text
+    );
+    if (existing) {
+      if (closed) existing.closed = true;
+      return existing.prefilling ?? Promise.resolve({ success: true });
+    }
+    if (
+      !rolling &&
+      lanes.some((lane) => {
+        const read = lane.pendingText || lane.prefill?.text;
+        return read && read.trim().split(/\s+/).length >= text.trim().split(/\s+/).length;
+      })
+    )
+      return Promise.resolve({ success: false });
+    const free = lanes.filter((lane) => !lane.prefilling);
+    // Replace the shortest tentative read only if another ready read survives.
+    const ready = free.filter((lane) => lane.prefill);
+    const keep = matchingSpare(promptKey(lastPrompt), text, dictation, false);
+    const lane =
+      free.find((lane) => !lane.prefill) ??
+      (ready.length > 1 &&
+        ready
+          .filter((lane) => !lane.closed && lane !== keep)
+          .sort((a, b) => a.prefill.text.length - b.prefill.text.length)[0]);
+    if (!lane) {
+      dictation.skip = "busy";
+      return Promise.resolve({ success: false });
+    }
+    lanes = [lane];
+  } else if (!rolling) lanes.unshift(main);
   return Promise.all(
     lanes.map((lane) => {
-      lane.prefilling = runPrefill(lane, text);
-      return lane.prefilling;
+      lane.closed = closed;
+      lane.pendingText = text;
+      const request = runPrefill(lane, text).finally(() => {
+        if (lane.prefilling === request) {
+          lane.prefilling = null;
+          lane.pendingText = null;
+        }
+      });
+      lane.prefilling = request;
+      return request;
     })
   ).then((results) => results[0] ?? { success: false });
 }
@@ -255,8 +302,13 @@ async function runPrefill(lane, text) {
         ws: result.ws,
         current,
       };
+      if (lane.closed) {
+        for (const other of spares) {
+          if (other !== lane && other.prefill?.text.length < text.length) other.closed = false;
+        }
+      }
     }
-    return { success: true };
+    return { success: lane.prefill?.id === result.id && !!result.id };
   } catch (error) {
     debugLogger.debug("ChatGPT socket prefill failed", { error: error.message });
     return { success: false, error: error.message };
@@ -290,21 +342,44 @@ function continueLane(lane, body, key, userText, ws, recording) {
 // audioManager.js), before or after key release, and again when the text changes.
 // Luna cleans it on a free spare socket while Mistral finishes. The cleanup uses
 // a guess only if its user message is exactly the same.
-function sendEarly(userText) {
+function matchingSpare(key, userText, current, guess) {
+  return spares
+    .filter((lane) => {
+      const read = lane.prefill;
+      return (
+        !lane.guessing &&
+        !lane.prefilling &&
+        (!guess || !lane.closed) &&
+        read?.current === current &&
+        read.ws === lane.socket?.ws &&
+        read.ws.readyState === WebSocket.OPEN &&
+        read.key === key &&
+        userText.startsWith(read.text)
+      );
+    })
+    .sort((a, b) => b.prefill.text.length - a.prefill.text.length)[0];
+}
+
+function sendEarly(userText, { parakeet = false } = {}) {
   if (!lastPrompt || !userText) return Promise.resolve({ success: false });
-  const lane = spares.find((spare) => !spare.guessing);
+  const prompt = lastPrompt;
+  const key = promptKey(prompt);
+  const current = dictation;
+  if (parakeet) current.local = true;
+  const lane = parakeet
+    ? (matchingSpare(key, userText, current, true) ??
+      spares.find((spare) => !spare.guessing && !spare.prefilling && !spare.prefill))
+    : spares.find((spare) => !spare.guessing);
   if (!lane) {
+    current.skip = "busy";
     debugLogger.debug("ChatGPT socket early cleanup skipped: every spare socket is busy");
     return Promise.resolve({ success: false, error: "No free socket" });
   }
   lane.guessing = true;
-  const prompt = lastPrompt;
-  const key = promptKey(prompt);
-  const current = dictation;
   const version = privacyVersion;
   const result = (async () => {
     await lane.warming;
-    await lane.prefilling;
+    if (!parakeet) await lane.prefilling;
     const body = { ...prompt, store: false, input: [userMessage(userText)] };
     return send(lane, body, EARLY_TIMEOUT_MS, {
       current,
@@ -330,6 +405,11 @@ function sendEarly(userText) {
 async function createResponse(body, timeoutMs, spellingHint = "") {
   const current = dictation;
   const version = privacyVersion;
+  const timing = () => ({
+    prefillSends: current.prefillSends,
+    skip: current.skip,
+    guessedAt: current.guessedAt,
+  });
   const prompt = {
     model: body.model,
     instructions: body.instructions,
@@ -356,7 +436,7 @@ async function createResponse(body, timeoutMs, spellingHint = "") {
         return {
           text: result.text,
           warm: result.prefilled,
-          prefillSends: current.prefillSends,
+          ...timing(),
           prefilled: result.prefilled,
           early: "hit",
           guesses: sent.length,
@@ -370,22 +450,31 @@ async function createResponse(body, timeoutMs, spellingHint = "") {
   // A prefill still in flight would leave an id that is no longer the latest response.
   // The wait is logged: it is what a prefill sent earlier could save.
   const waitStart = Date.now();
-  await main.warming;
-  await main.prefilling;
+  let lane = main;
+  if (current.local) {
+    lane = matchingSpare(key, userText, current, false) ?? main;
+    if (lane !== main) lane.guessing = true;
+    else current.skip ??= spares.some((s) => s.prefilling) ? "pending" : "no-match";
+  } else {
+    await main.warming;
+    await main.prefilling;
+  }
   const prefillWaitMs = Date.now() - waitStart;
   current.finished = true;
   // The prefilled response is reused only when the prompt is the same.
-  const result = await send(main, { ...body, instructions }, timeoutMs, {
+  const result = await send(lane, { ...body, instructions }, timeoutMs, {
     current,
     version,
     key,
     userText,
+  }).finally(() => {
+    if (lane !== main) lane.guessing = false;
   });
   return {
     text: result.text,
     warm: result.prefilled,
     prefilled: result.prefilled,
-    prefillSends: current.prefillSends,
+    ...timing(),
     early: earlyResult,
     guesses: sent.length,
     prefillWaitMs,

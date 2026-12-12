@@ -5,7 +5,6 @@ const path = require("path");
 const { spawn } = require("child_process");
 const { removeRecordedDictationCues } = require("./recordedDictationCue");
 
-// Main also loads this file for GPU live text (localModel.js), without the CPU model.
 const isWorker = require.main === module;
 const directory = process.argv[2];
 const recognizer =
@@ -102,6 +101,7 @@ function decode(pcm, isStart, isEnd, gpu) {
 }
 
 let liveInput;
+let draft;
 
 async function transcribe(input, ffmpeg, live, gpu) {
   const child = spawn(
@@ -140,6 +140,33 @@ async function transcribe(input, ffmpeg, live, gpu) {
   const pcm = Buffer.alloc(30 * BYTES_PER_SECOND);
   let used = 0;
   const words = [];
+  let base = 0;
+  let cutting = false;
+  let drafting = false;
+  if (live && gpu) {
+    draft = async () => {
+      if (drafting || cutting || !used || liveInput.writableEnded) return null;
+      drafting = true;
+      const start = base;
+      const input = liveInput;
+      const copy = Buffer.from(pcm.subarray(0, used));
+      const samples = (start + copy.length) / 4;
+      try {
+        const tail = await decode(copy, !start, true, gpu);
+        if (input !== liveInput || input.writableEnded || cutting || start !== base) return null;
+        const finished = words.filter(Boolean).join(" ");
+        return {
+          text: [finished, tail].filter(Boolean).join(" "),
+          finished: finished.length,
+          samples,
+        };
+      } catch {
+        return null;
+      } finally {
+        drafting = false;
+      }
+    };
+  }
   try {
     for await (const chunk of child.stdout) {
       let offset = 0;
@@ -149,7 +176,10 @@ async function transcribe(input, ffmpeg, live, gpu) {
         offset += count;
         if (used === pcm.length) {
           const cut = pauseCut(pcm);
+          cutting = true;
           words.push(await decode(pcm.subarray(0, cut), words.length === 0, false, gpu));
+          base += cut;
+          cutting = false;
           used = pcm.copy(pcm, 0, cut);
         }
       }
@@ -160,6 +190,7 @@ async function transcribe(input, ffmpeg, live, gpu) {
     words.push(await decode(pcm.subarray(0, used), words.length === 0, true, gpu));
     return words.filter(Boolean).join(" ");
   } finally {
+    draft = null;
     liveInput = null;
     child.kill();
   }
@@ -169,7 +200,11 @@ module.exports = { transcribe };
 
 if (isWorker) {
   process.on("disconnect", () => process.exit());
-  process.on("message", async ({ input, ffmpeg, live, chunk, finish, gpu }) => {
+  process.on("message", async ({ input, ffmpeg, live, chunk, finish, gpu, draftId }) => {
+    if (draftId) {
+      process.send({ draftId, draft: (await draft?.()) ?? null });
+      return;
+    }
     if (chunk) {
       liveInput?.write(chunk, (error) => {
         if (!error) process.send({ written: true });

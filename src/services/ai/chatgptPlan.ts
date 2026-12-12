@@ -129,11 +129,16 @@ async function streamPlanResponse(
       socketMs,
     });
     if (config.readAhead) {
+      const { releasedAt, ...counts } = config.readAhead;
       // One line per dictation cleanup, with no text: kept at the default log level.
       logger.info(
         "Luna cleanup timing",
         {
-          ...config.readAhead,
+          ...counts,
+          ...(releasedAt && {
+            skip: viaSocket.skip ?? counts.draftSkip,
+            guessLeadMs: viaSocket.guessedAt ? releasedAt - viaSocket.guessedAt : undefined,
+          }),
           prefillSends: viaSocket.prefillSends,
           prefilled: viaSocket.prefilled,
           early: viaSocket.early,

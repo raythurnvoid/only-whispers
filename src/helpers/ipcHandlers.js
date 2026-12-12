@@ -531,8 +531,8 @@ class IPCHandlers {
     ipcMain.handle("chatgpt-socket-prefill", (_event, text, options) =>
       chatgptResponsesSocket.prefillTranscript(text, options)
     );
-    ipcMain.handle("chatgpt-socket-early", (_event, text) =>
-      chatgptResponsesSocket.sendEarly(text)
+    ipcMain.handle("chatgpt-socket-early", (_event, text, options) =>
+      chatgptResponsesSocket.sendEarly(text, options)
     );
     ipcMain.handle("chatgpt-socket-response", (_event, body, timeoutMs, spellingHint) =>
       chatgptResponsesSocket
@@ -1311,7 +1311,7 @@ class IPCHandlers {
     });
 
     ipcMain.handle("get-local-model-status", () => localModel.getLocalModelStatus());
-    ipcMain.handle("warm-local-model", () => localModel.warmLocalModel());
+    ipcMain.handle("warm-local-model", (_event, details) => localModel.warmLocalModel(details));
     ipcMain.handle("download-local-model", () => localModel.downloadLocalModel());
 
     const isSettingsFrame = ({ sender, senderFrame }) =>
@@ -1415,7 +1415,7 @@ class IPCHandlers {
         job.session.cancel();
       }
     };
-    ipcMain.handle("write-local-recording-chunk", async (event, id, bytes) => {
+    ipcMain.handle("write-local-recording-chunk", async (event, id, bytes, early) => {
       const owner = recordingOwner(event, id);
       if (!owner) return false;
       let job = owner.active;
@@ -1432,7 +1432,12 @@ class IPCHandlers {
         if (!job) {
           if (id <= owner.lastId) return false;
           owner.lastId = id;
-          job = { id, session: localModel.startLocalRecording(), pending: null, finishing: false };
+          job = {
+            id,
+            session: localModel.startLocalRecording(early),
+            pending: null,
+            finishing: false,
+          };
           owner.active = job;
         }
         // Allow only one write request at a time.
@@ -1470,17 +1475,12 @@ class IPCHandlers {
       const owner = recordingOwner(event, id);
       if (owner) cancelLocalRecording(owner, id);
     });
-    ipcMain.handle("transcribe-live-text", ({ sender, senderFrame }, audio) => {
-      if (
-        sender !== this.windowManager.mainWindow?.webContents ||
-        senderFrame !== sender.mainFrame ||
-        !(audio instanceof ArrayBuffer) ||
-        !audio.byteLength ||
-        audio.byteLength > 16 * 1024 * 1024
-      ) {
-        return null;
-      }
-      return localModel.transcribeLiveText(Buffer.from(audio));
+    ipcMain.handle("transcribe-live-text", async (event, id) => {
+      const owner = recordingOwner(event, id);
+      const job = owner?.active;
+      if (!job || job.id !== id || job.finishing) return null;
+      const result = await job.session.draft();
+      return owner.active === job && !job.finishing ? result : null;
     });
 
     const pendingDictations = new Map();

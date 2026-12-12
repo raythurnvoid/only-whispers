@@ -198,7 +198,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   cancelCleanupReads: (disabled) => ipcRenderer.invoke("cancel-cleanup-reads", disabled),
   chatgptSocketPrefill: (text, options) =>
     ipcRenderer.invoke("chatgpt-socket-prefill", text, options),
-  chatgptSocketEarly: (text) => ipcRenderer.invoke("chatgpt-socket-early", text),
+  chatgptSocketEarly: (text, options) => ipcRenderer.invoke("chatgpt-socket-early", text, options),
   chatgptSocketResponse: (body, timeoutMs, spellingHint) =>
     ipcRenderer.invoke("chatgpt-socket-response", body, timeoutMs, spellingHint),
 
@@ -268,7 +268,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   setUiLanguage: (language) => ipcRenderer.invoke("set-ui-language", language),
 
   getLocalModelStatus: () => ipcRenderer.invoke("get-local-model-status"),
-  warmLocalModel: () => ipcRenderer.invoke("warm-local-model"),
+  warmLocalModel: (details) => ipcRenderer.invoke("warm-local-model", details),
   downloadLocalModel: () => ipcRenderer.invoke("download-local-model"),
   getGpuSpeechStatus: () => ipcRenderer.invoke("get-gpu-speech-status"),
   downloadGpuSpeech: () => ipcRenderer.invoke("download-gpu-speech"),
@@ -282,11 +282,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
   localCleanupWarmup: (systemPrompt) => ipcRenderer.invoke("local-cleanup-warmup", systemPrompt),
   localCleanupRequest: (systemPrompt, text) =>
     ipcRenderer.invoke("local-cleanup-request", systemPrompt, text),
-  writeLocalRecordingChunk: (id, bytes) =>
-    ipcRenderer.invoke("write-local-recording-chunk", id, bytes),
+  writeLocalRecordingChunk: (id, bytes, early) =>
+    ipcRenderer.invoke("write-local-recording-chunk", id, bytes, early),
   finishLocalRecording: (id) => ipcRenderer.invoke("finish-local-recording", id),
   cancelLocalRecording: (id) => ipcRenderer.invoke("cancel-local-recording", id),
-  transcribeLiveText: (audio) => ipcRenderer.invoke("transcribe-live-text", audio),
+  transcribeLiveText: (id) => ipcRenderer.invoke("transcribe-live-text", id),
   cancelBatchDictation: (requestId) => ipcRenderer.invoke("cancel-batch-dictation", requestId),
   onBatchDictationProvider: registerListener(
     "batch-dictation-provider",

@@ -5,7 +5,6 @@ const path = require("node:path");
 const os = require("node:os");
 const { createHash } = require("node:crypto");
 const { EventEmitter } = require("node:events");
-const http = require("node:http");
 const { LocalSpeechModel } = require("../../src/helpers/localModel");
 const { GPU_REVISION } = require("../../src/helpers/gpuSpeech");
 
@@ -77,6 +76,18 @@ test("live recordings deliver every byte in order and keep file jobs in the same
   assert.deepEqual(calls, ["onetwo", "next file"]);
 });
 
+test("a lost GPU does not start CPU recognition early", async (t) => {
+  const model = new LocalSpeechModel(os.tmpdir());
+  t.mock.method(model, "installedModel", async () => ({
+    model: "local",
+    directory: model.directory,
+  }));
+  const decode = t.mock.method(model, "decode", async () => "");
+  const live = model.startRecording(true);
+  await assert.rejects(live.finish(), /no longer ready/, "missing GPU uses saved file");
+  assert.equal(decode.mock.callCount(), 0);
+});
+
 test("the worker receives the live input before reporting a transcript", async (t) => {
   const model = new LocalSpeechModel(os.tmpdir());
   t.mock.method(model, "installedModel", async () => ({
@@ -99,6 +110,7 @@ test("the worker receives the live input before reporting a transcript", async (
   t.mock.method(model, "getWorker", () => worker);
 
   const recording = model.startRecording();
+  assert.equal(recording.draft(), null, "CPU recordings skip drafts");
   const input = Buffer.alloc(96 * 1024, 1);
   await recording.write(input);
   assert.equal((await recording.finish()).text, "done");
@@ -178,44 +190,48 @@ test("a failed model update keeps the old files and can be retried", async (t) =
   assert.equal(await fs.readFile(path.join(next.directory, "tokens"), "utf8"), "tokens");
 });
 
-test("live text decodes on the GPU outside the dictation queue, and only with a GPU", async (t) => {
+test("a draft cannot settle a write or the final and is dropped on finish or cancel", async (t) => {
   const model = new LocalSpeechModel(os.tmpdir());
-  // One second of silence, 16 kHz mono WAV.
-  const wav = Buffer.alloc(44 + 32000);
-  wav.write("RIFF", 0);
-  wav.writeUInt32LE(wav.length - 8, 4);
-  wav.write("WAVEfmt ", 8);
-  wav.writeUInt32LE(16, 16);
-  wav.writeUInt16LE(1, 20);
-  wav.writeUInt16LE(1, 22);
-  wav.writeUInt32LE(16000, 24);
-  wav.writeUInt32LE(32000, 28);
-  wav.writeUInt16LE(2, 32);
-  wav.writeUInt16LE(16, 34);
-  wav.write("data", 36);
-  wav.writeUInt32LE(32000, 40);
-
-  model.gpu = { connection: null };
-  assert.equal(await model.transcribeLive(wav), null, "no GPU runner: no live text");
-
-  let status = 200;
-  const keys = [];
-  const server = http.createServer((request, response) => {
-    keys.push(request.headers.authorization);
-    request.resume();
-    request.on("end", () => {
-      response.statusCode = status;
-      response.setHeader("content-type", "application/json");
-      response.end(JSON.stringify({ text: " live words " }));
-    });
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => server.close());
-  model.gpu.connection = { url: `http://127.0.0.1:${server.address().port}`, key: "live-key" };
-  // A dictation's decode holds the queue; live text must not wait for it.
-  model.queue = new Promise(() => {});
-  assert.equal(await model.transcribeLive(wav), "live words");
-  assert.deepEqual(keys, ["Bearer live-key"]);
-  status = 500;
-  assert.equal(await model.transcribeLive(wav), null, "a failed GPU request gives no text");
+  t.mock.method(model, "installedModel", async () => ({
+    model: "local",
+    directory: model.directory,
+  }));
+  const worker = new EventEmitter();
+  worker.ref = worker.unref = worker.kill = () => {};
+  worker.channel = { ref() {}, unref() {} };
+  const sent = [];
+  worker.send = (message) => sent.push(message);
+  t.mock.method(model, "getWorker", () => worker);
+  const starting = Promise.withResolvers();
+  model.gpu = { warm() {}, stop() {}, starting: starting.promise };
+  assert.deepEqual(await model.warm(true), { gpuReady: false, starting: true });
+  const ready = model.warm("waitForGpu");
+  model.gpu.connection = { key: "fake" };
+  starting.resolve();
+  assert.equal(await ready, true, "late GPU readiness");
+  for (const cancel of [false, true]) {
+    const live = model.startRecording();
+    const write = live.write(Buffer.alloc(96 * 1024));
+    await new Promise(setImmediate);
+    const draft = live.draft();
+    assert.equal(live.draft(), null, "one draft at a time");
+    const id = sent.at(-1).draftId;
+    assert.ok(id);
+    worker.emit("message", { written: true });
+    await write;
+    worker.emit("message", { draftId: id, draft: { text: "draft" } });
+    assert.deepEqual(await draft, { text: "draft" }, "draft reply routed separately");
+    const late = live.draft();
+    const lateId = sent.at(-1).draftId;
+    if (cancel) live.cancel();
+    const final = live.finish();
+    if (cancel) {
+      await assert.rejects(final);
+    } else {
+      worker.emit("message", { draftId: lateId, draft: { text: "stale" } });
+      worker.emit("message", { text: "Final!" });
+      assert.equal((await final).text, "Final!", "only final reply resolves transcription");
+    }
+    assert.equal(await late, null, "settle outstanding draft");
+  }
 });

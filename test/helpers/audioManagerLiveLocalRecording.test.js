@@ -106,6 +106,68 @@ test("a long local recording uses the same pre-roll and chunks for recognition a
   assert.equal(results[0].stt.model, "model@rev");
 });
 
+test("late GPU readiness opens one stream before 3 s, with the original capture start", async (t) => {
+  const { manager, api, writes, add, recorder } = await setup(t);
+  manager.cancelLiveLocalRecording();
+  manager._localLive = {};
+  manager._lunaMayClean = () => true;
+  const start = Promise.withResolvers();
+  api.warmLocalModel = async (details) =>
+    details === "waitForGpu" ? start.promise : { starting: true };
+  manager.warmLocalRecording();
+  add("first");
+  await tick();
+  assert.equal(writes.length, 0);
+  start.resolve(true);
+  await tick();
+  assert.equal(writes.length, 1, "GPU starts the stream early");
+  const id = manager.liveLocalRecording.draftId;
+  assert.equal(id, writes[0][0]);
+  add("second");
+  manager._localLive = null;
+  await recorder.onstop();
+  const expected = (await header.text()) + "firstsecond";
+  assert.equal(writes.map((r) => r[1]).join(""), expected, "each chunk sent once");
+  assert.equal(await manager.lastAudioBlob.text(), expected, "saved bytes unchanged");
+  installMediaRecorder(t);
+  manager.createBatchRecorder(stream, { recorder: {}, chunks: [], captureStart: 123 });
+  assert.equal(manager._captureStart, 123, "adopt pre-roll clock");
+  manager.createBatchRecorder(stream, null);
+  assert.notEqual(manager._captureStart, 123, "discard old pre-roll clock");
+});
+
+test("a draft uses one id above 16 MiB and a slow write keeps its place", async (t) => {
+  const { manager, api, writes, add } = await setup(t);
+  const local = manager.liveLocalRecording;
+  const first = Promise.withResolvers();
+  const ids = new Set();
+  let bytes = 0;
+  api.writeLocalRecordingChunk = async (id, data) => {
+    ids.add(id);
+    bytes += data.byteLength;
+    await first.promise;
+    return true;
+  };
+  local.enableDrafts();
+  await tick();
+  const id = local.draftId;
+  add("second");
+  await tick();
+  assert.equal(bytes, header.size, "one pending write");
+  first.resolve();
+  const chunk = new Uint8Array(256 * 1024);
+  for (let i = 0; i < 65; i++) {
+    add(chunk);
+    while (bytes < header.size + 6 + (i + 1) * chunk.length) await tick();
+  }
+  assert.equal(local.draftId, id);
+  assert.deepEqual([...ids], [id], "all chunks use the draft id");
+  assert.equal(bytes, header.size + 6 + 65 * chunk.length);
+  assert.deepEqual(writes, []);
+  local.cancel();
+  assert.equal(local.draftId, null);
+});
+
 test("a short recording runs once using the saved audio", async (t) => {
   const { recorder, add, writes, batches } = await setup(t);
   add("short");

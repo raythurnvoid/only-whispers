@@ -963,6 +963,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         if (event.data && event.data.size > 0) prepared.chunks.push(event.data);
       };
       recorder.start(RECORDING_TIMESLICE_MS);
+      prepared.captureStart = performance.now();
       prepared.recorder = recorder;
     } catch (e) {
       logger.debug("Pre-roll recorder unavailable", { error: e.message }, "audio");
@@ -1165,7 +1166,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         Date.now() - prepared.startedAt <= PRE_ROLL_MAX_AGE_MS;
       if (!preRollUsable) discardPreRoll(prepared);
       const preRoll = preRollUsable
-        ? { recorder: prepared.recorder, chunks: prepared.chunks }
+        ? {
+            recorder: prepared.recorder,
+            chunks: prepared.chunks,
+            captureStart: prepared.captureStart,
+          }
         : null;
       // Pre-roll audio is part of the recording, so the reported duration
       // starts when the prepared stream started — but only when its recorder
@@ -1268,7 +1273,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         segmentChunks.push(event.data);
         spoolChunk?.(event.data);
         this.liveLocalRecording?.update(segmentChunks);
-        if (this._localLive) this._localLive.chunkAt = performance.now();
       }
     };
 
@@ -1299,6 +1303,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     };
 
     if (!adoption) recorder.start(RECORDING_TIMESLICE_MS);
+    this._captureStart = adoption?.captureStart ?? performance.now();
     return recorder;
   }
 
@@ -1334,7 +1339,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       micCaptureStatus: "inactive",
     });
     // Live text stops here, so Parakeet has the GPU for the final decode.
-    this._prefillAtRelease(performance.now());
+    this._prefillAtRelease(stopRequestedAt);
+    this._localLive?.drop?.(null);
     clearInterval(this._localLive?.timer);
     this._localLive = null;
     this._cleanupGuess = null;
@@ -1414,6 +1420,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   async replaceBatchMic(replacement) {
+    this._discardCleanupReads();
     // A second WebM header needs the existing segment merge and full-file decode.
     this.cancelLiveLocalRecording();
     try {
@@ -1455,6 +1462,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
   stopRecording(requestedAt = performance.now()) {
     this.stopRequestedAt ??= requestedAt;
+    this._localLive?.drop?.(null);
     this.micRecovery.stop();
     if (this._rotatingBatchRecorder) {
       this._stopRequestedDuringMicRecovery = true;
@@ -1571,6 +1579,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   resetDiscardedBatchRecordingState() {
+    this._discardCleanupReads();
     this.cancelLiveLocalRecording();
     this._takeRecordingSpool()?.finish();
     this.teardownSpeechGate();
@@ -1648,6 +1657,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
   _settleProcessingPipeline(pipeline) {
     if (this._activeProcessingPipeline !== pipeline) return false;
+    window.electronAPI?.cancelCleanupReads?.();
     this._activeProcessingPipeline = null;
     if (this.isProcessing) {
       this.isProcessing = false;
@@ -2177,6 +2187,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   // sent), and the local runner reads the cleanup prompt. Called at recording
   // start, before any other warm-up; the route waits for it.
   beginCleanupMode() {
+    window.electronAPI?.cancelCleanupReads?.();
     this.cleanupMode = null;
     this.cleanupRoute = null;
     const settings = getSettings();
@@ -2228,11 +2239,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   // the next recording while this one awaits.
   async _cleanUp(route, text, agentName, config, wasCancelled, cleaningState) {
     if (route === "local") {
+      const recording = this._cleanupModePromise;
       try {
-        return await this.processWithReasoningModel(text, LOCAL_CLEANUP_MODEL, agentName, {
+        const result = await this.processWithReasoningModel(text, LOCAL_CLEANUP_MODEL, agentName, {
           ...config,
           provider: "local",
         });
+        if (recording === this._cleanupModePromise) window.electronAPI?.cancelCleanupReads?.();
+        return result;
       } catch (error) {
         if (wasCancelled() || this.cleanupMode !== "local-and-luna") throw error;
         logger.warn("Local cleanup failed, using Luna", { error: error.message }, "notes");
@@ -2765,8 +2779,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     // The recording has already taken the local route, even while the model loads.
     this.onSpeechProvider?.("parakeet");
     void window.electronAPI
-      ?.warmLocalModel?.()
-      .then((ready) => {
+      ?.warmLocalModel?.(true)
+      .then(async (ready) => {
         if (ready && this.isRecording && this.recordingStartTime === startedAt) {
           const segments = this.isStreaming ? this._streamingFallbackSegments : this._batchSegments;
           const currentRecorder = this.isStreaming
@@ -2786,6 +2800,21 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
               window.electronAPI
             );
             this.liveLocalRecording.update(chunks);
+            const local = this.liveLocalRecording;
+            if (this.isStreaming || !this._localLive || (!ready.gpuReady && !ready.starting))
+              return;
+            await this._cleanupModePromise;
+            if (!this._lunaMayClean()) return;
+            const gpuReady =
+              ready.gpuReady || (await window.electronAPI.warmLocalModel("waitForGpu"));
+            if (
+              gpuReady &&
+              this.isRecording &&
+              this.stopRequestedAt == null &&
+              local === this.liveLocalRecording &&
+              this._lunaMayClean()
+            )
+              local.enableDrafts();
           }
         }
       })
@@ -2935,6 +2964,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   async replaceStreamingMic(replacement, previous) {
+    this._discardCleanupReads();
     this.cancelLiveLocalRecording();
     if (!this.streamingProcessor || !this.streamingAudioContext) {
       throw new Error("Streaming audio pipeline is unavailable");
@@ -3417,6 +3447,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   _requestStreamingCancellation() {
+    this._discardCleanupReads();
     this.cancelLiveLocalRecording();
     this._activeProcessingPipeline?.localRecording?.cancel();
     if (this.batchRequestId) {
@@ -3510,6 +3541,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     );
   }
 
+  _discardCleanupReads() {
+    this._localLive?.drop?.(null);
+    clearInterval(this._localLive?.timer);
+    this._localLive = null;
+    this._cleanupGuess = null;
+    window.electronAPI?.cancelCleanupReads?.();
+  }
+
   // Cleanup guesses and prefills, only when Luna on the plan cleans up.
   _newCleanupGuess() {
     const settings = getSettings();
@@ -3542,10 +3581,24 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     const liveText = this._liveText();
     const prefillText = textBeforeLastWord(liveText);
     const sent = prefillText && !isShortDictation(liveText) && this._lunaMayClean();
-    if (sent) window.electronAPI?.chatgptSocketPrefill?.(cleanupTranscriptStart(prefillText));
+    const live = this._localLive;
+    if (sent)
+      window.electronAPI?.chatgptSocketPrefill?.(
+        cleanupTranscriptStart(prefillText),
+        live ? { parakeet: true } : undefined
+      );
     // Counts only, no text, for the cleanup timing log (chatgptPlan.ts).
     this._readAhead = {
       liveDecodes: guess.liveDecodes,
+      ...(live && {
+        drafts: live.drafts,
+        firstDraftMs: live.firstDraftMs,
+        draftAgeMs: live.samples
+          ? Math.max(0, Math.round(releasedAt - live.captureStart - live.samples / 16))
+          : undefined,
+        releasedAt: Math.round(performance.timeOrigin + releasedAt),
+        draftSkip: live.skip,
+      }),
       rollingPrefills: guess.rollingPrefills,
       releasePrefillWords: sent ? prefillText.split(/\s+/).filter(Boolean).length : 0,
     };
@@ -3561,12 +3614,13 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     const live = {
       text: "",
       startedAt: performance.now(),
-      chunkAt: 0,
+      captureStart: this._captureStart,
+      drafts: 0,
       speechEndAt: null,
       decoding: false,
       doneAt: 0,
       chunks: 0,
-      decodedTo: 0,
+      samples: 0,
     };
     live.timer = setInterval(() => this._decodeLocalLiveText(live), RECORDING_TIMESLICE_MS);
     this._localLive = live;
@@ -3586,9 +3640,17 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
     const chunks = this.audioChunks;
     const now = performance.now();
-    const pauseEnd = live.speechEndAt + LOCAL_LIVE_PAUSE_MS;
+    const pauseSamples = () =>
+      Math.ceil((live.speechEndAt + LOCAL_LIVE_PAUSE_MS - live.captureStart) * 16);
     const paused =
-      live.speechEndAt !== null && live.chunkAt >= pauseEnd && live.decodedTo < pauseEnd;
+      live.speechEndAt !== null &&
+      now >= live.speechEndAt + LOCAL_LIVE_PAUSE_MS &&
+      live.samples < pauseSamples();
+    const id = this.liveLocalRecording?.draftId;
+    if (!id) {
+      live.skip = "not-ready";
+      return;
+    }
     if (
       live.decoding ||
       !this._lunaMayClean() ||
@@ -3600,15 +3662,26 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
     live.decoding = true;
     live.chunks = chunks.length;
-    live.decodedTo = live.chunkAt;
     try {
-      const audio = await new Blob(chunks).arrayBuffer();
-      if (ended()) return;
       this._cleanupGuess.liveDecodes += 1;
-      const text = await window.electronAPI.transcribeLiveText(audio);
-      // Null: no GPU runner yet (it may start during the recording).
-      if (ended() || typeof text !== "string") return;
+      const dropped = Promise.withResolvers();
+      live.drop = dropped.resolve;
+      const draft = await Promise.race([
+        window.electronAPI.transcribeLiveText(id),
+        dropped.promise,
+      ]);
+      if (ended() || !this._lunaMayClean()) return;
+      if (!draft?.text) {
+        live.skip = "no-draft";
+        return;
+      }
+      const { text, samples, finished } = draft;
+      live.samples = samples;
+      live.drafts++;
+      live.firstDraftMs ??= Math.round(performance.now() - live.startedAt);
+      live.skip = undefined;
       live.text = text;
+      live.finished = text.slice(0, finished);
       this._rollCleanupPrefill();
       // The decoded audio ends in a pause, so it has every word so far.
       const guess = this._cleanupGuess;
@@ -3616,18 +3689,20 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       if (
         guess &&
         live.speechEndAt !== null &&
-        live.decodedTo >= live.speechEndAt + LOCAL_LIVE_PAUSE_MS &&
+        samples >= pauseSamples() &&
+        performance.now() >= live.speechEndAt + LOCAL_LIVE_PAUSE_MS &&
         words !== guess.text &&
         !isShortDictation(words) &&
         this._lunaMayClean()
       ) {
         guess.text = words;
         logger.debug("Early cleanup sent", { afterReleaseMs: null }, "streaming");
-        window.electronAPI?.chatgptSocketEarly?.(wrapCleanupTranscript(words));
+        window.electronAPI?.chatgptSocketEarly?.(wrapCleanupTranscript(words), { parakeet: true });
       }
     } catch (error) {
       logger.debug("Live text failed", { error: error.message }, "audio");
     } finally {
+      live.drop = null;
       live.decoding = false;
       live.doneAt = performance.now();
     }
@@ -3653,18 +3728,37 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (!this._lunaMayClean()) return;
     // After release, the prefill at release takes over.
     if (!guess || guess.prefilling || guess.releasedAt !== null) return;
-    const text = textBeforeLastWord(liveText);
+    const live = this._localLive;
+    const closed =
+      live?.finished &&
+      live.finished !== guess.finished &&
+      live.finished.trim().split(/\s+/).length - (guess.finishedWords ?? 0) >=
+        ROLLING_PREFILL_WORDS;
+    const text = closed ? live.finished : textBeforeLastWord(liveText);
     const words = text.split(/\s+/).filter(Boolean).length;
-    if (words - guess.prefillWords < ROLLING_PREFILL_WORDS || isShortDictation(liveText)) return;
-    guess.prefillWords = words;
+    if (
+      (!closed && words - guess.prefillWords < ROLLING_PREFILL_WORDS) ||
+      isShortDictation(liveText)
+    )
+      return;
+    if (!closed) guess.prefillWords = words;
     guess.prefilling = true;
     guess.rollingPrefills += 1;
     logger.debug("Rolling prefill sent", { words }, "streaming");
-    const done = () => {
+    const done = (result) => {
+      if (closed && result?.success) {
+        guess.finished = text;
+        guess.finishedWords = words;
+        guess.prefillWords = Math.max(guess.prefillWords, words);
+      }
       guess.prefilling = false;
     };
     Promise.resolve(
-      window.electronAPI?.chatgptSocketPrefill?.(cleanupTranscriptStart(text), { rolling: true })
+      window.electronAPI?.chatgptSocketPrefill?.(cleanupTranscriptStart(text), {
+        rolling: true,
+        ...(live && { parakeet: true }),
+        ...(closed && { closed: true }),
+      })
     ).then(done, done);
   }
 

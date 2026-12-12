@@ -1,5 +1,4 @@
-// Start before Parakeet's first 30-second decode. Short clips use the saved
-// recording directly and never send individual chunks across IPC.
+// Without GPU drafts, start just before Parakeet's first 30-second decode.
 const START_AFTER_MS = 24000;
 const WRITE_BYTES = 256 * 1024;
 const MAX_QUEUED_BYTES = 4 * 1024 * 1024;
@@ -13,6 +12,7 @@ export function createLiveLocalRecording(chunks, startedAt, api) {
   let pending = Promise.resolve();
   let id = null;
   let closed = false;
+  let early = false;
   const cancelled = Promise.withResolvers();
 
   function cancel() {
@@ -24,10 +24,17 @@ export function createLiveLocalRecording(chunks, startedAt, api) {
 
   return {
     cancel,
+    enableDrafts() {
+      early = true;
+      this.update(chunks);
+    },
+    get draftId() {
+      return early && !closed ? id : null;
+    },
     update(source) {
       // A cancelled MediaRecorder can still emit a last chunk after a new start.
       if (closed || source !== chunks) return;
-      if (nextChunk === 0 && Date.now() - startedAt < START_AFTER_MS) return;
+      if (!early && nextChunk === 0 && Date.now() - startedAt < START_AFTER_MS) return;
       if (nextChunk === chunks.length) return;
       const audio = new Blob(chunks.slice(nextChunk));
       nextChunk = chunks.length;
@@ -42,7 +49,7 @@ export function createLiveLocalRecording(chunks, startedAt, api) {
             const bytes = await audio.slice(offset, offset + WRITE_BYTES).arrayBuffer();
             if (closed) return;
             id ??= ++lastRecordingId;
-            if (!(await api.writeLocalRecordingChunk(id, bytes))) cancel();
+            if (!(await api.writeLocalRecordingChunk(id, bytes, early))) cancel();
           }
         } catch {
           cancel();
@@ -53,6 +60,7 @@ export function createLiveLocalRecording(chunks, startedAt, api) {
       });
     },
     async finish() {
+      early = false;
       if (closed || !nextChunk) return null;
       // A stalled renderer-to-worker call must still release to the saved file.
       // Only the last window normally remains, even for a long recording.

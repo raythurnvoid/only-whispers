@@ -723,9 +723,12 @@ declare global {
       cancelCleanupReads?: (disabled?: boolean) => Promise<void>;
       chatgptSocketPrefill?: (
         text: string,
-        options?: { rolling?: boolean }
+        options?: { rolling?: boolean; parakeet?: boolean; closed?: boolean }
       ) => Promise<{ success: boolean; error?: string }>;
-      chatgptSocketEarly?: (text: string) => Promise<{ success: boolean; error?: string }>;
+      chatgptSocketEarly?: (
+        text: string,
+        options?: { parakeet: boolean }
+      ) => Promise<{ success: boolean; error?: string }>;
       chatgptSocketResponse?: (
         body: Record<string, unknown>,
         timeoutMs: number,
@@ -737,6 +740,8 @@ declare global {
             warm: boolean;
             prefilled: boolean;
             prefillSends: number;
+            skip?: string;
+            guessedAt?: number;
             early: "none" | "hit" | "miss" | "failed";
             // How many cleanup guesses were sent for this dictation.
             guesses: number;
@@ -866,8 +871,19 @@ declare global {
         systemPrompt: string,
         text: string
       ) => Promise<{ success: boolean; text?: string; error?: string }>;
-      warmLocalModel: () => Promise<boolean>;
-      writeLocalRecordingChunk: (id: number, bytes: ArrayBuffer | Uint8Array) => Promise<boolean>;
+      warmLocalModel: {
+        (): Promise<boolean>;
+        (details: "waitForGpu"): Promise<boolean>;
+        (details: true): Promise<false | { gpuReady: boolean; starting: boolean }>;
+      };
+      transcribeLiveText: (
+        id: number
+      ) => Promise<{ text: string; finished: number; samples: number } | null>;
+      writeLocalRecordingChunk: (
+        id: number,
+        bytes: ArrayBuffer | Uint8Array,
+        early?: boolean
+      ) => Promise<boolean>;
       finishLocalRecording: (id: number) => Promise<{
         text: string;
         model: string;
