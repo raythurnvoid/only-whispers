@@ -50,6 +50,10 @@ Include a short control and several recordings longer than 30 seconds. Alternate
 
 ## 1. Timing of real dictations (the app's own logs)
 
+For a slow start, use the info row `Recording start timing` for batch or `Streaming start timing` for streaming. Count all available starts and state the time range. Check whether logs cover both profiles. History does not store mic waits.
+
+`startRequestMs` is the renderer's monotonic clock at the start request. The other new fields are offsets from that request. Compare `micRequestMs`, `lookupDoneMs`, `micOpenMs` and `firstChunkMs`. A negative offset means prepared audio started earlier. A null first chunk means no audio arrived. Lookup time includes browser device selection and the cache read. It does not include the native refresh running in the background. The first chunk is a MediaRecorder event on batch and a PCM message on streaming. None of these measures the physical key press or pill paint. Keep the two paths separate.
+
 The app logs each stage. Info lines reach the log file only in debug mode:
 
 1. Check first that a dev server is not already running. Then start the app with the level set in the shell: Git Bash `ONLY_WHISPERS_LOG_LEVEL=debug vp env exec pnpm dev`, PowerShell `$env:ONLY_WHISPERS_LOG_LEVEL = "debug"; vp env exec pnpm dev`. `run-electron.js` passes the env to Electron. Do not rely on `pnpm dev -- --log-level=debug` (the args go to `concurrently`) or on a hand-added line in `userData/.env` (the app can rewrite that file and drop it). A packaged app takes `--log-level=debug` on its command line.

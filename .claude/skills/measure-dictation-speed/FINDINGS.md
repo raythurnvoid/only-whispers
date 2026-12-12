@@ -2,6 +2,45 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## Windows microphone start delay (2026-12-12)
+
+Before the fix, 9 of 71 timed dev starts over seven days waited more than 1 s for the mic. This includes 7 of the 11 starts after the last restart. No installed-app timing logs covered those days. These are start events and can include a cancelled press.
+
+The same USB microphone took about three seconds to open when the Windows default-input lookup failed. The system started PowerShell to compile a device lookup. The next press after the 30-second retry period could block on a new process. Presses inside that period used Chromium's default input.
+
+One timed lookup took 4,493 ms. PowerShell startup took 2,305 ms, timer setup 13 ms, Add-Type 1,428 ms, the COM call and JSON 256 ms, and process exit 491 ms. The app timeout was 3,000 ms. This explains the delay before the recorder started. It does not show why machine load varied.
+
+The recording path now takes the last good native result immediately. A stale result triggers a background refresh. An empty answer or timeout keeps the previous result. If no good result exists, recording starts on the browser default. This can differ from the Windows default on the first press. A forced retry skips the failed endpoint. Pinned mics stay pinned.
+
+Five paired cold resolver replays used the same simulated 3,000 ms failure. Median and p90 wait fell from 3,003.05 and 3,003.32 ms to 0.13 and 0.64 ms. This measures the resolver only. Device enumeration, IPC and the actual microphone can still take time. The new start timing row records those stages and the first audio chunk on the renderer clock. See the personal local-cleanup-models-2026-12-10/phase6 folder for timing data, checks and off switches.
+
+## 2026-12-12 — Parakeet live drafts and Luna read-ahead on Windows
+
+Part A was bc87babd. Part B was df794e24. The RTX 4060 Laptop ran NeMo Parakeet v3 Q8 on Vulkan. B shared one audio stream between drafts and final text. All 41 GPU WAV finals matched A byte for byte. All 20 B WebM pairs matched with drafts on and off.
+
+**The slow start came before live recognition.** The renderer waited 3,316 and 3,120 ms for a prepared mic. Prior medians were 17 ms on A (7 starts) and 1 ms on older builds (49 starts). Both slow starts used the Default alias on the same USB device. Both launched the Windows default-input lookup about 2,950 ms before audio began. Its timeout is 3,000 ms. A separate A lookup timed out in 3,072 ms and B succeeded in 2,974 ms. Cached calls took under 1 ms. Investigate using the browser default immediately while refreshing the native result in the background. The actual key press, pill paint and first chunk were not timestamped.
+
+**Speech errors.** Both short Cyrillic cases repeated twice on Vulkan and twice on the same NeMo Q8 build on CPU. Normal sherpa CPU had no Cyrillic. All were under three seconds. No window cut or cleanup was involved. Two changes of meaning on a later dictation were already in raw GPU text. NeMo CPU repeated them. The usual CPU path still missed one clause. A narrow retry on an unexpected script in English-only mode is worth testing. Do not silently rewrite names or mixed-language text.
+
+**Luna.** Six controlled pairs. One main release read in A. One early read and a release read in B. No guesses, duplicate A spare reads or retries. Real-time recorded audio. Same final text before cleanup. All 30 sends counted, including 18 reads. The token came from a real app dictation.
+
+| Median in ms | A | B |
+|---|---:|---:|
+| Prefill hits | 2/6 | 4/6 |
+| First draft | 3,380 | 3,317 |
+| Wait for prefill | 95 | 0 |
+| First token after send | 820 | 802 |
+| Cleanup after raw text | 2,071 | 1,720 |
+| Release to cleaned text | 2,278 | 2,021 |
+
+B was faster on four pairs. The median paired change was −125 ms from release, +2 ms for cleanup and −7 ms for first token. The p90 from release was 2,652 to 2,668 ms. Six pairs are too few to claim a reliable cleanup gain. This test isolates reads. It cannot score guesses.
+
+**Local CUDA cleanup.** Qwen3.5-4B Q4_K_M. On 20 clips per arm, median release to raw went from 514 ms without drafts to 300 ms with drafts. Cleanup went from 946 to 814 ms. There was no draft HTTP request still open at release in the natural runs. A forced overlap test on three pairs changed median paired release to raw by +27 ms. The worst pair added 402 ms. Local cleanup had no consistent slowdown.
+
+On the six long clips also sent to Luna, local finished sooner on all six. Median release to cleaned text was 1,777 ms local and 2,021 ms Luna B. Median paired saving was 395 ms. These ran at different times with different GPU loads. This measures speed only. Keep the 50-word quality cutoff pending a quality check. Of 40 local attempts, two attempts on one short clip had empty speech and were rejected. No fallback calls.
+
+Evidence is in the personal local-cleanup-models-2026-12-10/phase5 folder. See summary.txt, stats.json, methods.md and start-investigation.md. No dictated text is included here.
+
 ## Local Parakeet, Mistral off (2026-11-20)
 
 The user turned Mistral off (paid now), so every dictation runs on Parakeet, then Luna. Without Mistral's live text, the Luna prefill and the cleanup guesses never run (they live in the streaming path only), so Luna reads the whole text after Parakeet ends.
