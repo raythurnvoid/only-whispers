@@ -6,6 +6,7 @@ const { execFile, spawn } = require("child_process");
 const { setTimeout: delay } = require("timers/promises");
 const { promisify } = require("util");
 const { downloadSpeechFile } = require("./speechModelDownload");
+const { decodeWithGpu } = require("./parakeetWorker");
 
 const execFileAsync = promisify(execFile);
 const RUNNER_VERSION = "0.3.1";
@@ -166,17 +167,31 @@ class GpuSpeech {
     return this.getStatus();
   }
 
-  warm() {
+  warm({ forRecording = false } = {}) {
+    if (forRecording) this.prime?.abort();
     if (this.shuttingDown || !this.enabled || this.runtimeError || this.controller) {
       return;
     }
     const controller = new AbortController();
     this.controller = controller;
+    const prime = forRecording ? null : new AbortController();
+    this.prime = prime;
     this.starting = this.isInstalled()
       .then(async (installed) => {
         if (!installed || controller.signal.aborted) return;
         const connection = await this.start(controller.signal);
-        if (!controller.signal.aborted) this.connection = connection;
+        if (controller.signal.aborted) return;
+        this.connection = connection;
+        // The first decode is slow. Send 200 ms of silence in the background
+        // only if a real recording has not already asked for the server.
+        if (prime && !prime.signal.aborted) {
+          const signal = AbortSignal.any([
+            controller.signal,
+            prime.signal,
+            AbortSignal.timeout(5000),
+          ]);
+          void decodeWithGpu(new Float32Array(3200), connection, signal).catch(() => {});
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) {

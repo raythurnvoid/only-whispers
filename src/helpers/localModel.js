@@ -207,7 +207,7 @@ class LocalSpeechModel {
     }
     // The child loads its weights while the mic records. The first clip can
     // reach the same worker as soon as the key is released.
-    this.gpu?.warm();
+    this.gpu?.warm({ forRecording: true });
     const result = this.queue.then(async () => {
       const installed = await this.installedModel();
       if (!installed) return false;
@@ -221,6 +221,7 @@ class LocalSpeechModel {
   }
 
   transcribe(audio, { signal } = {}) {
+    this.gpu?.warm({ forRecording: true });
     const result = this.queue.then(() => this.run(audio, signal));
     this.queue = result.catch(() => {});
     return result;
@@ -297,7 +298,6 @@ class LocalSpeechModel {
         : path.join(getSafeTempDir(), `only-whispers-${randomUUID()}.audio`);
     try {
       if (temp) await fs.promises.writeFile(temp, audio, { mode: 0o600 });
-      this.gpu?.warm();
       const input = temp || audio;
       let gpu = this.gpu?.connection;
       // The runner can exit between warm-up and the first queued write.

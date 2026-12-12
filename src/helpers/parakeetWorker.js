@@ -57,7 +57,7 @@ function pauseCut(pcm) {
   return cut;
 }
 
-async function decodeWithGpu(samples, gpu) {
+async function decodeWithGpu(samples, gpu, signal = AbortSignal.timeout(30000)) {
   const wav = Buffer.alloc(44 + samples.length * 2);
   wav.write("RIFF", 0);
   wav.writeUInt32LE(wav.length - 8, 4);
@@ -83,7 +83,7 @@ async function decodeWithGpu(samples, gpu) {
       body: form,
       headers: { Authorization: "Bearer " + gpu.key },
       redirect: "error",
-      signal: AbortSignal.timeout(30000),
+      signal,
     });
     if (!response.ok) {
       await response.body?.cancel();
@@ -220,7 +220,7 @@ async function transcribe(input, ffmpeg, live, gpu) {
   }
 }
 
-module.exports = { transcribe };
+module.exports = { transcribe, decodeWithGpu };
 
 if (isWorker) {
   process.on("disconnect", () => process.exit());
