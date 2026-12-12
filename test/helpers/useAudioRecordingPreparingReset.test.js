@@ -11,14 +11,13 @@ const {
 // A minimal AudioManager stand-in whose startRecording() fails without ever
 // invoking the onStateChange callback registered via setCallbacks — this
 // mirrors the real failure path (mic-open rejection, permission denial,
-// etc.), where only onError fires. reportLifecycle's own report inside
-// performStartRecording, and its finally-block reset, are the only things
-// this test exercises.
+// etc.), where only onError fires.
 const FAKE_AUDIO_MANAGER_SOURCE = `
 export default class FakeAudioManager {
   constructor() {
     this.voiceAgentRequested = false;
     this.sttConfig = { success: true };
+    globalThis.__preparingManager = this;
   }
   getState() {
     return {};
@@ -46,7 +45,7 @@ export default class FakeAudioManager {
 }
 `;
 
-test("a failed dictation start reports the lifecycle back to idle instead of sticking on preparing", async (t) => {
+async function mount(t) {
   // t.after hooks run in registration order, so this unmount must be
   // registered before installBrowserGlobals/installHookDom's own cleanup —
   // otherwise window/document are already torn down when unmount runs.
@@ -56,19 +55,22 @@ test("a failed dictation start reports the lifecycle back to idle instead of sti
   });
 
   const reported = [];
+  const events = {};
+  const listen = (name) => (handler) => {
+    events[name] = handler;
+    return () => delete events[name];
+  };
+  t.after(() => delete globalThis.__preparingManager);
   const noopDispose = () => () => {};
   installBrowserGlobals(t, {
     window: {
       electronAPI: {
-        // The mount effect registers all seven of these unconditionally (or
-        // via optional chaining); onToggleDictation in particular is called
-        // without "?.", so it must exist even though this test drives
-        // startRecording() directly rather than through any of these events.
         onToggleDictation: noopDispose,
         onToggleVoiceAgent: noopDispose,
-        onStartDictation: noopDispose,
-        onPrepareDictation: noopDispose,
-        onCancelDictationPreparation: noopDispose,
+        onStartDictation: listen("start"),
+        onPrepareDictation: listen("prepare"),
+        onCancelDictationPreparation: listen("cancelPreparation"),
+        onCancelHotkeyPressed: listen("cancel"),
         onStopDictation: noopDispose,
         dictationLifecycleStateChanged: (state, inputKind) =>
           reported.push(`${state}:${inputKind}`),
@@ -94,7 +96,7 @@ test("a failed dictation start reports the lifecycle back to idle instead of sti
 
   let api;
   function Harness() {
-    api = useAudioRecording(() => {});
+    api = useAudioRecording(noopDispose);
     return null;
   }
 
@@ -106,6 +108,11 @@ test("a failed dictation start reports the lifecycle back to idle instead of sti
   // The mount effect reports its own "idle" reset; isolate the assertion to
   // what performStartRecording itself reports.
   reported.length = 0;
+  return { api, reported, events, manager: globalThis.__preparingManager };
+}
+
+test("a failed dictation start reports the lifecycle back to idle instead of sticking on preparing", async (t) => {
+  const { api, reported } = await mount(t);
 
   let started;
   await React.act(async () => {
@@ -114,4 +121,30 @@ test("a failed dictation start reports the lifecycle back to idle instead of sti
 
   assert.equal(started, false);
   assert.deepEqual(reported, ["preparing:dictation", "idle:dictation"]);
+});
+
+test("the X cancels a hold before its delayed start and the next hold still works", async (t) => {
+  const { api, events, manager } = await mount(t);
+  manager.cancelRecording = () => true;
+  const start = t.mock.method(manager, "startRecording");
+  await React.act(async () => events.prepare());
+  await React.act(async () => {
+    await api.cancelRecording();
+  });
+  await React.act(async () => events.start());
+  assert.equal(start.mock.callCount(), 0, "ignore a cancelled hold");
+  await React.act(async () => events.prepare());
+  await React.act(async () => events.start());
+  assert.equal(start.mock.callCount(), 1);
+});
+
+test("the two Windows tap cancel events stop a pending streaming start", async (t) => {
+  const { events, manager } = await mount(t);
+  manager.getState = () => ({ isStreamingStartInProgress: true });
+  manager.cancelStreamingRecording = t.mock.fn(async () => true);
+  await React.act(async () => {
+    events.cancelPreparation();
+    events.cancel?.();
+  });
+  assert.equal(manager.cancelStreamingRecording.mock.callCount(), 1, "cancel pending stream");
 });

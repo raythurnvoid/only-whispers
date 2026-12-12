@@ -959,13 +959,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
     try {
       const prepareAt = performance.now();
-      const prepared = await this.preparedMicCapture.prepare(async () => {
+      const prepared = await this.preparedMicCapture.prepare(async (wasCancelled) => {
         const timing = {
           prepareAt,
           hotkeyAt: hotkeyAt == null ? null : hotkeyAt - performance.timeOrigin,
         };
         const micRequestAt = performance.now();
         const constraints = await this.getAudioConstraints();
+        if (wasCancelled()) return null;
         const lookupDoneAt = performance.now();
         const stream = await this._acquireCaptureStream(constraints, timing);
         const value = {
@@ -1134,7 +1135,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     return stream;
   }
 
-  async startRecording(forceDefaultMic = false) {
+  async startRecording(forceDefaultMic = false, wasCancelled = () => false) {
     let prepared = null;
     let preparedAdopted = false;
     this._startInProgress = true;
@@ -1152,12 +1153,22 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       const startRequestedAt = performance.now();
       this.stopRequestedAt = null;
       prepared = forceDefaultMic ? null : await this.preparedMicCapture.take();
+      // Cancelling a pending capture returns null. Do not reopen the mic.
+      if (wasCancelled()) {
+        this._disposePrepared(prepared);
+        return false;
+      }
       const micRequestAt = prepared?.micRequestAt ?? performance.now();
       const constraints =
         prepared?.constraints ?? (await this.getAudioConstraints(forceDefaultMic));
+      if (wasCancelled()) return false;
       const lookupDoneAt = prepared?.lookupDoneAt ?? performance.now();
       const timing = prepared?.timing ?? {};
       const micStream = prepared?.stream ?? (await this._acquireCaptureStream(constraints, timing));
+      if (wasCancelled()) {
+        this._disposePrepared({ stream: micStream });
+        return false;
+      }
       const micReadyAt = performance.now();
 
       const audioTrack = micStream.getAudioTracks()[0];
@@ -1270,11 +1281,12 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       // (and possibly a pre-roll recorder); release it before any retry.
       if (prepared && !preparedAdopted) this._disposePrepared(prepared);
       this.cancelLiveLocalRecording();
+      if (wasCancelled()) return false;
       if (isStaleDeviceError(error) && !forceDefaultMic) {
         // Pinned mic is gone (Chromium rotates IDs / device unplugged). Retry once on the default mic. See #900.
         logger.warn("Pinned microphone unavailable, retrying on default mic", {}, "audio");
         this.cachedMicDeviceId = null;
-        return this.startRecording(true);
+        return this.startRecording(true, wasCancelled);
       }
 
       let errorTitle = "Recording Error";
@@ -3066,6 +3078,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
       const t0 = performance.now();
       const prepared = forceDefaultMic ? null : await this.preparedMicCapture.take();
+      if (startWasCancelled()) {
+        this._disposePrepared(prepared);
+        this._settleStreamingStart();
+        return false;
+      }
       // Prepared while batch mode was expected; keep the stream, drop the pre-roll
       // (the streaming transcript comes from the PCM worklet, not these chunks).
       discardPreRoll(prepared);
@@ -3073,6 +3090,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       const micRequestAt = prepared?.micRequestAt ?? performance.now();
       const constraints =
         prepared?.constraints ?? (await this.getAudioConstraints(forceDefaultMic));
+      if (startWasCancelled()) {
+        this._settleStreamingStart();
+        return false;
+      }
       const tConstraints = performance.now();
 
       // 1. Get mic stream (can take 10-15s on a cold driver — unless a prepared

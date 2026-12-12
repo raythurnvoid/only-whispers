@@ -12,11 +12,11 @@ export const VOICE_PILL_FOOTPRINT = Object.freeze({
   // inset (the waveform side keeps extra air; insets include the 1px border).
   recording: Object.freeze({ width: 98, height: 36 }),
   // Plain dictation's status pill keeps one size from key press to paste:
-  // model icon, status text, and mini waveform.
-  dictation: Object.freeze({ width: 240, height: 28 }),
+  // 240px for the icon, text and waveform, plus 24px for cancel.
+  dictation: Object.freeze({ width: 264, height: 28 }),
 });
 
-// The cancel X inside the pill, at its end (px). The pill grows by
+// The cancel X inside the pill, at its end (px). The compact pill grows by
 // size + gap while the X shows. Same contract: the pill window must fit the
 // widest pill with its X, or the pill clips at the native window bounds.
 export const VOICE_PILL_CANCEL = Object.freeze({ size: 18, gap: 6 });

@@ -36,8 +36,7 @@ interface VoicePillProps extends Omit<HTMLAttributes<HTMLDivElement>, "children"
   /** Set for plain dictation: one fixed-size pill with the model's icon, a
    *  short status label and a mini waveform. Null keeps the original pill. */
   dictationStatus?: DictationPillStatus | null;
-  /** Shows a ring while recording hands-free: "locked" by a double tap (with a
-   *  short snap) or "tap" mode. Null while the key is held. */
+  /** Shows a ring when locked by a double tap or in tap mode. */
   handsFree?: "locked" | "tap" | null;
   /** Set while a recording or its processing can be discarded: shows the X
    *  inside the pill, at its end. */
@@ -119,15 +118,15 @@ export const VoicePill = forwardRef<HTMLDivElement, VoicePillProps>(function Voi
     : showCompactPill
       ? VOICE_PILL_FOOTPRINT.recording
       : VOICE_PILL_FOOTPRINT.idle;
-  // The X sits inside the pill, so the pill grows by its slot. Only the
-  // dictation and compact pills have room for it; the idle circle has none.
+  // Plain dictation already reserves the X slot while the mic opens.
   const showCancel = Boolean(cancel) && (Boolean(dictationStatus) || showCompactPill);
-  const footprint = showCancel
-    ? {
-        width: baseFootprint.width + VOICE_PILL_CANCEL.size + VOICE_PILL_CANCEL.gap,
-        height: baseFootprint.height,
-      }
-    : baseFootprint;
+  const footprint =
+    showCancel && !dictationStatus
+      ? {
+          width: baseFootprint.width + VOICE_PILL_CANCEL.size + VOICE_PILL_CANCEL.gap,
+          height: baseFootprint.height,
+        }
+      : baseFootprint;
   // The dictation pill appears at its final size and keeps it, so it skips
   // the width/height morph.
   const sizeTransition = dictationStatus

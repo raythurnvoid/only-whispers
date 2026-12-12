@@ -68,11 +68,12 @@ export class PreparedMicCapture {
     if (this.pending) return this.pending;
 
     const generation = this.generation;
+    const wasCancelled = () => generation !== this.generation;
     this.inFlight += 1;
     const pending = Promise.resolve()
-      .then(acquire)
+      .then(() => acquire(wasCancelled))
       .then((prepared) => {
-        if (generation !== this.generation) {
+        if (wasCancelled()) {
           this.dispose(prepared);
           return null;
         }

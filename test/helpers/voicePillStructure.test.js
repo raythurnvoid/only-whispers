@@ -91,6 +91,8 @@ test("the dictation status pill keeps one size from listening to processing", as
     `style="width:${VOICE_PILL_FOOTPRINT.dictation.width}px;height:${VOICE_PILL_FOOTPRINT.dictation.height}px`
   );
   const listening = await renderPill("recording", true, "right", {
+    cancel: { label: "Cancel recording", onCancel() {} },
+    handsFree: "locked",
     dictationStatus: {
       phase: "listening",
       provider: "mistral",
@@ -108,6 +110,8 @@ test("the dictation status pill keeps one size from listening to processing", as
   });
 
   assert.match(listening, size);
+  assert.match(listening, /aria-label="Cancel recording"/);
+  assert.match(listening, /data-hands-free="locked"/);
   assert.match(processing, size);
   assert.match(listening, /Voxtral<\/span> <span[^>]*>is listening/);
   assert.match(processing, /GPT-6 Luna<\/span> <span[^>]*>is processing/);

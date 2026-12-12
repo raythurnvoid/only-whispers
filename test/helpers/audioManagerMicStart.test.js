@@ -140,6 +140,7 @@ async function streamingManager(t, start) {
     micStreamHold: { touch() {} },
     micRecovery: { stop() {} },
     _streamingCancellationGeneration: 0,
+    streamingCleanupFns: [],
     cleanupPreview() {},
     _streamingStartSettlementWaiters: [],
     workletModuleLoaded: true,
@@ -159,6 +160,48 @@ async function streamingManager(t, start) {
   });
   t.after(() => manager.cleanupStreamingListeners());
   return { manager, logs };
+}
+
+for (const streaming of [false, true]) {
+  test(`cancel during ${streaming ? "streaming" : "prepared"} device lookup skips mic open`, async (t) => {
+    const { manager } = await streamingManager(t, async () => {});
+    const lookup = Promise.withResolvers();
+    const looking = Promise.withResolvers();
+    manager.getAudioConstraints = () => {
+      looking.resolve();
+      return lookup.promise;
+    };
+    const acquire = t.mock.method(manager, "_acquireCaptureStream");
+    const starting = streaming ? manager.startStreamingRecording() : manager.prepareMicCapture();
+    await looking.promise;
+    manager.cancelPreparedMicCapture();
+    const cancelling = streaming && manager.cancelStreamingRecording();
+    lookup.resolve({ audio: true });
+    await cancelling;
+    await starting;
+    assert.equal(acquire.mock.callCount(), 0, "cancel during lookup must skip mic open");
+  });
+
+  test(`cancel while preparing never reopens the ${streaming ? "streaming" : "batch"} mic`, async (t) => {
+    const { manager } = await streamingManager(t, async () => {});
+    const open = Promise.withResolvers();
+    const stop = t.mock.fn();
+    const acquire = t.mock.method(manager, "_acquireCaptureStream");
+    void manager.preparedMicCapture.prepare(() => open.promise);
+    let cancelled = false;
+    const starting = streaming
+      ? manager.startStreamingRecording()
+      : manager.startRecording(false, () => cancelled);
+    cancelled = true;
+    manager.cancelPreparedMicCapture();
+    const cancelling = streaming && manager.cancelStreamingRecording();
+    open.resolve({ stream: { getTracks: () => [{ stop }] } });
+    await cancelling;
+    const started = await starting;
+    assert.equal(acquire.mock.callCount(), 0, "cancel must not reopen the mic");
+    assert.equal(stop.mock.callCount(), 1);
+    assert.equal(started, false);
+  });
 }
 
 test("cancel while the streaming provider connects still logs the first chunk and stop", async (t) => {

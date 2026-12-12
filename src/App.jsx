@@ -340,19 +340,6 @@ export default function App() {
     return () => unsubscribe?.();
   }, []);
 
-  const isRecordingRef = useRef(isRecording);
-
-  useLayoutEffect(() => {
-    isRecordingRef.current = isRecording;
-  }, [isRecording]);
-
-  useEffect(() => {
-    const unsubscribe = window.electronAPI?.onCancelHotkeyPressed?.(() => {
-      if (isRecordingRef.current) cancelRecording();
-    });
-    return () => unsubscribe?.();
-  }, [cancelRecording]);
-
   // The Agent companion pill's cancel button routes here: only this renderer
   // owns the recording, so it decides what "cancel" means at arrival time.
   useEffect(() => {
@@ -516,10 +503,11 @@ export default function App() {
     assistantPanelMounted: assistant.mounted,
   });
   const assistantFooter = resolveAssistantFooterPresentation(assistant.footerPhase);
+  const canCancelRecording = isRecording || isPreparing;
   const voicePillInteraction = resolveVoicePillInteraction({
     assistantMounted: assistant.mounted,
     liveTranscriptMounted: liveTranscript.mounted,
-    isRecording,
+    isRecording: canCancelRecording,
     isProcessing,
   });
   const pillIsInteractive = voicePillInteraction.pillInteractive;
@@ -665,13 +653,10 @@ export default function App() {
               cancel={
                 voicePillInteraction.cancelVisible
                   ? {
-                      label: isRecording
+                      label: canCancelRecording
                         ? t("app.buttons.cancelRecording")
                         : t("app.buttons.cancelProcessing"),
-                      onCancel: () => {
-                        if (isRecording) cancelRecording();
-                        else cancelProcessing();
-                      },
+                      onCancel: canCancelRecording ? cancelRecording : cancelProcessing,
                     }
                   : null
               }

@@ -135,6 +135,7 @@ export const useAudioRecording = (toast, options = {}) => {
           : null;
 
         const preparationGeneration = ++preparationGenerationRef.current;
+        const wasCancelled = () => preparationGeneration !== preparationGenerationRef.current;
         const hotkeyAt = hotkeyAtRef.current;
         hotkeyAtRef.current = null;
         setIsStopping(false);
@@ -144,7 +145,7 @@ export const useAudioRecording = (toast, options = {}) => {
         // microphone; AudioManager confirms the same value once recording.
         setIsAssistantVoice(voiceAgentRequested);
         await waitForVisualFrames();
-        if (preparationGeneration !== preparationGenerationRef.current) return false;
+        if (wasCancelled()) return false;
 
         // Start acquisition only after the listening chip has reached
         // the compositor. startRecording() joins this prepared capture, so the
@@ -161,6 +162,7 @@ export const useAudioRecording = (toast, options = {}) => {
         } catch (error) {
           logger.warn("Failed to refresh dictation target", { error: error?.message });
         }
+        if (wasCancelled()) return false;
 
         audioManagerRef.current.setVoiceAgentRequested(voiceAgentRequested);
         audioManagerRef.current.setAssistantSelectionContext(assistantSelectionContext);
@@ -194,7 +196,7 @@ export const useAudioRecording = (toast, options = {}) => {
 
         const didStart = audioManagerRef.current.shouldUseStreaming()
           ? await audioManagerRef.current.startStreamingRecording()
-          : await audioManagerRef.current.startRecording();
+          : await audioManagerRef.current.startRecording(false, wasCancelled);
         recordingStarted = didStart;
         if (didStart) {
           dictationErrorGenerationRef.current += 1;
@@ -922,6 +924,8 @@ export const useAudioRecording = (toast, options = {}) => {
     };
 
     const handleStart = async () => {
+      // The X can cancel a hold before its delayed start event arrives.
+      if (!reportedLifecycleRef.current?.startsWith("preparing:")) return;
       await performStartRecording();
     };
 
@@ -1028,6 +1032,7 @@ export const useAudioRecording = (toast, options = {}) => {
       setIsPreparing(false);
       setIsStopping(false);
       audioManagerRef.current.cancelPreparedMicCapture?.();
+      if (reportedLifecycleRef.current?.startsWith("preparing:")) reportLifecycle("idle");
       window.electronAPI?.unregisterCancelHotkey?.();
       const state = audioManagerRef.current.getState();
       if (getSettings().pauseMediaOnDictation) {
@@ -1051,7 +1056,15 @@ export const useAudioRecording = (toast, options = {}) => {
       return audioManagerRef.current.cancelRecording();
     }
     return false;
-  }, []);
+  }, [reportLifecycle]);
+
+  useEffect(() => {
+    // A lone tap clears preparation before this event. Check the actual start.
+    return window.electronAPI?.onCancelHotkeyPressed?.(() => {
+      const state = audioManagerRef.current?.getState();
+      if (state?.isRecording || state?.isStreamingStartInProgress) void cancelRecording();
+    });
+  }, [cancelRecording]);
 
   const cancelProcessing = useCallback(() => {
     if (audioManagerRef.current) {
