@@ -348,8 +348,7 @@ test("local cleanup routing", async (t) => {
     only = false,
     steps = [],
     liveText,
-    // Let the real timer run for this long instead of the steps.
-    timerMs = 0,
+    keepTimer = false,
     beforeRelease = async () => {},
   }) => {
     useSettingsStore.setState({ ...baseSettings, localCleanupOnly: only });
@@ -386,15 +385,7 @@ test("local cleanup routing", async (t) => {
     const live = manager._localLive;
     if (live) {
       live.startedAt -= 60000;
-      if (timerMs) {
-        manager.audioChunks.push(new Blob(["chunk"]));
-        const more = setInterval(() => manager.audioChunks.push(new Blob(["chunk"])), 100);
-        await new Promise((resolve) => setTimeout(resolve, timerMs));
-        clearInterval(more);
-      } else {
-        // The test runs each decode itself.
-        clearInterval(live.timer);
-      }
+      if (!keepTimer) clearInterval(live.timer);
     }
     for (const step of steps) {
       manager.audioChunks.push(new Blob(["chunk"]));
@@ -464,7 +455,7 @@ test("local cleanup routing", async (t) => {
 
   await t.test(
     "(o) live text stops at release, waits for the GPU, and stays off in local modes",
-    async () => {
+    async (st) => {
       // A decode still running at release: its text is dropped.
       let answer;
       let pending;
@@ -489,9 +480,21 @@ test("local cleanup routing", async (t) => {
       assert.equal(calls.length, sent, "a decode that ends after release sends nothing");
 
       // No GPU runner yet (main answers null): the timer tries again after the gap.
+      let now = 60000;
+      st.mock.method(performance, "now", () => now);
+      st.mock.timers.enable({ apis: ["setInterval"] });
       await liveDictate({
         liveText: (n) => (n === 1 ? null : firstWords(LONG, 30)),
-        timerMs: 1500,
+        keepTimer: true,
+        beforeRelease: async (manager) => {
+          for (let tick = 1; tick <= 6; tick++) {
+            manager.audioChunks.push(new Blob(["chunk"]));
+            now += 250;
+            st.mock.timers.tick(250);
+            await new Promise((resolve) => setImmediate(resolve));
+            if (tick === 4) assert.equal(count("transcribeLiveText"), 1, "wait for the full gap");
+          }
+        },
       });
       assert.equal(count("transcribeLiveText"), 2, "one decode per second at most");
       assert.deepEqual(named("chatgptSocketPrefill")[0].args[1], { rolling: true, parakeet: true });

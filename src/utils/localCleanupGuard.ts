@@ -38,8 +38,20 @@ const NEGATIONS = new Set(
     " "
   )
 );
-const IRREGULAR_NOT: Record<string, string> = { "can't": "can", "won't": "will", "ain't": "am", "shan't": "shall" };
-const SUFFIXES: Record<string, string> = { "'m": "am", "'re": "are", "'ve": "have", "'ll": "will", "'d": "would", "'s": "is" };
+const IRREGULAR_NOT: Record<string, string> = {
+  "can't": "can",
+  "won't": "will",
+  "ain't": "am",
+  "shan't": "shall",
+};
+const SUFFIXES: Record<string, string> = {
+  "'m": "am",
+  "'re": "are",
+  "'ve": "have",
+  "'ll": "will",
+  "'d": "would",
+  "'s": "is",
+};
 // Words a grammar fix may add.
 const FUNCTION_WORDS = new Set(
   (
@@ -49,7 +61,15 @@ const FUNCTION_WORDS = new Set(
   ).split(" ")
 );
 const PEOPLE = new Set("i me my mine myself you your yours yourself we us our ours".split(" "));
-const SELF_CORRECTIONS = [["no", "wait"], ["wait"], ["i", "mean"], ["actually"], ["scratch", "that"], ["sorry"], ["rather"]];
+const SELF_CORRECTIONS = [
+  ["no", "wait"],
+  ["wait"],
+  ["i", "mean"],
+  ["actually"],
+  ["scratch", "that"],
+  ["sorry"],
+  ["rather"],
+];
 const OPENERS = new Set(
   "yes yeah yep no nope sure okay ok certainly absolutely here here's sorry".split(" ")
 );
@@ -80,9 +100,11 @@ const numbers = (text: string): string[] =>
 
 // Several spoken words may become one number. All other words must stay.
 const NUMBER_WORDS = new Set(
-  ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen " +
+  (
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen " +
     "fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy " +
-    "eighty ninety hundred thousand million billion").split(" ")
+    "eighty ninety hundred thousand million billion"
+  ).split(" ")
 );
 
 function onlySpokenNumberChanged(original: string[], cleaned: string[]) {
@@ -175,7 +197,11 @@ function keepsSelfCorrectionTail(original: string[], cleaned: string[]) {
 const hasRealColon = (text: string) => /(?<!\p{N})[:：]|[:：](?!\p{N})/u.test(text);
 // A preamble's colon comes within its first few words ("Here's the text:").
 const firstClause = (text: string) =>
-  text.split(/[.!?;\n。！？；]/u)[0].split(/\s+/u).slice(0, 5).join(" ");
+  text
+    .split(/[.!?;\n。！？；]/u)[0]
+    .split(/\s+/u)
+    .slice(0, 5)
+    .join(" ");
 
 /** Why a local cleanup answer may not replace the transcript, or null when it may. */
 export function localCleanupRejection(original: string, cleaned: string): string | null {

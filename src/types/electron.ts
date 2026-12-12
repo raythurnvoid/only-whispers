@@ -820,7 +820,10 @@ declare global {
       }>;
       showMicrophoneRequired?: () => Promise<void>;
       relaunchApp?: () => Promise<void>;
-      getSystemDefaultMicrophone?: (options?: { refresh?: boolean; cachedOnly?: boolean }) => Promise<{
+      getSystemDefaultMicrophone?: (options?: {
+        refresh?: boolean;
+        cachedOnly?: boolean;
+      }) => Promise<{
         name: string;
         nativeId?: string;
         platform: string;

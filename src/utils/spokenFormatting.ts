@@ -117,7 +117,10 @@ function trimEnd(out: string, also: string[]) {
 
 const previousWord = (out: string) => out.match(/([\p{L}\p{N}'’-]+)[^\p{L}\p{N}]*$/u)?.[1];
 const nextWord = (chars: string[], index: number) =>
-  chars.slice(index).join("").match(/^[^\p{L}\p{N}]*([\p{L}\p{N}'’-]+)/u)?.[1];
+  chars
+    .slice(index)
+    .join("")
+    .match(/^[^\p{L}\p{N}]*([\p{L}\p{N}'’-]+)/u)?.[1];
 
 /** Whether a break command (or, with `orEnd`, the end of the text) comes at `index`. */
 function breakAfter(chars: string[], index: number, orEnd: boolean) {
@@ -218,7 +221,7 @@ function emit(out: string, command: Command, chars: string[], end: number): [str
   }
   if (command.kind === "open") {
     out = trimEnd(out, []);
-    if (out && !"\n([\"".includes(out[out.length - 1])) out += " ";
+    if (out && !'\n(["'.includes(out[out.length - 1])) out += " ";
     return [out + '"', skip(chars, end, [",", ".", ":"])];
   }
   out = trimEnd(out, [",", ";"]) + '"';
