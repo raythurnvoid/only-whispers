@@ -198,6 +198,8 @@ async function transcribe(input, ffmpeg, live, gpu) {
     let text = await decode(pcm.subarray(0, used), words.length === 0, true, gpu);
     let cpuRetry = false;
     if (gpu && !words.length && used <= SECOND_TRY_BYTES && OTHER_SCRIPT.test(text)) {
+      // Main keeps this text if the CPU model takes the worker down.
+      if (isWorker) process.send({ gpuText: text });
       try {
         // The cues are already gone from these samples.
         const second = decode(pcm.subarray(0, used), false, false);

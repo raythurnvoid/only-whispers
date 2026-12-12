@@ -341,6 +341,7 @@ class LocalSpeechModel {
       let settled = false;
       let written;
       let pending;
+      let gpuText;
       if (live && usesGpu) {
         input.dropDraft = () => {
           pending?.resolve(null);
@@ -369,13 +370,23 @@ class LocalSpeechModel {
           written?.();
           return;
         }
+        if (reply.gpuText) {
+          gpuText = reply.gpuText;
+          return;
+        }
         cleanup();
         if (reply.error)
           reject(Object.assign(new Error(reply.error), { gpuFailure: reply.gpuFailure }));
         else resolve(reply);
       };
       const onWorkerError = (error) => onError(Object.assign(error, { gpuFailure: usesGpu }));
-      const onExit = () => onWorkerError(new Error("The local speech engine stopped."));
+      const onExit = () => {
+        // The worker died in its CPU second try. The GPU and its text are fine.
+        if (gpuText) {
+          cleanup();
+          resolve({ text: gpuText });
+        } else onWorkerError(new Error("The local speech engine stopped."));
+      };
       const onAbort = () => onError(signal.reason);
       const cleanup = () => {
         settled = true;

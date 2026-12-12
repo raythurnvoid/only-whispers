@@ -234,13 +234,15 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
     const worker = new EventEmitter();
     const replies = new EventEmitter();
     worker.argv = ["node", "worker", "model", "--gpu"];
-    worker.send = (reply) => replies.emit("reply", reply);
+    worker.send = (reply) =>
+      reply.gpuText ? state.notices.push(reply.gpuText) : replies.emit("reply", reply);
     const state = {
       seconds: 2,
       gpuText: "",
       cpuText: "",
       loads: 0,
       loadFails: false,
+      notices: [],
       gpu: [],
       cpu: [],
     };
@@ -263,6 +265,7 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
         OfflineRecognizer: class {
           constructor() {
             state.loads++;
+            state.noticedBeforeLoad = state.notices.length === 1;
             if (state.loadFails) throw new Error("The CPU model did not load.");
           }
           createStream() {
@@ -278,10 +281,11 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
           }
         },
       },
-      // Like the real one: it changes the samples only at the start or the end.
+      // Like the real one: it changes the samples only at the start and the end.
       "./recordedDictationCue": {
         removeRecordedDictationCues(data, isStart, isEnd) {
-          if (isStart || isEnd) data[0] += 0.25;
+          if (isStart) data[0] += 0.25;
+          if (isEnd) data[0] += 0.5;
         },
       },
     };
@@ -318,6 +322,7 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
   state.gpuText = "Sch\u00f6ne Gr\u00fc\u00dfe, okay.";
   assert.deepEqual(await clip(), { text: state.gpuText, cpuRetry: false });
   assert.equal(state.loads, 0, "Latin text never loads the CPU model");
+  assert.deepEqual(state.notices, []);
 
   state.gpuText = CYRILLIC;
   state.gpu.length = 0;
@@ -326,12 +331,14 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
     { text: "Hello, world.", cpuRetry: true },
     "a short Cyrillic clip takes the CPU model's Latin text"
   );
-  assert.deepEqual(state.gpu, [[32000, 8192]]);
+  assert.deepEqual(state.gpu, [[32000, 24576]]);
   assert.deepEqual(
     state.cpu,
-    [[32000, 0.25]],
+    [[32000, 0.75]],
     "the second try reads the same samples, cues removed once"
   );
+  assert.deepEqual(state.notices, [CYRILLIC]);
+  assert.ok(state.noticedBeforeLoad, "main has the GPU text before the CPU model loads");
 
   state.gpuText = GREEK;
   assert.equal((await clip()).cpuRetry, true, "Greek letters get a second try too");
@@ -352,6 +359,8 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
   );
 
   state.cpuText = "Hello, world.";
+  state.seconds = 10;
+  assert.equal((await clip()).cpuRetry, true, "a 10 s clip still gets a second try");
   state.cpu.length = 0;
   state.seconds = 11;
   assert.deepEqual(await clip(), { text: CYRILLIC, cpuRetry: false });

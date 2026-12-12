@@ -64,6 +64,35 @@ test("GPU results use the GPU revision, and a failed file decode retries with th
   );
 });
 
+test("a GPU worker that dies in its CPU second try still returns the GPU text", async (t) => {
+  const model = new LocalSpeechModel(os.tmpdir());
+  t.mock.method(model, "installedModel", async () => ({
+    model: "local",
+    directory: model.directory,
+  }));
+  const worker = new EventEmitter();
+  worker.ref = worker.unref = worker.kill = () => {};
+  worker.channel = { ref() {}, unref() {} };
+  let notice = true;
+  worker.send = () => {
+    if (notice) worker.emit("message", { gpuText: "GPU text" });
+    worker.emit("exit");
+  };
+  t.mock.method(model, "getWorker", () => worker);
+  const stop = t.mock.fn();
+  model.gpu = { connection: { key: "fake" }, warm() {}, stop };
+
+  const result = await model.transcribe("clip.wav");
+  assert.equal(result.text, "GPU text", "the GPU text survives the CPU model's crash");
+  assert.equal(result.modelRevision, GPU_REVISION);
+  assert.equal(stop.mock.callCount(), 0, "the GPU runner stays on");
+
+  // Without the notice, the worker died in GPU work.
+  notice = false;
+  await assert.rejects(model.transcribe("clip.wav"), /stopped/);
+  assert.equal(model.gpu.runtimeError, true);
+});
+
 test("live recordings deliver every byte in order and keep file jobs in the same queue", async (t) => {
   const model = new LocalSpeechModel(os.tmpdir());
   const calls = [];
