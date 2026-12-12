@@ -85,6 +85,7 @@ function makeManager() {
 
 function startPush(t) {
   const harness = makeManager();
+  harness.manager.showDictationPanel = () => t.mock.timers.tick(5);
   harness.manager.startWindowsPushToTalk("Control+Space");
   t.mock.timers.tick(150); // MIN_HOLD_DURATION_MS — recording actually begins
   assert.deepEqual(harness.channels(), ["prepare-dictation", "start-dictation"]);

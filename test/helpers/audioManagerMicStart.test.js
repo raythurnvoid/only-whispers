@@ -172,11 +172,13 @@ test("cancel while the streaming provider connects still logs the first chunk an
   await connecting.promise;
   manager.streamingProcessor.port.onmessage({ data: new ArrayBuffer(1600) });
   const cancelling = manager.cancelStreamingRecording();
+  await new Promise(setImmediate);
+  assert.equal(logs.length, 1, "a cancelled streaming start has one timing row");
   connected.resolve({ success: true });
   assert.equal(await starting, false);
   assert.equal(await cancelling, true);
   await new Promise(setImmediate);
-  assert.equal(logs.length, 1, "a cancelled streaming start has one timing row");
+  assert.equal(logs.length, 1, "settling the connection adds no second row");
   assert.ok(Number.isFinite(logs[0].firstChunkMs));
   assert.ok(Number.isFinite(logs[0].stopMs));
 });
