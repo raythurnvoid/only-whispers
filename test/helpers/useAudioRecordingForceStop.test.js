@@ -242,8 +242,7 @@ for (const reason of ["timeout", "reset"]) {
   });
 }
 
-// Modifiers still down when the paste was due (#2113): the main process held the
-// paste back, so the transcript must be surfaced exactly like a forced stop.
+// Held modifiers block the paste (#2113). Keep the text on the clipboard.
 test("a paste held back for still-held modifiers keeps the transcript", async (t) => {
   const harness = await mountHarness(t, {
     pasteOutcome: { pasted: false, reason: "modifiers-held" },
@@ -348,10 +347,8 @@ test("the pill stays processing during a paste without holding back hotkeys", as
   assert.equal(harness.api.isProcessing, false);
 });
 
-// Holding Ctrl and pressing the rest of the chord again starts the next
-// dictation while the previous paste is still waiting on that Ctrl. The held-back
-// transcript stays on the clipboard, but its pill must not land on top of the new
-// recording (which dismisses it at once) or hide that recording's live preview.
+// A new recording can start while the previous paste waits for Ctrl to be released.
+// Keep the old text on the clipboard and leave the new preview alone.
 test("a paste held back after the next recording started keeps the transcript quietly", async (t) => {
   const paste = deferredPaste();
   const harness = await mountHarness(t, { pasteOutcome: paste.outcome });
@@ -445,8 +442,7 @@ test("a reason that is not a forced key-down stop does not latch", async (t) => 
   assert.deepEqual(errorToasts(harness), []);
 });
 
-// The pill must not promise a clipboard that rejected the write — the transcript
-// action on it is the recovery path either way.
+// The log must not claim that a failed clipboard write succeeded.
 for (const [label, writeClipboard] of [
   ["reports failure", async () => ({ success: false })],
   [

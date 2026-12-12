@@ -1890,9 +1890,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       const shouldNotifyNoAudio =
         !wasCancelled() && noAudioDetected && this._activeProcessingPipeline === pipeline;
       this._settleProcessingPipeline(pipeline);
-      // Every provider reports genuine silence through this one post-processing
-      // outcome. The pill can now leave thinking before the error surface takes
-      // ownership, instead of receiving an IPC event mid-pipeline.
+      // Report silence only after the pill leaves the processing state.
       if (shouldNotifyNoAudio) this.onNoAudio?.();
     }
   }

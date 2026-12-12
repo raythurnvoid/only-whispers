@@ -110,25 +110,6 @@ test("a fixable classified error gets Open Settings, then an icon-only Copy deta
   assert.match(written[0], /providerErrors\.details\.provider: OpenAI/);
 });
 
-test("Copy details on a superseded card neither copies nor reports a result", async (ctx) => {
-  const { providerErrorActions } = await load();
-  let current = true;
-  let writes = 0;
-  withClipboard(ctx, async () => {
-    writes += 1;
-    current = false;
-    return { success: true };
-  });
-  const [copy] = providerErrorActions(
-    { technicalDetails: { provider: "Groq", status: 429 } },
-    t,
-    () => current
-  );
-  assert.equal(await copy.onClick(), undefined, "a click that outlived its card reports nothing");
-  assert.equal(await copy.onClick(), undefined);
-  assert.equal(writes, 1, "a click after the card was replaced never writes");
-});
-
 test("toast props: a classified error gets actions, an unclassified one stays a plain message", async () => {
   const { providerErrorToastProps } = await load();
   const classified = providerErrorToastProps(

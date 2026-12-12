@@ -29,7 +29,7 @@ test("an unclassified failure keeps today's description", async () => {
   assert.equal(report.title, "Transcription Error");
 });
 
-test("a transcript that outlived the failure reaches the pill", async () => {
+test("the failure report includes the transcript only when one exists", async () => {
   const { transcriptionFailureOutcome } = await load();
   const error = Object.assign(new Error("Selection edit failed"), {
     selectionEditFatal: true,

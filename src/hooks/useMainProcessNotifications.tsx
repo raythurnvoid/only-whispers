@@ -76,10 +76,8 @@ export function useMainProcessNotifications({
       }
     );
 
-    // OpenAI refused to renew the ChatGPT sign-in, so cleanup is off and every
-    // dictation is pasted raw. The dictation window shows no error cards, so this
-    // is a plain card that hides by itself; the control panel's sidebar keeps a
-    // note until the user signs in again.
+    // The dictation window logs errors. Use a brief notice here so the user sees
+    // the sign-in request. The sidebar keeps it until the user signs in again.
     const unsubscribeChatGPT = window.electronAPI?.onChatGPTStatusChanged?.((status) => {
       if (!status.expired) return;
       toast({

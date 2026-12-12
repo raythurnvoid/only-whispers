@@ -71,14 +71,10 @@ export function openProviderSettings(target: ProviderSettingsTarget): void {
   void window.electronAPI?.openSettingsSection?.(target);
 }
 
-/**
- * Open Settings (fixable errors) and an icon-only Copy details for a toast or
- * dictation card. `isCurrent` lets a superseded card ignore a late click.
- */
+/** Open Settings and Copy details for a provider error toast. */
 export function providerErrorActions(
   error: { settingsTarget?: string; technicalDetails?: TechnicalErrorDetailsData },
-  t: TFunction,
-  isCurrent: () => boolean = () => true
+  t: TFunction
 ): ToastActionConfig[] {
   const actions: ToastActionConfig[] = [];
   const { settingsTarget, technicalDetails } = error;
@@ -100,17 +96,14 @@ export function providerErrorActions(
         failureLabel: t("hooks.audioRecording.pastePermission.copyFailed"),
       },
       onClick: async () => {
-        if (!isCurrent()) return;
-        let copied = false;
         try {
           const result = await window.electronAPI?.writeClipboard?.(
             formatProviderErrorDetails(technicalDetails, t)
           );
-          copied = result?.success === true;
+          return result?.success === true;
         } catch {
-          copied = false;
+          return false;
         }
-        if (isCurrent()) return copied;
       },
     });
   }

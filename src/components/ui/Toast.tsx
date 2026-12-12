@@ -112,8 +112,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const toast = React.useCallback(
     (props: Omit<ToastProps, "id">): string => {
       const id = Math.random().toString(36).substring(2, 11);
-      // only-whispers: the dictation widget shows no error cards. It just hides, and
-      // the error goes to the error log on the Logs page.
+      // The dictation widget hides and sends errors to the Logs page.
       if (props.variant === "destructive" && isDictationPanelWindow()) {
         logger.error(
           props.title || props.description || "Dictation error",

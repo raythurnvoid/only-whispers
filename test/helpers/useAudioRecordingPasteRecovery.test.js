@@ -82,11 +82,11 @@ test("paste errors keep the platform guidance in the log", async (t) => {
   const h = await mount(t);
   const guidance = "Please install xdotool or paste manually with Ctrl+V.";
   await h.error({ title: "Paste Error", code: "PASTE_FAILED", description: guidance });
-  const card = h.toasts.at(-1);
-  assert.equal(card.title, "Couldn't paste automatically");
-  assert.equal(card.variant, "destructive");
-  assert.equal(card.actions, undefined);
-  assert.equal(card.description, guidance);
+  const toast = h.toasts.at(-1);
+  assert.equal(toast.title, "Couldn't paste automatically");
+  assert.equal(toast.variant, "destructive");
+  assert.equal(toast.actions, undefined);
+  assert.equal(toast.description, guidance);
   await h.error({ title: "Other error", description: "details" });
   assert.equal(h.hidden.length, 1);
 });
