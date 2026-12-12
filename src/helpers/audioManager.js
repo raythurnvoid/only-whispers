@@ -265,6 +265,24 @@ const LOCAL_LIVE_GAP_MS = 1000;
 // last speech has every word, so its text also goes out as a cleanup guess.
 const LOCAL_LIVE_PAUSE_MS = 400;
 
+// Offsets use the renderer's start request. Pre-roll can start before it.
+function logMicStart(firstChunk, start, request, lookup, open, details, streaming = false) {
+  firstChunk.then((at) => {
+    logger.info(
+      streaming ? "Streaming start timing" : "Recording start timing",
+      {
+        startRequestMs: Math.round(start),
+        micRequestMs: Math.round(request - start),
+        lookupDoneMs: Math.round(lookup - start),
+        micOpenMs: Math.round(open - start),
+        firstChunkMs: at == null ? null : Math.round(at - start),
+        ...details,
+      },
+      streaming ? "streaming" : "audio"
+    );
+  });
+}
+
 // The live text without its last word, which may still be cut in half.
 const textBeforeLastWord = (text) => {
   const live = text.trimStart();
@@ -921,9 +939,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
     try {
       const prepared = await this.preparedMicCapture.prepare(async () => {
+        const micRequestAt = performance.now();
         const constraints = await this.getAudioConstraints();
+        const lookupDoneAt = performance.now();
         const stream = await this._acquireCaptureStream(constraints);
         const value = {
+          micRequestAt,
+          lookupDoneAt,
+          micOpenAt: performance.now(),
           stream,
           constraints,
           recorder: null,
@@ -960,7 +983,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     try {
       const recorder = new MediaRecorder(prepared.stream);
       recorder.ondataavailable = (event) => {
-        if (event.data && event.data.size > 0) prepared.chunks.push(event.data);
+        if (event.data?.size > 0) {
+          prepared.firstChunkAt ??= performance.now();
+          prepared.chunks.push(event.data);
+        }
       };
       recorder.start(RECORDING_TIMESLICE_MS);
       prepared.captureStart = performance.now();
@@ -1098,8 +1124,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       const startRequestedAt = performance.now();
       this.stopRequestedAt = null;
       prepared = forceDefaultMic ? null : await this.preparedMicCapture.take();
+      const micRequestAt = prepared?.micRequestAt ?? performance.now();
       const constraints =
         prepared?.constraints ?? (await this.getAudioConstraints(forceDefaultMic));
+      const lookupDoneAt = prepared?.lookupDoneAt ?? performance.now();
       const micStream = prepared?.stream ?? (await this._acquireCaptureStream(constraints));
       const micReadyAt = performance.now();
 
@@ -1178,7 +1206,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       // before this point, and back-dating would inflate durationSeconds.
       this.recordingStartTime = preRoll ? prepared.startedAt : Date.now();
       this._recordingSpool = this._startRecordingSpool();
-      this.createBatchRecorder(micStream, preRoll);
+      const firstChunk = Promise.withResolvers();
+      this.createBatchRecorder(micStream, preRoll, firstChunk.resolve);
+      if (preRoll && prepared.firstChunkAt != null) firstChunk.resolve(prepared.firstChunkAt);
       preparedAdopted = true;
       this.isRecording = true;
       this.warmLocalRecording();
@@ -1188,15 +1218,18 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         isProcessing: false,
         micCaptureStatus: "active",
       });
-      logger.info(
-        "Recording start timing",
+      logMicStart(
+        firstChunk.promise,
+        startRequestedAt,
+        micRequestAt,
+        lookupDoneAt,
+        prepared?.micOpenAt ?? micReadyAt,
         {
           micReadyMs: Math.round(micReadyAt - startRequestedAt),
           totalMs: Math.round(performance.now() - startRequestedAt),
           usedPreparedCapture: !!prepared,
-          preparedAgeMs: prepared?.startedAt ? Date.now() - prepared.startedAt : 0,
-        },
-        "audio"
+          preparedAgeMs: prepared ? Math.round(performance.now() - prepared.micOpenAt) : 0,
+        }
       );
 
       await this.beginMicRecovery(micStream);
@@ -1246,7 +1279,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
   }
 
-  createBatchRecorder(micStream, adoption = null) {
+  createBatchRecorder(micStream, adoption = null, onFirstChunk = null) {
     // Adopting the pre-roll recorder keeps every chunk captured since key-down:
     // rebinding the handlers below transfers ownership with no gap and no
     // re-encode, and the seeded chunks become the recording's opening.
@@ -1269,6 +1302,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
     recorder.ondataavailable = (event) => {
       if (event.data && event.data.size > 0) {
+        if (!segmentChunks.length) onFirstChunk?.(performance.now());
         this._receivedAudioData = true;
         segmentChunks.push(event.data);
         spoolChunk?.(event.data);
@@ -1276,6 +1310,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       }
     };
 
+    // Cancel replaces onstop. Still report a start if no audio arrived.
+    if (onFirstChunk && !segmentChunks.length) {
+      recorder.addEventListener("stop", () => onFirstChunk(null), { once: true });
+    }
     recorder.onstop = async () => {
       const segment = new Blob(segmentChunks, { type: recorder.mimeType || "audio/webm" });
       segmentChunks.length = 0;
@@ -3055,6 +3093,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       // (the streaming transcript comes from the PCM worklet, not these chunks).
       discardPreRoll(prepared);
       usedPreparedCapture = !!prepared;
+      const micRequestAt = prepared?.micRequestAt ?? performance.now();
       const constraints =
         prepared?.constraints ?? (await this.getAudioConstraints(forceDefaultMic));
       const tConstraints = performance.now();
@@ -3115,6 +3154,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       // to; stop finishes that recorder before a refused commit can arrive.
       const failsOver = Boolean(this.streamingFallbackRecorder) && provider.failsOverToBatch;
 
+      const firstChunk = Promise.withResolvers();
       this.streamingProcessor.port.onmessage = (event) => {
         // The worklet posts its remaining PCM followed by a "flushed" sentinel
         // on stop; the sentinel must not be sent as audio (realtime backends
@@ -3123,6 +3163,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         if (event.data === "flushed") {
           this._streamingFlushResolve?.();
           return;
+        }
+        if (firstChunk.resolve) {
+          firstChunk.resolve(performance.now());
+          firstChunk.resolve = null;
         }
         // Measured from the first chunk: a recording that fails over later
         // still has its opening words in the gate.
@@ -3217,6 +3261,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       });
 
       this.streamingCleanupFns = [partialCleanup, finalCleanup, errorCleanup, sessionEndCleanup];
+      this.streamingCleanupFns.push(() => firstChunk.resolve?.(null));
       this._cleanupGuess = this._newCleanupGuess();
       this._localLive = null;
       const guessTimer = setInterval(() => this._sendCleanupGuess(), 50);
@@ -3262,14 +3307,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           { reason: this._streamingFailoverReason },
           "streaming"
         );
-        if (this.stopRequestedDuringStreamingStart) {
-          this.stopRequestedDuringStreamingStart = false;
-          return this.stopStreamingRecording();
-        }
-        return true;
-      }
-
-      if (result.needsFallback) {
+      } else if (result.needsFallback) {
         this.isRecording = false;
         this.recordingStartTime = null;
         this.stopRequestedDuringStreamingStart = false;
@@ -3280,8 +3318,12 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       }
 
       if (ownsSession() && !this._streamingFailoverReason) this.onSpeechProvider?.("mistral");
-      logger.info(
-        "Streaming start timing",
+      logMicStart(
+        firstChunk.promise,
+        t0,
+        micRequestAt,
+        prepared?.lookupDoneAt ?? tConstraints,
+        prepared?.micOpenAt ?? tMedia,
         {
           constraintsMs: Math.round(tConstraints - t0),
           getUserMediaMs: Math.round(tMedia - tConstraints),
@@ -3292,7 +3334,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           usedPreparedCapture,
           micWarm: isMicWarm(this._micWarmedAt, Date.now()),
         },
-        "streaming"
+        true
       );
 
       if (this.stopRequestedDuringStreamingStart) {

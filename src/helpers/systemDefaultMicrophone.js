@@ -3,9 +3,8 @@ const { resolveBundledBinary } = require("./binaryResolver");
 const debugLogger = require("./debugLogger");
 
 const COMMAND_TIMEOUT_MS = 3000;
-// A failed lookup is retried after this long, so a transient error (a busy
-// PowerShell, a helper still extracting) does not stick for the session.
-const FAILURE_RETRY_MS = 30000;
+// Retry failures and catch default changes that did not fire devicechange.
+const REFRESH_AFTER_MS = 30000;
 
 const WINDOWS_DEFAULT_INPUT_SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -161,8 +160,8 @@ function createSystemDefaultMicrophoneResolver({
   resolveBinary = resolveBundledBinary,
   now = Date.now,
 } = {}) {
-  let cache = null;
-  let cachedAt = 0;
+  let cache = { name: "", platform, source: "unavailable" };
+  let cachedAt = -Infinity;
   let inflight = null;
 
   const resolveDarwin = async () => {
@@ -208,34 +207,27 @@ function createSystemDefaultMicrophoneResolver({
       else if (platform === "win32") result = await resolveWindows();
       else if (platform === "linux") result = await resolveLinux();
 
-      cache = result
-        ? { ...result, platform, source: "system" }
-        : { name: "", platform, source: "unavailable" };
+      if (result) cache = { ...result, platform, source: "system" };
     } catch (error) {
       debugLogger.debug(
         "Failed to resolve the system default microphone",
         { platform, error: error.message },
         "audio"
       );
-      cache = { name: "", platform, source: "unavailable" };
     }
     cachedAt = now();
     return cache;
   };
 
-  // A successful lookup stays valid until a renderer sees a devicechange and
-  // asks for a refresh: on Windows each lookup is a PowerShell process compiling
-  // C# (~2s), far too slow to sit on the hotkey path. Every caller joins an
-  // in-flight lookup so all windows share one process and see the same answer.
-  return async ({ refresh = false } = {}) => {
-    if (inflight) return inflight;
-    if (!refresh && cache && (cache.source === "system" || now() - cachedAt < FAILURE_RETRY_MS)) {
-      return cache;
+  // Recording uses the last good input while Windows runs PowerShell.
+  // Settings can wait for the fresh answer. Both share the same lookup.
+  return async ({ refresh = false, cachedOnly = false } = {}) => {
+    if (!inflight && (refresh || now() - cachedAt >= REFRESH_AFTER_MS)) {
+      inflight = lookup().finally(() => {
+        inflight = null;
+      });
     }
-    inflight = lookup().finally(() => {
-      inflight = null;
-    });
-    return inflight;
+    return cachedOnly ? cache : (inflight ?? cache);
   };
 }
 

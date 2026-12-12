@@ -29,7 +29,7 @@ test("system mode uses Chromium's explicit default device when native mapping is
   assert.equal(isCacheableMicrophoneResolution(result), false);
 });
 
-test("a resolved physical microphone can be cached", async () => {
+test("the renderer does not pin the last system default between presses", async () => {
   const { isCacheableMicrophoneResolution, resolveMicrophoneSelection } =
     await import("../../src/helpers/microphoneSelection.js");
   const result = resolveMicrophoneSelection(
@@ -38,7 +38,7 @@ test("a resolved physical microphone can be cached", async () => {
     { name: "USB Microphone" }
   );
 
-  assert.equal(isCacheableMicrophoneResolution(result), true);
+  assert.equal(isCacheableMicrophoneResolution(result), false, "refresh can change the next press");
 });
 
 test("system mode never guesses the first physical microphone", async () => {
@@ -80,7 +80,7 @@ test("system mode ignores Chromium's Windows 'communications' alias when matchin
 
   assert.equal(result.device, expected);
   assert.equal(result.status, "native-exact");
-  assert.equal(isCacheableMicrophoneResolution(result), true);
+  assert.equal(isCacheableMicrophoneResolution(result), false);
 });
 
 test("system mode ignores the alias when the native name is only contained in the Chromium label", async () => {
@@ -99,7 +99,7 @@ test("system mode ignores the alias when the native name is only contained in th
 
   assert.equal(result.device, expected);
   assert.equal(result.status, "native-compatible");
-  assert.equal(isCacheableMicrophoneResolution(result), true);
+  assert.equal(isCacheableMicrophoneResolution(result), false);
 });
 
 test("built-in mode pins the physical built-in device, not Chromium's Windows aliases", async () => {
@@ -117,4 +117,66 @@ test("built-in mode pins the physical built-in device, not Chromium's Windows al
 
   assert.equal(result.device, expected);
   assert.equal(result.status, "built-in");
+});
+
+test("a cold press uses Chromium, then follows a changed default after refresh", async () => {
+  const { resolvePreferredMicrophone } = await import("../../src/helpers/microphoneSelection.js");
+  const { createSystemDefaultMicrophoneResolver } = require("../../src/helpers/systemDefaultMicrophone");
+  const browser = mic("default", "Default - Desk");
+  const desk = mic("desk", "Desk");
+  const headset = mic("headset", "Headset");
+  let answer = Promise.withResolvers();
+  const resolve = createSystemDefaultMicrophoneResolver({
+    platform: "win32",
+    run: () => answer.promise,
+  });
+  const press = () =>
+    resolvePreferredMicrophone({
+      settings: { microphoneSelectionMode: "system" },
+      mediaDevices: { enumerateDevices: async () => [browser, desk, headset] },
+      getSystemDefault: resolve,
+    });
+  const pending = Symbol("pending");
+  const first = await Promise.race([press(), new Promise((done) => setImmediate(done, pending))]);
+  assert.notEqual(first, pending, "a stalled lookup must not delay a press");
+  assert.equal(first.device, browser, "cold start uses Chromium");
+  answer.resolve(JSON.stringify({ name: "Desk" }));
+  await resolve();
+  assert.equal((await press()).device, desk, "warm press uses the resolved device");
+
+  answer = Promise.withResolvers();
+  const refresh = resolve({ refresh: true });
+  const during = await Promise.race([press(), new Promise((done) => setImmediate(done, pending))]);
+  assert.equal(during.device, desk, "use the old default during refresh");
+  answer.resolve(JSON.stringify({ name: "Headset" }));
+  await refresh;
+  assert.equal((await press()).device, headset, "the next press uses the new default");
+});
+
+test("pinned microphones skip native lookup and stay cacheable", async () => {
+  const { resolvePreferredMicrophone, isCacheableMicrophoneResolution } =
+    await import("../../src/helpers/microphoneSelection.js");
+  const pinned = mic("pinned", "USB microphone");
+  let lookups = 0;
+  const result = await resolvePreferredMicrophone({
+    settings: { microphoneSelectionMode: "specific", selectedMicDeviceId: "pinned" },
+    mediaDevices: { enumerateDevices: async () => [mic("default", "Default"), pinned] },
+    getSystemDefault: () => lookups++,
+  });
+  assert.equal(result.device, pinned);
+  assert.equal(lookups, 0);
+  assert.equal(isCacheableMicrophoneResolution(result), true, "keep the chosen mic pinned");
+});
+
+test("retry after unplug skips the stale device even if it is still listed", async () => {
+  const { resolvePreferredMicrophone } = await import("../../src/helpers/microphoneSelection.js");
+  const browser = mic("default", "Default - Headset");
+  const result = await resolvePreferredMicrophone({
+    settings: { microphoneSelectionMode: "specific", selectedMicDeviceId: "desk" },
+    forceSystemDefault: true,
+    refreshSystemDefault: true,
+    mediaDevices: { enumerateDevices: async () => [browser, mic("desk", "Desk")] },
+    getSystemDefault: async () => ({ name: "Desk" }),
+  });
+  assert.equal(result.device, browser, "do not reopen the failed endpoint");
 });

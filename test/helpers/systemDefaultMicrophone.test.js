@@ -90,3 +90,28 @@ test("concurrent lookups share one process", async () => {
   assert.equal((await second).name, "Desk Microphone");
   assert.equal(calls(), 1);
 });
+
+test("a stale press refreshes once and keeps the last good input after failure", async () => {
+  let clock = 0;
+  let calls = 0;
+  const resolve = helper.createSystemDefaultMicrophoneResolver({
+    platform: "win32",
+    now: () => clock,
+    run: async () => {
+      if (++calls === 1) return JSON.stringify({ name: "Desk" });
+      if (calls === 2) throw new Error("timeout");
+      if (calls === 3) return "";
+      return JSON.stringify({ name: "Headset" });
+    },
+  });
+  await resolve();
+  clock = 31000;
+  assert.equal((await resolve({ cachedOnly: true })).name, "Desk");
+  assert.equal(calls, 2, "stale result starts a refresh");
+  assert.equal((await resolve()).name, "Desk", "timeout retains the last good device");
+  assert.equal(calls, 2, "failure backs off");
+  assert.equal((await resolve({ refresh: true })).name, "Desk", "empty refresh retains the device");
+  clock += 31000;
+  await resolve({ cachedOnly: true });
+  assert.equal((await resolve()).name, "Headset", "the default can recover after a failure");
+});

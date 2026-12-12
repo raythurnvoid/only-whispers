@@ -100,6 +100,8 @@ export function resolveMicrophoneSelection(devices, settings, systemDefault = nu
 }
 
 export function isCacheableMicrophoneResolution(resolution) {
+  // The main process can learn a new system default between presses.
+  if (resolution?.mode === "system") return false;
   const deviceId = resolution?.device?.deviceId;
   return Boolean(deviceId && deviceId !== "default");
 }
@@ -118,9 +120,15 @@ export async function resolvePreferredMicrophone({
   const devices = await mediaDevices.enumerateDevices();
   let systemDefault = null;
 
-  if (mode === "system") {
+  // After an open failure the cached endpoint may still be listed.
+  if (mode === "system" && !forceSystemDefault) {
     try {
-      systemDefault = (await getSystemDefault?.({ refresh: refreshSystemDefault })) || null;
+      // Only a live device change needs to wait for the new default.
+      systemDefault =
+        (await getSystemDefault?.({
+          refresh: refreshSystemDefault,
+          cachedOnly: !refreshSystemDefault,
+        })) || null;
     } catch {
       // The explicit Chromium "default" device below remains the safe fallback.
     }
