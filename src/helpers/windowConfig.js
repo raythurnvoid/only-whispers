@@ -42,12 +42,6 @@ const ASSISTANT_WINDOW_SIZE = {
   height: ASSISTANT_PANEL_SIZE_LIMITS.ratioHeight + ASSISTANT_PANEL_SIZE_LIMITS.gutter,
 };
 
-const DICTATION_ERROR_WINDOW_LIMITS = {
-  width: ASSISTANT_WINDOW_SIZE.width,
-  gutter: 24,
-  minSurfaceHeight: 88,
-};
-
 function fitAssistantWindowToWorkArea(requestedSize, workArea) {
   const limits = ASSISTANT_PANEL_SIZE_LIMITS;
   const ratio = limits.ratioWidth / limits.ratioHeight;
@@ -75,9 +69,7 @@ function fitAssistantWindowToWorkArea(requestedSize, workArea) {
   };
 }
 
-// Shared shape of both content-height fits: clamp a renderer-measured surface
-// height between the limits' floor and the caller's ceiling, then add the
-// gutter frame back around the surface.
+// Clamp the measured height to the available space before adding the gutter.
 function fitContentWindowToWorkArea(
   limits,
   requestedSurfaceHeight,
@@ -105,26 +97,6 @@ function fitAssistantContentWindowToWorkArea(requestedSurfaceHeight, workArea) {
   });
 }
 
-function fitDictationErrorContentWindowToWorkArea(requestedSurfaceHeight, workArea) {
-  const limits = DICTATION_ERROR_WINDOW_LIMITS;
-  const fitted = fitContentWindowToWorkArea(limits, requestedSurfaceHeight, {
-    width: fitAssistantWindowToWorkArea(ASSISTANT_WINDOW_SIZE, workArea).width,
-    maximumSurfaceHeight: Math.max(1, workArea.height - limits.gutter),
-  });
-  return { ...fitted, height: Math.min(workArea.height, fitted.height) };
-}
-
-function fitDictationErrorWindowToWorkArea(requestedSize, workArea) {
-  const width = fitAssistantWindowToWorkArea(ASSISTANT_WINDOW_SIZE, workArea).width;
-  const numericHeight = Number(requestedSize.height);
-  const safeHeight = Number.isFinite(numericHeight) ? Math.round(numericHeight) : 1;
-
-  return {
-    width,
-    height: Math.max(1, Math.min(safeHeight, workArea.height)),
-  };
-}
-
 // The pill docks 12px from the window's bottom corner (voice-pill-position
 // classes); the remaining area is click-through headroom so the hover
 // tooltip and the Signal glow's halo render without clipping at the window
@@ -145,11 +117,6 @@ const WINDOW_SIZES = {
   // resize a no-op.
   BASE: PILL_WINDOW_SIZE,
   RECORDING: PILL_WINDOW_SIZE,
-  DICTATION_ERROR: { width: DICTATION_ERROR_WINDOW_LIMITS.width, height: 112 },
-  DICTATION_ERROR_WITH_TRANSCRIPT: {
-    width: DICTATION_ERROR_WINDOW_LIMITS.width,
-    height: 168,
-  },
   WITH_TOAST: { width: 400, height: 500 },
   ASSISTANT: ASSISTANT_WINDOW_SIZE,
 };
@@ -373,8 +340,6 @@ module.exports = {
   ASSISTANT_PANEL_SIZE_LIMITS,
   fitAssistantContentWindowToWorkArea,
   fitAssistantWindowToWorkArea,
-  fitDictationErrorContentWindowToWorkArea,
-  fitDictationErrorWindowToWorkArea,
   resolveHorizontalWindowDirection,
   WINDOW_SIZES,
   WindowPositionUtil,

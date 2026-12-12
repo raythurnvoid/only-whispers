@@ -26,9 +26,6 @@ test("cleanup toast localizes its message and keeps fallback status quieter", as
           toast: (props) => globalThis.__cleanupFailureToasts.push(props)
         });
       `,
-      "/utils/windowContext": `
-        export const isDictationPanelWindow = () => false;
-      `,
     },
   });
   const { default: CleanupFailureToastListener } = await vite.ssrLoadModule(
@@ -105,7 +102,7 @@ const CLASSIFIED_FAILURE = {
   technicalDetails: { provider: "OpenAI", status: 401 },
 };
 
-async function recordCleanupFailureToast(t, { dictationWindow, failure = CLASSIFIED_FAILURE }) {
+async function recordCleanupFailureToast(t, { failure = CLASSIFIED_FAILURE } = {}) {
   let root = null;
   t.after(async () => {
     if (root) await React.act(async () => root.unmount());
@@ -121,9 +118,6 @@ async function recordCleanupFailureToast(t, { dictationWindow, failure = CLASSIF
         export const useToast = () => ({
           toast: (props) => globalThis.__cleanupFailureToasts.push(props)
         });
-      `,
-      "/utils/windowContext": `
-        export const isDictationPanelWindow = () => ${dictationWindow};
       `,
     },
   });
@@ -145,7 +139,7 @@ async function recordCleanupFailureToast(t, { dictationWindow, failure = CLASSIF
 }
 
 test("a classified cleanup failure says why, then that the dictation went in raw, with Open Settings and Copy details", async (t) => {
-  const toastProps = await recordCleanupFailureToast(t, { dictationWindow: false });
+  const toastProps = await recordCleanupFailureToast(t);
   assert.equal(toastProps.title, "Cleanup failed");
   assert.equal(
     toastProps.description,
@@ -160,24 +154,14 @@ test("a classified cleanup failure says why, then that the dictation went in raw
   );
   assert.equal(toastProps.technicalDetails, undefined, "details are behind Copy details");
   assert.equal(toastProps.secondaryDescription, undefined);
-  assert.equal(toastProps.presentation, undefined);
 });
 
-test("in the dictation window a classified cleanup failure uses the pill's error card", async (t) => {
-  const toastProps = await recordCleanupFailureToast(t, { dictationWindow: true });
-  assert.equal(toastProps.presentation, "dictation-error");
-  assert.equal(toastProps.duration, 10_000);
-  assert.equal(toastProps.actions.length, 2);
-});
-
-test("a classified failure whose paste was held back leaves the pill alone and claims no paste", async (t) => {
+test("a classified failure whose paste was held back claims no paste", async (t) => {
   const toastProps = await recordCleanupFailureToast(t, {
-    dictationWindow: true,
     failure: { ...CLASSIFIED_FAILURE, pasted: false },
   });
   assert.equal(toastProps.title, "Cleanup failed");
   assert.equal(toastProps.description, "OpenAI rejected your API key.");
-  assert.equal(toastProps.presentation, undefined, "the held-back paste keeps its pill");
 });
 
 // The shape cleanupUnconfiguredNotice returns (pinned in dictationRouting.test.js).
@@ -189,9 +173,8 @@ const UNCONFIGURED_NOTICE = {
   setupKey: "unconfigured\0providers\0",
 };
 
-test("an unconfigured-cleanup notice takes the pill's error card with Open Settings", async (t) => {
+test("an unconfigured cleanup notice offers Open Settings", async (t) => {
   const toastProps = await recordCleanupFailureToast(t, {
-    dictationWindow: true,
     failure: { ...UNCONFIGURED_NOTICE, pasted: true },
   });
   assert.equal(toastProps.title, "Cleanup failed");
@@ -203,12 +186,10 @@ test("an unconfigured-cleanup notice takes the pill's error card with Open Setti
     toastProps.actions.map(({ label }) => label),
     ["Open Settings"]
   );
-  assert.equal(toastProps.presentation, "dictation-error");
 });
 
 test("an unconfigured-cleanup notice for a dictation that was not pasted claims no paste", async (t) => {
   const toastProps = await recordCleanupFailureToast(t, {
-    dictationWindow: true,
     failure: { ...UNCONFIGURED_NOTICE, pasted: false },
   });
   assert.equal(toastProps.description, "AI cleanup is on, but no cleanup model is set up.");
@@ -216,5 +197,4 @@ test("an unconfigured-cleanup notice for a dictation that was not pasted claims 
     toastProps.actions.map(({ label }) => label),
     ["Open Settings"]
   );
-  assert.equal(toastProps.presentation, undefined, "the held-back paste keeps its pill");
 });

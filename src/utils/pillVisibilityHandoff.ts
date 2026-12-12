@@ -2,22 +2,15 @@ import { waitForVisualFrames } from "./visualFrame";
 
 interface PillVisibilityHandoffOptions {
   onSuppressedChange: (suppressed: boolean) => void;
-  shouldAutoHide?: () => boolean;
-  hideWindow?: () => Promise<unknown> | undefined;
   waitForFrames?: () => Promise<void>;
 }
 
 /**
  * Hide the persistent pill root across a risky native resize, independently of
- * React renders. Two callers own one each: the dictation-error return and the
- * panel return (useMainWindowSizeOwner). A fresh suppress invalidates every
- * pending release, while a successful release waits for native geometry and
- * compositor frames before exposing the pill again.
+ * React renders. Wait for the panel resize and compositor frames before revealing it.
  */
 export function createPillVisibilityHandoff({
   onSuppressedChange,
-  shouldAutoHide = () => false,
-  hideWindow = () => undefined,
   waitForFrames = waitForVisualFrames,
 }: PillVisibilityHandoffOptions) {
   let generation = 0;
@@ -44,11 +37,7 @@ export function createPillVisibilityHandoff({
           return { released: false, superseded: true };
         }
 
-        if (shouldAutoHide()) {
-          await hideWindow();
-        } else {
-          await waitForFrames();
-        }
+        await waitForFrames();
       } catch {
         // A destroyed native window should not strand the next renderer mount
         // in a permanently suppressed state.
@@ -59,10 +48,6 @@ export function createPillVisibilityHandoff({
       }
       publish(false);
       return { released: true, superseded: false };
-    },
-
-    cancel() {
-      generation += 1;
     },
 
     dispose() {

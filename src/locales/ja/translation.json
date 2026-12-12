@@ -284,9 +284,6 @@
         "cloudLimitReached": "週間のクラウド上限に達しました",
         "providerRateLimited": "プロバイダーのレート制限"
       },
-      "errorActions": {
-        "viewTranscript": "文字起こしを表示"
-      },
       "noAudio": {
         "title": "聞き取れませんでした",
         "description": "マイクを確認して、もう一度お試しください。"
@@ -341,10 +338,6 @@
       "pastePermission": {
         "title": "自動貼り付けを許可",
         "description": "システム設定 → プライバシーとセキュリティ → アクセシビリティでonly-whispersを有効にしてください。",
-        "settingsFailed": "設定を開けませんでした。システム設定 → プライバシーとセキュリティ → アクセシビリティを開き、only-whispersを有効にしてください。",
-        "manualPaste": "下のボタンでテキストをコピーし、{{shortcut}}を押して貼り付けてください。",
-        "openSettings": "設定を開く",
-        "copyToClipboard": "テキストをコピー",
         "copyFailed": "コピーに失敗しました"
       },
       "pasteFailed": {
@@ -354,7 +347,7 @@
       "waylandClipboard": {
         "title": "文字起こしは貼り付けられませんでした",
         "wlCopyMissing": "このデスクトップでは、Wayland アプリは wl-copy を通してしか貼り付けたテキストを読み取れません。音声入力を貼り付けるには wl-clipboard をインストールしてください。",
-        "wlCopyFailed": "wl-copy が Wayland アプリ向けにテキストをコピーできなかったため、貼り付けられませんでした。「再試行」を押してもう一度お試しください。"
+        "wlCopyFailed": "wl-copy が Wayland アプリ向けにテキストをコピーできなかったため、貼り付けられませんでした。"
       }
     },
     "clipboard": {

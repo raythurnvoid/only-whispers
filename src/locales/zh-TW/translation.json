@@ -284,9 +284,6 @@
         "cloudLimitReached": "已達本週雲端上限",
         "providerRateLimited": "服務商速率限制"
       },
-      "errorActions": {
-        "viewTranscript": "查看轉錄"
-      },
       "noAudio": {
         "title": "我們沒聽清楚",
         "description": "請檢查麥克風後再試一次。"
@@ -341,10 +338,6 @@
       "pastePermission": {
         "title": "允許自動貼上",
         "description": "請在系統設定 → 隱私權與安全性 → 輔助使用中啟用 only-whispers。",
-        "settingsFailed": "無法開啟設定。請開啟系統設定 → 隱私權與安全性 → 輔助使用，並啟用 only-whispers。",
-        "manualPaste": "點擊下方按鈕複製文字，然後按 {{shortcut}} 貼上。",
-        "openSettings": "開啟設定",
-        "copyToClipboard": "複製到剪貼板",
         "copyFailed": "複製失敗"
       },
       "pasteFailed": {
@@ -354,7 +347,7 @@
       "waylandClipboard": {
         "title": "轉錄內容未貼上",
         "wlCopyMissing": "在此桌面上，Wayland 應用程式只能透過 wl-copy 讀取貼上的文字。請安裝 wl-clipboard 以貼上聽寫內容。",
-        "wlCopyFailed": "wl-copy 無法為 Wayland 應用程式複製文字，因此未貼上。點按「重試」再試一次。"
+        "wlCopyFailed": "wl-copy 無法為 Wayland 應用程式複製文字，因此未貼上。"
       }
     },
     "clipboard": {

@@ -483,10 +483,6 @@ class IPCHandlers {
       return this.windowManager.resizeAssistantWindowToContent(surfaceHeight);
     });
 
-    ipcMain.handle("resize-dictation-error-window-to-content", (event, surfaceHeight) => {
-      return this.windowManager.resizeDictationErrorWindowToContent(surfaceHeight);
-    });
-
     // Counts changes to any key in Settings. A streaming socket keeps the count it
     // was opened under, so a start never reuses one authenticated before a change.
     let credentialGeneration = 0;
@@ -667,19 +663,6 @@ class IPCHandlers {
         return;
       }
       this.windowManager.setDictationLifecycleState(state, inputKind);
-    });
-
-    ipcMain.on("show-agent-dictation-final-transcript", (event, text) => {
-      const dictationWindow = this.windowManager.mainWindow;
-      if (
-        !dictationWindow ||
-        dictationWindow.isDestroyed() ||
-        event.sender !== dictationWindow.webContents
-      ) {
-        return;
-      }
-      if (typeof text !== "string" || !text.trim()) return;
-      this.windowManager.showAgentDictationFinalTranscript(text);
     });
 
     ipcMain.on("dictation-audio-level-changed", (event, level) => {

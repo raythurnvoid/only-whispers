@@ -102,12 +102,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
     "agent-dictation-pill-audio-level-changed",
     (callback) => (_event, level) => callback(level)
   ),
-  showAgentDictationFinalTranscript: (text) =>
-    ipcRenderer.send("show-agent-dictation-final-transcript", text),
-  onAgentDictationPillFinalTranscript: registerListener(
-    "agent-dictation-pill-final-transcript",
-    (callback) => (_event, text) => callback(text)
-  ),
 
   // Database functions
   saveTranscription: (text, rawText, options) =>
@@ -243,8 +237,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
   resizeMainWindow: (sizeKey) => ipcRenderer.invoke("resize-main-window", sizeKey),
   resizeAssistantWindowToContent: (surfaceHeight) =>
     ipcRenderer.invoke("resize-assistant-window-to-content", surfaceHeight),
-  resizeDictationErrorWindowToContent: (surfaceHeight) =>
-    ipcRenderer.invoke("resize-dictation-error-window-to-content", surfaceHeight),
   setAssistantPanelOpen: (open) => ipcRenderer.invoke("set-assistant-panel-open", open),
   setAssistantPanelBusy: (busy) => ipcRenderer.invoke("set-assistant-panel-busy", busy),
 

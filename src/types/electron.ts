@@ -472,8 +472,6 @@ declare global {
         }) => void
       ) => () => void;
       onAgentDictationPillAudioLevelChanged?: (callback: (level: number) => void) => () => void;
-      showAgentDictationFinalTranscript?: (text: string) => void;
-      onAgentDictationPillFinalTranscript?: (callback: (text: string) => void) => () => void;
 
       // Database operations
       saveTranscription: (
@@ -612,15 +610,7 @@ declare global {
       setMainWindowInteractivity: (interactive: boolean) => Promise<void>;
       setMainWindowInputRegion: (region: MainWindowInputRegion | null) => Promise<boolean>;
       onMainWindowVisibilityChanged: (callback: (visible: boolean) => void) => () => void;
-      resizeMainWindow: (
-        sizeKey:
-          | "BASE"
-          | "RECORDING"
-          | "DICTATION_ERROR"
-          | "DICTATION_ERROR_WITH_TRANSCRIPT"
-          | "WITH_TOAST"
-          | "ASSISTANT"
-      ) => Promise<{
+      resizeMainWindow: (sizeKey: "BASE" | "RECORDING" | "WITH_TOAST" | "ASSISTANT") => Promise<{
         success: boolean;
         bounds?: Electron.Rectangle;
         message?: string;
@@ -632,9 +622,6 @@ declare global {
         message?: string;
         changed?: boolean;
       }>;
-      resizeDictationErrorWindowToContent: (
-        surfaceHeight: number
-      ) => Promise<{ success: boolean; bounds?: Electron.Rectangle; message?: string }>;
       setAssistantPanelOpen: (open: boolean) => Promise<{ success: boolean }>;
       setAssistantPanelBusy: (busy: boolean) => Promise<{ success: boolean }>;
 

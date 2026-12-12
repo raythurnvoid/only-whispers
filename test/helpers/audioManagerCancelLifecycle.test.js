@@ -419,6 +419,34 @@ function createStreamingLeakManager(AudioManager) {
   return { manager, completions };
 }
 
+for (const source of ["parakeet", "mistral"]) {
+  test(`a missing Voxtral final keeps its label until batch selects ${source}`, async (t) => {
+    const { AudioManager, window } = await loadCancelGuardManagerClass(t);
+    const { manager } = createStreamingLeakManager(AudioManager);
+    const events = [];
+    manager.onSpeechProvider = (provider) => events.push(provider);
+    manager.getStreamingProvider = () => ({
+      finalizeAcknowledged: true,
+      failsOverToBatch: true,
+      finalize: async () => ({ success: false }),
+      stop: async () => ({ success: true }),
+    });
+    let report;
+    window.electronAPI.onBatchDictationProvider = (callback) => {
+      report = callback;
+    };
+    window.electronAPI.proxyMistralTranscription = async ({ requestId, preferLocal }) => {
+      events.push(preferLocal ? "prefer local" : "cloud");
+      report(requestId, source);
+      return { text: "full recording", source };
+    };
+    manager.isReasoningAvailable = async () => false;
+
+    await manager.stopStreamingRecording();
+    assert.deepEqual(events, ["prefer local", source]);
+  });
+}
+
 test("a failed live stream skips finalize and uses the full recording even if late text arrives", async (t) => {
   const { AudioManager } = await loadCancelGuardManagerClass(t);
   const { manager, completions } = createStreamingLeakManager(AudioManager);

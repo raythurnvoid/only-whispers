@@ -4005,7 +4005,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     // A failed live stream has only part of the words: drop them, and the
     // full recording goes to batch below.
     if (provider.failsOverToBatch && (!finalAcknowledged || this._streamingFailoverReason)) {
-      if (!this._streamingFailoverReason && !wasCancelled()) this.onSpeechProvider?.(null);
+      // Keep Voxtral until the batch route reports which engine it can use.
       this._streamingFailoverReason ??= "stream_no_final";
       this.streamingFinalText = "";
       this.streamingPartialText = "";

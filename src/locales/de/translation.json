@@ -284,9 +284,6 @@
         "cloudLimitReached": "Wöchentliches Cloud-Limit erreicht",
         "providerRateLimited": "Anbieter-Ratenlimit erreicht"
       },
-      "errorActions": {
-        "viewTranscript": "Transkript anzeigen"
-      },
       "noAudio": {
         "title": "Das haben wir nicht verstanden",
         "description": "Überprüfe dein Mikrofon und versuche es erneut."
@@ -341,10 +338,6 @@
       "pastePermission": {
         "title": "Automatisches Einfügen erlauben",
         "description": "Aktiviere only-whispers unter Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen.",
-        "settingsFailed": "Die Einstellungen konnten nicht geöffnet werden. Öffne Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen und aktiviere only-whispers.",
-        "manualPaste": "Kopiere deinen Text unten und drücke dann {{shortcut}}, um ihn einzufügen.",
-        "openSettings": "Einstellungen öffnen",
-        "copyToClipboard": "Text kopieren",
         "copyFailed": "Kopieren fehlgeschlagen"
       },
       "pasteFailed": {
@@ -354,7 +347,7 @@
       "waylandClipboard": {
         "title": "Transkription nicht eingefügt",
         "wlCopyMissing": "Auf diesem Desktop können Wayland-Apps eingefügten Text nur über wl-copy lesen. Installiere wl-clipboard, um deine Diktate einzufügen.",
-        "wlCopyFailed": "wl-copy konnte den Text nicht für Wayland-Apps kopieren, daher wurde er nicht eingefügt. Klicke auf „Erneut versuchen“, um es noch einmal zu versuchen."
+        "wlCopyFailed": "wl-copy konnte den Text nicht für Wayland-Apps kopieren, daher wurde er nicht eingefügt."
       }
     },
     "clipboard": {

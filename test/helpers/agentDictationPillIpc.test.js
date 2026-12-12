@@ -274,19 +274,3 @@ test("lifecycle reports are accepted only from the dictation renderer", () => {
   lifecycleHandler({ sender: mainContents }, "recording", "dictation");
   assert.deepEqual(calls.lifecycle, [["recording", "dictation"]]);
 });
-
-// Bonus: the third `ipcMain.on` handler added alongside the two above shares
-// the same dictation-renderer sender gate.
-test("the final-transcript relay is accepted only from the dictation renderer", () => {
-  const { stub, mainContents } = makeWindowManagerStub();
-  const shown = [];
-  stub.showAgentDictationFinalTranscript = (text) => shown.push(text);
-  installWindowManager(stub);
-  const finalTranscriptHandler = onHandlers.get("show-agent-dictation-final-transcript");
-  assert.ok(finalTranscriptHandler, "show-agent-dictation-final-transcript must be registered");
-
-  finalTranscriptHandler({ sender: {} }, "hello world");
-  assert.deepEqual(shown, []);
-  finalTranscriptHandler({ sender: mainContents }, "hello world");
-  assert.deepEqual(shown, ["hello world"]);
-});

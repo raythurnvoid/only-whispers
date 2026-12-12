@@ -4,21 +4,12 @@
 export const SIZE_RANK = {
   BASE: 0,
   RECORDING: 1,
-  DICTATION_ERROR: 2,
-  DICTATION_ERROR_WITH_TRANSCRIPT: 3,
-  WITH_TOAST: 4,
-  ASSISTANT: 5,
+  WITH_TOAST: 2,
+  ASSISTANT: 3,
 };
 
-export function resolveMainWindowSizeKey({
-  panelOpen,
-  toastCount,
-  compactPill,
-  dictationErrorActionCount = 0,
-}) {
+export function resolveMainWindowSizeKey({ panelOpen, toastCount, compactPill }) {
   if (panelOpen) return "ASSISTANT";
-  if (dictationErrorActionCount > 1) return "DICTATION_ERROR_WITH_TRANSCRIPT";
-  if (dictationErrorActionCount === 1) return "DICTATION_ERROR";
   if (toastCount > 0) return "WITH_TOAST";
   if (compactPill) return "RECORDING";
   return "BASE";

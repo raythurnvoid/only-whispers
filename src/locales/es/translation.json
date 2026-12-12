@@ -284,9 +284,6 @@
         "cloudLimitReached": "Límite semanal de la nube alcanzado",
         "providerRateLimited": "Límite de tasa del proveedor"
       },
-      "errorActions": {
-        "viewTranscript": "Ver transcripción"
-      },
       "noAudio": {
         "title": "No hemos entendido eso",
         "description": "Comprueba el micrófono e inténtalo de nuevo."
@@ -341,10 +338,6 @@
       "pastePermission": {
         "title": "Permitir el pegado automático",
         "description": "Activa only-whispers en Ajustes del Sistema → Privacidad y seguridad → Accesibilidad.",
-        "settingsFailed": "No se pudieron abrir los ajustes. Abre Ajustes del Sistema → Privacidad y seguridad → Accesibilidad y activa only-whispers.",
-        "manualPaste": "Copia tu texto abajo y pulsa {{shortcut}} para pegarlo.",
-        "openSettings": "Abrir ajustes",
-        "copyToClipboard": "Copiar al portapapeles",
         "copyFailed": "Error al copiar"
       },
       "pasteFailed": {
@@ -354,7 +347,7 @@
       "waylandClipboard": {
         "title": "Transcripción no pegada",
         "wlCopyMissing": "En este escritorio, las apps de Wayland solo pueden leer el texto pegado a través de wl-copy. Instala wl-clipboard para pegar tus dictados.",
-        "wlCopyFailed": "wl-copy no pudo copiar el texto para las apps de Wayland, así que no se pegó. Pulsa Reintentar para volver a intentarlo."
+        "wlCopyFailed": "wl-copy no pudo copiar el texto para las apps de Wayland, así que no se pegó."
       }
     },
     "clipboard": {

@@ -52,8 +52,7 @@ const UNMOUNTED_RESIZE = {
 export default function App() {
   const [isHovered, setIsHovered] = useState(false);
   const pillPresenceRef = useRef(null);
-  const { toast, dismiss, toastCount, dictationErrorActionCount, dismissByPresentation } =
-    useToast();
+  const { toast, dismiss, toastCount } = useToast();
   const { t } = useTranslation();
   const { hotkey } = useHotkey();
 
@@ -75,10 +74,6 @@ export default function App() {
     if (platform === "linux" || platform === "win32") return;
     window.electronAPI?.setMainWindowInteractivity?.(shouldCapture);
   }, []);
-  const dismissDictationError = React.useCallback(
-    () => dismissByPresentation("dictation-error"),
-    [dismissByPresentation]
-  );
 
   usePalazzoTheme();
 
@@ -156,7 +151,6 @@ export default function App() {
 
   const assistant = useAssistantPanel({
     requestMainWindowSize,
-    dictationErrorActionCount,
     recordingControlsRef,
     onPanelOpened,
   });
@@ -183,18 +177,8 @@ export default function App() {
   const recording = useAudioRecording(toast, {
     onToggle: handleDictationToggle,
     onAssistantCommand: assistant.handleCommand,
-    dismissDictationError,
     onDictationError: handleDictationError,
     getAssistantSelectionContext: assistant.getSelectionContext,
-    onShowTranscript: (text) => {
-      // While the Agent panel is open the main window's transcript is suppressed
-      // (openPanel refuses under assistantOpenRef); the companion hosts it instead.
-      if (assistantOpenRef.current) {
-        window.electronAPI?.showAgentDictationFinalTranscript?.(text);
-        return;
-      }
-      liveTranscriptApiRef.current?.showFinalText(text);
-    },
     assistantOpenRef,
   });
   const {
@@ -235,12 +219,6 @@ export default function App() {
   useLayoutEffect(() => {
     liveTranscriptApiRef.current = liveTranscript;
   });
-
-  // Must run before the size owner's ladder effect below: the error teardown
-  // drops the live transcript's open ref, which the ladder reads this commit.
-  useEffect(() => {
-    if (dictationErrorActionCount > 0) handleDictationError();
-  }, [dictationErrorActionCount, handleDictationError]);
 
   // Direction is part of the interaction's geometry, not a live decoration.
   // Hold the origin through processing and panel exit so every close animation
@@ -298,12 +276,10 @@ export default function App() {
   // always kicks a compositor frame. This flag still feeds the size ladder.
   const windowFitsCompactPill = voicePillIsRecording || voiceActivity.compactPill;
 
-  const { dictationErrorPillHandoffActive, panelReturnResizeActive } = useMainWindowSizeOwner({
+  const { panelReturnResizeActive } = useMainWindowSizeOwner({
     requestMainWindowSize,
-    dictationErrorActionCount,
     toastCount,
     isCompactPill: windowFitsCompactPill,
-    isDictationActive: isRecording || isVisuallyProcessing,
     assistantOpen: assistant.open,
     assistantMounted: assistant.mounted,
     assistantOpenRef,
@@ -319,12 +295,6 @@ export default function App() {
       setWindowInteractivity(false);
     }
   }, [isHovered, toastCount, assistant.mounted, liveTranscript.mounted, setWindowInteractivity]);
-
-  useEffect(() => {
-    if (isRecording && dictationErrorActionCount > 0) {
-      dismissByPresentation("dictation-error");
-    }
-  }, [isRecording, dictationErrorActionCount, dismissByPresentation]);
 
   // Sync auto-hide from main process — setState directly to avoid IPC echo
   useEffect(() => {
@@ -372,7 +342,6 @@ export default function App() {
     !isRecording &&
     !isVisuallyProcessing &&
     toastCount === 0 &&
-    !dictationErrorPillHandoffActive &&
     !assistant.mounted &&
     !liveTranscript.mounted;
 
@@ -486,12 +455,7 @@ export default function App() {
       : {
           phase: dictationPhase,
           provider: speechProvider === "mistral" ? "mistral" : "dictation",
-          model:
-            speechProvider === "mistral"
-              ? "Voxtral"
-              : speechProvider === "parakeet"
-                ? "Parakeet"
-                : "Only Whispers",
+          model: speechProvider === "mistral" ? "Voxtral" : "Parakeet",
           activity: t(
             dictationPhase === "processing" ? "app.mic.isTranscribing" : "app.mic.isListening"
           ),
@@ -548,8 +512,6 @@ export default function App() {
     liveTranscript.open && liveTranscript.entrancePhase === "encapsulate"
       ? LIVE_TRANSCRIPT_ENTRANCE_TIMING.encapsulateMs
       : LIVE_TRANSCRIPT_ENTRANCE_TIMING.horizontalMs;
-  const dictationErrorSuppressesPill =
-    dictationErrorActionCount > 0 || dictationErrorPillHandoffActive;
   // Keep one pill DOM node alive while final Agent actions own the footer. On
   // close it can fade and travel from the panel dock instead of mounting at
   // the resting dock halfway through the surface contraction.
@@ -570,7 +532,6 @@ export default function App() {
   const pillVisuallySuppressed =
     autoHideIdle ||
     resolvePillVisualSuppression({
-      dictationErrorSuppressed: dictationErrorSuppressesPill,
       assistantActionsSuppressed: assistantActionsSuppressPill,
       assistantClosing: assistant.closing,
       panelReturnResizeActive,
@@ -594,7 +555,6 @@ export default function App() {
         style={{
           "--voice-pill-travel-duration": `${voicePillTravelDuration}ms`,
         }}
-        data-dictation-error-suppressed={dictationErrorSuppressesPill || undefined}
         data-assistant-actions-suppressed={assistantActionsSuppressPill || undefined}
         aria-hidden={pillVisuallySuppressed || undefined}
       >

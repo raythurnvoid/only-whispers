@@ -10,9 +10,6 @@
         "cloudLimitReached": "تم بلوغ الحد السحابي الأسبوعي",
         "providerRateLimited": "تم تقييد المعدل من قبل المزود"
       },
-      "errorActions": {
-        "viewTranscript": "عرض النص المفرَّغ"
-      },
       "noAudio": {
         "title": "لم نتمكن من التقاط الصوت",
         "description": "تحقق من الميكروفون وحاول مرة أخرى."
@@ -67,10 +64,6 @@
       "pastePermission": {
         "title": "السماح باللصق التلقائي",
         "description": "فعّل only-whispers في إعدادات النظام ← الخصوصية والأمن ← تسهيلات الاستخدام.",
-        "settingsFailed": "تعذّر فتح الإعدادات. افتح إعدادات النظام ← الخصوصية والأمن ← تسهيلات الاستخدام وفعّل only-whispers.",
-        "manualPaste": "انسخ النص أدناه، ثم اضغط على {{shortcut}} للصقه.",
-        "openSettings": "فتح الإعدادات",
-        "copyToClipboard": "نسخ إلى الحافظة",
         "copyFailed": "تعذّر النسخ"
       },
       "pasteFailed": {
@@ -80,7 +73,7 @@
       "waylandClipboard": {
         "title": "لم يتم لصق النص المفرَّغ",
         "wlCopyMissing": "على سطح المكتب هذا، لا تستطيع تطبيقات Wayland قراءة النص الملصوق إلا عبر wl-copy. ثبّت wl-clipboard للصق الإملاء.",
-        "wlCopyFailed": "تعذّر على wl-copy نسخ النص لتطبيقات Wayland، لذا لم يتم لصقه. اضغط على إعادة المحاولة للمحاولة مرة أخرى."
+        "wlCopyFailed": "تعذّر على wl-copy نسخ النص لتطبيقات Wayland، لذا لم يتم لصقه."
       }
     },
     "clipboard": {

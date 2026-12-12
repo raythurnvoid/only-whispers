@@ -39,8 +39,6 @@ const {
   NOTIFICATION_WINDOW_CONFIG,
   fitAssistantContentWindowToWorkArea,
   fitAssistantWindowToWorkArea,
-  fitDictationErrorContentWindowToWorkArea,
-  fitDictationErrorWindowToWorkArea,
   resolveHorizontalWindowDirection,
   WINDOW_SIZES,
   WindowPositionUtil,
@@ -383,26 +381,6 @@ class WindowManager {
     );
   }
 
-  resizeDictationErrorWindowToContent(surfaceHeight) {
-    if (!this.mainWindow || this.mainWindow.isDestroyed()) {
-      return { success: false, message: "Window not available" };
-    }
-
-    // A dictation error is an overlay when Agent Mode already owns the shared
-    // window. Its card may measure itself, but that measurement must not
-    // replace the Agent surface geometry underneath it. Otherwise the native
-    // window contracts to the error card's height and remains there after the
-    // overlay dismisses because the Agent panel never actually closed.
-    if (this._assistantPanelOpen) {
-      const bounds = this.mainWindow.getBounds();
-      return { success: true, bounds, changed: false };
-    }
-
-    return this._enqueueMainWindowMutation(() =>
-      this._performMainWindowResize("DICTATION_ERROR_CONTENT", { surfaceHeight })
-    );
-  }
-
   // Deliberate moves are not anchored resizes: the renderer must drop any live
   // resize mask rather than hold a translation against invalidated bounds.
   _clearRendererResizeMask() {
@@ -461,13 +439,8 @@ class WindowManager {
     switch (sizeKey) {
       case "ASSISTANT":
         return fitAssistantWindowToWorkArea(WINDOW_SIZES.ASSISTANT, workArea);
-      case "DICTATION_ERROR":
-      case "DICTATION_ERROR_WITH_TRANSCRIPT":
-        return fitDictationErrorWindowToWorkArea(WINDOW_SIZES[sizeKey], workArea);
       case "ASSISTANT_CONTENT":
         return fitAssistantContentWindowToWorkArea(request?.surfaceHeight, workArea);
-      case "DICTATION_ERROR_CONTENT":
-        return fitDictationErrorContentWindowToWorkArea(request?.surfaceHeight, workArea);
       default:
         return WINDOW_SIZES[sizeKey] || WINDOW_SIZES.BASE;
     }
@@ -1520,13 +1493,6 @@ class WindowManager {
     this.mainWindow.webContents.send("preview-result", payload);
     this._sendAgentDictationPreview("preview-result", payload);
     this.enforceMainWindowOnTop();
-  }
-
-  // A recoverable dictation error's "View Transcript" action has no surface in
-  // the main window while the Agent panel owns it (openPanel refuses under
-  // assistantOpenRef), so the recovered text shows on the companion instead.
-  showAgentDictationFinalTranscript(text) {
-    this._sendAgentDictationPreview("agent-dictation-pill-final-transcript", text);
   }
 
   hideTranscriptionPreview() {

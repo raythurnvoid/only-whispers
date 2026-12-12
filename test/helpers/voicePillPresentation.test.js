@@ -642,7 +642,6 @@ test("the composed pill suppression keeps a live recording visible through the c
   const { resolvePillVisualSuppression } = await load();
 
   const base = {
-    dictationErrorSuppressed: false,
     assistantActionsSuppressed: false,
     assistantClosing: false,
     panelReturnResizeActive: false,
@@ -661,21 +660,12 @@ test("the composed pill suppression keeps a live recording visible through the c
   assert.equal(resolvePillVisualSuppression({ ...base, assistantClosing: true }), true);
 
   // The panel-return mask covers a real native shrink and is bounded by it, so
-  // it stays unconditional — same contract as the dictation-error handoff.
+  // keep it active during recording too.
   assert.equal(
     resolvePillVisualSuppression({ ...base, panelReturnResizeActive: true, hasLiveActivity: true }),
     true
   );
 
-  // Error and footer owners are absolute regardless of activity.
-  assert.equal(
-    resolvePillVisualSuppression({
-      ...base,
-      dictationErrorSuppressed: true,
-      hasLiveActivity: true,
-    }),
-    true
-  );
   assert.equal(
     resolvePillVisualSuppression({
       ...base,
@@ -705,7 +695,6 @@ test("the composed suppression honours the assistant-actions carve-out end to en
     });
     assert.equal(
       resolvePillVisualSuppression({
-        dictationErrorSuppressed: false,
         assistantActionsSuppressed,
         assistantClosing: true,
         panelReturnResizeActive: false,

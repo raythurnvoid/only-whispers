@@ -13,42 +13,6 @@ test("the recording window fits the compact listening pill footprint", async () 
   assert.ok(WINDOW_SIZES.RECORDING.height >= VOICE_PILL_FOOTPRINT.recording.height);
 });
 
-test("dictation error windows share the assistant width and grow for the transcript action", () => {
-  const { WINDOW_SIZES } = require("../../src/helpers/windowConfig");
-  assert.equal(WINDOW_SIZES.DICTATION_ERROR.width, WINDOW_SIZES.ASSISTANT.width);
-  assert.equal(
-    WINDOW_SIZES.DICTATION_ERROR_WITH_TRANSCRIPT.width,
-    WINDOW_SIZES.DICTATION_ERROR.width
-  );
-  assert.ok(
-    WINDOW_SIZES.DICTATION_ERROR_WITH_TRANSCRIPT.height > WINDOW_SIZES.DICTATION_ERROR.height
-  );
-});
-
-test("dictation error windows grow to their full content and stay within the work area", () => {
-  const { fitDictationErrorContentWindowToWorkArea } = require("../../src/helpers/windowConfig");
-  assert.deepEqual(fitDictationErrorContentWindowToWorkArea(132, { width: 1440, height: 900 }), {
-    width: 466,
-    height: 156,
-  });
-  assert.deepEqual(fitDictationErrorContentWindowToWorkArea(1200, { width: 320, height: 240 }), {
-    width: 201,
-    height: 240,
-  });
-});
-
-test("initial dictation error windows use the responsive live-transcript width", () => {
-  const { fitDictationErrorWindowToWorkArea } = require("../../src/helpers/windowConfig");
-  assert.deepEqual(
-    fitDictationErrorWindowToWorkArea({ width: 466, height: 112 }, { width: 1440, height: 900 }),
-    { width: 466, height: 112 }
-  );
-  assert.deepEqual(
-    fitDictationErrorWindowToWorkArea({ width: 466, height: 168 }, { width: 320, height: 240 }),
-    { width: 201, height: 168 }
-  );
-});
-
 test("base state with nothing active", async () => {
   const { resolveMainWindowSizeKey } = await load();
   assert.equal(
@@ -82,28 +46,6 @@ test("a toast outranks the listening pill so both fit", async () => {
       compactPill: true,
     }),
     "WITH_TOAST"
-  );
-});
-
-test("dictation errors use the matching one-action or two-action footprint", async () => {
-  const { resolveMainWindowSizeKey } = await load();
-  assert.equal(
-    resolveMainWindowSizeKey({
-      panelOpen: false,
-      toastCount: 1,
-      compactPill: false,
-      dictationErrorActionCount: 1,
-    }),
-    "DICTATION_ERROR"
-  );
-  assert.equal(
-    resolveMainWindowSizeKey({
-      panelOpen: false,
-      toastCount: 1,
-      compactPill: false,
-      dictationErrorActionCount: 2,
-    }),
-    "DICTATION_ERROR_WITH_TRANSCRIPT"
   );
 });
 
@@ -150,16 +92,7 @@ test("every ladder size key has a native footprint in WINDOW_SIZES", async () =>
   for (const panelOpen of [false, true]) {
     for (const toastCount of [0, 1]) {
       for (const compactPill of [false, true]) {
-        for (const dictationErrorActionCount of [0, 1, 2]) {
-          ladderKeys.add(
-            resolveMainWindowSizeKey({
-              panelOpen,
-              toastCount,
-              compactPill,
-              dictationErrorActionCount,
-            })
-          );
-        }
+        ladderKeys.add(resolveMainWindowSizeKey({ panelOpen, toastCount, compactPill }));
       }
     }
   }
@@ -176,9 +109,7 @@ test("size ranks order every key", async () => {
   const { SIZE_RANK } = await load();
   assert.ok(
     SIZE_RANK.BASE < SIZE_RANK.RECORDING &&
-      SIZE_RANK.RECORDING < SIZE_RANK.DICTATION_ERROR &&
-      SIZE_RANK.DICTATION_ERROR < SIZE_RANK.DICTATION_ERROR_WITH_TRANSCRIPT &&
-      SIZE_RANK.DICTATION_ERROR_WITH_TRANSCRIPT < SIZE_RANK.WITH_TOAST &&
+      SIZE_RANK.RECORDING < SIZE_RANK.WITH_TOAST &&
       SIZE_RANK.WITH_TOAST < SIZE_RANK.ASSISTANT
   );
 });

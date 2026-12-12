@@ -1,7 +1,4 @@
-// Shared voice-surface geometry. windowConfig.js (main) sizes the native
-// window from it; the renderer's DictationErrorCard and presentation helpers
-// must agree with it or the error card never reports its height and the
-// pill-to-panel clip origin drifts.
+// The window and the renderer share the same panel dimensions.
 const geometry = require("./voiceSurfaceGeometry.json");
 
 const ASSISTANT_PANEL_SIZE_LIMITS = Object.freeze(geometry.ASSISTANT_PANEL_SIZE_LIMITS);

@@ -284,9 +284,6 @@
         "cloudLimitReached": "Limite semanal da nuvem atingido",
         "providerRateLimited": "Limite de taxa do provedor"
       },
-      "errorActions": {
-        "viewTranscript": "Ver transcrição"
-      },
       "noAudio": {
         "title": "Não conseguimos entender",
         "description": "Verifique o microfone e tente novamente."
@@ -341,10 +338,6 @@
       "pastePermission": {
         "title": "Permitir colagem automática",
         "description": "Ative o only-whispers em Ajustes do Sistema → Privacidade e Segurança → Acessibilidade.",
-        "settingsFailed": "Não foi possível abrir os ajustes. Abra Ajustes do Sistema → Privacidade e Segurança → Acessibilidade e ative o only-whispers.",
-        "manualPaste": "Copie o texto abaixo e pressione {{shortcut}} para colá-lo.",
-        "openSettings": "Abrir ajustes",
-        "copyToClipboard": "Copiar texto",
         "copyFailed": "Falha ao copiar"
       },
       "pasteFailed": {
@@ -354,7 +347,7 @@
       "waylandClipboard": {
         "title": "Transcrição não colada",
         "wlCopyMissing": "Nesta área de trabalho, os apps Wayland só conseguem ler o texto colado através do wl-copy. Instale o wl-clipboard para colar seus ditados.",
-        "wlCopyFailed": "O wl-copy não conseguiu copiar o texto para os apps Wayland, por isso ele não foi colado. Clique em Tentar novamente para tentar de novo."
+        "wlCopyFailed": "O wl-copy não conseguiu copiar o texto para os apps Wayland, por isso ele não foi colado."
       }
     },
     "clipboard": {

@@ -6,7 +6,6 @@ import { playStartCue, playStopCue } from "../utils/dictationCues";
 import { getSettings } from "../stores/settingsStore";
 import { expandSnippets } from "../utils/snippets";
 import { getRecordingErrorTitle, getRecordingErrorDescription } from "../utils/recordingErrors";
-import { providerErrorActions } from "../utils/describeProviderError";
 import { isAccessibilitySkipped } from "../utils/permissions";
 import {
   buildLiveTranscriptionPreview,
@@ -69,14 +68,11 @@ export const useAudioRecording = (toast, options = {}) => {
   const cancellingRef = useRef(false);
   const wasMicUnavailableRef = useRef(false);
   const reportedLifecycleRef = useRef(null);
-  const lastStartOptionsRef = useRef({ voiceAgentRequested: false });
   const {
     onToggle,
     onAssistantCommand,
-    dismissDictationError,
     onDictationError,
     getAssistantSelectionContext,
-    onShowTranscript,
     assistantOpenRef,
   } = options;
 
@@ -92,10 +88,6 @@ export const useAudioRecording = (toast, options = {}) => {
   const onAssistantCommandRef = useRef(onAssistantCommand);
   useEffect(() => {
     onAssistantCommandRef.current = onAssistantCommand;
-  });
-  const onShowTranscriptRef = useRef(onShowTranscript);
-  useEffect(() => {
-    onShowTranscriptRef.current = onShowTranscript;
   });
   const getAssistantSelectionContextRef = useRef(getAssistantSelectionContext);
   useEffect(() => {
@@ -121,7 +113,6 @@ export const useAudioRecording = (toast, options = {}) => {
   const performStartRecording = useCallback(
     async ({ voiceAgentRequested = false } = {}) => {
       if (startLockRef.current) return false;
-      lastStartOptionsRef.current = { voiceAgentRequested };
       startLockRef.current = true;
       stopRequestedDuringStartRef.current = null;
       pushForceStoppedRef.current = false;
@@ -200,7 +191,6 @@ export const useAudioRecording = (toast, options = {}) => {
         recordingStarted = didStart;
         if (didStart) {
           dictationErrorGenerationRef.current += 1;
-          dismissDictationError?.();
         }
 
         // A stop that landed while the start was still awaiting the mic open was
@@ -257,7 +247,7 @@ export const useAudioRecording = (toast, options = {}) => {
         }
       }
     },
-    [dismissDictationError, reportLifecycle]
+    [reportLifecycle]
   );
 
   const performStopRecording = useCallback(async () => {
@@ -316,151 +306,10 @@ export const useAudioRecording = (toast, options = {}) => {
     // Reset stale main-process state after a renderer reload or crash recovery.
     reportLifecycle("idle");
 
-    const getRecoverableTranscript = (fallback = "") =>
-      buildLiveTranscriptionPreview(
-        audioManagerRef.current?.streamingFinalText,
-        audioManagerRef.current?.streamingPartialText
-      ).trim() || fallback.trim();
-
-    // `onRetry` replaces the default Retry (a new recording) for a pill whose
-    // transcript is already kept and only needs delivering again.
-    const showDictationError = ({
-      title,
-      description,
-      transcript = "",
-      duration,
-      code,
-      settingsLaunchFailed = false,
-      onRetry,
-      settingsTarget,
-      technicalDetails,
-    }) => {
-      const errorGeneration = ++dictationErrorGenerationRef.current;
-      const isCurrent = () => errorGeneration === dictationErrorGenerationRef.current;
-      const recoverAssistant = Boolean(audioManagerRef.current?.voiceAgentRequested);
-      onDictationError?.({ recoverAssistant });
-      if (code === "ACCESSIBILITY_PERMISSION_REQUIRED") {
-        let settingsOpening = false;
-        const actions = [
-          {
-            label: t("hooks.audioRecording.pastePermission.openSettings"),
-            icon: "settings",
-            dismissOnClick: false,
-            onClick: async () => {
-              if (settingsOpening || !isCurrent()) return;
-              settingsOpening = true;
-              let opened = false;
-              try {
-                const result = await window.electronAPI?.openAccessibilitySettings?.();
-                opened = result?.success === true;
-              } catch {
-                // Keep the manual path available if System Settings cannot open.
-              } finally {
-                settingsOpening = false;
-              }
-              // A recording that is starting owns the pill; re-showing the card now would
-              // dismiss that recording's live transcript.
-              if (!opened && isCurrent() && !startLockRef.current) {
-                showDictationError({
-                  title,
-                  description,
-                  transcript,
-                  code,
-                  settingsLaunchFailed: true,
-                });
-              }
-            },
-          },
-        ];
-        if (transcript.trim()) {
-          actions.push({
-            label: t("hooks.audioRecording.pastePermission.copyToClipboard"),
-            icon: "copy",
-            dismissOnClick: false,
-            feedback: {
-              successLabel: t("common.copied"),
-              failureLabel: t("hooks.audioRecording.pastePermission.copyFailed"),
-            },
-            onClick: async () => {
-              if (!isCurrent()) return;
-              let copied = false;
-              try {
-                const result = await window.electronAPI?.writeClipboard?.(transcript);
-                copied = result?.success === true;
-              } catch {
-                copied = false;
-              }
-              if (isCurrent()) return copied;
-            },
-          });
-        }
-        toast({
-          title,
-          description: [
-            settingsLaunchFailed
-              ? t("hooks.audioRecording.pastePermission.settingsFailed")
-              : description,
-            transcript.trim()
-              ? t("hooks.audioRecording.pastePermission.manualPaste", { shortcut: "Cmd+V" })
-              : "",
-          ]
-            .filter(Boolean)
-            .join(" "),
-          descriptionHotkey: transcript.trim() ? "Cmd+V" : undefined,
-          variant: "destructive",
-          presentation: "dictation-error",
-          duration: 0,
-          dismissible: true,
-          onClose: () => {
-            if (isCurrent()) dictationErrorGenerationRef.current += 1;
-          },
-          actions,
-        });
-        return;
-      }
-      const recoverableTranscript = getRecoverableTranscript(transcript);
-      // A retried paste can wait on held keys with no visible progress, so a
-      // second click is ignored until it settles, and a paste that lands after
-      // a newer pill or recording leaves that one alone.
-      let retrying = false;
-      const retry = async () => {
-        if (retrying || !isCurrent()) return;
-        retrying = true;
-        try {
-          if ((await onRetry()) && isCurrent()) dismissDictationError?.();
-        } finally {
-          retrying = false;
-        }
-      };
-      const actions = [
-        {
-          label: t("common.retry"),
-          icon: "retry",
-          dismissOnClick: false,
-          onClick: onRetry ? retry : () => performStartRecording(lastStartOptionsRef.current),
-        },
-      ];
-
-      actions.push(...providerErrorActions({ settingsTarget, technicalDetails }, t, isCurrent));
-
-      if (recoverableTranscript) {
-        actions.push({
-          label: t("hooks.audioRecording.errorActions.viewTranscript"),
-          icon: "transcript",
-          onClick: () => {
-            onShowTranscriptRef.current?.(recoverableTranscript);
-          },
-        });
-      }
-
-      toast({
-        title,
-        description,
-        variant: "destructive",
-        presentation: "dictation-error",
-        duration,
-        actions,
-      });
+    const reportDictationError = ({ title, description }) => {
+      dictationErrorGenerationRef.current += 1;
+      onDictationError?.({ recoverAssistant: !!audioManagerRef.current?.voiceAgentRequested });
+      toast({ title, description, variant: "destructive" });
     };
 
     audioManagerRef.current.setCallbacks({
@@ -535,19 +384,9 @@ export const useAudioRecording = (toast, options = {}) => {
         const title = getRecordingErrorTitle(error, t);
         const description = getRecordingErrorDescription(error, t);
         if (error?.variant === "default") {
-          // Informational outcomes (SCREEN_CONTEXT_SKIPPED after a successful
-          // text-only retry) are notices, not failures: no card, no Retry.
           toast({ title, description, variant: "default" });
         } else {
-          showDictationError({
-            title,
-            description,
-            duration: error?.code === "AUTH_EXPIRED" ? 8000 : undefined,
-            code: error?.code,
-            transcript: error?.transcript,
-            settingsTarget: error?.settingsTarget,
-            technicalDetails: error?.technicalDetails,
-          });
+          reportDictationError({ title, description });
         }
         if (getSettings().pauseMediaOnDictation) {
           window.electronAPI?.resumeMediaPlayback?.();
@@ -562,7 +401,7 @@ export const useAudioRecording = (toast, options = {}) => {
           window.electronAPI?.resumeMediaPlayback?.();
         }
         window.electronAPI?.unmuteOtherApps?.();
-        showDictationError({
+        reportDictationError({
           title: t("hooks.audioRecording.noAudio.title"),
           description: t("hooks.audioRecording.noAudio.description"),
         });
@@ -590,12 +429,11 @@ export const useAudioRecording = (toast, options = {}) => {
       onTranscriptionComplete: async (result) => {
         if (result.success) {
           dictationErrorGenerationRef.current += 1;
-          dismissDictationError?.();
           const transcribedText = result.text?.trim();
 
           if (!transcribedText) {
             window.electronAPI?.hideDictationPreview?.();
-            showDictationError({
+            reportDictationError({
               title: t("hooks.audioRecording.noAudio.title"),
               description: t("hooks.audioRecording.noAudio.description"),
             });
@@ -727,16 +565,11 @@ export const useAudioRecording = (toast, options = {}) => {
             }
           };
 
-          // A paste held back (keys still down, or no Wayland clipboard written) keeps
-          // the transcript and says why it did not land. `onRetry`, when given, replaces the
-          // pill's record-again Retry. `generation` is the pill
-          // generation when the attempt began: if the next dictation started while
-          // it waited, that recording owns the pill (and would dismiss this one at
-          // once) and its live preview, so the transcript only stays on the clipboard.
+          // A newer recording owns the preview. Keep the older text on the clipboard.
           let heldBehindNewerDictation = false;
           const reportHeldBackPaste = async (
             delivery,
-            { title, description, descriptionClipboardFailed, onRetry },
+            { title, description, descriptionClipboardFailed },
             generation = dictationErrorGenerationRef.current
           ) => {
             const keptInClipboard = await keepInClipboard(delivery);
@@ -750,13 +583,9 @@ export const useAudioRecording = (toast, options = {}) => {
               return;
             }
             window.electronAPI?.hideDictationPreview?.();
-            showDictationError({
+            reportDictationError({
               title,
-              // Never promise a clipboard that rejected the write; the transcript
-              // action on this pill is the recovery path either way.
               description: keptInClipboard ? description : descriptionClipboardFailed,
-              transcript: result.rawText ?? result.text,
-              onRetry,
             });
           };
 
@@ -777,14 +606,10 @@ export const useAudioRecording = (toast, options = {}) => {
                   descriptionClipboardFailed: t(
                     "hooks.audioRecording.modifiersHeld.descriptionClipboardFailed"
                   ),
-                  // The modifier wait runs again, so the kept text is safe to re-paste.
-                  onRetry: pasteTranscript,
                 },
                 generation
               );
             } else if (WAYLAND_CLIPBOARD_REASON_KEYS[pasteOutcome.reason]) {
-              // Wayland apps may not read the clipboard copy here either, so the text
-              // never claims to be on it. Retry writes and pastes the kept text again.
               const description = t(
                 `hooks.audioRecording.waylandClipboard.${WAYLAND_CLIPBOARD_REASON_KEYS[pasteOutcome.reason]}`
               );
@@ -794,7 +619,6 @@ export const useAudioRecording = (toast, options = {}) => {
                   title: t("hooks.audioRecording.waylandClipboard.title"),
                   description,
                   descriptionClipboardFailed: description,
-                  onRetry: pasteTranscript,
                 },
                 generation
               );
@@ -813,9 +637,7 @@ export const useAudioRecording = (toast, options = {}) => {
           if (pushForceStoppedRef.current && autoPasteEnabled && !result.assistantConversation) {
             // The push hit its safety ceiling while the trigger keys were still
             // down. Injecting the paste shortcut into those held modifiers is
-            // what silently loses the transcript, so keep it instead. Only macOS
-            // and Windows force-stop, and neither waits for held modifiers, so
-            // Retry records again rather than pasting.
+            // what silently loses the transcript, so keep it instead.
             await reportHeldBackPaste("push-force-stopped", {
               title: t("hooks.audioRecording.pushForceStopped.title"),
               description: t("hooks.audioRecording.pushForceStopped.description"),
@@ -845,7 +667,6 @@ export const useAudioRecording = (toast, options = {}) => {
                     descriptionClipboardFailed: t(
                       "hooks.audioRecording.selectionEditing.modifiersHeldClipboardFailed"
                     ),
-                    onRetry: pasteTranscript,
                   },
                   generation
                 );
@@ -856,10 +677,9 @@ export const useAudioRecording = (toast, options = {}) => {
                 }
                 const detailKey =
                   SELECTION_EDIT_DETAIL_KEY_BY_CODE[replacement?.code] || "unavailable";
-                showDictationError({
+                reportDictationError({
                   title: t("hooks.audioRecording.selectionEditing.notAppliedTitle"),
                   description: t(`hooks.audioRecording.selectionEditing.${detailKey}`),
-                  transcript: result.rawText ?? result.text,
                 });
               }
             } else {
@@ -1019,7 +839,6 @@ export const useAudioRecording = (toast, options = {}) => {
     onToggle,
     performStartRecording,
     performStopRecording,
-    dismissDictationError,
     onDictationError,
     reportLifecycle,
     t,

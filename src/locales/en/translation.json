@@ -284,9 +284,6 @@
         "cloudLimitReached": "Weekly Cloud Limit Reached",
         "providerRateLimited": "Provider Rate Limited"
       },
-      "errorActions": {
-        "viewTranscript": "View Transcript"
-      },
       "noAudio": {
         "title": "We didn’t catch that",
         "description": "Check your microphone and try again."
@@ -341,10 +338,6 @@
       "pastePermission": {
         "title": "Allow automatic pasting",
         "description": "Enable only-whispers in System Settings → Privacy & Security → Accessibility.",
-        "settingsFailed": "Couldn't open Settings. Open System Settings → Privacy & Security → Accessibility and enable only-whispers.",
-        "manualPaste": "Copy your text below, then press {{shortcut}} to paste it.",
-        "openSettings": "Open Settings",
-        "copyToClipboard": "Copy to clipboard",
         "copyFailed": "Copy failed"
       },
       "pasteFailed": {
@@ -354,7 +347,7 @@
       "waylandClipboard": {
         "title": "Transcription not pasted",
         "wlCopyMissing": "On this desktop, Wayland apps can only read pasted text through wl-copy. Install wl-clipboard to paste your dictations.",
-        "wlCopyFailed": "wl-copy couldn't copy the text for Wayland apps, so it wasn't pasted. Press Retry to try again."
+        "wlCopyFailed": "wl-copy couldn't copy the text for Wayland apps, so it wasn't pasted."
       }
     },
     "clipboard": {

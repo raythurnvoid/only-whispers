@@ -1,7 +1,5 @@
 import * as React from "react";
 
-export type ToastPresentation = "standard" | "dictation-error";
-
 export interface TechnicalErrorDetailsData {
   provider?: string;
   status?: number;
@@ -12,7 +10,7 @@ export interface TechnicalErrorDetailsData {
 
 export interface ToastActionConfig {
   label: string;
-  icon?: "retry" | "transcript" | "settings" | "copy";
+  icon?: "settings" | "copy";
   onClick: () => void | boolean | Promise<void | boolean>;
   feedback?: { successLabel: string; failureLabel: string };
   dismissOnClick?: boolean;
@@ -24,7 +22,6 @@ export interface ToastProps {
   id?: string;
   title?: string;
   description?: string;
-  descriptionHotkey?: string;
   secondaryDescription?: string;
   copyCommand?: string;
   technicalDetails?: TechnicalErrorDetailsData;
@@ -32,20 +29,16 @@ export interface ToastProps {
   actions?: ToastActionConfig[];
   /** Which side of a standard toast its `actions` row sits on; start by default. */
   actionsAlign?: "start" | "end";
-  presentation?: ToastPresentation;
   variant?: "default" | "destructive" | "success";
   duration?: number;
   onClose?: () => void;
   onTimeout?: () => void;
-  dismissible?: boolean;
 }
 
 export interface ToastContextType {
   toast: (props: Omit<ToastProps, "id">) => string;
   dismiss: (id?: string) => void;
   toastCount: number;
-  dictationErrorActionCount: number;
-  dismissByPresentation: (presentation: ToastPresentation) => void;
 }
 
 export const ToastContext = React.createContext<ToastContextType | undefined>(undefined);

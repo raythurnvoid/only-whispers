@@ -307,21 +307,7 @@ export function useLiveTranscriptPanel({
     [clearFinalHide, scheduleFinalHide]
   );
 
-  const showFinalText = useCallback(
-    (value) => {
-      const finalText = typeof value === "string" ? value.trim() : "";
-      if (!finalText) return;
-      suppressedRef.current = false;
-      updateText(finalText, { immediate: true });
-      setPhase("final");
-      openPanel();
-      scheduleFinalHide();
-    },
-    [openPanel, scheduleFinalHide, updateText]
-  );
-
-  // Errors replace the live transcript surface, so unmount it immediately
-  // and suppress late preview events until the next recording begins.
+  // Ignore late preview events after an error until the next recording.
   const dismissForError = useCallback(() => {
     clearFinalHide();
     finalHoldRef.current = false;
@@ -437,7 +423,6 @@ export function useLiveTranscriptPanel({
     requestHeight,
     close,
     holdFinal,
-    showFinalText,
     dismissForError,
   };
 }

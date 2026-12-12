@@ -93,7 +93,6 @@ async function mountHarness(
   const replacements = [];
   const lifecycle = [];
   const toasts = [];
-  const dismissals = [];
   let previewHides = 0;
   let forceStopListener = null;
   const noopDispose = () => () => {};
@@ -163,9 +162,8 @@ async function mountHarness(
   // Stable like the app's ToastProvider callback: a new identity per render
   // would re-run the hook's mount effect on every state change.
   const pushToast = (entry) => toasts.push(entry);
-  const dismissDictationError = () => dismissals.push(toasts.length);
   function Harness() {
-    Object.assign(api, useAudioRecording(pushToast, { dismissDictationError }));
+    Object.assign(api, useAudioRecording(pushToast));
     return null;
   }
 
@@ -181,7 +179,6 @@ async function mountHarness(
     pastes: globalThis.__forceStopPastes,
     replacements,
     toasts,
-    dismissals,
     previewHides: () => previewHides,
     recordingStarts: () => globalThis.__forceStopStarts,
     cleanupReports: () => useCleanupFailureStore.getState().pending,
@@ -225,10 +222,8 @@ async function mountHarness(
   };
 }
 
-const retryAction = (toast) => toast.actions.find((action) => action.label === "common.retry");
-
 const errorToasts = (harness) =>
-  harness.toasts.filter((entry) => entry.presentation === "dictation-error");
+  harness.toasts.filter((entry) => entry.variant === "destructive");
 
 // The whole point of the fix: the trigger keys are still down, so the paste
 // shortcut must not be injected, and the transcript must stay recoverable.
@@ -242,17 +237,8 @@ for (const reason of ["timeout", "reset"]) {
     assert.deepEqual(harness.pastes, [], "nothing may be injected into held keys");
     assert.deepEqual(harness.clipboardWrites, ["held too long"]);
     const [toast] = errorToasts(harness);
-    assert.ok(toast, "the transcript is surfaced, not dropped");
+    assert.equal(toast.actions, undefined);
     assert.equal(toast.description, "hooks.audioRecording.pushForceStopped.description");
-    // A batch transcription has no streaming text, so the pill's transcript
-    // argument is the only thing that can produce this action — and it is the
-    // sole in-app recovery when the clipboard write is the part that failed.
-    assert.ok(
-      toast.actions.some(
-        (action) => action.label === "hooks.audioRecording.errorActions.viewTranscript"
-      ),
-      "the pill must carry the transcript so it stays recoverable"
-    );
   });
 }
 
@@ -268,38 +254,27 @@ test("a paste held back for still-held modifiers keeps the transcript", async (t
   assert.equal(harness.pastes.length, 1, "the paste was attempted, then held back");
   assert.deepEqual(harness.clipboardWrites, ["held too long"]);
   const [toast] = errorToasts(harness);
-  assert.ok(toast, "the transcript is surfaced, not dropped");
+  assert.equal(toast.actions, undefined);
   assert.equal(toast.title, "hooks.audioRecording.modifiersHeld.title");
   assert.equal(toast.description, "hooks.audioRecording.modifiersHeld.description");
-  assert.ok(
-    toast.actions.some(
-      (action) => action.label === "hooks.audioRecording.errorActions.viewTranscript"
-    ),
-    "the pill must carry the transcript so it stays recoverable"
-  );
 });
 
 // No Wayland clipboard written on wlroots, Hyprland or niri (#2621): Wayland apps
-// can't read the clipboard copy either, so the pill says why and Retry pastes again.
+// cannot read the clipboard copy. Keep the reason in the log.
 for (const [reason, descriptionKey] of [
   ["wl-copy-missing", "wlCopyMissing"],
   ["wl-copy-failed", "wlCopyFailed"],
 ]) {
-  test(`a paste held back for ${reason} keeps the transcript and retries the paste`, async (t) => {
+  test(`a paste held back for ${reason} keeps the transcript and logs the reason`, async (t) => {
     const harness = await mountHarness(t, { pasteOutcome: { pasted: false, reason } });
 
     await harness.complete();
 
     const [toast] = errorToasts(harness);
-    assert.ok(toast, "the transcript is surfaced, not dropped");
+    assert.deepEqual(harness.clipboardWrites, ["held too long"]);
     assert.equal(toast.title, "hooks.audioRecording.waylandClipboard.title");
     assert.equal(toast.description, `hooks.audioRecording.waylandClipboard.${descriptionKey}`);
-
-    globalThis.__forceStopPasteOutcome = { pasted: true };
-    await React.act(async () => retryAction(toast).onClick());
-
-    assert.equal(harness.pastes.length, 2);
-    assert.equal(harness.recordingStarts(), 0);
+    assert.equal(harness.pastes.length, 1);
   });
 }
 
@@ -345,53 +320,6 @@ test("a held-back selection edit whose clipboard write fails is not described as
     toast.description,
     "hooks.audioRecording.selectionEditing.modifiersHeldClipboardFailed"
   );
-});
-
-// The transcript is already on the clipboard; what the user wants back is the
-// paste, not another recording.
-test("retrying a held-back paste pastes again instead of recording again", async (t) => {
-  const harness = await mountHarness(t, {
-    pasteOutcome: { pasted: false, reason: "modifiers-held" },
-  });
-  await harness.complete();
-  const [toast] = errorToasts(harness);
-
-  globalThis.__forceStopPasteOutcome = { pasted: true };
-  await React.act(async () => retryAction(toast).onClick());
-
-  assert.equal(harness.pastes.length, 2);
-  assert.deepEqual(harness.pastes[1].options, harness.pastes[0].options);
-  assert.equal(harness.recordingStarts(), 0);
-  assert.equal(errorToasts(harness).length, 1, "a paste that landed raises no new pill");
-});
-
-test("retrying a held-back paste while the keys are still held shows the pill again", async (t) => {
-  const harness = await mountHarness(t, {
-    pasteOutcome: { pasted: false, reason: "modifiers-held" },
-  });
-  await harness.complete();
-  const [toast] = errorToasts(harness);
-
-  await React.act(async () => retryAction(toast).onClick());
-
-  assert.equal(harness.pastes.length, 2);
-  assert.equal(harness.recordingStarts(), 0);
-  assert.equal(errorToasts(harness).length, 2);
-});
-
-// Force stops come only from macOS and Windows push-to-talk, which have no
-// modifier wait: a pasting Retry clicked while the keys are still down would
-// inject exactly the chord the pill exists to prevent. Retry records again.
-test("retrying a force-stopped push records again instead of pasting", async (t) => {
-  const harness = await mountHarness(t);
-  await harness.forceStop("timeout");
-  await harness.complete();
-  const [toast] = errorToasts(harness);
-
-  await React.act(async () => retryAction(toast).onClick());
-
-  assert.deepEqual(harness.pastes, []);
-  assert.equal(harness.recordingStarts(), 1);
 });
 
 function deferredPaste() {
@@ -464,61 +392,6 @@ test("a paste held back behind the next recording reports no cleanup failure", a
   assert.deepEqual(harness.shownNotices(), [], "the warning stays unspent");
 });
 
-// Retry shows no progress while the paste waits on held keys, so a second click
-// is likely; it must not queue a second paste of the same text.
-test("a double-clicked Retry pastes once", async (t) => {
-  const harness = await mountHarness(t, {
-    pasteOutcome: { pasted: false, reason: "modifiers-held" },
-  });
-  await harness.complete();
-  const [toast] = errorToasts(harness);
-
-  const paste = deferredPaste();
-  globalThis.__forceStopPasteOutcome = paste.outcome;
-  const retry = retryAction(toast);
-  const dismissalsBefore = harness.dismissals.length;
-  await React.act(async () => {
-    void retry.onClick();
-    void retry.onClick();
-  });
-  await paste.settle({ pasted: true });
-  await harness.flush();
-
-  assert.equal(harness.pastes.length, 2, "the first attempt plus one retry");
-  assert.equal(
-    harness.dismissals.length - dismissalsBefore,
-    1,
-    "the landed retry closes its pill once"
-  );
-});
-
-test("a Retry that lands after a newer pill leaves that pill alone", async (t) => {
-  const harness = await mountHarness(t, {
-    pasteOutcome: { pasted: false, reason: "modifiers-held" },
-  });
-  await harness.complete();
-  const [toast] = errorToasts(harness);
-
-  const paste = deferredPaste();
-  globalThis.__forceStopPasteOutcome = paste.outcome;
-  await React.act(async () => {
-    void retryAction(toast).onClick();
-  });
-  await harness.forceStop("timeout");
-  await harness.complete({ text: "newer", rawText: "newer" });
-  assert.equal(errorToasts(harness).length, 2, "a newer pill is showing");
-  const dismissalsBefore = harness.dismissals.length;
-
-  await paste.settle({ pasted: true });
-  await harness.flush();
-
-  assert.equal(
-    harness.dismissals.length,
-    dismissalsBefore,
-    "the stale Retry must not close the newer pill"
-  );
-});
-
 test("an ordinary dictation still pastes", async (t) => {
   const harness = await mountHarness(t);
 
@@ -556,7 +429,7 @@ test("the latch does not leak into the next dictation", async (t) => {
   await harness.complete();
 
   assert.equal(harness.pastes.length, 1, "the next dictation pastes normally");
-  assert.equal(errorToasts(harness).length, 1, "no second error pill");
+  assert.equal(errorToasts(harness).length, 1);
 });
 
 // Only reasons that leave the keys down may suppress a paste. A stop the
@@ -591,7 +464,6 @@ for (const [label, writeClipboard] of [
 
     assert.deepEqual(harness.pastes, [], "still nothing injected into held keys");
     const [toast] = errorToasts(harness);
-    assert.ok(toast, "the transcript is still surfaced");
     assert.equal(
       toast.description,
       "hooks.audioRecording.pushForceStopped.descriptionClipboardFailed"
@@ -607,7 +479,6 @@ for (const [label, writeClipboard] of [
     await harness.complete();
 
     const [toast] = errorToasts(harness);
-    assert.ok(toast, "the transcript is still surfaced");
     assert.equal(
       toast.description,
       "hooks.audioRecording.modifiersHeld.descriptionClipboardFailed"

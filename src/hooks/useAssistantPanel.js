@@ -19,16 +19,10 @@ const ASSISTANT_CONTENT_FADE_FALLBACK_MS = 260;
  * `recordingControlsRef` (read at call time, never during render) because the
  * recording hook both feeds commands into this panel and is cancelled by it.
  */
-export function useAssistantPanel({
-  requestMainWindowSize,
-  dictationErrorActionCount,
-  recordingControlsRef,
-  onPanelOpened,
-}) {
+export function useAssistantPanel({ requestMainWindowSize, recordingControlsRef, onPanelOpened }) {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [closing, setClosing] = useState(false);
-  const [errorDownplayActive, setErrorDownplayActive] = useState(false);
   const [responseReady, setResponseReady] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -48,7 +42,6 @@ export function useAssistantPanel({
   const conversationIdRef = useRef(conversationId);
   const selectionContextRef = useRef(null);
   const hasContentRef = useRef(false);
-  const errorDownplayRequestedRef = useRef(false);
 
   useLayoutEffect(() => {
     openRef.current = open;
@@ -94,7 +87,6 @@ export function useAssistantPanel({
     openRef.current = true;
     closingRef.current = false;
     contentFadeCompletedRef.current = false;
-    setErrorDownplayActive(false);
     setClosing(false);
     setResponseReady(false);
     clearTimeout(closeTimerRef.current);
@@ -160,7 +152,6 @@ export function useAssistantPanel({
 
   const handleConversationReset = useCallback(() => {
     hasContentRef.current = false;
-    errorDownplayRequestedRef.current = false;
     setResponseReady(false);
   }, []);
 
@@ -201,13 +192,12 @@ export function useAssistantPanel({
 
   const getSelectionContext = useCallback(() => selectionContextRef.current, []);
 
-  const ownsNativeWindow = open || (errorDownplayActive && dictationErrorActionCount > 0);
   const assistantPanelBusy = thinking || busy || pendingCommand !== null;
 
   useEffect(() => {
-    window.electronAPI?.setAssistantPanelOpen?.(ownsNativeWindow);
+    window.electronAPI?.setAssistantPanelOpen?.(open);
     if (open) onPanelOpened?.();
-  }, [ownsNativeWindow, open, onPanelOpened]);
+  }, [open, onPanelOpened]);
 
   useEffect(() => {
     window.electronAPI?.setAssistantPanelBusy?.(assistantPanelBusy);
@@ -236,68 +226,36 @@ export function useAssistantPanel({
     }, ASSISTANT_TRANSITION_MS);
   }, []);
 
-  const beginClose = useCallback(
-    (preserveNativeOwnership = false) => {
-      // Dismissing the panel mid-command must also abandon the command, or its
-      // completion reopens the panel and answers a question the user withdrew.
-      const recording = recordingControlsRef.current;
-      if (recording?.isAssistantVoice) {
-        if (recording.isRecording || recording.isPreparing) recording.cancelRecording();
-        else if (recording.isProcessing) recording.cancelProcessing();
-      }
-      cancelAnimationFrame(openFrameRef.current);
-      openGenerationRef.current += 1;
-      clearTimeout(closeTimerRef.current);
-      closingRef.current = true;
-      contentFadeCompletedRef.current = false;
-      setErrorDownplayActive(preserveNativeOwnership);
-      setClosing(true);
-
-      // Native interaction ownership must be released at close intent, not after
-      // the renderer's opacity transition. If the transition event is delayed or
-      // dropped, keeping this flag true makes the compact pill look closed while
-      // the main process still rejects hide and ordinary dictation requests.
-      if (!preserveNativeOwnership) {
-        void window.electronAPI?.setAssistantPanelOpen?.(false);
-      }
-
-      // VoiceModePanelCore reports the actual content fade when it can. Keep the
-      // lifecycle owner here as a final guarantee so a missed child transition
-      // can never strand Agent Mode in its closing state.
-      closeTimerRef.current = setTimeout(completeContentFade, ASSISTANT_CONTENT_FADE_FALLBACK_MS);
-    },
-    [recordingControlsRef, completeContentFade]
-  );
-
   const handleClose = useCallback(() => {
-    beginClose(false);
-  }, [beginClose]);
-
-  useEffect(() => {
-    if (dictationErrorActionCount > 0) {
-      if (!errorDownplayRequestedRef.current) return;
-      errorDownplayRequestedRef.current = false;
-      beginClose(true);
-      return;
+    // Dismissing the panel mid-command must also abandon the command, or its
+    // completion reopens the panel and answers a question the user withdrew.
+    const recording = recordingControlsRef.current;
+    if (recording?.isAssistantVoice) {
+      if (recording.isRecording || recording.isPreparing) recording.cancelRecording();
+      else if (recording.isProcessing) recording.cancelProcessing();
     }
+    cancelAnimationFrame(openFrameRef.current);
+    openGenerationRef.current += 1;
+    clearTimeout(closeTimerRef.current);
+    closingRef.current = true;
+    contentFadeCompletedRef.current = false;
+    setClosing(true);
 
-    if (errorDownplayActive) {
-      setErrorDownplayActive(false);
-    }
-  }, [errorDownplayActive, beginClose, dictationErrorActionCount]);
+    // Native interaction ownership must be released at close intent, not after
+    // the renderer's opacity transition. If the transition event is delayed or
+    // dropped, keeping this flag true makes the compact pill look closed while
+    // the main process still rejects hide and ordinary dictation requests.
+    void window.electronAPI?.setAssistantPanelOpen?.(false);
 
-  // The assistant slice of a dictation error: decide whether the panel rides
-  // through the error (existing content) or retreats behind it (empty panel).
-  const noteDictationError = useCallback((options = {}) => {
-    if (typeof options.recoverAssistant !== "boolean") return;
-    const restoreContent = options.recoverAssistant && hasContentRef.current;
-    errorDownplayRequestedRef.current = options.recoverAssistant && !hasContentRef.current;
+    // VoiceModePanelCore reports the actual content fade when it can. Keep the
+    // lifecycle owner here as a final guarantee so a missed child transition
+    // can never strand Agent Mode in its closing state.
+    closeTimerRef.current = setTimeout(completeContentFade, ASSISTANT_CONTENT_FADE_FALLBACK_MS);
+  }, [recordingControlsRef, completeContentFade]);
 
-    if (restoreContent) {
-      // The failed follow-up never reaches chat streaming, so no later event
-      // would clear the temporary thinking flourish. The error is an overlay,
-      // not replacement content: end only that transient presentation and
-      // leave the response, conversation, geometry, and controls untouched.
+  const noteDictationError = useCallback(({ recoverAssistant }) => {
+    if (recoverAssistant && hasContentRef.current) {
+      // A failed follow-up never reaches chat streaming to clear this state.
       setThinking(false);
     }
   }, []);
