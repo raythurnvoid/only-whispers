@@ -96,9 +96,17 @@ test("mic timing logs the first nonempty chunk once, including prepared audio", 
     assert.equal(timing.lookupDoneMs, prepare ? -90 : 10);
     assert.equal(timing.micOpenMs, prepare ? -70 : 30);
     assert.equal(timing.firstChunkMs, prepare ? -20 : 90, "first chunk uses the start clock");
+    const textFields = ["cueStateBefore", "levelCtxState", "outputDevice"];
     assert.ok(
-      Object.values(timing).every((v) => v === null || typeof v === "boolean" || Number.isFinite(v))
+      Object.entries(timing).every(
+        ([key, v]) =>
+          v === null ||
+          typeof v === "boolean" ||
+          Number.isFinite(v) ||
+          (textFields.includes(key) && typeof v === "string")
+      )
     );
+    assert.equal(typeof timing.levelCtxState, "string", "logs the level context state");
     manager.teardownSpeechGate();
   }
   assert.equal(close.mock.callCount(), 2);
@@ -146,7 +154,10 @@ async function streamingManager(t, start) {
     workletModuleLoaded: true,
     getStreamingProviderName: () => "fake",
     getStreamingProvider: () => ({
-      onPartial: subscribe, onFinal: subscribe, onError: subscribe, onSessionEnd: subscribe,
+      onPartial: subscribe,
+      onFinal: subscribe,
+      onError: subscribe,
+      onSessionEnd: subscribe,
       send() {},
       start,
     }),

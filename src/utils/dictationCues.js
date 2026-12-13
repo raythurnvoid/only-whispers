@@ -67,15 +67,24 @@ const scheduleTone = (context, frequency, startTime) => {
 
 const isEnabled = () => getSettings().audioCuesEnabled;
 
-const playCue = async (notes) => {
+// timing (optional) gets when the cue was asked for, how long the output took
+// to resume and when the notes were scheduled, for the start timing log.
+const playCue = async (notes, timing = {}) => {
   try {
     if (!isEnabled()) return;
 
+    timing.cueCalledAt = performance.now();
+    timing.cueStateBefore = audioContext?.state ?? "new";
     const context = await resumeContextIfNeeded();
+    timing.cueResumeMs = Math.round(performance.now() - timing.cueCalledAt);
     if (!context) {
       return;
     }
 
+    timing.cueOutputLatencyMs = Math.round(
+      ((context.baseLatency ?? 0) + (context.outputLatency ?? 0)) * 1000
+    );
+    timing.cueScheduledAt = performance.now();
     const baseTime = context.currentTime + 0.005;
     notes.forEach((frequency, index) => {
       const noteStart = baseTime + index * (cues.noteDurationSeconds + cues.noteGapSeconds);
@@ -90,6 +99,6 @@ const playCue = async (notes) => {
   }
 };
 
-export const playStartCue = () => playCue(cues.startNotes);
+export const playStartCue = (timing) => playCue(cues.startNotes, timing);
 
 export const playStopCue = () => playCue(cues.stopNotes);

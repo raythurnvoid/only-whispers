@@ -148,12 +148,14 @@ export const useAudioRecording = (toast, options = {}) => {
         // editing target here. Refresh it for recordings
         // started from the panel itself as well as from global hotkeys; otherwise
         // paste can reactivate a stale target from the preceding dictation.
+        const targetCaptureAt = performance.now();
         try {
           await window.electronAPI.captureDictationTarget?.();
         } catch (error) {
           logger.warn("Failed to refresh dictation target", { error: error?.message });
         }
         if (wasCancelled()) return false;
+        const targetCaptureMs = Math.round(performance.now() - targetCaptureAt);
 
         audioManagerRef.current.setVoiceAgentRequested(voiceAgentRequested);
         audioManagerRef.current.setAssistantSelectionContext(assistantSelectionContext);
@@ -221,7 +223,10 @@ export const useAudioRecording = (toast, options = {}) => {
             window.electronAPI?.muteOtherApps?.();
           }
           window.electronAPI?.registerCancelHotkey?.("Escape");
-          void playStartCue();
+          // Timing for the start log, which is written at stop.
+          const startTiming = audioManagerRef.current.startTiming ?? {};
+          startTiming.targetCaptureMs = targetCaptureMs;
+          void playStartCue(startTiming);
         }
 
         return didStart;

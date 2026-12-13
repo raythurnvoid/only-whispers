@@ -260,6 +260,23 @@ const LOCAL_LIVE_GAP_MS = 1000;
 // last speech has every word, so its text also goes out as a cleanup guess.
 const LOCAL_LIVE_PAUSE_MS = 400;
 
+// The waveform reads levels through an AudioContext, which runs on the output
+// device's clock. Log its state and when it starts running, since a slow
+// output device delays the waveform but not the recording.
+function watchLevelContext(ctx, timing) {
+  timing.levelCtxState = ctx.state;
+  if (ctx.state === "running") {
+    timing.levelCtxRunningAt = performance.now();
+    return;
+  }
+  const onChange = () => {
+    if (ctx.state !== "running") return;
+    timing.levelCtxRunningAt = performance.now();
+    ctx.removeEventListener("statechange", onChange);
+  };
+  ctx.addEventListener("statechange", onChange);
+}
+
 // Offsets use the renderer's start request. Pre-roll can start before it.
 // Observe one raw frame without keeping it or delaying the recorder. Some
 // Chromium builds only support video tracks here. Leave the time null then.
@@ -297,6 +314,16 @@ function logMicStart(firstChunk, start, timing, request, lookup, open, details, 
         firstFrameMs: offset(timing.firstFrameAt),
         firstChunkMs: offset(at),
         stopMs: offset(stop),
+        targetCaptureMs: timing.targetCaptureMs ?? null,
+        cueCalledMs: offset(timing.cueCalledAt),
+        cueStateBefore: timing.cueStateBefore ?? null,
+        cueResumeMs: timing.cueResumeMs ?? null,
+        cueScheduledMs: offset(timing.cueScheduledAt),
+        cueOutputLatencyMs: timing.cueOutputLatencyMs ?? null,
+        levelCtxState: timing.levelCtxState ?? null,
+        levelCtxRunningMs: offset(timing.levelCtxRunningAt),
+        firstLevelMs: offset(timing.firstLevelAt),
+        outputDevice: timing.outputDevice ?? null,
         ...details,
       },
       streaming ? "streaming" : "audio"
@@ -1053,6 +1080,13 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     const track = stream.getAudioTracks()[0];
     if (track?.readyState === "live" && !track.muted) timing.trackReadyAt = performance.now();
     void observeFirstFrame(track, timing);
+    navigator.mediaDevices
+      .enumerateDevices()
+      .then((devices) => {
+        const output = devices.find((d) => d.kind === "audiooutput" && d.deviceId === "default");
+        timing.outputDevice = output?.label || null;
+      })
+      .catch(() => {});
     this._stampMicWarm();
     return stream;
   }
@@ -1164,6 +1198,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       if (wasCancelled()) return false;
       const lookupDoneAt = prepared?.lookupDoneAt ?? performance.now();
       const timing = prepared?.timing ?? {};
+      this.startTiming = timing;
       const micStream = prepared?.stream ?? (await this._acquireCaptureStream(constraints, timing));
       if (wasCancelled()) {
         this._disposePrepared({ stream: micStream });
@@ -1191,6 +1226,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
       try {
         this._silenceCtx = new AudioContext();
+        watchLevelContext(this._silenceCtx, timing);
         if (this._silenceCtx.state === "suspended") {
           // Not awaited — resume() can hang when the output device is wedged.
           this._silenceCtx.resume().catch(() => {});
@@ -1601,6 +1637,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     for (let i = 0; i < this._levelData.length; i++) {
       const v = (this._levelData[i] - 128) / 128;
       sum += v * v;
+    }
+    if (this.startTiming && this.startTiming.firstLevelAt == null) {
+      this.startTiming.firstLevelAt = performance.now();
     }
     return Math.sqrt(sum / this._levelData.length);
   }
@@ -3097,6 +3136,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       // 1. Get mic stream (can take 10-15s on a cold driver — unless a prepared
       //    capture or a held master stream already opened the device).
       const timing = prepared?.timing ?? {};
+      this.startTiming = timing;
       const stream = prepared?.stream ?? (await this._acquireCaptureStream(constraints, timing));
       acquiredStream = stream;
       const tMedia = performance.now();
@@ -3129,6 +3169,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       //    sendAudio(), not dropped.
       const audioContext = await this.getOrCreateAudioContext();
       this.streamingAudioContext = audioContext;
+      watchLevelContext(audioContext, timing);
       this.streamingSource = audioContext.createMediaStreamSource(stream);
       this.streamingStream = stream;
 
