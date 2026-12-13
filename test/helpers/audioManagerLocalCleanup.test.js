@@ -842,18 +842,20 @@ test("local cleanup routing", async (t) => {
     };
     visit(parsed);
     assert.ok(status, "the pill status must be present");
-    const label = (cleanupProvider) =>
-      vm.runInNewContext(`(${status}).model`, {
+    const pill = (cleanupProvider) =>
+      vm.runInNewContext(`(${status})`, {
         dictationPhase: "processing",
         isCleaningUp: true,
         cleanupProvider,
         speechProvider: "mistral",
         t: (key) => key,
       });
+    const label = (cleanupProvider) => pill(cleanupProvider).model;
 
     const local = await dictate({ speech: [SHORT], final: SHORT });
     assert.deepEqual(local.providers, ["local"]);
     assert.equal(label(local.providers[0]), "Qwen 3.5");
+    assert.equal(pill(local.providers[0]).provider, "qwen", "Qwen has its own icon");
 
     const fallback = await dictate({ local: "fail", speech: [SHORT], final: SHORT });
     assert.deepEqual(

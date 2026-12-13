@@ -448,7 +448,7 @@ export default function App() {
     : dictationPhase === "processing" && isCleaningUp
       ? {
           phase: dictationPhase,
-          provider: cleanupProvider === "local" ? "dictation" : "openai",
+          provider: cleanupProvider === "local" ? "qwen" : "openai",
           model: cleanupProvider === "local" ? "Qwen 3.5" : "GPT-6 Luna",
           activity: t("app.mic.isProcessing"),
         }
