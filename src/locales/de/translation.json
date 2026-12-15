@@ -804,6 +804,7 @@
     "title": "Lokale Bereinigung",
     "description": "Diktate mit bis zu 49 Wörtern auf deiner NVIDIA-Grafikkarte bereinigen. Längere gehen an Luna, solange du bei ChatGPT angemeldet bist. Bist du abgemeldet, bereinigt die lokale Bereinigung auch diese.",
     "download": "Lokale Bereinigung herunterladen ({{size}})",
+    "downloaded": "Heruntergeladen",
     "starting": "Lokale Bereinigung wird gestartet… Der erste Start kann einige Minuten dauern.",
     "ready": "Lokale Bereinigung auf {{device}}",
     "fallback": "Die lokale Bereinigung läuft nicht. Luna bereinigt jedes Diktat.",
@@ -829,7 +830,8 @@
     "ready": "Bereit für die Offline-Transkription"
   },
   "appSetup": {
-    "description": "Lade das Sprachmodell herunter und melde dich für die Textkorrektur an.",
+    "description": "Lade die Modelle herunter und beginne zu diktieren.",
+    "chatgptOptional": "Optional. Melde dich an, um Diktate mit Luna über deinen ChatGPT-Plan zu korrigieren.",
     "mistralKey": "Mistral-API-Schlüssel (optional)",
     "getMistralKey": "Schlüssel in Mistral admin erstellen",
     "start": "Diktieren starten"

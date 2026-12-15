@@ -3,11 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "./ui/button";
 
 /** Sign in with ChatGPT, so OpenAI cleanup runs on the user's ChatGPT plan. */
-export default function ChatGPTSignIn({
-  onStatusChange,
-}: {
-  onStatusChange?: (signedIn: boolean) => void;
-}) {
+export default function ChatGPTSignIn({ description }: { description?: string }) {
   const { t } = useTranslation();
   const [status, setStatus] = useState<{ signedIn: boolean; email: string; expired?: boolean }>({
     signedIn: false,
@@ -21,10 +17,6 @@ export default function ChatGPTSignIn({
     // The sign-in can stop working while Settings is open.
     return window.electronAPI.onChatGPTStatusChanged?.(setStatus);
   }, []);
-
-  useEffect(() => {
-    onStatusChange?.(status.signedIn);
-  }, [onStatusChange, status.signedIn]);
 
   const signIn = async () => {
     setBusy(true);
@@ -43,6 +35,7 @@ export default function ChatGPTSignIn({
   return (
     <div className="space-y-2">
       <h4 className="font-medium text-foreground">{t("reasoning.chatgpt.title")}</h4>
+      {description && <p className="text-sm text-muted-foreground">{description}</p>}
       {status.signedIn ? (
         <div className="flex items-center justify-between gap-2">
           <p className="text-sm text-foreground">

@@ -23,7 +23,7 @@ test("the cleanup mode follows the settings, the runner and the ChatGPT sign-in"
     [true, true, false, true, false, "local-only"],
     [true, true, false, false, true, "none"],
     [true, false, false, false, true, "luna-only"],
-    [true, false, false, false, false, "luna-only"],
+    [true, false, false, false, false, "none"],
     [true, false, false, true, true, "local-and-luna"],
     [true, false, false, true, false, "local-only"],
   ];
@@ -61,6 +61,8 @@ test("the cleanup mode follows the settings, the runner and the ChatGPT sign-in"
     },
   };
   assert.equal(await route.resolveCleanupMode(settings), "local-only");
+  globalThis.window.electronAPI.localCleanupReady = async () => false;
+  assert.equal(await route.resolveCleanupMode(settings), "none");
 });
 
 test("local cleanup takes up to 49 words; Luna takes 50 and more", () => {

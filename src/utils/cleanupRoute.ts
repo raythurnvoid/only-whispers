@@ -15,9 +15,10 @@ export async function resolveCleanupMode(
   if (!settings.useCleanupModel || voiceAgentRequested) return "none";
   const localReady = !!(await window.electronAPI?.localCleanupReady?.().catch(() => false));
   if (settings.localCleanupOnly) return localReady ? "local-only" : "none";
-  if (!localReady) return "luna-only";
+  // The ChatGPT sign-in is optional: signed out, Luna is never used.
   const status = await window.electronAPI?.chatgptStatus?.().catch(() => null);
-  return status?.signedIn ? "local-and-luna" : "local-only";
+  if (!status?.signedIn) return localReady ? "local-only" : "none";
+  return localReady ? "local-and-luna" : "luna-only";
 }
 
 // Local cleanup takes short dictations; Luna was clearly better from 50 words.

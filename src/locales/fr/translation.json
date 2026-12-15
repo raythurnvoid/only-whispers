@@ -804,6 +804,7 @@
     "title": "Nettoyage local",
     "description": "Nettoie les dictées de 49 mots maximum sur ta carte graphique NVIDIA. Les plus longues vont à Luna tant que tu es connecté à ChatGPT. Si tu es déconnecté, le nettoyage local les traite aussi.",
     "download": "Télécharger le nettoyage local ({{size}})",
+    "downloaded": "Téléchargé",
     "starting": "Démarrage du nettoyage local… Le premier démarrage peut prendre quelques minutes.",
     "ready": "Nettoyage local sur {{device}}",
     "fallback": "Le nettoyage local ne tourne pas. Luna nettoie chaque dictée.",
@@ -829,7 +830,8 @@
     "ready": "Prêt à transcrire hors ligne"
   },
   "appSetup": {
-    "description": "Téléchargez le modèle vocal et connectez-vous pour corriger le texte.",
+    "description": "Téléchargez les modèles, puis commencez à dicter.",
+    "chatgptOptional": "Facultatif. Connectez-vous pour corriger vos dictées avec Luna sur votre forfait ChatGPT.",
     "mistralKey": "Clé API Mistral (facultative)",
     "getMistralKey": "Obtenir une clé dans Mistral admin",
     "start": "Commencer à dicter"

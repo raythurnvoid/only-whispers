@@ -804,6 +804,7 @@
     "title": "Limpeza local",
     "description": "Limpa ditados de até 49 palavras na sua placa de vídeo NVIDIA. Os mais longos vão para o Luna enquanto você estiver conectado ao ChatGPT. Se você não estiver conectado, a limpeza local também os limpa.",
     "download": "Baixar limpeza local ({{size}})",
+    "downloaded": "Baixado",
     "starting": "Iniciando a limpeza local… A primeira inicialização pode levar alguns minutos.",
     "ready": "Limpeza local em {{device}}",
     "fallback": "A limpeza local não está em execução. A Luna limpa todos os ditados.",
@@ -829,7 +830,8 @@
     "ready": "Pronto para transcrever sem conexão"
   },
   "appSetup": {
-    "description": "Baixe o modelo de voz e entre na sua conta para revisar o texto.",
+    "description": "Baixe os modelos e comece a ditar.",
+    "chatgptOptional": "Opcional. Entre na sua conta para revisar os ditados com o Luna no seu plano do ChatGPT.",
     "mistralKey": "Chave de API da Mistral (opcional)",
     "getMistralKey": "Obtenha uma chave no Mistral admin",
     "start": "Começar a ditar"

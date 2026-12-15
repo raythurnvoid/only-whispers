@@ -804,6 +804,7 @@
     "title": "Local cleanup",
     "description": "Clean up dictations of up to 49 words on your NVIDIA graphics card. Longer ones go to Luna while you're signed in to ChatGPT. When you're signed out, local cleanup cleans them too.",
     "download": "Download local cleanup ({{size}})",
+    "downloaded": "Downloaded",
     "starting": "Starting local cleanup… The first start can take a few minutes.",
     "ready": "Using {{device}} for local cleanup",
     "fallback": "Local cleanup is not running. Luna cleans up every dictation.",
@@ -829,7 +830,8 @@
     "ready": "Ready for offline transcription"
   },
   "appSetup": {
-    "description": "Download the speech model and sign in for text cleanup.",
+    "description": "Download the models, then start dictating.",
+    "chatgptOptional": "Optional. Sign in to clean up dictations with Luna on your ChatGPT plan.",
     "mistralKey": "Mistral API key (optional)",
     "getMistralKey": "Get a key in Mistral admin",
     "start": "Start dictating"

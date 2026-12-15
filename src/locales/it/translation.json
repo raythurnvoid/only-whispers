@@ -804,6 +804,7 @@
     "title": "Pulizia locale",
     "description": "Ripulisce le dettature fino a 49 parole sulla tua scheda grafica NVIDIA. Quelle più lunghe vanno a Luna finché hai effettuato l'accesso a ChatGPT. Senza accesso, la pulizia locale ripulisce anche quelle.",
     "download": "Scarica la pulizia locale ({{size}})",
+    "downloaded": "Scaricato",
     "starting": "Avvio della pulizia locale… Il primo avvio può richiedere qualche minuto.",
     "ready": "Pulizia locale su {{device}}",
     "fallback": "La pulizia locale non è attiva. Luna pulisce ogni dettatura.",
@@ -829,7 +830,8 @@
     "ready": "Pronto per la trascrizione offline"
   },
   "appSetup": {
-    "description": "Scarica il modello vocale e accedi per correggere il testo.",
+    "description": "Scarica i modelli, poi inizia a dettare.",
+    "chatgptOptional": "Facoltativo. Accedi per correggere i dettati con Luna sul tuo piano ChatGPT.",
     "mistralKey": "Chiave API Mistral (facoltativa)",
     "getMistralKey": "Ottieni una chiave in Mistral admin",
     "start": "Inizia a dettare"

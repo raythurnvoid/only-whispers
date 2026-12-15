@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import ChatGPTSignIn from "./ChatGPTSignIn";
+import LocalCleanupModel from "./settings/LocalCleanupModel";
 import LocalSpeechModel from "./settings/LocalSpeechModel";
 import LaurelLogo from "./LaurelLogo";
 import { Button } from "./ui/button";
@@ -24,7 +25,7 @@ export default function AppSetup({
   usePalazzoTheme();
   const store = useSettingsStore();
   const [modelReady, setModelReady] = useState(false);
-  const [signedIn, setSignedIn] = useState(false);
+  const [cleanupReady, setCleanupReady] = useState(false);
   const [error, setError] = useState("");
   const [finishing, setFinishing] = useState(false);
 
@@ -97,8 +98,9 @@ export default function AppSetup({
             <div className="px-4 py-4">
               <LocalSpeechModel onReadyChange={setModelReady} />
             </div>
+            <LocalCleanupModel onReadyChange={setCleanupReady} />
             <div className="px-4 py-4">
-              <ChatGPTSignIn onStatusChange={setSignedIn} />
+              <ChatGPTSignIn description={t("appSetup.chatgptOptional")} />
             </div>
           </div>
 
@@ -107,7 +109,7 @@ export default function AppSetup({
           <Button
             type="button"
             onClick={finish}
-            disabled={!modelReady || !signedIn || finishing}
+            disabled={!modelReady || !cleanupReady || finishing}
             className="mt-5 h-10 w-full"
           >
             {finishing ? t("common.loading") : t("appSetup.start")}

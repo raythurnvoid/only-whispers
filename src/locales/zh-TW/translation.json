@@ -804,6 +804,7 @@
     "title": "本機清理",
     "description": "在 NVIDIA 顯示卡上清理不超過 49 個詞的聽寫內容。登入 ChatGPT 時，更長的內容交給 Luna；未登入時，也由本機清理處理。",
     "download": "下載本機清理（{{size}}）",
+    "downloaded": "已下載",
     "starting": "正在啟動本機清理… 首次啟動可能需要幾分鐘。",
     "ready": "正在使用 {{device}} 進行本機清理",
     "fallback": "本機清理未執行。Luna 會清理每段聽寫。",
@@ -829,7 +830,8 @@
     "ready": "可以離線轉錄"
   },
   "appSetup": {
-    "description": "下載語音模型並登入，以便整理文字。",
+    "description": "下載模型，然後開始聽寫。",
+    "chatgptOptional": "選用。登入後，Luna 會透過你的 ChatGPT 方案整理聽寫內容。",
     "mistralKey": "Mistral API 金鑰（選填）",
     "getMistralKey": "在 Mistral admin 取得金鑰",
     "start": "開始聽寫"
