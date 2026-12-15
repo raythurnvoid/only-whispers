@@ -273,23 +273,21 @@ for (const guess of [false, true]) {
   });
 }
 
-test("changed instructions or spelling hint prevent reuse", async () => {
-  for (const hint of ["", " Spelling hint."]) {
-    const socket = loadSocket();
-    await socket.warmup(prompt);
-    await socket.prefillTranscript("hello ");
-    const body = cleanupBody("hello there");
-    if (!hint) body.instructions += " Tone and dictionary.";
-    const result = await socket.createResponse(body, 1000, hint);
-    assert.equal(result.prefilled, false, "changed prompt sends whole input");
-    assert.deepEqual(inputText(FakeSocket.instances[0].sent.at(-1)), ["hello there"]);
-  }
+test("changed instructions prevent reuse", async () => {
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  await socket.prefillTranscript("hello ");
+  const body = cleanupBody("hello there");
+  body.instructions += " Tone and dictionary.";
+  const result = await socket.createResponse(body, 1000);
+  assert.equal(result.prefilled, false, "changed prompt sends whole input");
+  assert.deepEqual(inputText(FakeSocket.instances[0].sent.at(-1)), ["hello there"]);
 });
 
 test("a history final before the first live read leaves the recording open", async () => {
   const socket = loadSocket();
   await socket.warmup(prompt);
-  await socket.createResponse(cleanupBody("history"), 1000, "", true);
+  await socket.createResponse(cleanupBody("history"), 1000, true);
   const read = await socket.prefillTranscript("hello ", rolling);
   assert.equal(read.success, true, "history must leave live reads open");
   assert.equal((await socket.createResponse(cleanupBody("hello there"), 1000)).prefilled, true);
@@ -300,7 +298,7 @@ test("history sends its full input and invalidates a spent main socket prefix", 
   await socket.warmup(prompt);
   await socket.prefillTranscript("hello ");
   const body = cleanupBody("hello there");
-  assert.equal((await socket.createResponse(body, 1000, "", true)).prefilled, false);
+  assert.equal((await socket.createResponse(body, 1000, true)).prefilled, false);
   assert.equal((await socket.createResponse(body, 1000)).prefilled, false);
 });
 
@@ -309,7 +307,7 @@ test("a matching history final leaves the live guess for release", async () => {
   await socket.warmup(prompt);
   await socket.sendEarly("hello there", local);
   const body = cleanupBody("hello there");
-  const history = await socket.createResponse(body, 1000, "", true);
+  const history = await socket.createResponse(body, 1000, true);
   assert.equal(history.early, "none", "history cannot take a live guess");
   assert.equal((await socket.createResponse(body, 1000)).early, "hit");
 });
@@ -319,9 +317,9 @@ test("Never use Luna blocks a queued history final even if switched back", async
   await socket.warmup(prompt);
   const [main] = FakeSocket.instances;
   main.hold = true;
-  const first = socket.createResponse(cleanupBody("first"), 1000, "", true);
+  const first = socket.createResponse(cleanupBody("first"), 1000, true);
   await new Promise(setImmediate);
-  const queued = socket.createResponse(cleanupBody("second"), 1000, "", true);
+  const queued = socket.createResponse(cleanupBody("second"), 1000, true);
   await new Promise(setImmediate);
   socket.cancelReads(true);
   socket.cancelReads(false);
@@ -453,22 +451,6 @@ test("an early cleanup of the same transcript is used, on the spare socket", asy
   assert.deepEqual(inputText(early), [text]);
   assert.equal(early.previous_response_id, undefined);
   assert.equal(main.sent.length, mainSent);
-});
-
-test("a spelling hint reaches only the final request it was chosen for", async () => {
-  const { socket, main, spare } = await afterFirstCleanup();
-  const text = "<transcript>switch the provider in tree code</transcript>";
-  const body = cleanupBody(text);
-  await socket.sendEarly(text);
-  const hinted = await socket.createResponse(body, 1000, "\n\nPossible name: T3 Code.");
-  assert.equal(hinted.early, "miss");
-  assert.match(main.sent.at(-1).instructions, /Possible name: T3 Code/);
-  await socket.warmup(prompt);
-  const following = "<transcript>check the tree code in the catalog</transcript>";
-  await socket.sendEarly(following);
-  assert.equal(spare.sent.at(-1).instructions, body.instructions);
-  const result = await socket.createResponse(cleanupBody(following), 1000);
-  assert.equal(result.early, "hit");
 });
 
 test("an early cleanup of another transcript is not used", async () => {

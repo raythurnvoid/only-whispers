@@ -97,6 +97,7 @@
     "close": "Schließen",
     "save": "Speichern",
     "error": "Etwas ist schiefgelaufen",
+    "errorSeeLogs": "Etwas ist schiefgelaufen. Versuche es erneut. Details findest du unter Protokolle.",
     "unknownError": "Ein unbekannter Fehler ist aufgetreten",
     "copy": "Kopieren",
     "copied": "Kopiert",
@@ -507,8 +508,6 @@
       }
     },
     "aiModels": {
-      "t3CodeSpellingHint": "Schreibhinweis für T3 Code",
-      "t3CodeSpellingHintDescription": "Hilft Luna, T3 Code zu erkennen, wenn der Klang und der übrige Satz auf die App hindeuten.",
       "enableTextCleanup": "Textbereinigung aktivieren",
       "enableTextCleanupDescription": "Entfernt Füllwörter und korrigiert Grammatik und Zeichensetzung. Wenn aus, wird der Rohtext eingefügt.",
       "useMistral": "Mistral Voxtral 3 verwenden",
@@ -827,6 +826,7 @@
     "description": "Lade das Modell einmal herunter, um auf diesem Gerät zu transkribieren. Only Whispers aktualisiert es bei Bedarf.",
     "download": "Modell herunterladen",
     "downloading": "Download · {{percent}} %",
+    "downloadFailed": "Der Download ist fehlgeschlagen. Prüfe deine Internetverbindung und versuche es erneut. Details findest du unter Protokolle.",
     "ready": "Bereit für die Offline-Transkription"
   },
   "appSetup": {

@@ -401,7 +401,7 @@ function sendEarly(userText, { parakeet = false } = {}) {
 }
 
 // body is the HTTP request body without `stream`.
-async function createResponse(body, timeoutMs, spellingHint = "", standalone = false) {
+async function createResponse(body, timeoutMs, standalone = false) {
   const current = standalone ? newDictation() : dictation;
   const version = privacyVersion;
   const timing = () => ({
@@ -415,9 +415,7 @@ async function createResponse(body, timeoutMs, spellingHint = "", standalone = f
     reasoning: body.reasoning,
     service_tier: body.service_tier,
   };
-  // The hint belongs only to this final request.
-  const instructions = prompt.instructions + spellingHint;
-  const key = promptKey({ ...prompt, instructions });
+  const key = promptKey(prompt);
   const content = body.input?.length === 1 ? body.input[0].content : null;
   const userText = content?.length === 1 && content[0].type === "input_text" ? content[0].text : "";
 
@@ -461,7 +459,7 @@ async function createResponse(body, timeoutMs, spellingHint = "", standalone = f
   const prefillWaitMs = Date.now() - waitStart;
   current.finished = true;
   // The prefilled response is reused only when the prompt is the same.
-  const result = await send(lane, { ...body, instructions }, timeoutMs, {
+  const result = await send(lane, body, timeoutMs, {
     current,
     version,
     key,

@@ -113,7 +113,6 @@ migrateMicrophoneSelectionMode();
 
 const BOOLEAN_SETTINGS = new Set([
   "useCleanupModel",
-  "t3CodeSpellingHint",
   "toneStyleEnabled",
   "useDictationAgent",
   "voiceAgentScreenContext",
@@ -377,7 +376,6 @@ export interface SettingsState
 
   cleanupMode: InferenceMode;
   cleanupRemoteUrl: string;
-  t3CodeSpellingHint: boolean;
 
   dictationAgentMode: InferenceMode;
   dictationAgentProvider: string;
@@ -430,7 +428,6 @@ export interface SettingsState
   setSnippets: (snippets: Snippet[]) => void;
   applySnippetsFromExternal: (snippets: Snippet[]) => void;
   setUseCleanupModel: (value: boolean) => void;
-  setT3CodeSpellingHint: (value: boolean) => void;
   setUseDictationAgent: (value: boolean) => void;
   setCleanupModel: (value: string) => void;
   setCleanupProvider: (value: string) => void;
@@ -653,7 +650,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   })(),
 
   useCleanupModel: readBoolean("useCleanupModel", true),
-  t3CodeSpellingHint: readBoolean("t3CodeSpellingHint", false),
   useDictationAgent: readBoolean("useDictationAgent", true),
   // Hardcoded: users can't pick a cleanup model, so saved values (empty, or a
   // provider from an older build) are ignored.
@@ -792,7 +788,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   setCleanupCloudMode: createStringSetter("cleanupCloudMode"),
   setCleanupCloudBaseUrl: createStringSetter("cleanupCloudBaseUrl"),
   setUseCleanupModel: createBooleanSetter("useCleanupModel"),
-  setT3CodeSpellingHint: createBooleanSetter("t3CodeSpellingHint"),
   setUseDictationAgent: createBooleanSetter("useDictationAgent"),
   setCleanupProvider: createStringSetter("cleanupProvider"),
   setCleanupModel: createStringSetter("cleanupModel"),

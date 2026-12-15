@@ -97,6 +97,7 @@
     "close": "關閉",
     "save": "儲存",
     "error": "發生錯誤",
+    "errorSeeLogs": "發生錯誤。請再試一次。詳細資訊請見「日誌」。",
     "unknownError": "發生未知錯誤",
     "copy": "複製",
     "copied": "已複製",
@@ -507,8 +508,6 @@
       }
     },
     "aiModels": {
-      "t3CodeSpellingHint": "T3 Code 拼寫提示",
-      "t3CodeSpellingHintDescription": "當發音和句子內容都指向這個應用程式時，幫助 Luna 辨識 T3 Code。",
       "enableTextCleanup": "啟用文字整理",
       "enableTextCleanupDescription": "移除語助詞，修正文法和標點。關閉後，會貼上原始文字。",
       "useMistral": "使用 Mistral Voxtral 3",
@@ -827,6 +826,7 @@
     "description": "下載一次即可在此裝置上轉錄。Only Whispers 會在需要時更新模型。",
     "download": "下載模型",
     "downloading": "正在下載 · {{percent}}%",
+    "downloadFailed": "下載失敗。請檢查網路連線後再試一次。詳細資訊請見「日誌」。",
     "ready": "可以離線轉錄"
   },
   "appSetup": {

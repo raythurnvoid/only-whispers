@@ -97,6 +97,7 @@
     "close": "閉じる",
     "save": "保存",
     "error": "問題が発生しました",
+    "errorSeeLogs": "問題が発生しました。もう一度お試しください。詳細は「ログ」にあります。",
     "unknownError": "不明なエラーが発生しました",
     "copy": "コピー",
     "copied": "コピーしました",
@@ -507,8 +508,6 @@
       }
     },
     "aiModels": {
-      "t3CodeSpellingHint": "T3 Code の表記ヒント",
-      "t3CodeSpellingHintDescription": "発音と文の内容がアプリを指しているときに、Luna が T3 Code を認識しやすくします。",
       "enableTextCleanup": "テキスト補正を有効にする",
       "enableTextCleanupDescription": "フィラーワードを除き、文法と句読点を直します。オフにすると、元のテキストが貼り付けられます。",
       "useMistral": "Mistral Voxtral 3 を使う",
@@ -827,6 +826,7 @@
     "description": "一度ダウンロードすれば、この端末で文字起こしできます。更新が必要な場合は Only Whispers が自動で更新します。",
     "download": "モデルをダウンロード",
     "downloading": "ダウンロード中 · {{percent}}%",
+    "downloadFailed": "ダウンロードに失敗しました。インターネット接続を確認して、もう一度お試しください。詳細は「ログ」にあります。",
     "ready": "オフラインで文字起こしできます"
   },
   "appSetup": {

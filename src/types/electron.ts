@@ -718,8 +718,7 @@ declare global {
       ) => Promise<{ success: boolean; error?: string }>;
       chatgptSocketResponse?: (
         body: Record<string, unknown>,
-        timeoutMs: number,
-        spellingHint?: string
+        timeoutMs: number
       ) => Promise<
         | {
             success: true;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { LocalCleanupStatus } from "../../types/electron";
+import logger from "../../utils/logger";
 import { Button } from "../ui/button";
 
 // Setup's local cleanup download (src/helpers/localCleanup.js). Ready once it is
@@ -14,6 +15,7 @@ export default function LocalCleanupModel({
   // undefined: loading; null: not on this PC (Windows x64 only).
   const [status, setStatus] = useState<LocalCleanupStatus | null>();
   const [pending, setPending] = useState(false);
+  // A translation key. The technical error goes to Logs, not the UI.
   const [error, setError] = useState("");
   const downloaded = status?.state === "ready";
   const downloading = pending || status?.state === "downloading";
@@ -25,6 +27,7 @@ export default function LocalCleanupModel({
 
   useEffect(() => {
     let active = true;
+    let failed = false;
     let timer: ReturnType<typeof setTimeout>;
     const readStatus = async () => {
       try {
@@ -34,7 +37,12 @@ export default function LocalCleanupModel({
         if (current) timer = setTimeout(readStatus, 1250);
       } catch (cause) {
         if (!active) return;
-        setError(String(cause));
+        // Logged once, since the status is read again every 1.25 s.
+        if (!failed) {
+          logger.warn("Local cleanup status failed", { error: String(cause) }, "local-cleanup");
+        }
+        failed = true;
+        setError("common.errorSeeLogs");
         timer = setTimeout(readStatus, 1250);
       }
     };
@@ -48,7 +56,7 @@ export default function LocalCleanupModel({
   if (status === undefined && error) {
     return (
       <p role="alert" className="break-words px-4 py-4 text-xs text-destructive">
-        {error}
+        {t(error)}
       </p>
     );
   }
@@ -61,7 +69,8 @@ export default function LocalCleanupModel({
     try {
       setStatus(await window.electronAPI.downloadLocalCleanup());
     } catch (cause) {
-      setError(String(cause));
+      logger.warn("Local cleanup download failed", { error: String(cause) }, "local-cleanup");
+      setError("localSpeech.downloadFailed");
     } finally {
       setPending(false);
     }
@@ -73,7 +82,7 @@ export default function LocalCleanupModel({
     maximumFractionDigits: 1,
   }).format(status.totalBytes / 1_000_000_000);
   const percent = Math.floor((status.downloadedBytes / status.totalBytes) * 100);
-  const failure = error || status.error;
+  const failure = error || (status.error && "localSpeech.downloadFailed");
 
   return (
     <section className="space-y-2 px-4 py-4">
@@ -105,7 +114,7 @@ export default function LocalCleanupModel({
           </p>
           {!downloading && failure && (
             <p role="alert" className="break-words text-xs text-destructive">
-              {failure}
+              {t(failure)}
             </p>
           )}
           {!downloaded && !downloading && (

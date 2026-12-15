@@ -558,8 +558,6 @@
       }
     },
     "aiModels": {
-      "t3CodeSpellingHint": "تلميح لكتابة اسم T3 Code",
-      "t3CodeSpellingHintDescription": "يساعد Luna على التعرّف على T3 Code عندما يشير النطق وبقية الجملة إلى التطبيق.",
       "enableTextCleanup": "تمكين تنظيف النص",
       "enableTextCleanupDescription": "يزيل كلمات الحشو ويصلح القواعد وعلامات الترقيم. عند إيقافه، يُلصق النص الخام.",
       "useMistral": "استخدام Mistral Voxtral 3",
@@ -812,6 +810,7 @@
     "close": "إغلاق",
     "save": "حفظ",
     "error": "حدث خطأ ما",
+    "errorSeeLogs": "حدث خطأ ما. حاول مرة أخرى. التفاصيل في السجلات.",
     "unknownError": "حدث خطأ غير معروف",
     "copy": "نسخ",
     "copied": "تم النسخ",
@@ -958,6 +957,7 @@
     "description": "نزّل النموذج مرة واحدة لنسخ الكلام على هذا الجهاز. يحدّثه Only Whispers عند الحاجة.",
     "download": "تنزيل النموذج",
     "downloading": "جارٍ التنزيل · {{percent}}٪",
+    "downloadFailed": "فشل التنزيل. تحقق من اتصالك بالإنترنت وحاول مرة أخرى. التفاصيل في السجلات.",
     "ready": "جاهز للنسخ دون اتصال"
   },
   "appSetup": {

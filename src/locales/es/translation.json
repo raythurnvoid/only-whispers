@@ -97,6 +97,7 @@
     "close": "Cerrar",
     "save": "Guardar",
     "error": "Algo salió mal",
+    "errorSeeLogs": "Algo salió mal. Inténtalo de nuevo. Los detalles están en Registros.",
     "unknownError": "Ocurrió un error desconocido",
     "copy": "Copiar",
     "copied": "Copiado",
@@ -507,8 +508,6 @@
       }
     },
     "aiModels": {
-      "t3CodeSpellingHint": "Sugerencia de escritura para T3 Code",
-      "t3CodeSpellingHintDescription": "Ayuda a Luna a reconocer T3 Code cuando el sonido y el resto de la frase apuntan a la aplicación.",
       "enableTextCleanup": "Activar corrección de texto",
       "enableTextCleanupDescription": "Quita muletillas y corrige la gramática y la puntuación. Si está desactivado, se pega el texto sin procesar.",
       "useMistral": "Usar Mistral Voxtral 3",
@@ -827,6 +826,7 @@
     "description": "Descárgalo una vez para transcribir en este dispositivo. Only Whispers lo actualizará cuando sea necesario.",
     "download": "Descargar modelo",
     "downloading": "Descargando · {{percent}} %",
+    "downloadFailed": "La descarga falló. Revisa tu conexión a internet e inténtalo de nuevo. Los detalles están en Registros.",
     "ready": "Listo para transcribir sin conexión"
   },
   "appSetup": {
