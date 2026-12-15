@@ -14,7 +14,7 @@ export const Toggle = ({ checked, onChange, disabled = false, ariaLabel }: Toggl
     }
     return checked
       ? "bg-primary hover:bg-primary/90"
-      : "bg-muted-foreground/30 hover:bg-muted-foreground/40 dark:bg-surface-raised dark:hover:bg-surface-3";
+      : "bg-muted-foreground/30 hover:bg-muted-foreground/40 dark:bg-border dark:hover:bg-border-hover";
   };
 
   return (
@@ -31,7 +31,7 @@ export const Toggle = ({ checked, onChange, disabled = false, ariaLabel }: Toggl
       <span
         className={`inline-block h-4 w-4 transform rounded-full transition-transform duration-150 ${
           checked ? "translate-x-6 rtl:-translate-x-6" : "translate-x-1 rtl:-translate-x-1"
-        } ${disabled ? "bg-muted-foreground/50" : "bg-background shadow-sm"}`}
+        } ${disabled ? "bg-muted-foreground/50" : checked ? "bg-background shadow-sm" : "bg-background shadow-sm dark:bg-muted-foreground"}`}
       />
     </button>
   );
