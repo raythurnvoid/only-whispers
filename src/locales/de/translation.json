@@ -97,7 +97,6 @@
     "close": "Schließen",
     "save": "Speichern",
     "error": "Etwas ist schiefgelaufen",
-    "errorSeeLogs": "Etwas ist schiefgelaufen. Versuche es erneut. Details findest du unter Protokolle.",
     "unknownError": "Ein unbekannter Fehler ist aufgetreten",
     "copy": "Kopieren",
     "copied": "Kopiert",
@@ -826,7 +825,6 @@
     "description": "Lade das Modell einmal herunter, um auf diesem Gerät zu transkribieren. Only Whispers aktualisiert es bei Bedarf.",
     "download": "Modell herunterladen",
     "downloading": "Download · {{percent}} %",
-    "downloadFailed": "Der Download ist fehlgeschlagen. Prüfe deine Internetverbindung und versuche es erneut. Details findest du unter Protokolle.",
     "ready": "Bereit für die Offline-Transkription"
   },
   "appSetup": {

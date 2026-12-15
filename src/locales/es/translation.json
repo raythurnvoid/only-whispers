@@ -97,7 +97,6 @@
     "close": "Cerrar",
     "save": "Guardar",
     "error": "Algo salió mal",
-    "errorSeeLogs": "Algo salió mal. Inténtalo de nuevo. Los detalles están en Registros.",
     "unknownError": "Ocurrió un error desconocido",
     "copy": "Copiar",
     "copied": "Copiado",
@@ -826,7 +825,6 @@
     "description": "Descárgalo una vez para transcribir en este dispositivo. Only Whispers lo actualizará cuando sea necesario.",
     "download": "Descargar modelo",
     "downloading": "Descargando · {{percent}} %",
-    "downloadFailed": "La descarga falló. Revisa tu conexión a internet e inténtalo de nuevo. Los detalles están en Registros.",
     "ready": "Listo para transcribir sin conexión"
   },
   "appSetup": {

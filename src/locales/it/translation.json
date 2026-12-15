@@ -97,7 +97,6 @@
     "close": "Chiudi",
     "save": "Salva",
     "error": "Si è verificato un errore",
-    "errorSeeLogs": "Si è verificato un errore. Riprova. I dettagli sono in Log.",
     "unknownError": "Si è verificato un errore sconosciuto",
     "copy": "Copia",
     "copied": "Copiato",
@@ -826,7 +825,6 @@
     "description": "Scaricalo una volta per trascrivere su questo dispositivo. Only Whispers lo aggiorna quando serve.",
     "download": "Scarica modello",
     "downloading": "Download · {{percent}}%",
-    "downloadFailed": "Il download non è riuscito. Controlla la connessione a internet e riprova. I dettagli sono in Log.",
     "ready": "Pronto per la trascrizione offline"
   },
   "appSetup": {

@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { LocalCleanupStatus } from "../../types/electron";
 import { useSettingsStore } from "../../stores/settingsStore";
-import logger from "../../utils/logger";
 import { Button } from "../ui/button";
 import { SettingsPanelRow, SettingsRow } from "../ui/SettingsSection";
 import { Toggle } from "../ui/toggle";
@@ -15,7 +14,6 @@ export default function LocalCleanupSettings({ disabled }: { disabled: boolean }
   const setLocalCleanupOnly = useSettingsStore((s) => s.setLocalCleanupOnly);
   const [status, setStatus] = useState<LocalCleanupStatus | null>(null);
   const [pending, setPending] = useState(false);
-  // Translation keys. The technical error goes to Logs, not the UI.
   const [error, setError] = useState("");
   const [statusError, setStatusError] = useState("");
   // Luna cleans up only while cleanup is on and the user is signed in to ChatGPT.
@@ -28,7 +26,6 @@ export default function LocalCleanupSettings({ disabled }: { disabled: boolean }
 
   useEffect(() => {
     let active = true;
-    let failed = false;
     let timer: ReturnType<typeof setTimeout>;
     const readStatus = async () => {
       try {
@@ -39,12 +36,7 @@ export default function LocalCleanupSettings({ disabled }: { disabled: boolean }
         if (current) timer = setTimeout(readStatus, 1250);
       } catch (cause) {
         if (!active) return;
-        // Logged once, since the status is read again every 1.25 s.
-        if (!failed) {
-          logger.warn("Local cleanup status failed", { error: String(cause) }, "local-cleanup");
-        }
-        failed = true;
-        setStatusError("common.errorSeeLogs");
+        setStatusError(String(cause));
         timer = setTimeout(readStatus, 1250);
       }
     };
@@ -59,23 +51,19 @@ export default function LocalCleanupSettings({ disabled }: { disabled: boolean }
     return statusError ? (
       <SettingsPanelRow>
         <p role="alert" className="break-words text-xs text-destructive">
-          {t(statusError)}
+          {statusError}
         </p>
       </SettingsPanelRow>
     ) : null;
   }
 
-  async function change(
-    action: () => Promise<LocalCleanupStatus | null>,
-    failure = "common.errorSeeLogs"
-  ) {
+  async function change(action: () => Promise<LocalCleanupStatus | null>) {
     setPending(true);
     setError("");
     try {
       setStatus(await action());
     } catch (cause) {
-      logger.warn("Local cleanup action failed", { error: String(cause) }, "local-cleanup");
-      setError(failure);
+      setError(String(cause));
     } finally {
       setPending(false);
     }
@@ -133,12 +121,7 @@ export default function LocalCleanupSettings({ disabled }: { disabled: boolean }
                 variant="outline"
                 size="sm"
                 disabled={pending || downloading || disabled}
-                onClick={() =>
-                  void change(
-                    () => window.electronAPI.downloadLocalCleanup(),
-                    "localSpeech.downloadFailed"
-                  )
-                }
+                onClick={() => void change(() => window.electronAPI.downloadLocalCleanup())}
               >
                 {download}
               </Button>
@@ -192,7 +175,7 @@ export default function LocalCleanupSettings({ disabled }: { disabled: boolean }
         )}
         {(error || status.error || statusError) && !downloading && (
           <p role="alert" className="break-words text-xs text-destructive">
-            {t(error || (status.error ? "localSpeech.downloadFailed" : statusError))}
+            {error || status.error || statusError}
           </p>
         )}
       </SettingsPanelRow>

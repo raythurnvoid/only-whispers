@@ -97,7 +97,6 @@
     "close": "Fermer",
     "save": "Enregistrer",
     "error": "Une erreur s'est produite",
-    "errorSeeLogs": "Une erreur s'est produite. Réessayez. Les détails sont dans Journaux.",
     "unknownError": "Une erreur inconnue s'est produite",
     "copy": "Copier",
     "copied": "Copié",
@@ -826,7 +825,6 @@
     "description": "Téléchargez le modèle une fois pour transcrire sur cet appareil. Only Whispers le met à jour si nécessaire.",
     "download": "Télécharger le modèle",
     "downloading": "Téléchargement · {{percent}} %",
-    "downloadFailed": "Le téléchargement a échoué. Vérifiez votre connexion internet et réessayez. Les détails sont dans Journaux.",
     "ready": "Prêt à transcrire hors ligne"
   },
   "appSetup": {
