@@ -37,7 +37,8 @@ function installBrowserGlobals(t, { initialStorage = {}, window: windowProps = {
     setInterval() {
       return 1;
     },
-    electronAPI: {},
+    // Signed in to ChatGPT, so Luna cleanup runs. Signed-out tests set their own.
+    electronAPI: { chatgptStatus: async () => ({ signedIn: true }) },
     ...windowProps,
   };
   t.after(() => {
