@@ -40,6 +40,8 @@ All 7 Cyrillic clips are 1.2–4.6 s. The CPU model wrote every one in Latin let
 
 - Through the new worker with the real runner and model: all 7 Flow clips and both known app clips came out in Latin letters, with the same text as the CPU run. The four known Latin clips kept their text and time.
 - Cost: the first second try in a worker loads the CPU model. That took 4.7–7.2 s in all (4 runs; the load alone 4.4–4.6 s, 3 runs) and about 720 MB of memory. Later ones took 296–807 ms in all (15 runs), against 131–154 ms for the GPU alone on the two app clips (3 runs).
+- 2026-12-14, after v0.1.33: one more 2.1 s app clip came out in Cyrillic, and the CPU model gave empty text on it, so the GPU text stayed. With 1 s of silence after the clip, the CPU model got it right. Silence is not a default: on a 1.2 s clip it turned the right word into empty text. So the second try now decodes once more with 1 s of silence after the clip, only when the CPU text is empty or has those letters too. Through the real worker with a fake GPU runner that gave the saved Cyrillic text: all 5 Cyrillic app clips came out in the right English words. Scripts: the personal russian-text-2026-12-14 folder (`chain.js`, `e2e.js`).
+- The start beep in the recording (2026-12-14). The mic records the start beep from the speakers (echo cancellation is off), 200–500 ms into the clip. `recordedDictationCue.js` mutes it only when both notes have 80% of the energy in two frames each, exactly 12 frames apart. That found the beep in 105 of the last 400 app clips, and in 1 of the 5 Cyrillic ones. In real clips the notes are 10–14 frames apart. On the GPU (3 runs each, the same text every run), muting every frame of the first 0.8 s where a note had over 30% of the energy turned 3 of the 5 Cyrillic clips into English; the two 1.2 s "Done." clips stayed Cyrillic. Notch filters at the four cue pitches (Q 4 and 10) fixed none, so muting the frames matters, not the pure tone. The result is fragile: with a looser pair rule (one frame per note, score at least 0.6, 10–14 frames apart), muting frames over 0.5 fixed 2 of those 3 clips, over 0.3 fixed 2 (a different 2), over 0.2 fixed 1. False finds of each pair rule in plain speech (2 s windows after the first 3 s, 5,390 windows): score 0.6 → 18, 0.5 → 107, 0.4 → 495. Better next step, not built: find the beep from its play time (the app logs `cueScheduledMs` and `firstFrameMs`), so only frames near the known play time are checked. Scripts: the same folder (`variants.js`, `cuepos.js`, `fp.js`, `gpubeep.cjs`, `gpunotch.cjs`, `gpurule.cjs`).
 - Signals that do not earn a retry (clips with Flow text, fillers left in): empty GPU text (9 clips, the CPU is empty on 8 too); every clip under 2 s on the CPU (18 against 17 differences once the Cyrillic clips are out); every clip under 3 s (44 against 48) or 5 s (worse); few words per second (6 clips, 7 against 5).
 
 Scripts and numbers: the personal local-cleanup-models-2026-12-10/phase7 folder (`run520.cjs`, `score520.cjs`, `fillers2.cjs`, `retry-analysis.cjs`, `known.cjs`, `summary.txt`). No dictated text is included here.
@@ -83,6 +85,135 @@ On the six long clips also sent to Luna, local finished sooner on all six. Media
 
 Evidence is in the personal local-cleanup-models-2026-12-10/phase5 folder. See summary.txt, stats.json, methods.md and start-investigation.md. No dictated text is included here.
 
+## Luna latency on 6–12 words (2026-12-01)
+
+The app had no current debug log. Used saved release-to-text measurements from Parakeet for 15 dictations of 6–12 words. Replayed each raw text twice through the app's warm Luna socket with the default prompt, priority tier and effort none. The new Luna times and old Parakeet times give an estimate before paste. They are from separate runs.
+
+| Stage | Median | p90 |
+| --- | ---: | ---: |
+| Parakeet after key release | 511 ms | 980 ms |
+| Luna to first text | 958 ms | 2923 ms |
+| Luna after first text | 175 ms | 228 ms |
+| Full Luna request | 1110 ms | 3034 ms |
+| Release to cleaned text (estimate) | 1886 ms | 3727 ms |
+
+Fifteen of the 30 replies changed words after ignoring case, punctuation, and common fillers. A simulated 1.5 s cap on the whole cleanup request returned the raw text in 9/30 runs. Two of those nine had word edits in Luna's eventual reply. This does not tell us whether the edits were right. The cap moved the estimated release-to-text p90 to 2173 ms and the median to 1863 ms. A hard cap helps long stalls and gives up some cleanup. It does little for the usual wait.
+
+After removing the dictation cues, the same 15 recordings had a median 300 ms of quiet at the end (100 ms RMS frames at −38 dB). Only 2/15 had a full second of quiet. This rough measure does not account for recognition time, so starting on quiet alone is unlikely to hide the usual Luna delay for short sentences.
+
+### Choose the cleanup path before sending to Luna
+
+The user wants to wait for the full cleanup whenever Luna is called. No deadline or late paste. The current ChatGPT sign-in rejected a test of GPT-5.4 mini with `model_not_found`. Across 57 recent raw Parakeet transcripts of 6–12 words, none repeated exactly. A saved-result cache would not help this sample.
+
+Parakeet's greedy decode exposes a score for every token. One known word error scored very strongly, so use scores as one clue. On 37 older clips where a fresh decode matched the saved text exactly, a minimum token score of 0.7 selected 8 clips, including 1 where the saved cleanup changed words. Five of 42 older clips were excluded because the fresh decode differed.
+
+Benchmarked Qwen3 0.6B Q8 on the laptop's RTX 4060 with Vulkan, warmed before timing. A short prompt passed 6/20 controls. Three examples raised that to 16/20, with failures on a spoken correction and a misheard word. With examples the same 15 saved short dictations ran twice, at 57 ms median and 72 ms p90. The model file is 639 MB and the first test process took 5.4 s to load. Warm results do not include startup or Parakeet.
+
+Simulated a narrow shortcut. Require every Parakeet token score to reach 0.7 and the local reply to keep the same words after ignoring case, punctuation and common fillers. It selected 3/15 recent clips and 5/37 older clips, with no known word edits in those Luna replays or saved results. The older local runs took 59 ms median and 78 ms p90, one per clip. The cutoff was explored on a small sample. Agreement between raw and cleaned text cannot prove the audio was right. Any wider trial needs checked transcripts, and the rest of the dictations should receive the full Luna reply.
+
+## A common word heard as another common word (2026-12-01)
+
+On a 5-word dictation (Luna skipped by the 5-word rule), Parakeet wrote a common word in place of a sound-alike common word. The sentence still made sense. Multilingual v3 and English-only v2 both made the same error with greedy decoding. Their lowest word scores were 0.49 and 0.38 for the word before it, and 0.66 and 0.84 for the word itself. Luna kept the wrong word in 8/8 replays (4 with the app prompt, 4 with a short prompt), so skipping Luna cost nothing here. A 0.7 score gate would have sent this dictation to Luna, adding about 1 s for no fix. Neither a model switch nor Luna repairs an error like this. Only a user-specific hint could, such as a learned phrase correction. Script: `+ai/codebase-path-2026-12-01/`.
+
+Parakeet hotwords (sherpa-onnx 2.0.1 contextual biasing) don't help either. They need `modified_beam_search`, and that decoder is broken for this TDT model. On 40 recent dictations, beam search (4 paths) changed 21 of them compared with greedy. It dropped whole last sentences or cut the text to a single word, wrote "Yeah." for short or empty clips, and erased a full dictation. A hotword for the right word, given as tokens with a boost of 1.5, 2 or 3, still left the wrong word. Beam search was also slower: median 950 ms against 802 ms for greedy. Script: `hotwords.cjs` in the same folder.
+
+## Names that Parakeet mishears (2026-12-01)
+
+Ran 186 requests through the app's Luna socket. Used one saved raw transcript and synthetic cases with real app names, literal phrases, and unclear context. Scored the name or phrase in each reply.
+
+| Hint | Requests | Intended names recovered | Controls passed | Median / p90 |
+| --- | ---: | ---: | ---: | ---: |
+| Current prompt with sample dictionary | 29 | 2/10 | 19/19 | 894 / 1478 ms |
+| Add the name to the full dictionary | 39 | 15/15 | 14/24 | 783 / 1186 ms |
+| Full dictionary and a caution about names | 16 | 6/6 | 8/10 | 865 / 1528 ms |
+| Hint only when a sound-alike appears | 36 | 13/13 | 21/23 | 872 / 1716 ms |
+| Sound-alike hint gated by app wording and context | 20 | 6/7 | 12/13 | 919 / 1563 ms |
+| Same gate with more specific context and one more app verb | 46 | 15/18 | 26/28 | 790 / 1127 ms |
+
+The last gate fixed the saved sample 4/4 times. It passed all 36 examples used while tuning, then recovered 2/5 names and kept 3/5 controls on 10 new examples. The full dictionary recovered 5/5 names and kept 1/5 controls on those same 10. Plain dictionary hints can rewrite ordinary or unclear phrases. A sound match and stronger context reduce that risk, but can miss repairs and still make wrong guesses. Timings cover only the Luna request and varied between runs. The app code did not change.
+
+## Spoken letters heard as words (2026-12-13)
+
+A 2.1 s dev dictation compared two option letters. Parakeet GPU and CPU (2 runs each) wrote each letter as a sound-alike word and joined the second letter to the word before it. Whisper large-v3-turbo (2 runs) got the first letter and missed the second. Voxtral was not tested (429 on the saved key). Local Qwen cleaned it (short text) and wrote a different, confident phrase. Luna with the app prompt kept a wrong but closer phrase (2/2). Speech alone can't tell these apart, so the fix belongs in cleanup.
+
+Luna, app prompt against the same prompt plus one CLEANUP bullet on spoken letters ("be" for B, "see"/"sea" for C, a letter joined to the next word; letters only when the sentence names options, labels, grades or a sequence). 10 inputs, 2 runs each, order alternated, 40 requests:
+
+| Prompt | Targets fixed | Controls kept |
+| --- | ---: | ---: |
+| App prompt | 4/8 | 12/12 |
+| App prompt + letters bullet | 8/8 | 12/12 |
+
+- Both real outputs (Parakeet's and Whisper's) were fixed 2/2 with the bullet and 0/2 without it.
+- Rejected by the user: the bullet lists specific sound-alikes, which doesn't scale (see Ideas the user rejected). The controls were also a tuning set.
+
+### General prompt rules on Luna and Qwen (2026-12-13)
+
+Three prompts, all with the dev dictionary: A = app prompt; B = A plus a general bullet (keep a repair close to how the phrase sounds, never add words only to make it read well, a sound-alike can be a word, letter, number, symbol or name, word breaks may be wrong); C = A plus only "a sound-alike can be a word, a letter, a number, a symbol, or a name". New synthetic set, written before any run: 25 misheard transcripts (letters, numbers, symbols, word breaks, sound-alike words, dictionary names) and 38 correct controls (real uses of be, see, sea, why, are, you, oh, eye, too, and the sound-alike words), all 6+ words. Plus the 40 newest real dev dictations of 6–49 words (no reference; compared with A). One run per prompt and input, order rotated. Luna on the socket; Qwen through the app's runner, spoken formatting and output guard.
+
+| | Luna A | Luna B | Luna C | Qwen A | Qwen B | Qwen C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Misheard fixed, of 25 | 21 | 21 | 20 | 14 | 14 | 14 |
+| Controls kept, of 38 | 37 | 37 | 37 | 36 | 36 | 36 |
+| Real: text differs from A, of 40 | – | 15 | 13 | – | 4 | 4 |
+
+- **Neither general rule helps either model.** The real clip stayed wrong with every prompt on both. Luna's real differences are style noise (contractions, commas, quotes); Qwen is deterministic and changed 4. Not shipped.
+- **Luna with `reasoning: { effort: "low" }`** (prompt A, same 63 inputs, interleaved with `none`): fixed 21/25 against 21/25, controls 36 against 37, total time median 754 against 771 ms, p90 1423 against 1002 ms. No gain, slower tail. Not shipped.
+- **Qwen repairs much less than Luna** on short text: 14 against 21 of 25, with the same controls. Its misses: it keeps the nonsense word (4), picks the wrong letter (2), or drops the unclear word (3, e.g. a number word before "times faster"), which the guard lets through. The earlier blind tests (Local cleanup models, 2026-12-11) judged overall quality on real rows, where few words are misheard, so they showed a smaller gap.
+- **A "dropped content word" guard rule doesn't work:** a repair also replaces words, so it can't tell a fix from a loss. Offline on these outputs it flagged 12/63 synthetic answers (only 3 were Qwen misses that Luna fixes) and 10/40 real dictations, each of which would wait about 1 s more for Luna.
+- So the lever for short-dictation accuracy is the route (Qwen about 0.3 s, Luna about 1.4 s; see the 2026-12-11 table), not the prompt. The user keeps Qwen for short dictations: it was added because Luna is too slow (see Ideas the user rejected). Both other levers were already tested: Whisper against Parakeet on 520 Flow clips (top of this file: not better, slower) and 6 other local models (Local cleanup models, 2026-12-10: none safer than Qwen3.5-4B; a bigger quant spilled out of the 8 GB GPU). So no change is left to try at Qwen's speed on this PC.
+- Scripts and raw results: `+ai/accuracy-b-over-c-2026-12-13/` (`engines.cjs`, `luna-letters.cjs`, `bench/bench.cjs`, `bench/cases.cjs`, `bench/score.cjs`, `bench/dropped.cjs`). Qwen needs the dev app closed (its runner holds the GPU memory).
+
+## Replay of two missed terms (2026-12-01)
+
+The saved speech result already had both errors. Luna kept them. Replayed one saved English WebM on the local CPU with the same cue removal as the worker. Ran normal, 90%, and 110% playback speed for each model and decoder. Each speed ran once.
+
+| Model and decoder | Both terms recovered | Median / p90 decode |
+| --- | ---: | ---: |
+| Multilingual v3, greedy | 0/3 | 872 / 894 ms |
+| Multilingual v3, beam with 8 paths | 0/3 | 1779 / 1809 ms |
+| English-only v2, greedy | 1/3 | 924 / 946 ms |
+
+English-only v2 recovered both terms at 90% speed, and one at each of the other speeds. The sample supports testing an English-only retry against more recordings. v3 is still needed for mixed-language dictation. Decode timing excludes audio conversion and model loading.
+
+On a second saved English recording, Parakeet misheard a task status and Luna turned it into a different status. English-only v2 recovered the intended status at 90%, 100%, and 110% speed (3/3, median 5078 ms, p90 5079 ms). Multilingual v3 recovered it only at 110% (1/3, median 4347 ms, p90 5439 ms). Each speed ran once. Together, the two recordings show why one speed change is too little evidence for a new default.
+
+On a 4.1 s recording, the multilingual model heard a different but plausible word, which Luna kept. English-only v2 got the intended word at normal speed. Both models got it right on the user's second take (5.1 s). One offline decode per model and take. This is a useful test of whether Luna can choose the right word when both readings make sense.
+
+### Both Parakeet models in one Luna request
+
+Ran two warm app workers at normal speed on Windows, with three runs per recording and mode. Wall time includes audio conversion and decode. The English-only worker added about 903 MB of warm working memory after the first clip.
+
+| Recording | Multilingual only, median / p90 | Both workers in parallel, median / p90 |
+| --- | ---: | ---: |
+| Two missed terms | 2485 / 3474 ms | 4731 / 6072 ms |
+| Misheard task status | 5681 / 6013 ms | 10439 / 11214 ms |
+
+Ran 24 live Luna requests through the app socket, 12 per mode. The pair recovered 4 of 6 target phrases compared with 0 of 6 with multilingual alone. The target that neither worker recovered stayed wrong in both Luna replays. The pair passed 6 of 8 synthetic controls compared with 8 of 8 for multilingual alone. Both failures came from the same ambiguous control, where Luna chose the alternate even with instructions to keep the primary wording if unclear. Luna request median / p90 were 1416 / 2204 ms with one transcript and 1247 / 1833 ms with two. The small sample and request variation do not establish a Luna speed difference.
+
+An optional accuracy retry keeps this cost and the risk of a wrong choice away from the first paste. With Luna skipped, use multilingual v3 for the first paste. No app code changed.
+
+The user wants the correction to happen during normal dictation, so skip the manual retry design. Tested lower thread budgets with warm workers. Each mode ran three times per clip, starting both decodes at release. The text from each model was identical at each thread count.
+
+| Recording | v3 alone, 8 threads | v3 with v2, 8 + 2 threads | v3 with v2, 4 + 4 threads |
+| --- | ---: | ---: | ---: |
+| Two missed terms | 1640 / 1720 ms | 2248 / 2655 ms | 2316 / 2728 ms |
+| Misheard task status | 3819 / 4772 ms | 6017 / 8104 ms | 5440 / 7996 ms |
+
+Median / p90 time until the multilingual result. The alternate was ready by then in 0/6 runs at 8 + 2 and 4/6 at 4 + 4. Both budgets slowed the primary. Test a real-time replay that starts work during capture before considering a second decoder for the normal flow.
+
+### Which model should win an English tie?
+
+Ran 80 live Luna requests with both labeled transcripts and one cleanup request per run. Each rule ran twice on three English recordings and seven synthetic controls. The latter include clearly supported words, ambiguous actions and quantities, and negation.
+
+| Rule for conflicts | Target phrases recovered | Controls passed | Median / p90 |
+| --- | ---: | ---: | ---: |
+| Prefer multilingual when unclear | 4/8 | 12/14 | 1211 / 1895 ms |
+| Prefer English-only when unclear | 6/8 | 7/14 | 1238 / 1883 ms |
+| Prefer English-only for descriptive words and protect concrete details | 4/8 | 14/14 | 1317 / 1814 ms |
+| Same protections and classify only the words that differ | 4/8 | 14/14 | 983 / 1550 ms |
+
+Only the broad English-first rule recovered the disputed adjective on the newest recording (2/2). It also broke controls for a workflow state, a quantity, an action and a time qualifier. The two narrower rules kept every control but missed the adjective in both runs. These cases are too few to decide which model should be the primary for all-English speech. Use independently checked recordings before changing that choice.
+
 ## Local Parakeet, Mistral off (2026-11-20)
 
 The user turned Mistral off (paid now), so every dictation runs on Parakeet, then Luna. Without Mistral's live text, the Luna prefill and the cleanup guesses never run (they live in the streaming path only), so Luna reads the whole text after Parakeet ends.
@@ -113,6 +244,8 @@ Idea: decode a piece at each 400 ms pause (pieces of at least 5 s), so at releas
 ### Skipping Luna on short text: not built
 
 From 347 history rows (raw against cleaned text): on dictations of up to 8 words (14% of all), Luna changed real words (not only case and punctuation) in 12 of 50 (24%). Up to 3 words: 0 of 11 changed, but that is only 3% of dictations. So skipping Luna would lose real fixes for little gain.
+
+Checked again 2026-11-23 on 443 rows (Voxtral and Parakeet), up to 5 raw words, ignoring case, punctuation and "uh"/"um". 22 rows have cleaned text equal to the raw text. They are mostly from 2026-11-21 to 11-23, when the ChatGPT sign-in was broken and cleanup never ran, so they say nothing. Of the 11 rows that Luna changed, 5 had real word changes, all at 4–5 words. Some were real fixes ("A bit about redesign intro" → "A bit about redesigning the intro"; a repeated "let's connect" removed), others only rewording. Up to 3 words: no real change in 3 rows. So a cut at 3 words is safe; at 5 words it drops some fixes. Script: `short.js` in `+ai/short-skip-2026-11-23/`.
 
 ### Shorter cleanup prompt: not built (small, noisy gain, different text)
 
@@ -425,6 +558,14 @@ Branch `local-cleanup`. Notes, logs and patches: same folder, `phase2/notes.md`.
 - Spoken "new line": the model joined dictated lines unless the request says to keep them. With that note (added only when the transcript has a line break) 6 of 6 break checks pass; an answer with fewer lines than dictated is rejected. Rule checks on the local path: 26/32, the same misses as phase 1 apart from two dictionary words the dev app lacked; spoken punctuation 2/2.
 - Held-out Luna-set rows (6–49 words, none judged before), shipped local route: 122 of 129 cleaned locally, 7 rejected by the guard (5 negation, 1 added words, 1 number). Blind Opus judge on 60 rows where the local text differs from Luna: local 26 good / 31 minor / 3 fail, Luna 41 / 15 / 4; paired, Luna better on 18, local on 7, same on 35. Local edits less (more "minor"), with no more fails.
 
+## Is speech cut at key release? (2026-12-11)
+
+Idea from the Hex app (anomalyco/hex): keep recording 200–600 ms after key release until 160 ms of quiet. Today both paths stop the audio at once on release (`stopRecording` and `_finalizeStreamingRecording` in `audioManager.js`), and no audio from before key-down is kept.
+
+Scanned all 640 saved recordings (631 decoded, start and stop cues removed, 20 ms frames). Quiet at the end: median 260 ms, p25 140 ms, p10 60 ms. 38 had no quiet frame at the end. 19 (3%) had loud sound in at least 8 of the last 10 frames, close to their speech level. Of those 19, 14 have a transcript, and 13 of those end with a complete sentence. The sound is likely breath, a trailing sound or the key click. One looks cut or trailed off. 5 have no text. Script: `+ai/release-tail-2026-12-11/` (`tail.cjs`, `last-words.cjs`).
+
+Verdict: a release tail would add 40–200 ms to every dictation to save about 1 in 600. Not worth it. Not checked by listening.
+
 ## Known issues to fix later
 
 - On a usage-limit (`subscription_sharing_usage_limit_exceeded`) or sign-in error, the socket fails and `chatgptPlan.ts` still tries HTTP, which fails the same way. That adds 1.3–2 s before the raw text is pasted. The user called this an exception, to handle later.
@@ -432,7 +573,9 @@ Branch `local-cleanup`. Notes, logs and patches: same folder, `phase2/notes.md`.
 ## Ideas the user rejected
 
 - A "no change" marker from Luna (almost never happens).
+- Prompt hints that list specific words or sound-alikes, such as the spoken-letters bullet (2026-12-13). The user: a list doesn't scale to a 100,000-word vocabulary. Prompt changes must be general rules.
 - Asking Luna for an edit list instead of the full text (complex tasks are slower).
+- Sending short dictations back to Luna for accuracy (2026-12-13). The user: Qwen was added because Luna is too slow.
 
 ## Open questions
 

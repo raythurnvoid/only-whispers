@@ -16,7 +16,9 @@ Read `FINDINGS.md` first. It has every result measured so far and the ideas alre
 - The recordings and their transcripts are the user's private speech. Never commit, paste or quote them in the repo, a commit, a PR or an issue. In chat, quote only the few words needed.
 - Never print the API keys or the ChatGPT token. `scripts/common.cjs` reads them from the app's store.
 - Never refresh the ChatGPT token from a script: the refresh replaces the refresh token the app keeps, and the app is signed out. If it expired, ask the user to dictate once in the app.
+- `common.cjs` reads only the installed app's keys. When the user dictates in dev mode, that token can look expired while the dev one is fresh. Read `only-whispers-development/secure-keys/` with the same keyring master key (example: `luna-letters.cjs` in `+ai/accuracy-b-over-c-2026-12-13/`). Dev history is `transcriptions-dev.db` there.
 - Run Node through Vite Plus: `vp env exec node <script>`.
+- A prompt change must be a general rule that works for any word. Never add lists of specific words, sound-alikes or the exact error being fixed: the vocabulary has about 100,000 words (user, 2026-12-13).
 - When you learn something new, update `FINDINGS.md` (numbers, date, runs, setup) and this file (steps, gotchas) in the same task.
 
 ## Local Parakeet replay
@@ -52,9 +54,13 @@ Include a short control and several recordings longer than 30 seconds. Alternate
 
 ## 1. Timing of real dictations (the app's own logs)
 
+The log parser below follows the live Voxtral path. For Parakeet, use the batch `Pipeline timing` row and the `CHATGPT_PLAN_SOCKET` row. When debug logging is off, the history row can give release-to-raw `stt_latency_ms`. Time the Luna stage separately on the saved raw text and label their sum as an estimate before paste.
+
 For a slow start, use the info row `Recording start timing` for batch or `Streaming start timing` for streaming. Count all available starts and state the time range. Check whether logs cover both profiles. History does not store mic waits.
 
 `startRequestMs` is the renderer's monotonic clock at the start request. The other new fields are offsets from that request. Compare `micRequestMs`, `lookupDoneMs`, `micOpenMs` and `firstChunkMs`. A negative offset means prepared audio started earlier. A null first chunk means no audio arrived. Lookup time includes browser device selection and the cache read. It does not include the native refresh running in the background. The first chunk is a MediaRecorder event on batch and a PCM message on streaming. None of these measures the physical key press or pill paint. Keep the two paths separate.
+
+For a late start beep or waveform (2026-12-13), the same row also has: `targetCaptureMs` (the paste-target check the beep waits for), `cueCalledMs`, `cueStateBefore` (the beep's AudioContext state: `new`, `suspended` or `running`), `cueResumeMs` (how long waking it took), `cueScheduledMs` and `cueOutputLatencyMs`, then `levelCtxState` and `levelCtxRunningMs` (the waveform's AudioContext) and `firstLevelMs` (first level the waveform got), and `outputDevice` (the default output's name). Both AudioContexts run on the output device's clock; the recording does not. A long `cueResumeMs` or a late `levelCtxRunningMs` points at the output device. Late `cueCalledMs` with fast resume points at the app's own start steps.
 
 The app logs each stage. Info lines reach the log file only in debug mode:
 
@@ -108,6 +114,9 @@ vp env exec node $S/analyze-live.cjs results-1.jsonl results-2.jsonl
 
 ## 3. Luna
 
+- For vocabulary changes, test the saved raw text and make synthetic controls with nearby app names, literal sound-alikes, and unclear sentences. Run the same samples through each prompt and alternate the order. Save a fresh set for after tuning and count wrong replacements as well as fixes. Log only the score for saved dictations.
+
+- To compare cleanup prompts on Luna and local Qwen together, reuse `bench/bench.cjs` and `bench/cases.cjs` in `+ai/accuracy-b-over-c-2026-12-13/` (synthetic targets and controls, plus recent real dictations). Qwen runs through the app's runner, spoken formatting and guard. It needs about 3.2 GB of free GPU memory, so the dev app (whose runner holds it) must be closed first. Run Luna first while the token is fresh.
 - `luna-prefill.cjs [rounds]` compares today's request with a prefill (first part sent with `generate: false`, then the rest). It needs a fresh ChatGPT token.
 - `luna-transport.cjs` checks the ways a second (early) request can go: `response.cancel`, a second socket while the first is busy, and HTTP. It also needs a fresh token.
 - The app's socket code is `src/helpers/chatgptResponsesSocket.js`; the request body is built in `src/services/ai/chatgptPlan.ts`. Keep a test's body the same as the app's (`instructions`, `store: false`, `service_tier: "priority"`, `reasoning: { effort: "none" }`).

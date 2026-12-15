@@ -240,6 +240,8 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
       seconds: 2,
       gpuText: "",
       cpuText: "",
+      // Texts for the next CPU decodes, one each, before cpuText.
+      cpuTexts: [],
       loads: 0,
       loadFails: false,
       notices: [],
@@ -277,7 +279,7 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
           }
           decode() {}
           getResult() {
-            return { text: state.cpuText };
+            return { text: state.cpuTexts.shift() ?? state.cpuText };
           }
         },
       },
@@ -357,6 +359,25 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
     { text: CYRILLIC, cpuRetry: false },
     "an empty second try keeps the GPU text"
   );
+
+  // The CPU model missed a clip that ended right after the last word.
+  for (const first of ["", "Да."]) {
+    state.cpu.length = 0;
+    state.cpuTexts = [first, "Is this over engineering?"];
+    assert.deepEqual(
+      await clip(),
+      { text: "Is this over engineering?", cpuRetry: true },
+      "an empty or Cyrillic CPU text tries again with silence after the clip"
+    );
+    assert.deepEqual(
+      state.cpu,
+      [
+        [32000, 0.75],
+        [48000, 0.75],
+      ],
+      "one second of silence after the same samples"
+    );
+  }
 
   state.cpuText = "Hello, world.";
   state.seconds = 10;

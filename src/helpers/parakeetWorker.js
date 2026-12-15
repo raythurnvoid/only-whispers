@@ -202,7 +202,16 @@ async function transcribe(input, ffmpeg, live, gpu) {
       if (isWorker) process.send({ gpuText: text });
       try {
         // The cues are already gone from these samples.
-        const second = decode(pcm.subarray(0, used), false, false);
+        let second = decode(pcm.subarray(0, used), false, false);
+        // The CPU model can miss a short clip that ends right after the last word.
+        // One second of silence after it helped there (FINDINGS, 2026-12-14).
+        if (!second || OTHER_SCRIPT.test(second)) {
+          second = decode(
+            Buffer.concat([pcm.subarray(0, used), Buffer.alloc(BYTES_PER_SECOND)]),
+            false,
+            false
+          );
+        }
         if (second && !OTHER_SCRIPT.test(second)) {
           text = second;
           cpuRetry = true;
