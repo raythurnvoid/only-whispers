@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "./dropdown-menu";
 import {
+  Check,
   Copy,
   Trash2,
   FileText,
@@ -32,6 +33,7 @@ import type {
 import { cn } from "../lib/utils";
 import { getCachedPlatform } from "../../utils/platform";
 import { formatMmSs } from "../../utils/formatDuration";
+import { useCopyFeedback } from "../../hooks/useCopyFeedback";
 
 const platform = getCachedPlatform();
 
@@ -57,7 +59,7 @@ interface MenuAction {
 
 interface TranscriptionItemProps {
   item: TranscriptionItemType;
-  onCopy: (text: string) => void;
+  onCopy: (text: string) => Promise<boolean>;
   onDelete: (id: number) => void;
   onShowAudioInFolder?: (id: number) => void;
   onRetryTranscription?: (id: number, options?: { isRecover?: boolean }) => Promise<void>;
@@ -77,6 +79,7 @@ export default function TranscriptionItem({
   const [isRetrying, setIsRetrying] = useState(false);
   const [editor, setEditor] = useState<"text" | "reference" | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const { copied, confirmCopied } = useCopyFeedback(item.text, { resetMs: 2000 });
   const playerRef = useRef<{ audio: HTMLAudioElement; url: string } | null>(null);
 
   const timestampSource = item.timestamp.endsWith("Z") ? item.timestamp : `${item.timestamp}Z`;
@@ -276,11 +279,13 @@ export default function TranscriptionItem({
             <Button
               size="icon"
               variant="ghost"
-              onClick={() => onCopy(item.text)}
+              onClick={async () => {
+                if (await onCopy(item.text)) confirmCopied(item.text);
+              }}
               aria-label={t("controlPanel.history.copyText")}
               className={ACTION_BUTTON_CLASS}
             >
-              <Copy size={13} />
+              {copied ? <Check size={13} /> : <Copy size={13} />}
             </Button>
           </Tooltip>
         )}

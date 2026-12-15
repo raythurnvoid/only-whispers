@@ -143,3 +143,49 @@ test("copy and the settings hint act on the kept transcript row", async (t) => {
 
   await React.act(async () => root.unmount());
 });
+
+test("the copy button shows a check for two seconds, only when the copy worked", async (t) => {
+  const TranscriptionItem = await loadTranscriptionItem(t);
+  const container = installInteractiveDom(t);
+  const root = createRoot(container);
+  let copyWorks = false;
+  const renderRow = () =>
+    React.act(async () =>
+      root.render(
+        React.createElement(TranscriptionItem, {
+          item: row({ status: "completed", text: TRANSCRIPT, raw_text: TRANSCRIPT }),
+          onCopy: async () => copyWorks,
+          onDelete() {},
+        })
+      )
+    );
+  await renderRow();
+
+  const copyButton = () =>
+    findElement(
+      container,
+      (el) =>
+        el.tagName === "BUTTON" && el.getAttribute("aria-label") === "controlPanel.history.copyText"
+    );
+  const icon = () =>
+    findElement(copyButton(), (el) => el.getAttribute?.("data-icon"))?.getAttribute("data-icon");
+  const click = () =>
+    React.act(async () =>
+      copyButton().dispatchEvent({ type: "click", bubbles: true, button: 0, preventDefault() {} })
+    );
+
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  assert.equal(icon(), "copy");
+  await click();
+  assert.equal(icon(), "copy", "a failed copy shows no check");
+
+  copyWorks = true;
+  await click();
+  assert.equal(icon(), "check", "a copy that worked shows a check");
+  await React.act(async () => t.mock.timers.tick(1999));
+  assert.equal(icon(), "check");
+  await React.act(async () => t.mock.timers.tick(1));
+  assert.equal(icon(), "copy", "the copy icon comes back after two seconds");
+
+  await React.act(async () => root.unmount());
+});

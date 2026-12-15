@@ -20,7 +20,7 @@ interface HistoryViewProps {
   aiCTADismissed: boolean;
   setAiCTADismissed: (dismissed: boolean) => void;
   useCleanupModel: boolean;
-  copyToClipboard: (text: string) => void;
+  copyToClipboard: (text: string) => Promise<boolean>;
   deleteTranscription: (id: number) => void;
   clearAllTranscriptions: () => void;
   onOpenSettings: (section?: string) => void;

@@ -164,12 +164,14 @@ export default function ControlPanel() {
           variant: "success",
           duration: 2000,
         });
+        return true;
       } catch (err) {
         toast({
           title: t("controlPanel.history.couldNotCopyTitle"),
           description: t("controlPanel.history.couldNotCopyDescription"),
           variant: "destructive",
         });
+        return false;
       }
     },
     [toast, t]
