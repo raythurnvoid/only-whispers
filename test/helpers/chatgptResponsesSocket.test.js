@@ -163,19 +163,17 @@ test("a guess leaves the closed read intact even when the tentative read fails",
   assert.equal(main.sent.length, 0);
 });
 
-test("full local guess wins and changed punctuation or hint sends the full final", async () => {
-  for (const change of ["", "punctuation", "hint"]) {
+test("full local guess wins and changed punctuation or instructions sends the full final", async () => {
+  for (const change of ["", "punctuation", "instructions"]) {
     const socket = loadSocket();
     await socket.warmup(prompt);
     const [main] = FakeSocket.instances;
     await socket.prefillTranscript("One.", { ...rolling, closed: true });
     await socket.sendEarly("One. two", local);
     const text = change === "punctuation" ? "One, two" : "One. two";
-    const result = await socket.createResponse(
-      cleanupBody(text),
-      1000,
-      change === "hint" ? " hint" : ""
-    );
+    const body = cleanupBody(text);
+    if (change === "instructions") body.instructions += " Tone and dictionary.";
+    const result = await socket.createResponse(body, 1000);
     if (!change) {
       assert.equal(result.early, "hit", "exact guess wins");
       assert.equal(main.sent.length, 0);
