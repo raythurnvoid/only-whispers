@@ -80,3 +80,74 @@ test("the card says Luna cleans up only when Luna can", async (t) => {
   await render();
   assert.deepEqual(line(), ["lowMemory"]);
 });
+
+test("a failed download shows a short message and logs the technical error", async (t) => {
+  let root = null;
+  t.after(() => root && React.act(async () => root.unmount())); // first: before globals go
+  const technical = "Error invoking remote method 'download-local-cleanup': TypeError: terminated";
+  const logs = [];
+  let status = {
+    state: "missing",
+    enabled: false,
+    starting: false,
+    runtimeError: false,
+    model: "Qwen 3.5 4B",
+    totalBytes: 3_500_000_000,
+    downloadedBytes: 0,
+  };
+  installBrowserGlobals(t, {
+    window: {
+      electronAPI: {
+        getLocalCleanupStatus: async () => status,
+        downloadLocalCleanup: async () => {
+          throw new Error(technical);
+        },
+        chatgptStatus: async () => ({ signedIn: true, email: "me@example.com" }),
+        getLogLevel: async () => "info",
+        log: async (entry) => logs.push(entry),
+      },
+    },
+  });
+  const vite = await createRendererServer(t, {
+    cachePrefix: "only-whispers-local-cleanup-card-",
+    noExternal: ["react-i18next"],
+    mockModules: {
+      "react-i18next": `
+        const t = (key) => key;
+        export function useTranslation() { return { t, i18n: { language: "en" } }; }
+        export const initReactI18next = { type: "3rdParty", init() {} };
+      `,
+    },
+  });
+  const { default: LocalCleanupSettings } = await vite.ssrLoadModule(
+    "/components/settings/LocalCleanupSettings.tsx"
+  );
+
+  const container = installInteractiveDom(t);
+  root = createRoot(container);
+  await React.act(async () =>
+    root.render(React.createElement(LocalCleanupSettings, { disabled: false }))
+  );
+  const download = [...container.querySelectorAll("button")].find((b) =>
+    b.textContent.includes("localCleanup.download")
+  );
+  await React.act(async () => download.dispatchEvent({ type: "click", bubbles: true }));
+  assert.match(container.textContent, /localSpeech\.downloadFailed/);
+  assert.doesNotMatch(container.textContent, /terminated/, "no technical error in the UI");
+  assert.ok(
+    logs.some((entry) => JSON.stringify(entry.meta).includes("terminated")),
+    "the technical error goes to Logs"
+  );
+
+  // A failure the main process remembers (status.error) also stays out of the UI.
+  status = { ...status, state: "error", error: "terminated" };
+  await React.act(async () => {
+    root.unmount();
+    root = createRoot(container);
+  });
+  await React.act(async () =>
+    root.render(React.createElement(LocalCleanupSettings, { disabled: false }))
+  );
+  assert.match(container.textContent, /localSpeech\.downloadFailed/);
+  assert.doesNotMatch(container.textContent, /terminated/);
+});

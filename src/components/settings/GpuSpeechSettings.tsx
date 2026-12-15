@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { GpuSpeechStatus } from "../../types/electron";
+import logger from "../../utils/logger";
 import { Button } from "../ui/button";
 import { SettingsPanelRow, SettingsRow } from "../ui/SettingsSection";
 import { Toggle } from "../ui/toggle";
@@ -9,11 +10,13 @@ export default function GpuSpeechSettings() {
   const { t, i18n } = useTranslation();
   const [status, setStatus] = useState<GpuSpeechStatus | null>(null);
   const [pending, setPending] = useState(false);
+  // Translation keys. The technical error goes to Logs, not the UI.
   const [error, setError] = useState("");
   const [statusError, setStatusError] = useState("");
 
   useEffect(() => {
     let active = true;
+    let failed = false;
     let timer: ReturnType<typeof setTimeout>;
     const readStatus = async () => {
       try {
@@ -24,7 +27,12 @@ export default function GpuSpeechSettings() {
         if (current) timer = setTimeout(readStatus, 1250);
       } catch (cause) {
         if (!active) return;
-        setStatusError(String(cause));
+        // Logged once, since the status is read again every 1.25 s.
+        if (!failed) {
+          logger.warn("GPU speech status failed", { error: String(cause) }, "gpu-speech");
+        }
+        failed = true;
+        setStatusError("common.errorSeeLogs");
         timer = setTimeout(readStatus, 1250);
       }
     };
@@ -39,19 +47,23 @@ export default function GpuSpeechSettings() {
     return statusError ? (
       <SettingsPanelRow>
         <p role="alert" className="break-words text-xs text-destructive">
-          {statusError}
+          {t(statusError)}
         </p>
       </SettingsPanelRow>
     ) : null;
   }
 
-  async function change(action: () => Promise<GpuSpeechStatus | null>) {
+  async function change(
+    action: () => Promise<GpuSpeechStatus | null>,
+    failure = "common.errorSeeLogs"
+  ) {
     setPending(true);
     setError("");
     try {
       setStatus(await action());
     } catch (cause) {
-      setError(String(cause));
+      logger.warn("GPU speech action failed", { error: String(cause) }, "gpu-speech");
+      setError(failure);
     } finally {
       setPending(false);
     }
@@ -88,7 +100,12 @@ export default function GpuSpeechSettings() {
               variant="outline"
               size="sm"
               disabled={pending || downloading}
-              onClick={() => void change(() => window.electronAPI.downloadGpuSpeech())}
+              onClick={() =>
+                void change(
+                  () => window.electronAPI.downloadGpuSpeech(),
+                  "localSpeech.downloadFailed"
+                )
+              }
             >
               {download}
             </Button>
@@ -127,7 +144,7 @@ export default function GpuSpeechSettings() {
       )}
       {(error || status.error || statusError) && !downloading && (
         <p role="alert" className="break-words text-xs text-destructive">
-          {error || status.error || statusError}
+          {t(error || (status.error ? "localSpeech.downloadFailed" : statusError))}
         </p>
       )}
     </SettingsPanelRow>

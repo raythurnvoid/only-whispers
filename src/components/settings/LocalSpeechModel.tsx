@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { LocalModelStatus } from "../../types/electron";
+import logger from "../../utils/logger";
 import { Button } from "../ui/button";
 
 export default function LocalSpeechModel({
@@ -10,6 +11,7 @@ export default function LocalSpeechModel({
 }) {
   const { t, i18n } = useTranslation();
   const [status, setStatus] = useState<LocalModelStatus>();
+  // A translation key. The technical error goes to Logs, not the UI.
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [installing, setInstalling] = useState(false);
@@ -24,12 +26,13 @@ export default function LocalSpeechModel({
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
 
-    const fail = (cause: unknown) => {
+    const fail = (cause: unknown, failure = "common.errorSeeLogs") => {
       if (active) {
         active = false;
         clearTimeout(timer);
+        logger.warn("Local speech model failed", { error: String(cause) }, "local-model");
         setStatus(undefined);
-        setError(String(cause));
+        setError(failure);
         setInstalling(false);
       }
     };
@@ -47,13 +50,16 @@ export default function LocalSpeechModel({
     };
 
     if (attempt > 0) {
-      window.electronAPI.downloadLocalModel().then((installed) => {
-        if (!active) return;
-        active = false;
-        clearTimeout(timer);
-        setInstalling(false);
-        setStatus(installed);
-      }, fail);
+      window.electronAPI.downloadLocalModel().then(
+        (installed) => {
+          if (!active) return;
+          active = false;
+          clearTimeout(timer);
+          setInstalling(false);
+          setStatus(installed);
+        },
+        (cause) => fail(cause, "localSpeech.downloadFailed")
+      );
     }
     void readStatus();
     return () => {
@@ -68,7 +74,7 @@ export default function LocalSpeechModel({
     setAttempt((value) => value + 1);
   };
 
-  const failure = error || status?.error;
+  const failure = error || (status?.error && "localSpeech.downloadFailed");
   const size =
     status &&
     new Intl.NumberFormat(i18n.language, {
@@ -108,7 +114,7 @@ export default function LocalSpeechModel({
       </p>
       {!busy && failure && (
         <p role="alert" className="break-words text-xs text-destructive">
-          {failure}
+          {t(failure)}
         </p>
       )}
       {!ready && !busy && (status || error) && (

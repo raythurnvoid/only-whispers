@@ -97,6 +97,7 @@
     "close": "Close",
     "save": "Save",
     "error": "Something went wrong",
+    "errorSeeLogs": "Something went wrong. Try again. Details are in Logs.",
     "unknownError": "An unknown error occurred",
     "copy": "Copy",
     "copied": "Copied",
@@ -825,6 +826,7 @@
     "description": "Download once to transcribe on this device. Only Whispers updates the model when needed.",
     "download": "Download model",
     "downloading": "Downloading · {{percent}}%",
+    "downloadFailed": "The download failed. Check your internet connection and try again. Details are in Logs.",
     "ready": "Ready for offline transcription"
   },
   "appSetup": {
