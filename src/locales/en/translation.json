@@ -246,11 +246,6 @@
       "saveFailed": "Couldn't save the transcript",
       "uploadError": "Could not upload the audio"
     },
-    "aiCta": {
-      "title": "Text cleanup is off",
-      "description": "Turn it on to remove filler words and fix grammar and punctuation.",
-      "enable": "Open AI Models"
-    },
     "loading": "Loading..."
   },
   "reasoning": {
@@ -420,25 +415,9 @@
       "unableToAccess": "Unable to access microphone. Please check permissions."
     },
     "inputDevice": "Input Device",
-    "noBuiltInDetected": "No built-in microphone detected. Using system default.",
-    "preferBuiltIn": {
-      "label": "Prefer Built-in Microphone"
-    },
     "selectPlaceholder": "Select a microphone",
     "systemDefault": "System Default",
-    "unknownDevice": "Unknown Device",
-    "using": "Using: {{device}}",
-    "warmHold": {
-      "label": "Keep Microphone Warm",
-      "description": "After a dictation ends, keep the microphone open briefly so the next one starts instantly with nothing clipped",
-      "privacyNote": "While the microphone is held, your system's mic-in-use indicator stays on. Nothing is recorded between dictations.",
-      "options": {
-        "0": "Off",
-        "10": "10 seconds",
-        "60": "1 minute",
-        "900": "15 minutes"
-      }
-    }
+    "unknownDevice": "Unknown Device"
   },
   "pasteToolsInfo": {
     "checking": "Checking system capabilities...",
@@ -507,10 +486,6 @@
       }
     },
     "aiModels": {
-      "enableTextCleanup": "Enable text cleanup",
-      "enableTextCleanupDescription": "Remove filler words and fix grammar and punctuation. When off, the raw text is pasted.",
-      "useMistral": "Use Mistral Voxtral 3",
-      "useMistralDescription": "Live transcription with your Mistral key (paid). When off, Parakeet transcribes on this computer.",
       "modes": {
         "selfHosted": "Self-Hosted"
       },
@@ -523,11 +498,6 @@
       "autoLearnDescription": "When you fix a pasted word in the app, Only Whispers adds the fixed word to your dictionary. Common English words and people's names are skipped."
     },
     "general": {
-      "floatingIcon": {
-        "alwaysVisible": "Always visible",
-        "alwaysVisibleDescription": "Keep the icon on screen when you are not dictating",
-        "title": "Floating Icon"
-      },
       "hotkey": {
         "activationMode": "Activation Mode",
         "description": "The keys that start and stop dictation",
@@ -630,14 +600,9 @@
         },
         "wlCopyDesc": "Clipboard tool that Wayland apps read pasted text from on this desktop"
       },
-      "pasting": {
-        "title": "Pasting",
-        "copyUnpasted": "Copy to clipboard when it can't paste",
-        "copyUnpastedDescription": "When no text field has focus at the end of a dictation, the text goes to the clipboard. It is always saved in your history."
-      },
       "pasteLastHotkey": {
         "title": "Paste Last Transcript Hotkey",
-        "description": "Pastes your latest transcript into the text field that has focus. Useful if you turn off copying to the clipboard."
+        "description": "Pastes your latest transcript into the text field that has focus."
       }
     },
     "permissions": {
@@ -824,7 +789,8 @@
     "download": "Download model",
     "downloading": "Downloading · {{percent}}%",
     "downloadFailed": "The download failed. Check your internet connection and try again. Details are in Logs.",
-    "ready": "Ready for offline transcription"
+    "ready": "Ready for offline transcription",
+    "gpuRemove": "Remove"
   },
   "appSetup": {
     "description": "Download the models, then start dictating.",
@@ -1119,8 +1085,6 @@
     "settings": {
       "saveChanges": "Save Changes",
       "saved": "Tone & Style saved",
-      "cleanupOff": "AI cleanup is off, so these tones aren't applied to your dictation. The assistant and chats still use them.",
-      "turnOnCleanup": "Turn on AI cleanup",
       "enabled": "Tones & voices enabled",
       "enabledDescription": "AI cleanup, the assistant and chats use your tone for each kind of app. When this is off, they use the standard tone."
     }
@@ -1165,12 +1129,8 @@
     },
     "test": {
       "addressHint": "Try addressing \"{{agentName}}\" to test instruction mode",
-      "aiModels": "AI Models",
       "baseUrlMissing": "{{provider}} base URL missing. Add it in AI Models settings.",
       "cleanup": "Cleanup",
-      "disabledInSettingsPrefix": "AI text enhancement is disabled.",
-      "disabledInSettingsSuffix": "Enable it in AI Models to test prompts.",
-      "disabledReasoning": "AI text enhancement is disabled. Enable it in AI Models to test prompts.",
       "failed": "Test failed: {{error}}",
       "inputLabel": "Input",
       "inputPlaceholder": "Enter text to test...",

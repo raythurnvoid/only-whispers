@@ -23,7 +23,6 @@ test("invalid completed cleanup keeps raw text across dictation routes", async (
   t.after(() => service.destroy());
   const { useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");
   useSettingsStore.setState({
-    useCleanupModel: true,
     cleanupMode: "providers",
     cleanupProvider: "openai",
     cleanupModel: "gpt-6-luna",

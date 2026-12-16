@@ -4,7 +4,6 @@ import type { GpuSpeechStatus } from "../../types/electron";
 import logger from "../../utils/logger";
 import { Button } from "../ui/button";
 import { SettingsPanelRow, SettingsRow } from "../ui/SettingsSection";
-import { Toggle } from "../ui/toggle";
 
 export default function GpuSpeechSettings() {
   const { t, i18n } = useTranslation();
@@ -69,8 +68,6 @@ export default function GpuSpeechSettings() {
     }
   }
 
-  const toggle = (enabled: boolean) =>
-    void change(() => window.electronAPI.setGpuSpeechEnabled(enabled));
   const title = t("localSpeech.gpuTitle");
   const ready = status.state === "ready";
   const downloading = status.state === "downloading";
@@ -85,32 +82,32 @@ export default function GpuSpeechSettings() {
   return (
     <SettingsPanelRow className="space-y-2">
       <SettingsRow label={title} description={t("localSpeech.gpuDescription")}>
-        <div className="flex items-center gap-2">
-          {(ready || status.enabled) && (
-            <Toggle
-              ariaLabel={title}
-              checked={status.enabled}
-              disabled={pending}
-              onChange={toggle}
-            />
-          )}
-          {!ready && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={pending || downloading}
-              onClick={() =>
-                void change(
-                  () => window.electronAPI.downloadGpuSpeech(),
-                  "localSpeech.downloadFailed"
-                )
-              }
-            >
-              {download}
-            </Button>
-          )}
-        </div>
+        {ready ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={pending}
+            onClick={() => void change(() => window.electronAPI.removeGpuSpeech())}
+          >
+            {t("localSpeech.gpuRemove")}
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={pending || downloading}
+            onClick={() =>
+              void change(
+                () => window.electronAPI.downloadGpuSpeech(),
+                "localSpeech.downloadFailed"
+              )
+            }
+          >
+            {download}
+          </Button>
+        )}
       </SettingsRow>
       {downloading && (
         <progress
@@ -123,21 +120,21 @@ export default function GpuSpeechSettings() {
       <p role="status" className="text-sm text-muted-foreground">
         {downloading
           ? t("localSpeech.downloading", { percent })
-          : status.enabled && status.starting
+          : status.starting
             ? t("localSpeech.gpuStarting")
-            : status.enabled && status.device
+            : status.device
               ? t("localSpeech.gpuReady", { device: status.device })
-              : status.enabled && (!ready || status.runtimeError)
+              : status.runtimeError
                 ? t("localSpeech.gpuFallback")
                 : null}
       </p>
-      {status.enabled && status.runtimeError && ready && (
+      {status.runtimeError && ready && (
         <Button
           type="button"
           variant="outline"
           size="sm"
           disabled={pending}
-          onClick={() => toggle(true)}
+          onClick={() => void change(() => window.electronAPI.downloadGpuSpeech())}
         >
           {t("common.retry")}
         </Button>

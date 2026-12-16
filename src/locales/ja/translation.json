@@ -246,11 +246,6 @@
       "saveFailed": "文字起こしを保存できませんでした",
       "uploadError": "音声をアップロードできませんでした"
     },
-    "aiCta": {
-      "title": "テキスト補正はオフです",
-      "description": "オンにすると、つなぎ言葉を削除し、文法と句読点を直します。",
-      "enable": "AIモデルを開く"
-    },
     "loading": "読み込み中..."
   },
   "reasoning": {
@@ -420,25 +415,9 @@
       "unableToAccess": "マイクにアクセスできません。権限を確認してください。"
     },
     "inputDevice": "入力デバイス",
-    "noBuiltInDetected": "内蔵マイクが検出されません。システムのデフォルトを使用しています。",
-    "preferBuiltIn": {
-      "label": "内蔵マイクを優先"
-    },
     "selectPlaceholder": "マイクを選択",
     "systemDefault": "システムデフォルト",
-    "unknownDevice": "不明なデバイス",
-    "using": "使用中: {{device}}",
-    "warmHold": {
-      "label": "マイクをウォーム状態に保つ",
-      "description": "ディクテーション終了後もマイクを短時間開いたままにし、次回を冒頭の欠落なくすぐに開始できるようにします",
-      "privacyNote": "マイクを保持している間は、システムのマイク使用中インジケーターが点灯したままになります。ディクテーションの合間に録音は行われません。",
-      "options": {
-        "0": "オフ",
-        "10": "10秒",
-        "60": "1分",
-        "900": "15分"
-      }
-    }
+    "unknownDevice": "不明なデバイス"
   },
   "pasteToolsInfo": {
     "checking": "システム機能を確認中...",
@@ -507,10 +486,6 @@
       }
     },
     "aiModels": {
-      "enableTextCleanup": "テキスト補正を有効にする",
-      "enableTextCleanupDescription": "フィラーワードを除き、文法と句読点を直します。オフにすると、元のテキストが貼り付けられます。",
-      "useMistral": "Mistral Voxtral 3 を使う",
-      "useMistralDescription": "Mistral キー（有料）でライブ文字起こしします。オフのときは、このコンピューターで Parakeet が文字起こしします。",
       "modes": {
         "selfHosted": "セルフホスト"
       },
@@ -523,11 +498,6 @@
       "autoLearnDescription": "貼り付けた単語をアプリで直すと、Only Whispers が直した単語を辞書に追加します。一般的な英単語と人名は追加されません。"
     },
     "general": {
-      "floatingIcon": {
-        "alwaysVisible": "常に表示",
-        "alwaysVisibleDescription": "ディクテーションしていないときもアイコンを画面に表示する",
-        "title": "フローティングアイコン"
-      },
       "hotkey": {
         "activationMode": "起動モード",
         "description": "ディクテーションを開始・停止するキー",
@@ -630,14 +600,9 @@
         },
         "wlCopyDesc": "このデスクトップで Wayland アプリが貼り付けるテキストを読み取るクリップボードツール"
       },
-      "pasting": {
-        "title": "貼り付け",
-        "copyUnpasted": "貼り付けできないときはクリップボードにコピー",
-        "copyUnpastedDescription": "音声入力の終了時にテキスト欄がフォーカスされていない場合、テキストはクリップボードに入ります。履歴には常に保存されます。"
-      },
       "pasteLastHotkey": {
         "title": "最後の文字起こしを貼り付けるショートカット",
-        "description": "最新の文字起こしをフォーカス中のテキスト欄に貼り付けます。クリップボードへのコピーをオフにしている場合に便利です。"
+        "description": "最新の文字起こしをフォーカス中のテキスト欄に貼り付けます。"
       }
     },
     "permissions": {
@@ -824,7 +789,8 @@
     "download": "モデルをダウンロード",
     "downloading": "ダウンロード中 · {{percent}}%",
     "downloadFailed": "ダウンロードに失敗しました。インターネット接続を確認して、もう一度お試しください。詳細は「ログ」にあります。",
-    "ready": "オフラインで文字起こしできます"
+    "ready": "オフラインで文字起こしできます",
+    "gpuRemove": "削除"
   },
   "appSetup": {
     "description": "モデルをダウンロードして、音声入力を始めましょう。",
@@ -1119,8 +1085,6 @@
     "settings": {
       "saveChanges": "変更を保存",
       "saved": "トーンとスタイルを保存しました",
-      "cleanupOff": "テキスト補正がオフのため、これらのトーンは音声入力に反映されません。アシスタントとチャットでは引き続き使われます。",
-      "turnOnCleanup": "テキスト補正をオンにする",
       "enabled": "トーンとボイスを有効化",
       "enabledDescription": "テキスト補正、アシスタント、チャットがアプリの種類ごとにあなたのトーンを使います。オフのときは標準のトーンになります。"
     }
@@ -1165,12 +1129,8 @@
     },
     "test": {
       "addressHint": "「{{agentName}}」と呼びかけて指示モードをテストしてみてください",
-      "aiModels": "AI モデル",
       "baseUrlMissing": "{{provider}} のベース URL が未設定です。AI モデル設定で追加してください。",
       "cleanup": "クリーンアップ",
-      "disabledInSettingsPrefix": "AI テキスト補正が無効です。",
-      "disabledInSettingsSuffix": "AI モデルで有効にするとプロンプトをテストできます。",
-      "disabledReasoning": "AI テキスト補正が無効です。AI モデルで有効にするとプロンプトをテストできます。",
       "failed": "テスト失敗: {{error}}",
       "inputLabel": "入力",
       "inputPlaceholder": "テストするテキストを入力...",

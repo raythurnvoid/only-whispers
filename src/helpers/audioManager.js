@@ -30,7 +30,6 @@ import {
   discardPreRoll,
   PRE_ROLL_MAX_AGE_MS,
 } from "./preparedMicCapture";
-import { MicStreamHold } from "./micStreamHold";
 import { ActiveMicRecoveryController } from "./activeMicRecovery";
 import { followsSystemDefaultMic } from "./micSelectionRecovery";
 import { isCacheableMicrophoneResolution, resolvePreferredMicrophone } from "./microphoneSelection";
@@ -155,7 +154,7 @@ function resolveReasoningRoute(
 ) {
   const wakeWordLanguage = resolveWakeWordLanguage(settings, detectedLanguage, text);
   const cleanup = selectResolvedLLMConfig(settings, "dictationCleanup");
-  const cleanupReachable = !!settings.useCleanupModel && !!cleanup.model?.trim();
+  const cleanupReachable = !!cleanup.model?.trim();
   const agent = resolveDictationAgentInference(settings);
 
   const kind = resolveDictationRouteKind({
@@ -398,25 +397,8 @@ class AudioManager {
       dispose: (prepared) => this._disposePrepared(prepared),
     });
     const micSettings = getSettings();
-    this._micHoldSeconds = Number(micSettings.micWarmHoldSeconds) || 0;
     this._micDeviceKey = micDeviceKey(micSettings);
-    this.micStreamHold = new MicStreamHold({
-      holdSeconds: this._micHoldSeconds,
-      isBusy: () =>
-        this.isRecording ||
-        this.isStreaming ||
-        this.mediaRecorder?.state === "recording" ||
-        this.preparedMicCapture.active,
-    });
-
-    // Every window owns an AudioManager (dictation and the agent overlay), so
-    // the hold has to follow the setting here rather than in one window's hook.
     this._unsubscribeSettings = useSettingsStore.subscribe((state) => {
-      const holdSeconds = Number(state.micWarmHoldSeconds) || 0;
-      if (holdSeconds !== this._micHoldSeconds) {
-        this._micHoldSeconds = holdSeconds;
-        this.micStreamHold.setHoldSeconds(holdSeconds);
-      }
       const deviceKey = micDeviceKey(state);
       if (deviceKey !== this._micDeviceKey) {
         this._micDeviceKey = deviceKey;
@@ -424,7 +406,6 @@ class AudioManager {
         this.rejectedMicDeviceId = null;
         this._micWarmedAt = 0;
         this.cancelPreparedMicCapture();
-        this.micStreamHold.drop();
       }
     });
 
@@ -445,7 +426,6 @@ class AudioManager {
       this._micWarmedAt = 0;
       this.rejectedMicDeviceId = null;
       this.cancelPreparedMicCapture();
-      this.micStreamHold.drop();
       // The main process keeps the OS default mic until told it changed, so
       // re-resolve now rather than on the next hotkey press (~2s on Windows).
       window.electronAPI?.getSystemDefaultMicrophone?.({ refresh: true })?.catch(() => {});
@@ -1027,7 +1007,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   _disposePrepared(prepared) {
     if (!prepared) return;
     disposePreparedCapture(prepared);
-    this._markCaptureStreamReleased();
+    this._stampMicWarm();
   }
 
   // Record from the instant the prepared stream delivers frames. If the hold
@@ -1050,33 +1030,15 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
   }
 
-  _constraintsKey(constraints) {
-    return JSON.stringify(constraints?.audio ?? constraints ?? {});
-  }
-
   _stampMicWarm() {
     this._micWarmedAt = Date.now();
   }
 
-  // Every capture-stream release funnels through here: the driver was
-  // demonstrably open, so stamp warmth (a free warm window for the next open,
-  // replacing #1284's post-transcription re-warm and its extra device open)
-  // and restart the idle-hold countdown.
-  _markCaptureStreamReleased() {
-    this._stampMicWarm();
-    this.micStreamHold.touch();
-  }
-
   async _acquireCaptureStream(constraints, timing = {}) {
-    const key = this._constraintsKey(constraints);
-    let stream = this.micStreamHold.acquireClone(key);
-    if (!stream) {
-      timing.callAt = performance.now();
-      const raw = await navigator.mediaDevices.getUserMedia(constraints);
-      timing.returnAt = performance.now();
-      const healthy = await this.acquireHealthyMicStream(raw, constraints);
-      stream = this.micStreamHold.adoptAndClone(healthy, key);
-    }
+    timing.callAt = performance.now();
+    const raw = await navigator.mediaDevices.getUserMedia(constraints);
+    timing.returnAt = performance.now();
+    const stream = await this.acquireHealthyMicStream(raw, constraints);
     const track = stream.getAudioTracks()[0];
     if (track?.readyState === "live" && !track.muted) timing.trackReadyAt = performance.now();
     void observeFirstFrame(track, timing);
@@ -1097,12 +1059,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   // still stamps warmth: the driver did come up, which is exactly what the
   // slowest machines need recorded (#845).
   async _warmMicDriverIfCold(logCategory) {
-    // A held master already has the driver up; opening a second device to prove
-    // it is the concurrent double open this replaced.
-    if (this.micStreamHold.active) {
-      this._stampMicWarm();
-      return;
-    }
     if (isMicWarm(this._micWarmedAt, Date.now())) return;
     try {
       const constraints = await this.getAudioConstraints();
@@ -1402,7 +1358,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       if (rotating || this.micRecovery.started) {
         if (segment.size > 0) this._batchSegments.push(segment);
         micStream.getTracks().forEach((track) => track.stop());
-        this._markCaptureStreamReleased();
+        this._stampMicWarm();
         if (rotating) {
           this._rotatingBatchRecorder = null;
           this._rotationResolve?.();
@@ -1414,7 +1370,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       }
 
       micStream.getTracks().forEach((track) => track.stop());
-      this._markCaptureStreamReleased();
+      this._stampMicWarm();
       await this.finalizeBatchRecording(segment);
     };
 
@@ -1446,7 +1402,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     this.micRecovery.stop();
     this.teardownSpeechGate();
     this.cleanupPreview({
-      showCleanup: this.shouldShowPreviewCleanupState(),
+      showCleanup: true,
     });
     this.isRecording = false;
     this.isProcessing = true;
@@ -1668,7 +1624,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
       if (recorder.stream) {
         recorder.stream.getTracks().forEach((track) => track.stop());
-        this._markCaptureStreamReleased();
+        this._stampMicWarm();
       }
 
       return true;
@@ -2255,7 +2211,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     this.cleanupMode = null;
     this.cleanupRoute = null;
     const settings = getSettings();
-    const promise = resolveCleanupMode(settings, this.voiceAgentRequested).then((mode) => {
+    const promise = resolveCleanupMode(this.voiceAgentRequested).then((mode) => {
       if (this._cleanupModePromise === promise) {
         this.cleanupMode = mode;
         if (mode !== "local-and-luna") this.cleanupRoute = cleanupRouteFor(mode, "");
@@ -2512,7 +2468,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       dictionaryPrompt: proxyDictionaryPrompt,
     });
     if (metadata.preferLocal) proxyPayload.preferLocal = true;
-    proxyPayload.mistralEnabled = apiSettings.mistralEnabled;
     let result = metadata.preferLocal ? await local?.finish() : null;
     if (wasCancelled()) throw new DOMException("Dictation cancelled", "AbortError");
     result ??= await this.requestBatchTranscription(audioBlob, proxyPayload, wasCancelled);
@@ -2823,8 +2778,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   shouldUseStreaming() {
-    const { mistralEnabled, mistralApiKey } = getSettings();
-    return mistralEnabled && hasMistralKey(mistralApiKey) && !(this.mistralRetryAt > Date.now());
+    return hasMistralKey(getSettings().mistralApiKey) && !(this.mistralRetryAt > Date.now());
   }
 
   warmLocalRecording() {
@@ -3125,7 +3079,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       const tConstraints = performance.now();
 
       // 1. Get mic stream (can take 10-15s on a cold driver — unless a prepared
-      //    capture or a held master stream already opened the device).
+      //    capture already opened the device).
       const timing = prepared?.timing ?? {};
       this.startTiming = timing;
       const stream = prepared?.stream ?? (await this._acquireCaptureStream(constraints, timing));
@@ -3385,7 +3339,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       // (and, when prepared, keep the mic indicator lit) — release it here.
       if (acquiredStream && this.streamingStream !== acquiredStream) {
         acquiredStream.getTracks().forEach((track) => track.stop());
-        this._markCaptureStreamReleased();
+        this._stampMicWarm();
       }
 
       if (startWasCancelled()) {
@@ -3627,9 +3581,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   // Cleanup guesses and prefills, only when Luna on the plan cleans up.
   _newCleanupGuess() {
     const settings = getSettings();
-    return settings.useCleanupModel &&
-      settings.cleanupProvider === "openai" &&
-      !this.voiceAgentRequested
+    return settings.cleanupProvider === "openai" && !this.voiceAgentRequested
       ? {
           text: "",
           prefillWords: 0,
@@ -3996,7 +3948,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (this.streamingStream) {
       this.streamingStream.getTracks().forEach((track) => track.stop());
       this.streamingStream = null;
-      this._markCaptureStreamReleased();
+      this._stampMicWarm();
     }
     const tAudioCleanup = performance.now();
 
@@ -4296,7 +4248,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         "Streaming total processing",
         {
           totalProcessingMs: Math.round(tBeforePaste - t0),
-          hasReasoning: stSettings.useCleanupModel || stSettings.useDictationAgent,
         },
         "streaming"
       );
@@ -4322,11 +4273,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
 
     return true;
-  }
-
-  shouldShowPreviewCleanupState() {
-    const settings = getSettings();
-    return !!settings.useCleanupModel || !!settings.useDictationAgent;
   }
 
   async cleanupPreview(options = {}) {
@@ -4405,7 +4351,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (this.streamingStream) {
       this.streamingStream.getTracks().forEach((track) => track.stop());
       this.streamingStream = null;
-      this._markCaptureStreamReleased();
+      this._stampMicWarm();
     }
 
     this.isStreaming = false;
@@ -4451,7 +4397,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     this.micRecovery.stop();
     this._unsubscribeSettings?.();
     this.preparedMicCapture.cancel();
-    this.micStreamHold.drop();
     this.lastAudioBlob = null;
     this.lastAudioMetadata = null;
     if (this.isStreaming) {

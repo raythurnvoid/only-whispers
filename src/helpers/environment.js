@@ -21,7 +21,6 @@ const PERSISTED_KEYS = [
   "VOICE_AGENT_KEY",
   "PASTE_LAST_KEY",
   "ACTIVATION_MODE",
-  "FLOATING_ICON_AUTO_HIDE",
   "PANEL_START_POSITION",
   "START_MINIMIZED",
   "UI_LANGUAGE",
@@ -140,6 +139,13 @@ class EnvironmentManager {
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
+  }
+
+  async removeDisabledMistralKey() {
+    const hadKey = !!this.getMistralKey();
+    await this._deleteSecretKey("MISTRAL_API_KEY");
+    await this.removeKeyFromEnvFile("MISTRAL_API_KEY");
+    if (hadKey) debugLogger.info("Removed the saved Mistral key because Mistral was off");
   }
 
   async _migrateToSecureStorage() {
@@ -271,17 +277,6 @@ class EnvironmentManager {
   saveActivationMode(mode) {
     const validMode = mode === "push" ? "push" : "tap";
     const result = this._saveKey("ACTIVATION_MODE", validMode);
-    this.saveAllKeysToEnvFile().catch(() => {});
-    return result;
-  }
-
-  getFloatingIconAutoHide() {
-    // only-whispers hides the idle pill by default; only an explicit "false" keeps it up.
-    return this._getKey("FLOATING_ICON_AUTO_HIDE") !== "false";
-  }
-
-  saveFloatingIconAutoHide(enabled) {
-    const result = this._saveKey("FLOATING_ICON_AUTO_HIDE", String(enabled));
     this.saveAllKeysToEnvFile().catch(() => {});
     return result;
   }

@@ -246,11 +246,6 @@
       "saveFailed": "Impossibile salvare la trascrizione",
       "uploadError": "Impossibile caricare l'audio"
     },
-    "aiCta": {
-      "title": "La correzione testo è disattivata",
-      "description": "Attivala per togliere le parole riempitive e correggere grammatica e punteggiatura.",
-      "enable": "Apri Modelli IA"
-    },
     "loading": "Caricamento..."
   },
   "reasoning": {
@@ -420,25 +415,9 @@
       "unableToAccess": "Impossibile accedere al microfono. Verifica i permessi."
     },
     "inputDevice": "Dispositivo di ingresso",
-    "noBuiltInDetected": "Nessun microfono integrato rilevato. Verrà usato quello predefinito di sistema.",
-    "preferBuiltIn": {
-      "label": "Preferisci microfono integrato"
-    },
     "selectPlaceholder": "Seleziona un microfono",
     "systemDefault": "Predefinito di sistema",
-    "unknownDevice": "Dispositivo sconosciuto",
-    "using": "In uso: {{device}}",
-    "warmHold": {
-      "label": "Mantieni il microfono attivo",
-      "description": "Dopo una dettatura, mantieni il microfono aperto brevemente così la successiva parte all'istante senza parole tagliate",
-      "privacyNote": "Finché il microfono resta aperto, l'indicatore di microfono in uso del sistema rimane acceso. Non viene registrato nulla tra le dettature.",
-      "options": {
-        "0": "Disattivato",
-        "10": "10 secondi",
-        "60": "1 minuto",
-        "900": "15 minuti"
-      }
-    }
+    "unknownDevice": "Dispositivo sconosciuto"
   },
   "pasteToolsInfo": {
     "checking": "Verifica delle funzionalità di sistema...",
@@ -507,10 +486,6 @@
       }
     },
     "aiModels": {
-      "enableTextCleanup": "Attiva correzione testo",
-      "enableTextCleanupDescription": "Rimuove le parole riempitive e corregge grammatica e punteggiatura. Se disattivato, viene incollato il testo grezzo.",
-      "useMistral": "Usa Mistral Voxtral 3",
-      "useMistralDescription": "Trascrizione dal vivo con la tua chiave Mistral (a pagamento). Se disattivato, Parakeet trascrive su questo computer.",
       "modes": {
         "selfHosted": "Self-hosted"
       },
@@ -523,11 +498,6 @@
       "autoLearnDescription": "Quando correggi una parola incollata nell'app, Only Whispers aggiunge la parola corretta al tuo dizionario. Le parole inglesi comuni e i nomi di persona vengono saltati."
     },
     "general": {
-      "floatingIcon": {
-        "alwaysVisible": "Sempre visibile",
-        "alwaysVisibleDescription": "Mantieni l'icona sullo schermo anche quando non stai dettando",
-        "title": "Icona flottante"
-      },
       "hotkey": {
         "activationMode": "Modalità di attivazione",
         "description": "I tasti che avviano e fermano la dettatura",
@@ -630,14 +600,9 @@
         },
         "wlCopyDesc": "Strumento degli appunti da cui le app Wayland leggono il testo incollato su questo desktop"
       },
-      "pasting": {
-        "title": "Incolla",
-        "copyUnpasted": "Copia negli appunti quando non si può incollare",
-        "copyUnpastedDescription": "Se nessun campo di testo ha il focus alla fine di una dettatura, il testo va negli appunti. Viene sempre salvato nella cronologia."
-      },
       "pasteLastHotkey": {
         "title": "Scorciatoia per incollare l'ultima trascrizione",
-        "description": "Incolla l'ultima trascrizione nel campo di testo attivo. Utile se disattivi la copia negli appunti."
+        "description": "Incolla l'ultima trascrizione nel campo di testo attivo."
       }
     },
     "permissions": {
@@ -824,7 +789,8 @@
     "download": "Scarica modello",
     "downloading": "Download · {{percent}}%",
     "downloadFailed": "Il download non è riuscito. Controlla la connessione a internet e riprova. I dettagli sono in Log.",
-    "ready": "Pronto per la trascrizione offline"
+    "ready": "Pronto per la trascrizione offline",
+    "gpuRemove": "Rimuovi"
   },
   "appSetup": {
     "description": "Scarica i modelli, poi inizia a dettare.",
@@ -1119,8 +1085,6 @@
     "settings": {
       "saveChanges": "Salva modifiche",
       "saved": "Tono e stile salvati",
-      "cleanupOff": "La correzione testo è disattivata, quindi questi toni non vengono applicati alla dettatura. L'assistente e le chat li usano comunque.",
-      "turnOnCleanup": "Attiva correzione testo",
       "enabled": "Toni e voci attivi",
       "enabledDescription": "La correzione testo, l'assistente e le chat usano il tuo tono per ogni tipo di app. Se disattivato, usano il tono standard."
     }
@@ -1165,12 +1129,8 @@
     },
     "test": {
       "addressHint": "Prova a rivolgerti a \"{{agentName}}\" per testare la modalità istruzione",
-      "aiModels": "Modelli IA",
       "baseUrlMissing": "URL base di {{provider}} mancante. Aggiungilo nelle impostazioni Modelli IA.",
       "cleanup": "Correzione",
-      "disabledInSettingsPrefix": "Il miglioramento testo con IA è disattivato.",
-      "disabledInSettingsSuffix": "Attivalo in Modelli IA per testare i prompt.",
-      "disabledReasoning": "Il miglioramento testo con IA è disattivato. Attivalo in Modelli IA per testare i prompt.",
       "failed": "Test fallito: {{error}}",
       "inputLabel": "Input",
       "inputPlaceholder": "Inserisci il testo da testare...",

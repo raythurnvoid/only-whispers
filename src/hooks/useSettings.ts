@@ -18,7 +18,6 @@ export interface TranscriptionSettings {
 }
 
 export interface CleanupSettings {
-  useCleanupModel: boolean;
   useDictationAgent: boolean;
   cleanupModel: string;
   cleanupProvider: string;
@@ -46,11 +45,9 @@ export interface OnboardingSettings {
 }
 
 export interface MicrophoneSettings {
-  microphoneSelectionMode: "system" | "built-in" | "specific";
-  preferBuiltInMic: boolean;
+  microphoneSelectionMode: "system" | "specific";
   selectedMicDeviceId: string;
   selectedMicDeviceLabel: string;
-  micWarmHoldSeconds: number;
 }
 
 export interface ApiKeySettings {
@@ -186,7 +183,6 @@ function useSettingsInternal() {
     customDictionary: store.customDictionary,
     snippets: store.snippets,
     setSnippets: store.setSnippets,
-    useCleanupModel: store.useCleanupModel,
     useDictationAgent: store.useDictationAgent,
     cleanupModel: store.cleanupModel,
     cleanupProvider: store.cleanupProvider,
@@ -209,7 +205,6 @@ function useSettingsInternal() {
     setCleanupRemoteUrl: store.setCleanupRemoteUrl,
     setCustomDictionary: store.setCustomDictionary,
     updateCustomDictionary: store.updateCustomDictionary,
-    setUseCleanupModel: store.setUseCleanupModel,
     setUseDictationAgent: store.setUseDictationAgent,
     setCleanupModel: store.setCleanupModel,
     setCleanupProvider: store.setCleanupProvider,
@@ -229,27 +224,20 @@ function useSettingsInternal() {
     pauseMediaOnDictation: store.pauseMediaOnDictation,
     muteAppsOnDictation: store.muteAppsOnDictation,
     setMuteAppsOnDictation: store.setMuteAppsOnDictation,
-    floatingIconAutoHide: store.floatingIconAutoHide,
-    setFloatingIconAutoHide: store.setFloatingIconAutoHide,
     startMinimized: store.startMinimized,
     panelStartPosition: store.panelStartPosition,
     setPanelStartPosition: store.setPanelStartPosition,
     microphoneSelectionMode: store.microphoneSelectionMode,
-    preferBuiltInMic: store.preferBuiltInMic,
     selectedMicDeviceId: store.selectedMicDeviceId,
     selectedMicDeviceLabel: store.selectedMicDeviceLabel,
-    micWarmHoldSeconds: store.micWarmHoldSeconds,
     setMicrophoneSelectionMode: store.setMicrophoneSelectionMode,
     setSelectedMicDevice: store.setSelectedMicDevice,
-    setMicWarmHoldSeconds: store.setMicWarmHoldSeconds,
     autoLearnCorrections,
     setAutoLearnCorrections,
     showTranscriptionPreview: store.showTranscriptionPreview,
     setShowTranscriptionPreview: store.setShowTranscriptionPreview,
     autoPasteEnabled: store.autoPasteEnabled,
     keepTranscriptionInClipboard: store.keepTranscriptionInClipboard,
-    copyUnpastedToClipboard: store.copyUnpastedToClipboard,
-    setCopyUnpastedToClipboard: store.setCopyUnpastedToClipboard,
     cloudBackupEnabled: store.cloudBackupEnabled,
     insightsSyncEnabled: store.insightsSyncEnabled,
     telemetryEnabled: store.telemetryEnabled,

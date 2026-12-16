@@ -182,7 +182,6 @@ test.skip("generic auto-language routing infers Arabic before an English UI fall
   setSettings({
     preferredLanguage: "auto",
     uiLanguage: "en",
-    useCleanupModel: true,
     cleanupCloudMode: "byok",
     cleanupDisableThinking: false,
     customDictionary: [],
@@ -202,7 +201,6 @@ test.skip("streaming auto-language routing detects and strips Arabic with an Eng
   setSettings({
     preferredLanguage: "auto",
     uiLanguage: "en",
-    useCleanupModel: true,
     cleanupCloudMode: "byok",
     cleanupDisableThinking: false,
     customDictionary: [],
@@ -228,7 +226,6 @@ test.skip("streaming auto-language routing detects and strips Arabic with an Eng
 // address and sends an ordinary dictation to the agent.
 const snippetSettings = {
   preferredLanguage: "en",
-  useCleanupModel: true,
   cleanupCloudMode: "byok",
   cleanupDisableThinking: false,
   customDictionary: [],

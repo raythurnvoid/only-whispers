@@ -37,7 +37,6 @@ test("local cleanup routing", async (t) => {
   t.after(() => service.destroy());
   const { useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");
   const baseSettings = {
-    useCleanupModel: true,
     cleanupMode: "providers",
     cleanupProvider: "openai",
     cleanupModel: "gpt-6-luna",
@@ -361,7 +360,6 @@ test("local cleanup routing", async (t) => {
       micRecovery: { stop() {} },
       teardownSpeechGate() {},
       cleanupPreview() {},
-      shouldShowPreviewCleanupState: () => false,
       mergeRecordedSegments: async (segments) => new Blob(segments),
       processAudio: async () => calls.push({ name: "processAudio" }),
     });
@@ -869,7 +867,6 @@ test("local cleanup routing", async (t) => {
       resolveCleanupMode: cleanupRoute.resolveCleanupMode,
       cleanupRouteFor: cleanupRoute.cleanupRouteFor,
       LOCAL_CLEANUP_MODEL: cleanupRoute.LOCAL_CLEANUP_MODEL,
-      useCleanupModel: true,
       getAgentName: () => "only-whispers",
       hasTextContent: (text) => typeof text === "string" && text.trim().length > 0,
       applyChineseScript: async (text) => text,

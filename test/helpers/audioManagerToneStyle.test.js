@@ -22,7 +22,6 @@ test("dictation cleanup carries the tone for the app it was captured in", async 
   t.after(() => service.destroy());
   const { useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");
   useSettingsStore.setState({
-    useCleanupModel: true,
     cleanupMode: "providers",
     cleanupProvider: "openai",
     cleanupModel: "gpt-test",

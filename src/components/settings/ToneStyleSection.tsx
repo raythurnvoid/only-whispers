@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../ui/button";
-import { InfoBox } from "../ui/InfoBox";
 import { SettingsPanel, SettingsPanelRow, SettingsRow } from "../ui/SettingsSection";
 import { Toggle } from "../ui/toggle";
 import { useToast } from "../ui/useToast";
@@ -10,18 +9,12 @@ import { useSettingsStore } from "../../stores/settingsStore";
 import { TONE_APP_CATEGORIES, TONE_OPTIONS, type ToneStyles } from "../../config/toneStyle";
 import { AppMarkStack } from "../toneStyle/toneStyleVisuals";
 import { CATEGORY_APP_MARKS } from "../toneStyle/appMarks";
-import { dictationCleanupHasModel, turnOnDictationCleanup } from "../toneStyle/dictationCleanup";
 
-interface ToneStyleSectionProps {
-  onOpenCleanupSettings: () => void;
-}
-
-export default function ToneStyleSection({ onOpenCleanupSettings }: ToneStyleSectionProps) {
+export default function ToneStyleSection() {
   const { t } = useTranslation();
   const { toast } = useToast();
   const savedStyles = useSettingsStore((s) => s.toneStyles);
   const toneStyleEnabled = useSettingsStore((s) => s.toneStyleEnabled);
-  const useCleanupModel = useSettingsStore((s) => s.useCleanupModel);
   const [draft, setDraft] = useState<ToneStyles>(savedStyles);
   const canSave =
     toneStyleEnabled &&
@@ -30,12 +23,6 @@ export default function ToneStyleSection({ onOpenCleanupSettings }: ToneStyleSec
   const save = () => {
     useSettingsStore.getState().setToneStyles(draft);
     toast({ title: t("toneStyle.settings.saved") });
-  };
-
-  // Cleanup without a usable model goes on to pick one.
-  const turnOnCleanup = () => {
-    turnOnDictationCleanup();
-    if (!dictationCleanupHasModel()) onOpenCleanupSettings();
   };
 
   return (
@@ -62,16 +49,6 @@ export default function ToneStyleSection({ onOpenCleanupSettings }: ToneStyleSec
           </SettingsRow>
         </SettingsPanelRow>
       </SettingsPanel>
-
-      {/* Tones only shape what cleanup writes. */}
-      {toneStyleEnabled && !useCleanupModel && (
-        <InfoBox variant="warning" className="mb-6 flex items-center justify-between gap-4 p-3">
-          <p className="text-[13px] text-foreground">{t("toneStyle.settings.cleanupOff")}</p>
-          <Button variant="outline" size="sm" className="shrink-0" onClick={turnOnCleanup}>
-            {t("toneStyle.settings.turnOnCleanup")}
-          </Button>
-        </InfoBox>
-      )}
 
       <div className={cn(!toneStyleEnabled && "pointer-events-none opacity-50")}>
         <div className="space-y-6">

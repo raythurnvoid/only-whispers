@@ -69,3 +69,46 @@ test("preload BYOK_KEY_BRIDGES mirror the manifest exactly", () => {
   const bridgeCount = (block[1].match(/base:/g) || []).length;
   assert.equal(bridgeCount, BYOK_API_KEYS.length, "no extra/missing preload bridges");
 });
+
+test("upgrade removes a disabled Mistral key once, before transcription", async () => {
+  const env = new EnvironmentManager();
+  const script = fs.readFileSync(path.join(__dirname, "../../preload.js"), "utf8");
+  const storage = new Map([["mistralEnabled", "false"]]);
+  const keyFile = env._getSecretFilePath("MISTRAL_API_KEY");
+  fs.mkdirSync(path.dirname(keyFile), { recursive: true });
+  fs.writeFileSync(keyFile, "old key");
+  fs.writeFileSync(path.join(tmpUserData, ".env"), "MISTRAL_API_KEY=old-key\n");
+  env.saveMistralKey("old-key");
+  let removal;
+  function launch() {
+    require("node:vm").runInNewContext(script, {
+      localStorage: {
+        getItem: (key) => storage.get(key),
+        removeItem: (key) => storage.delete(key),
+      },
+      require: () => ({
+        contextBridge: { exposeInMainWorld() {} },
+        ipcRenderer: {
+          invoke(channel) {
+            assert.equal(channel, "remove-disabled-mistral-key");
+            removal = env.removeDisabledMistralKey();
+            return removal;
+          },
+        },
+      }),
+    });
+  }
+  launch();
+  assert.equal(env.getMistralKey(), "", "the old key must be unavailable immediately");
+  await removal;
+  assert.equal(fs.existsSync(keyFile), false);
+  assert.doesNotMatch(fs.readFileSync(path.join(tmpUserData, ".env"), "utf8"), /MISTRAL/);
+  assert.equal(storage.has("mistralEnabled"), false);
+  env.saveMistralKey("new-key");
+  launch();
+  assert.equal(env.getMistralKey(), "new-key");
+  storage.set("mistralEnabled", "true");
+  launch();
+  assert.equal(env.getMistralKey(), "new-key");
+  env.saveMistralKey("");
+});

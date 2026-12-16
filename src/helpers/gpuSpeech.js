@@ -72,8 +72,6 @@ class GpuSpeech {
     this.root = path.join(userData, "gpu-speech");
     this.directory = path.join(this.root, `${RUNNER_VERSION}-${GPU_REVISION}`);
     this.executable = path.join(this.directory, EXECUTABLE);
-    this.preference = path.join(this.root, "disabled");
-    this.enabled = !fs.existsSync(this.preference);
     this.downloadedBytes = 0;
   }
 
@@ -100,7 +98,6 @@ class GpuSpeech {
           : "missing";
     return {
       state,
-      enabled: this.enabled && (state === "ready" || fs.existsSync(this.directory)),
       starting: !!this.starting,
       device: this.connection?.device,
       runtimeError: !!this.runtimeError,
@@ -126,6 +123,8 @@ class GpuSpeech {
     await this.installing;
     // Let a check that started before the download finish.
     await this.starting;
+    if (this.runtimeError) await this.stop();
+    this.runtimeError = false;
     this.warm();
     return this.getStatus();
   }
@@ -151,25 +150,22 @@ class GpuSpeech {
     await fs.promises.unlink(path.join(this.directory, ZIP)).catch(() => {});
   }
 
-  async setEnabled(enabled) {
-    if (enabled) {
-      if (!(await this.isInstalled())) throw new Error("Download the GPU model first.");
-      await fs.promises.rm(this.preference, { force: true });
-      if (this.runtimeError) await this.stop();
-    } else {
-      await fs.promises.mkdir(this.root, { recursive: true });
-      await fs.promises.writeFile(this.preference, "");
+  async remove() {
+    this.removing = true;
+    try {
+      await this.stop();
+      await fs.promises.rm(this.root, { recursive: true, force: true });
+      this.runtimeError = false;
+      this.downloadedBytes = 0;
+      return this.getStatus();
+    } finally {
+      this.removing = false;
     }
-    this.enabled = enabled;
-    this.runtimeError = false;
-    if (enabled) this.warm();
-    else await this.stop();
-    return this.getStatus();
   }
 
   warm({ forRecording = false } = {}) {
     if (forRecording) this.prime?.abort();
-    if (this.shuttingDown || !this.enabled || this.runtimeError || this.controller) {
+    if (this.shuttingDown || this.removing || this.runtimeError || this.controller) {
       return;
     }
     const controller = new AbortController();

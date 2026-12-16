@@ -22,7 +22,6 @@ test("cleanup status is reported only when cleanup runs", async (t) => {
   t.after(() => service.destroy());
   const { useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");
   useSettingsStore.setState({
-    useCleanupModel: true,
     cleanupMode: "local",
     cleanupProvider: "local",
     cleanupModel: "test-model",

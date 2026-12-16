@@ -495,8 +495,7 @@ export const useAudioRecording = (toast, options = {}) => {
           }
 
           const isStreaming = result.source?.includes("streaming");
-          const { autoPasteEnabled, keepTranscriptionInClipboard, copyUnpastedToClipboard } =
-            getSettings();
+          const { autoPasteEnabled, keepTranscriptionInClipboard } = getSettings();
 
           const persistencePromise = audioManagerRef.current
             .saveTranscription(result.text, result.rawText ?? result.text, {
@@ -627,12 +626,7 @@ export const useAudioRecording = (toast, options = {}) => {
                 },
                 generation
               );
-            } else if (
-              pasteOutcome.reason === "no-text-field" &&
-              (copyUnpastedToClipboard || keepTranscriptionInClipboard)
-            ) {
-              // Nothing to paste into; the text is in the history, and on the
-              // clipboard unless the user turned that off.
+            } else if (pasteOutcome.reason === "no-text-field") {
               await keepInClipboard("no-text-field");
             }
             return pasteOutcome.pasted;

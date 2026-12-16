@@ -22,7 +22,6 @@ test("fan-out routes provider, model and mode to all three scopes", async () => 
   const { buildReasoningScopePatches } = await load();
   const { dictationCleanup, dictationAgent, chatIntelligence } = buildReasoningScopePatches(
     {
-      useCleanupModel: true,
       cleanupProvider: "corti",
       cleanupModel: "corti-s1-instant",
       cleanupCloudMode: "byok",
@@ -72,11 +71,10 @@ test("fan-out mirrors the endpoint url alongside the routing", async () => {
 test("fan-out with partial settings only mirrors the provided routing fields", async () => {
   const { buildReasoningScopePatches } = await load();
   const { dictationCleanup, dictationAgent, chatIntelligence } = buildReasoningScopePatches(
-    { useCleanupModel: true },
+    {},
     "providers"
   );
 
-  assert.equal(dictationCleanup.useCleanupModel, true);
   assert.equal(dictationCleanup.cleanupMode, "providers");
   assert.equal("cleanupProvider" in dictationCleanup, false);
 

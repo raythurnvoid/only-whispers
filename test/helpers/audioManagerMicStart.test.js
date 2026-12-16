@@ -8,14 +8,16 @@ async function setup(t) {
     cachePrefix: "only-whispers-mic-start-",
     settingsKey: "__micStartSettings",
     mockModules: {
-      "/utils/logger": "export default { debug() {}, warn() {}, error() {}, info(...args) { globalThis.__micInfo(...args); } };",
+      "/utils/logger":
+        "export default { debug() {}, warn() {}, error() {}, info(...args) { globalThis.__micInfo(...args); } };",
     },
   });
   installMicCaptureGlobals(t);
   const { PreparedMicCapture } = await import("../../src/helpers/preparedMicCapture.js");
   const logs = [];
   globalThis.__micInfo = (message, data) => {
-    if (message === "Recording start timing" || message === "Streaming start timing") logs.push(data);
+    if (message === "Recording start timing" || message === "Streaming start timing")
+      logs.push(data);
   };
   const original = globalThis.MediaRecorder;
   globalThis.MediaRecorder = class extends EventTarget {
@@ -54,7 +56,6 @@ test("mic timing logs the first nonempty chunk once, including prepared audio", 
         now += 10;
         return { audio: true };
       },
-      micStreamHold: { acquireClone: () => null, adoptAndClone: (stream) => stream },
       micRecovery: { stop() {} },
       acquireHealthyMicStream: async (stream) => {
         now += 5;
@@ -145,7 +146,6 @@ async function streamingManager(t, start) {
     preparedMicCapture: new PreparedMicCapture(),
     getAudioConstraints: async () => ({}),
     _acquireCaptureStream: async () => ({ getAudioTracks: () => [], getTracks: () => [] }),
-    micStreamHold: { touch() {} },
     micRecovery: { stop() {} },
     _streamingCancellationGeneration: 0,
     streamingCleanupFns: [],

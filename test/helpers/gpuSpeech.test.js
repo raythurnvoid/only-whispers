@@ -6,50 +6,40 @@ const path = require("node:path");
 const { GpuSpeech } = require("../../src/helpers/gpuSpeech");
 const { LocalSpeechModel } = require("../../src/helpers/localModel");
 
-test("GPU speech starts after download by default and remembers when turned off", async (t) => {
+test("GPU speech runs when installed and stops on removal", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch", async () => ({ ok: false }));
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "only-whispers-gpu-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const root = path.join(dir, "gpu-speech");
+  await fs.mkdir(root);
+  await fs.writeFile(path.join(root, "disabled"), "");
   const gpu = new GpuSpeech(dir);
-  let installed = false;
-  t.mock.method(gpu, "isInstalled", async () => installed);
+  t.mock.method(gpu, "isInstalled", async () => require("node:fs").existsSync(gpu.directory));
   t.mock.method(gpu, "installFiles", async () => {
-    installed = true;
+    await fs.mkdir(gpu.directory);
   });
   const start = t.mock.method(gpu, "start", async () => ({ device: "Test GPU" }));
 
   gpu.warm();
   await gpu.starting;
   assert.equal(start.mock.callCount(), 0, "the runner must wait for the GPU download");
-  assert.equal((await gpu.getStatus()).enabled, false);
+  assert.equal((await gpu.getStatus()).state, "missing");
 
   const downloaded = await gpu.install();
-  assert.equal(downloaded.enabled, true, "the GPU should be on after download");
+  assert.equal(downloaded.state, "ready");
   await gpu.starting;
   assert.equal((await gpu.getStatus()).device, "Test GPU");
   assert.equal(fetch.mock.callCount(), 1, "one warm-up after download");
 
-  await gpu.setEnabled(false);
-  const reopened = new GpuSpeech(dir);
-  t.mock.method(reopened, "isInstalled", async () => true);
-  const restart = t.mock.method(reopened, "start", async () => ({ device: "Test GPU" }));
-  reopened.warm();
-  await reopened.starting;
-  assert.equal((await reopened.getStatus()).enabled, false, "off should stay off after restart");
-  assert.equal(restart.mock.callCount(), 0);
-  assert.equal(fetch.mock.callCount(), 1, "no warm-up when disabled");
-
-  await reopened.setEnabled(true);
-  await reopened.starting;
-  assert.equal((await reopened.getStatus()).device, "Test GPU");
-  assert.equal(fetch.mock.callCount(), 2, "one warm-up when enabled again");
+  assert.equal((await gpu.remove()).state, "missing");
+  assert.equal(gpu.connection, null);
+  await assert.rejects(fs.stat(gpu.root), { code: "ENOENT" });
 });
 
 function fakeSpeech(t) {
   const model = new LocalSpeechModel(os.tmpdir());
   const gpu = new GpuSpeech(os.tmpdir());
   model.gpu = gpu;
-  gpu.enabled = true;
   const connection = { device: "Test GPU", key: "fake", url: "http://127.0.0.1:1234" };
   t.mock.method(model, "installFiles", async () => {});
   t.mock.method(model, "installedModel", async () => ({ directory: model.directory }));
@@ -135,9 +125,10 @@ test("a server that exits during startup only warms after a successful retry", a
 test("a real recording or shutdown cancels a pending silent request", async (t) => {
   const { model, gpu, fetch } = fakeSpeech(t);
   fetch.mock.mockImplementation(
-    (_url, { signal }) => new Promise((resolve) => {
-      signal.addEventListener("abort", () => resolve({ ok: false }), { once: true });
-    })
+    (_url, { signal }) =>
+      new Promise((resolve) => {
+        signal.addEventListener("abort", () => resolve({ ok: false }), { once: true });
+      })
   );
   await model.install();
   await gpu.starting;

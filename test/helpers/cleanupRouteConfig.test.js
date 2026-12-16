@@ -34,7 +34,6 @@ async function loadRouteResolver(t, provider = "test", mode = "providers") {
     },
   });
   const settings = {
-    useCleanupModel: true,
     cleanupDisableThinking: true,
     cleanupReasoningEffort: "medium",
   };

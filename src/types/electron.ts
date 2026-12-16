@@ -30,13 +30,13 @@ export interface LocalModelStatus {
 }
 
 export interface GpuSpeechStatus extends Omit<LocalModelStatus, "name"> {
-  enabled: boolean;
   starting: boolean;
   device?: string;
   runtimeError: boolean;
 }
 
 export interface LocalCleanupStatus extends GpuSpeechStatus {
+  enabled: boolean;
   model: string;
   problem?: "gpu" | "memory";
   // Found before any download: no NVIDIA GPU, or a driver older than 551.61.
@@ -523,7 +523,6 @@ declare global {
         settings?: {
           cloudTranscriptionModel?: string;
           preferredLanguage?: string;
-          mistralEnabled?: boolean;
         }
       ) => Promise<{
         success: boolean;
@@ -758,7 +757,6 @@ declare global {
         language?: string;
         contextBias?: string[];
         preferLocal?: boolean;
-        mistralEnabled?: boolean;
       }) => Promise<ProxyTranscriptionResult>;
 
       // Corti credential management
@@ -830,8 +828,6 @@ declare global {
       // Windows Push-to-Talk notifications
       notifyActivationModeChanged?: (mode: "tap" | "push") => void;
       notifyHotkeyChanged?: (hotkey: string) => void;
-      notifyFloatingIconAutoHideChanged?: (enabled: boolean) => void;
-      onFloatingIconAutoHideChanged?: (callback: (enabled: boolean) => void) => () => void;
       notifyPanelStartPositionChanged?: (position: string) => void;
       getMainWindowHorizontalDirection?: () => Promise<"left" | "right">;
       onMainWindowHorizontalDirectionChanged?: (
@@ -848,7 +844,7 @@ declare global {
       downloadLocalModel: () => Promise<LocalModelStatus>;
       getGpuSpeechStatus: () => Promise<GpuSpeechStatus | null>;
       downloadGpuSpeech: () => Promise<GpuSpeechStatus | null>;
-      setGpuSpeechEnabled: (enabled: boolean) => Promise<GpuSpeechStatus | null>;
+      removeGpuSpeech: () => Promise<GpuSpeechStatus | null>;
       getLocalCleanupStatus: () => Promise<LocalCleanupStatus | null>;
       downloadLocalCleanup: () => Promise<LocalCleanupStatus | null>;
       setLocalCleanupEnabled: (enabled: boolean) => Promise<LocalCleanupStatus | null>;

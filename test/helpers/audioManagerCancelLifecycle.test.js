@@ -60,7 +60,6 @@ function createBatchFinalizationManager(AudioManager, merge) {
     micRecovery: { stop() {} },
     teardownSpeechGate() {},
     cleanupPreview: async () => null,
-    shouldShowPreviewCleanupState: () => false,
     mergeRecordedSegments: () => merge.promise,
     getLargestRecordedSegment: () => null,
     processAudio: async (_audioBlob, metadata) => {
@@ -294,7 +293,6 @@ async function loadCancelGuardManagerClass(t) {
       useLocalWhisper: false,
       cloudTranscriptionMode: "byok",
       preferredLanguage: "auto",
-      useCleanupModel: true,
       customPrompts: {},
     },
     mockModules: {

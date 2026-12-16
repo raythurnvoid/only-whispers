@@ -56,12 +56,9 @@ export default function App() {
   const { t } = useTranslation();
   const { hotkey } = useHotkey();
 
-  // Floating icon auto-hide setting (read from store, synced via IPC)
-  const floatingIconAutoHide = useSettingsStore((s) => s.floatingIconAutoHide);
   const panelStartPosition = useSettingsStore((s) => s.panelStartPosition);
   const activationMode = useSettingsStore((s) => s.activationMode);
   const [pushLocked, setPushLocked] = useState(false);
-  const prevAutoHideRef = useRef(floatingIconAutoHide);
   const [voiceHorizontalDirection, setVoiceHorizontalDirection] = useState(() =>
     resolveVoiceHorizontalDirection(panelStartPosition)
   );
@@ -99,11 +96,9 @@ export default function App() {
     };
   }, []);
 
-  // Main runs the local cleanup runner (about 3 GB of GPU memory) only while cleanup is on.
-  const useCleanupModel = useSettingsStore((s) => s.useCleanupModel);
   useEffect(() => {
-    window.electronAPI?.setCleanupOn?.(useCleanupModel);
-  }, [useCleanupModel]);
+    window.electronAPI?.setCleanupOn?.(true);
+  }, []);
 
   useWindowResizeCompensation();
   useMainProcessNotifications({ toast, dismiss, t });
@@ -296,15 +291,6 @@ export default function App() {
     }
   }, [isHovered, toastCount, assistant.mounted, liveTranscript.mounted, setWindowInteractivity]);
 
-  // Sync auto-hide from main process — setState directly to avoid IPC echo
-  useEffect(() => {
-    const unsubscribe = window.electronAPI?.onFloatingIconAutoHideChanged?.((enabled) => {
-      localStorage.setItem("floatingIconAutoHide", String(enabled));
-      useSettingsStore.setState({ floatingIconAutoHide: enabled });
-    });
-    return () => unsubscribe?.();
-  }, []);
-
   useEffect(() => {
     const unsubscribe = window.electronAPI?.onDictationPushLocked?.(setPushLocked);
     return () => unsubscribe?.();
@@ -338,14 +324,12 @@ export default function App() {
   });
 
   const autoHideIdle =
-    floatingIconAutoHide &&
     !isRecording &&
     !isVisuallyProcessing &&
     toastCount === 0 &&
     !assistant.mounted &&
     !liveTranscript.mounted;
 
-  // Auto-hide the floating icon when idle (setting enabled or dictation cycle completed)
   useEffect(() => {
     let hideTimeout;
 
@@ -354,13 +338,10 @@ export default function App() {
       hideTimeout = setTimeout(() => {
         window.electronAPI?.hideWindow?.();
       }, 500);
-    } else if (!floatingIconAutoHide && prevAutoHideRef.current) {
-      window.electronAPI?.showDictationPanel?.();
     }
 
-    prevAutoHideRef.current = floatingIconAutoHide;
     return () => clearTimeout(hideTimeout);
-  }, [autoHideIdle, floatingIconAutoHide]);
+  }, [autoHideIdle]);
 
   const handleClose = () => {
     window.electronAPI.hideWindow();

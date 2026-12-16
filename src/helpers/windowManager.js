@@ -85,7 +85,6 @@ class WindowManager {
     this.macCompoundPushState = null;
     this.winPushState = null;
     this._cachedActivationMode = "tap";
-    this._floatingIconAutoHide = false;
     this._panelStartPosition = "bottom-right";
     this._activeHorizontalDirection = null;
     this._isDictatingToggle = false;
@@ -1217,10 +1216,6 @@ class WindowManager {
     }
   }
 
-  setFloatingIconAutoHide(enabled) {
-    this._floatingIconAutoHide = Boolean(enabled);
-  }
-
   getMainWindowHorizontalDirection() {
     if (!this.mainWindow || this.mainWindow.isDestroyed()) {
       return this._panelStartPosition === "bottom-left" ? "left" : "right";
@@ -1656,7 +1651,6 @@ class WindowManager {
     this.sendCancelDictation();
     this.hideDictationPanel();
     this._onboardingActive = false;
-    if (!this._floatingIconAutoHide) this.showDictationPanel();
     return true;
   }
 
@@ -2059,24 +2053,8 @@ class WindowManager {
       });
     }
 
-    // Safety timeout: force show the window if ready-to-show doesn't fire within 10 seconds
-    const showTimeout = setTimeout(() => {
-      if (
-        this.mainWindow &&
-        !this.mainWindow.isDestroyed() &&
-        !this.mainWindow.isVisible() &&
-        !this._floatingIconAutoHide
-      ) {
-        this.showDictationPanel();
-      }
-    }, 10000);
-
     this.mainWindow.once("ready-to-show", () => {
-      clearTimeout(showTimeout);
       this.enforceMainWindowOnTop();
-      if (!this.mainWindow.isVisible() && !this._floatingIconAutoHide) {
-        this.showDictationPanel();
-      }
     });
 
     this.mainWindow.on("show", () => {

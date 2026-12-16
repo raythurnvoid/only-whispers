@@ -291,7 +291,6 @@ test("a batch spool lasts until the transcript is delivered and saved", async (t
     micRecovery: { stop() {} },
     teardownSpeechGate() {},
     cleanupPreview: async () => null,
-    shouldShowPreviewCleanupState: () => false,
     mergeRecordedSegments: async () => audio(),
     processAudio: async (_blob, _metadata, pipeline) => {
       pipeline.resultHandled = handled.promise;
@@ -492,7 +491,6 @@ test("a streaming start cancelled while the mic opens, then failing, ends its sp
     getStreamingProvider: () => ({ stop: async () => ({ success: true }) }),
     getStreamingProviderName: () => "openai",
     cleanupPreview: async () => null,
-    _markCaptureStreamReleased() {},
     onError() {},
     onStateChange() {},
   });

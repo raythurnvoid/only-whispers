@@ -16,6 +16,14 @@ for (const k of BYOK_KEY_BRIDGES) {
   secretKeyApi[k.save] = (key) => ipcRenderer.invoke(`save-${k.base}-key`, key);
 }
 
+// Respect the old opt-out before this window can request any transcription.
+if (globalThis.localStorage?.getItem("mistralEnabled") === "false") {
+  ipcRenderer.invoke("remove-disabled-mistral-key").then(
+    () => localStorage.removeItem("mistralEnabled"),
+    (error) => console.error("Could not remove disabled Mistral key", error)
+  );
+}
+
 /**
  * Helper to register an IPC listener and return a cleanup function.
  * Ensures renderer code can easily remove listeners to avoid leaks.
@@ -264,7 +272,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   downloadLocalModel: () => ipcRenderer.invoke("download-local-model"),
   getGpuSpeechStatus: () => ipcRenderer.invoke("get-gpu-speech-status"),
   downloadGpuSpeech: () => ipcRenderer.invoke("download-gpu-speech"),
-  setGpuSpeechEnabled: (enabled) => ipcRenderer.invoke("set-gpu-speech-enabled", enabled),
+  removeGpuSpeech: () => ipcRenderer.invoke("remove-gpu-speech"),
   getLocalCleanupStatus: () => ipcRenderer.invoke("get-local-cleanup-status"),
   downloadLocalCleanup: () => ipcRenderer.invoke("download-local-cleanup"),
   setLocalCleanupEnabled: (enabled) => ipcRenderer.invoke("set-local-cleanup-enabled", enabled),
@@ -412,14 +420,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
   // Notify main process of activation mode changes (for Windows Push-to-Talk)
   notifyActivationModeChanged: (mode) => ipcRenderer.send("activation-mode-changed", mode),
   notifyHotkeyChanged: (hotkey) => ipcRenderer.send("hotkey-changed", hotkey),
-
-  // Floating icon auto-hide
-  notifyFloatingIconAutoHideChanged: (enabled) =>
-    ipcRenderer.send("floating-icon-auto-hide-changed", enabled),
-  onFloatingIconAutoHideChanged: registerListener(
-    "floating-icon-auto-hide-changed",
-    (callback) => (_event, enabled) => callback(enabled)
-  ),
 
   // Panel start position
   notifyPanelStartPositionChanged: (position) =>

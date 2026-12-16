@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { Button } from "./button";
 import { Textarea } from "./textarea";
-import { Eye, Edit3, Play, Save, RotateCcw, Copy, TestTube, AlertTriangle, Check } from "../icons";
+import { Eye, Edit3, Play, Save, RotateCcw, Copy, TestTube, Check } from "../icons";
 import { AlertDialog } from "./dialog";
 import { useDialogs } from "../../hooks/useDialogs";
 import { useAgentName } from "../../utils/agentName";
@@ -54,7 +54,6 @@ export default function PromptStudio({ className = "", kind = "cleanup" }: Promp
   const effectiveSettings = useSettingsStore(useShallow((settings) => settings));
   const uiLanguage = effectiveSettings.uiLanguage;
 
-  const useCleanupModel = effectiveSettings.useCleanupModel;
   const cleanupModel = effectiveSettings.cleanupModel;
 
   const useDictationAgent = effectiveSettings.useDictationAgent;
@@ -143,7 +142,6 @@ export default function PromptStudio({ className = "", kind = "cleanup" }: Promp
       logger.debug(
         "PromptStudio test starting",
         {
-          useCleanupModel,
           cleanupModel,
           cleanupProvider,
           testTextLength: testText.length,
@@ -151,11 +149,6 @@ export default function PromptStudio({ className = "", kind = "cleanup" }: Promp
         },
         "prompt-studio"
       );
-
-      if (!useCleanupModel) {
-        setTestResult(t("promptStudio.test.disabledReasoning"));
-        return;
-      }
 
       if (!cleanupModel) {
         setTestResult(t("promptStudio.test.noModelSelected"));
@@ -373,23 +366,6 @@ export default function PromptStudio({ className = "", kind = "cleanup" }: Promp
 
             return (
               <div className="divide-y divide-border/60 dark:divide-border-subtle">
-                {!isAgent && !useCleanupModel && (
-                  <div className="px-5 py-4">
-                    <div className="rounded-lg border border-warning/20 bg-warning/5 dark:bg-warning/10 px-4 py-3">
-                      <div className="flex items-start gap-2.5">
-                        <AlertTriangle className="w-3.5 h-3.5 text-warning mt-0.5 shrink-0" />
-                        <p className="text-xs text-muted-foreground leading-relaxed">
-                          {t("promptStudio.test.disabledInSettingsPrefix")}{" "}
-                          <span className="font-medium text-foreground">
-                            {t("promptStudio.test.aiModels")}
-                          </span>{" "}
-                          {t("promptStudio.test.disabledInSettingsSuffix")}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
                 <div className="px-5 py-4">
                   <div className="flex items-center gap-4">
                     <div className="flex items-center gap-2">
@@ -450,7 +426,7 @@ export default function PromptStudio({ className = "", kind = "cleanup" }: Promp
                 <div className="px-5 py-4">
                   <Button
                     onClick={testPrompt}
-                    disabled={!testText.trim() || isLoading || (!isAgent && !useCleanupModel)}
+                    disabled={!testText.trim() || isLoading}
                     size="sm"
                     className="w-full"
                   >

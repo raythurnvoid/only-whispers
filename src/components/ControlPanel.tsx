@@ -5,7 +5,6 @@ import { useDialogs } from "../hooks/useDialogs";
 import { useHotkey } from "../hooks/useHotkey";
 import { useToast } from "./ui/useToast";
 import { useUpdateReadyToast } from "../hooks/useUpdateReadyToast";
-import { useSettings } from "../hooks/useSettings";
 import { useCollapsibleSidebar } from "../hooks/useCollapsibleSidebar";
 import { usePalazzoTheme } from "../hooks/usePalazzoTheme";
 import {
@@ -48,9 +47,6 @@ export default function ControlPanel() {
   // Counts named show-settings requests, so asking again for the section the
   // modal was opened at still lands there after the user moved elsewhere in it.
   const [settingsRequest, setSettingsRequest] = useState(0);
-  const [aiCTADismissed, setAiCTADismissed] = useState(
-    () => localStorage.getItem("aiCTADismissed") === "true"
-  );
   const [isUploading, setIsUploading] = useState(false);
   const showDiscarded = useShowDiscarded();
   const [activeView, setActiveView] = useState<ControlPanelView>("home");
@@ -66,7 +62,6 @@ export default function ControlPanel() {
   } = useCollapsibleSidebar();
   const { hotkey } = useHotkey();
   const { toast, dismiss } = useToast();
-  const { useCleanupModel } = useSettings();
 
   const {
     confirmDialog,
@@ -264,67 +259,63 @@ export default function ControlPanel() {
         const result = await window.electronAPI.retryTranscription(id, {
           cloudTranscriptionModel: s.cloudTranscriptionModel,
           preferredLanguage: s.preferredLanguage,
-          mistralEnabled: s.mistralEnabled,
         });
         if (result.success && result.transcription) {
           const rawText = result.transcription.text;
           let finalTranscription = result.transcription;
 
-          // Apply AI reasoning if enabled
-          if (useCleanupModel) {
-            try {
-              const [{ default: ReasoningService }, { getEffectiveCleanupModel, getSettings }] =
-                await Promise.all([
-                  import("../services/ReasoningService"),
-                  import("../stores/settingsStore"),
-                ]);
-              const model = getEffectiveCleanupModel();
-              if (model && !shouldSkipDictationCleanup(model, rawText)) {
-                const agentName = getAgentName();
-                // The same models and fallback as dictation (src/utils/cleanupRoute.ts).
-                const mode = await resolveCleanupMode(getSettings());
-                const route = cleanupRouteFor(mode, rawText);
-                const clean = (local: boolean) =>
-                  ReasoningService.processText(
-                    rawText,
-                    local ? LOCAL_CLEANUP_MODEL : model,
-                    agentName,
-                    {
-                      disableThinking: getSettings().cleanupDisableThinking,
-                      reasoningEffort: getSettings().cleanupReasoningEffort,
-                      requireCompleteOutput: true,
-                      ...(local ? { provider: "local" } : {}),
-                    }
-                  );
-                const reasonedText =
-                  route === "local"
-                    ? await clean(true).catch((error) => {
-                        if (mode !== "local-and-luna") throw error;
-                        return clean(false);
-                      })
-                    : route === "luna"
-                      ? await clean(false)
-                      : rawText;
-                if (hasTextContent(reasonedText) && reasonedText !== rawText) {
-                  const updated = await window.electronAPI.updateTranscriptionText(
-                    id,
-                    reasonedText,
-                    rawText
-                  );
-                  if (updated.success && updated.transcription) {
-                    finalTranscription = updated.transcription;
+          try {
+            const [{ default: ReasoningService }, { getEffectiveCleanupModel, getSettings }] =
+              await Promise.all([
+                import("../services/ReasoningService"),
+                import("../stores/settingsStore"),
+              ]);
+            const model = getEffectiveCleanupModel();
+            if (model && !shouldSkipDictationCleanup(model, rawText)) {
+              const agentName = getAgentName();
+              // The same models and fallback as dictation (src/utils/cleanupRoute.ts).
+              const mode = await resolveCleanupMode();
+              const route = cleanupRouteFor(mode, rawText);
+              const clean = (local: boolean) =>
+                ReasoningService.processText(
+                  rawText,
+                  local ? LOCAL_CLEANUP_MODEL : model,
+                  agentName,
+                  {
+                    disableThinking: getSettings().cleanupDisableThinking,
+                    reasoningEffort: getSettings().cleanupReasoningEffort,
+                    requireCompleteOutput: true,
+                    ...(local ? { provider: "local" } : {}),
                   }
+                );
+              const reasonedText =
+                route === "local"
+                  ? await clean(true).catch((error) => {
+                      if (mode !== "local-and-luna") throw error;
+                      return clean(false);
+                    })
+                  : route === "luna"
+                    ? await clean(false)
+                    : rawText;
+              if (hasTextContent(reasonedText) && reasonedText !== rawText) {
+                const updated = await window.electronAPI.updateTranscriptionText(
+                  id,
+                  reasonedText,
+                  rawText
+                );
+                if (updated.success && updated.transcription) {
+                  finalTranscription = updated.transcription;
                 }
               }
-            } catch (cleanupError) {
-              // The row keeps its raw transcript, so the retry must not look like it
-              // cleaned anything — report why, the way dictation does (#2091).
-              toast({
-                title: t("app.toasts.cleanupFailed.title"),
-                ...providerErrorToastProps(cleanupError, t),
-                variant: "destructive",
-              });
             }
+          } catch (cleanupError) {
+            // The row keeps its raw transcript, so the retry must not look like it
+            // cleaned anything — report why, the way dictation does (#2091).
+            toast({
+              title: t("app.toasts.cleanupFailed.title"),
+              ...providerErrorToastProps(cleanupError, t),
+              variant: "destructive",
+            });
           }
 
           // Deterministic Chinese script pass, mirroring dictation (#975). Runs last so
@@ -378,7 +369,7 @@ export default function ControlPanel() {
         });
       }
     },
-    [toast, t, useCleanupModel]
+    [toast, t]
   );
 
   // An uploaded file becomes a failed row with its audio, then runs the same
@@ -503,9 +494,6 @@ export default function ControlPanel() {
                   history={history}
                   isLoading={isLoading}
                   hotkey={hotkey}
-                  aiCTADismissed={aiCTADismissed}
-                  setAiCTADismissed={setAiCTADismissed}
-                  useCleanupModel={useCleanupModel}
                   copyToClipboard={copyToClipboard}
                   deleteTranscription={deleteTranscription}
                   clearAllTranscriptions={clearAllTranscriptions}

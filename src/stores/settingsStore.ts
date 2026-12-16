@@ -68,14 +68,6 @@ function readNumber(key: string, fallback: number): number {
   return isNaN(parsed) ? fallback : parsed;
 }
 
-// Durations offered by the mic warm-hold select; unknown values snap to 0 (off)
-// so a hand-edited localStorage entry can never hold the mic open indefinitely.
-export const MIC_WARM_HOLD_CHOICES = [0, 10, 60, 900] as const;
-
-function snapMicWarmHold(value: number): number {
-  return (MIC_WARM_HOLD_CHOICES as readonly number[]).includes(value) ? value : 0;
-}
-
 function readStringArray(key: string, fallback: string[]): string[] {
   if (!isBrowser) return fallback;
   const stored = localStorage.getItem(key);
@@ -88,7 +80,7 @@ function readStringArray(key: string, fallback: string[]): string[] {
   }
 }
 
-type MicrophoneSelectionMode = "system" | "built-in" | "specific";
+type MicrophoneSelectionMode = "system" | "specific";
 
 // `message` is main's translated reason, when it gave one.
 export type HotkeyRegistrationResult = { success: boolean; message?: string };
@@ -96,40 +88,29 @@ export type HotkeyRegistrationResult = { success: boolean; message?: string };
 function migrateMicrophoneSelectionMode() {
   if (!isBrowser) return;
   const current = localStorage.getItem("microphoneSelectionMode");
-  if (current === "system" || current === "built-in" || current === "specific") return;
+  if (current) return;
 
   const selectedDeviceId = localStorage.getItem("selectedMicDeviceId") || "";
-  const legacyBuiltIn = localStorage.getItem("preferBuiltInMic");
-  const mode: MicrophoneSelectionMode =
-    legacyBuiltIn === "true"
-      ? "built-in"
-      : selectedDeviceId && selectedDeviceId !== "default"
-        ? "specific"
-        : "system";
+  const mode = selectedDeviceId && selectedDeviceId !== "default" ? "specific" : "system";
   localStorage.setItem("microphoneSelectionMode", mode);
 }
 
 migrateMicrophoneSelectionMode();
 
 const BOOLEAN_SETTINGS = new Set([
-  "useCleanupModel",
   "toneStyleEnabled",
   "useDictationAgent",
   "voiceAgentScreenContext",
   "useDictationAgentVisionModel",
-  "preferBuiltInMic",
   "cloudBackupEnabled",
   "insightsSyncEnabled",
   "telemetryEnabled",
   "audioCuesEnabled",
   "pauseMediaOnDictation",
   "muteAppsOnDictation",
-  "floatingIconAutoHide",
   "startMinimized",
   "autoPasteEnabled",
   "keepTranscriptionInClipboard",
-  "copyUnpastedToClipboard",
-  "mistralEnabled",
   "dataRetentionEnabled",
   "saveDiscardedTranscriptions",
   "showTranscriptionPreview",
@@ -146,11 +127,7 @@ const ARRAY_SETTINGS = new Set([
   "spokenLanguages",
 ]);
 
-const NUMERIC_SETTINGS = new Set([
-  "micWarmHoldSeconds",
-  "audioRetentionDays",
-  "transcriptRetentionDays",
-]);
+const NUMERIC_SETTINGS = new Set(["audioRetentionDays", "transcriptRetentionDays"]);
 
 // Dictation is English only (there is no language picker), so any language
 // saved by an older setup ("auto", "fr", ...) becomes "en": auto detection
@@ -279,7 +256,6 @@ const LLM_SCOPE_KEY_PAIRS: ReadonlyArray<[string, string]> = [
   ["reasoningModel", "cleanupModel"],
   ["reasoningProvider", "cleanupProvider"],
   ["reasoningMode", "cleanupMode"],
-  ["useReasoningModel", "useCleanupModel"],
   ["cloudReasoningMode", "cleanupCloudMode"],
   ["cloudReasoningBaseUrl", "cleanupCloudBaseUrl"],
   ["customReasoningApiKey", "cleanupCustomApiKey"],
@@ -361,15 +337,11 @@ export interface SettingsState
   audioCuesEnabled: boolean;
   pauseMediaOnDictation: boolean;
   muteAppsOnDictation: boolean;
-  floatingIconAutoHide: boolean;
   startMinimized: boolean;
   panelStartPosition: "bottom-right" | "center" | "bottom-left";
   showTranscriptionPreview: boolean;
   autoPasteEnabled: boolean;
   keepTranscriptionInClipboard: boolean;
-  copyUnpastedToClipboard: boolean;
-  /** Use the saved Mistral key. When off, every transcription runs on Parakeet. */
-  mistralEnabled: boolean;
 
   cleanupMode: InferenceMode;
   cleanupRemoteUrl: string;
@@ -424,7 +396,6 @@ export interface SettingsState
   applyCustomDictionaryFromExternal: (words: string[]) => void;
   setSnippets: (snippets: Snippet[]) => void;
   applySnippetsFromExternal: (snippets: Snippet[]) => void;
-  setUseCleanupModel: (value: boolean) => void;
   setUseDictationAgent: (value: boolean) => void;
   setCleanupModel: (value: string) => void;
   setCleanupProvider: (value: string) => void;
@@ -434,7 +405,6 @@ export interface SettingsState
   setGroqApiKey: (key: string) => void;
   setXaiApiKey: (key: string) => void;
   setMistralApiKey: (key: string) => void;
-  setMistralEnabled: (value: boolean) => void;
 
   setDictationKey: (key: string) => void;
   setVoiceAgentKey: (key: string) => Promise<HotkeyRegistrationResult>;
@@ -442,12 +412,9 @@ export interface SettingsState
   setActivationMode: (mode: "tap" | "push") => void;
   setMicrophoneSelectionMode: (mode: MicrophoneSelectionMode) => void;
   setSelectedMicDevice: (deviceId: string, label: string) => void;
-  setMicWarmHoldSeconds: (seconds: number) => void;
 
   setTheme: (value: "light" | "dark" | "auto") => void;
-  setFloatingIconAutoHide: (enabled: boolean) => void;
   setMuteAppsOnDictation: (value: boolean) => void;
-  setCopyUnpastedToClipboard: (value: boolean) => void;
   setPanelStartPosition: (position: "bottom-right" | "center" | "bottom-left") => void;
   setShowTranscriptionPreview: (value: boolean) => void;
 
@@ -631,7 +598,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   ),
   // A non-Voxtral value reads as the default (resolveMistralModel).
   cloudTranscriptionModel: readString("cloudTranscriptionModel", "voxtral-mini-transcribe-3-0"),
-  mistralEnabled: readBoolean("mistralEnabled", true),
   cleanupCloudMode: readString("cleanupCloudMode", "byok"),
   cleanupCloudBaseUrl: readString("cleanupCloudBaseUrl", API_ENDPOINTS.OPENAI_BASE),
   customDictionary: readStringArray("customDictionary", []),
@@ -644,7 +610,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     }
   })(),
 
-  useCleanupModel: readBoolean("useCleanupModel", true),
   useDictationAgent: readBoolean("useDictationAgent", true),
   // Hardcoded: users can't pick a cleanup model, so saved values (empty, or a
   // provider from an older build) are ignored.
@@ -668,16 +633,10 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   activationMode: (readString("activationMode", "push") === "tap" ? "tap" : "push") as
     "tap" | "push",
 
-  microphoneSelectionMode: (() => {
-    const mode = readString("microphoneSelectionMode", "system");
-    return (
-      mode === "built-in" || mode === "specific" ? mode : "system"
-    ) as MicrophoneSelectionMode;
-  })(),
-  preferBuiltInMic: readBoolean("preferBuiltInMic", false),
+  microphoneSelectionMode:
+    readString("microphoneSelectionMode", "system") === "specific" ? "specific" : "system",
   selectedMicDeviceId: readString("selectedMicDeviceId", ""),
   selectedMicDeviceLabel: readString("selectedMicDeviceLabel", ""),
-  micWarmHoldSeconds: snapMicWarmHold(readNumber("micWarmHoldSeconds", 0)),
 
   theme: (() => {
     const v = readString("theme", "auto");
@@ -695,7 +654,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   pauseMediaOnDictation: readBoolean("pauseMediaOnDictation", false),
   muteAppsOnDictation: readBoolean("muteAppsOnDictation", true),
   // only-whispers shows the pill only while dictating unless "Always visible" is on.
-  floatingIconAutoHide: readBoolean("floatingIconAutoHide", true),
   startMinimized: readBoolean("startMinimized", false),
   panelStartPosition: (() => {
     const v = readString("panelStartPosition", "center");
@@ -706,7 +664,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   autoPasteEnabled: readBoolean("autoPasteEnabled", true),
   keepTranscriptionInClipboard: readBoolean("keepTranscriptionInClipboard", false),
   // A dictation with no text field to paste into goes to the clipboard.
-  copyUnpastedToClipboard: readBoolean("copyUnpastedToClipboard", true),
 
   cleanupMode: "providers" as InferenceMode,
   cleanupRemoteUrl: readString("cleanupRemoteUrl", ""),
@@ -782,7 +739,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   setCloudTranscriptionModel: createStringSetter("cloudTranscriptionModel"),
   setCleanupCloudMode: createStringSetter("cleanupCloudMode"),
   setCleanupCloudBaseUrl: createStringSetter("cleanupCloudBaseUrl"),
-  setUseCleanupModel: createBooleanSetter("useCleanupModel"),
   setUseDictationAgent: createBooleanSetter("useDictationAgent"),
   setCleanupProvider: createStringSetter("cleanupProvider"),
   setCleanupModel: createStringSetter("cleanupModel"),
@@ -884,7 +840,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   setGroqApiKey: createSecretSetter("groqApiKey", "groq", "groq"),
   setXaiApiKey: createSecretSetter("xaiApiKey", "xai"),
   setMistralApiKey: createSecretSetter("mistralApiKey", "mistral", "mistral"),
-  setMistralEnabled: createBooleanSetter("mistralEnabled"),
   setDictationKey: (key: string) => {
     if (isBrowser) localStorage.setItem("dictationKey", key);
     set({ dictationKey: key });
@@ -912,14 +867,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     }
   },
   setMicrophoneSelectionMode: (mode: MicrophoneSelectionMode) => {
-    const normalized: MicrophoneSelectionMode =
-      mode === "built-in" || mode === "specific" ? mode : "system";
-    const preferBuiltInMic = normalized === "built-in";
-    if (isBrowser) {
-      localStorage.setItem("microphoneSelectionMode", normalized);
-      localStorage.setItem("preferBuiltInMic", String(preferBuiltInMic));
-    }
-    set({ microphoneSelectionMode: normalized, preferBuiltInMic });
+    if (isBrowser) localStorage.setItem("microphoneSelectionMode", mode);
+    set({ microphoneSelectionMode: mode });
   },
   setSelectedMicDevice: (deviceId: string, label: string) => {
     if (isBrowser) {
@@ -933,22 +882,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     if (isBrowser) localStorage.setItem("theme", value);
     set({ theme: value });
   },
-  setMicWarmHoldSeconds: (value: number) => {
-    const snapped = snapMicWarmHold(value);
-    if (isBrowser) localStorage.setItem("micWarmHoldSeconds", String(snapped));
-    set({ micWarmHoldSeconds: snapped });
-  },
-
-  setFloatingIconAutoHide: (enabled: boolean) => {
-    if (get().floatingIconAutoHide === enabled) return;
-    if (isBrowser) localStorage.setItem("floatingIconAutoHide", String(enabled));
-    set({ floatingIconAutoHide: enabled });
-    if (isBrowser) {
-      window.electronAPI?.notifyFloatingIconAutoHideChanged?.(enabled);
-    }
-  },
   setMuteAppsOnDictation: createBooleanSetter("muteAppsOnDictation"),
-  setCopyUnpastedToClipboard: createBooleanSetter("copyUnpastedToClipboard"),
   setPanelStartPosition: (position: "bottom-right" | "center" | "bottom-left") => {
     if (get().panelStartPosition === position) return;
     if (isBrowser) localStorage.setItem("panelStartPosition", position);
@@ -966,7 +900,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
 
   updateCleanupSettings: (settings: Partial<CleanupSettings>) => {
     const s = useSettingsStore.getState();
-    if (settings.useCleanupModel !== undefined) s.setUseCleanupModel(settings.useCleanupModel);
     if (settings.useDictationAgent !== undefined)
       s.setUseDictationAgent(settings.useDictationAgent);
     if (settings.cleanupModel !== undefined) s.setCleanupModel(settings.cleanupModel);
@@ -1369,10 +1302,6 @@ export async function initializeSettings(): Promise<void> {
           key === "audioRetentionDays" ? 30 : (state as unknown as Record<string, unknown>)[key];
       } else if (key === "audioRetentionDays") {
         value = Math.round(parsed);
-      } else if (key === "micWarmHoldSeconds") {
-        // Same whitelist as the setter — a hand-edited localStorage value
-        // synced from another window must not exceed the offered durations.
-        value = snapMicWarmHold(parsed);
       } else {
         value = parsed;
       }

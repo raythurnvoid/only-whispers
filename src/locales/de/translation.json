@@ -246,11 +246,6 @@
       "saveFailed": "Transkript konnte nicht gespeichert werden",
       "uploadError": "Audio konnte nicht hochgeladen werden"
     },
-    "aiCta": {
-      "title": "Textbereinigung ist aus",
-      "description": "Schalten Sie sie ein, um Füllwörter zu entfernen und Grammatik und Satzzeichen zu korrigieren.",
-      "enable": "KI-Modelle öffnen"
-    },
     "loading": "Laden..."
   },
   "reasoning": {
@@ -420,25 +415,9 @@
       "unableToAccess": "Zugriff auf das Mikrofon nicht möglich. Bitte prüfen Sie die Berechtigungen."
     },
     "inputDevice": "Eingabegerät",
-    "noBuiltInDetected": "Kein integriertes Mikrofon erkannt. Systemstandard wird verwendet.",
-    "preferBuiltIn": {
-      "label": "Integriertes Mikrofon bevorzugen"
-    },
     "selectPlaceholder": "Mikrofon auswählen",
     "systemDefault": "Systemstandard",
-    "unknownDevice": "Unbekanntes Gerät",
-    "using": "Verwendet: {{device}}",
-    "warmHold": {
-      "label": "Mikrofon warmhalten",
-      "description": "Nach einem Diktat das Mikrofon kurz geöffnet lassen, damit das nächste sofort und ohne abgeschnittene Wörter startet",
-      "privacyNote": "Solange das Mikrofon gehalten wird, bleibt die Mikrofonanzeige des Systems aktiv. Zwischen den Diktaten wird nichts aufgezeichnet.",
-      "options": {
-        "0": "Aus",
-        "10": "10 Sekunden",
-        "60": "1 Minute",
-        "900": "15 Minuten"
-      }
-    }
+    "unknownDevice": "Unbekanntes Gerät"
   },
   "pasteToolsInfo": {
     "checking": "Systemfähigkeiten werden geprüft...",
@@ -507,10 +486,6 @@
       }
     },
     "aiModels": {
-      "enableTextCleanup": "Textbereinigung aktivieren",
-      "enableTextCleanupDescription": "Entfernt Füllwörter und korrigiert Grammatik und Zeichensetzung. Wenn aus, wird der Rohtext eingefügt.",
-      "useMistral": "Mistral Voxtral 3 verwenden",
-      "useMistralDescription": "Live-Transkription mit deinem Mistral-Schlüssel (kostenpflichtig). Wenn aus, transkribiert Parakeet auf diesem Computer.",
       "modes": {
         "selfHosted": "Selbst gehostet"
       },
@@ -523,11 +498,6 @@
       "autoLearnDescription": "Wenn Sie ein eingefügtes Wort in der App korrigieren, fügt Only Whispers das korrigierte Wort Ihrem Wörterbuch hinzu. Gängige englische Wörter und Personennamen werden übersprungen."
     },
     "general": {
-      "floatingIcon": {
-        "alwaysVisible": "Immer sichtbar",
-        "alwaysVisibleDescription": "Symbol auch anzeigen, wenn Sie nicht diktieren",
-        "title": "Schwebendes Symbol"
-      },
       "hotkey": {
         "activationMode": "Aktivierungsmodus",
         "description": "Die Tasten, die das Diktat starten und stoppen",
@@ -630,14 +600,9 @@
         },
         "wlCopyDesc": "Zwischenablage-Tool, aus dem Wayland-Apps auf diesem Desktop eingefügten Text lesen"
       },
-      "pasting": {
-        "title": "Einfügen",
-        "copyUnpasted": "In die Zwischenablage kopieren, wenn Einfügen nicht geht",
-        "copyUnpastedDescription": "Hat am Ende eines Diktats kein Textfeld den Fokus, kommt der Text in die Zwischenablage. Er wird immer in deinem Verlauf gespeichert."
-      },
       "pasteLastHotkey": {
         "title": "Tastenkürzel: letzte Transkription einfügen",
-        "description": "Fügt deine letzte Transkription in das Textfeld mit dem Fokus ein. Nützlich, wenn du das Kopieren in die Zwischenablage ausschaltest."
+        "description": "Fügt deine letzte Transkription in das Textfeld mit dem Fokus ein."
       }
     },
     "permissions": {
@@ -824,7 +789,8 @@
     "download": "Modell herunterladen",
     "downloading": "Download · {{percent}} %",
     "downloadFailed": "Der Download ist fehlgeschlagen. Prüfe deine Internetverbindung und versuche es erneut. Details findest du unter Protokolle.",
-    "ready": "Bereit für die Offline-Transkription"
+    "ready": "Bereit für die Offline-Transkription",
+    "gpuRemove": "Entfernen"
   },
   "appSetup": {
     "description": "Lade die Modelle herunter und beginne zu diktieren.",
@@ -1119,8 +1085,6 @@
     "settings": {
       "saveChanges": "Änderungen speichern",
       "saved": "Ton & Stil gespeichert",
-      "cleanupOff": "Die Textbereinigung ist deaktiviert, daher werden diese Einstellungen nicht auf Ihre Diktate angewendet. Der Assistent und Chats verwenden sie weiterhin.",
-      "turnOnCleanup": "Textbereinigung aktivieren",
       "enabled": "Ton & Stimme aktiviert",
       "enabledDescription": "Die Textbereinigung, der Assistent und Chats verwenden Ihren Ton für jede Art von App. Wenn deaktiviert, gilt der Standardton."
     }
@@ -1165,12 +1129,8 @@
     },
     "test": {
       "addressHint": "Versuchen Sie, '{{agentName}}' anzusprechen, um den Anweisungsmodus zu testen",
-      "aiModels": "KI-Modelle",
       "baseUrlMissing": "{{provider}} Basis-URL fehlt. Fügen Sie sie in den KI-Modelle-Einstellungen hinzu.",
       "cleanup": "Textbereinigung",
-      "disabledInSettingsPrefix": "KI-Textverbesserung ist deaktiviert.",
-      "disabledInSettingsSuffix": "Aktivieren Sie sie unter KI-Modelle, um Prompts zu testen.",
-      "disabledReasoning": "KI-Textverbesserung ist deaktiviert. Aktivieren Sie sie unter KI-Modelle, um Prompts zu testen.",
       "failed": "Test fehlgeschlagen: {{error}}",
       "inputLabel": "Eingabe",
       "inputPlaceholder": "Text zum Testen eingeben...",

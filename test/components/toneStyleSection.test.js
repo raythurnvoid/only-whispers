@@ -43,7 +43,7 @@ function button(root, label) {
 
 const isDisabled = (element) => element.getAttribute("disabled") !== null;
 
-async function renderSection(t, settings, props = {}) {
+async function renderSection(t, settings) {
   let root = null;
   t.after(async () => {
     if (root) await React.act(async () => root.unmount());
@@ -61,15 +61,12 @@ async function renderSection(t, settings, props = {}) {
     "/components/settings/ToneStyleSection.tsx"
   );
   root = createRoot(container);
-  await React.act(async () =>
-    root.render(React.createElement(ToneStyleSection, { onOpenCleanupSettings() {}, ...props }))
-  );
+  await React.act(async () => root.render(React.createElement(ToneStyleSection)));
   return { container, store: useSettingsStore };
 }
 
 const DEFAULTS = { personal: "casual", work: "formal", email: "formal", other: "formal" };
 
-const hasText = (root, text) => !!findElement(root, (element) => element.textContent === text);
 const enabledToggle = (root) =>
   findElement(root, (element) => element.getAttribute?.("role") === "switch");
 // Off, the picks stay on screen but can't be changed.
@@ -83,7 +80,6 @@ const picksEnabled = (root) =>
 
 test("Tones & voices stays off until it is turned on, which applies the saved picks", async (t) => {
   const { container, store } = await renderSection(t, {
-    useCleanupModel: true,
     toneStyleEnabled: false,
     toneStyles: DEFAULTS,
   });
@@ -105,7 +101,6 @@ test("Tones & voices stays off until it is turned on, which applies the saved pi
 
 test("once set up, Save waits for a changed pick and saves it", async (t) => {
   const { container, store } = await renderSection(t, {
-    useCleanupModel: true,
     toneStyleEnabled: true,
     toneStyles: DEFAULTS,
   });
@@ -122,47 +117,4 @@ test("once set up, Save waits for a changed pick and saves it", async (t) => {
   await React.act(async () => click(save));
   assert.equal(store.getState().toneStyles.work, "casual");
   assert.equal(store.getState().toneStyleEnabled, true);
-});
-
-test("with cleanup off, the section says so and turns it on", async (t) => {
-  let opened = 0;
-  const { container, store } = await renderSection(
-    t,
-    {
-      useCleanupModel: false,
-      toneStyleEnabled: true,
-      toneStyles: DEFAULTS,
-      cleanupMode: "providers",
-      cleanupProvider: "openai",
-      cleanupModel: "gpt-5-mini",
-    },
-    { onOpenCleanupSettings: () => opened++ }
-  );
-  assert.ok(hasText(container, "toneStyle.settings.cleanupOff"));
-
-  await React.act(async () => click(button(container, "toneStyle.settings.turnOnCleanup")));
-  assert.equal(store.getState().useCleanupModel, true);
-  assert.equal(hasText(container, "toneStyle.settings.cleanupOff"), false);
-  // A cleanup model is already set, so the user stays here.
-  assert.equal(opened, 0);
-});
-
-test("turning cleanup on without a usable model opens its settings", async (t) => {
-  let opened = 0;
-  const { container, store } = await renderSection(
-    t,
-    {
-      useCleanupModel: false,
-      toneStyleEnabled: true,
-      toneStyles: DEFAULTS,
-      cleanupMode: "providers",
-      cleanupProvider: "openai",
-      cleanupModel: "",
-    },
-    { onOpenCleanupSettings: () => opened++ }
-  );
-
-  await React.act(async () => click(button(container, "toneStyle.settings.turnOnCleanup")));
-  assert.equal(store.getState().useCleanupModel, true);
-  assert.equal(opened, 1);
 });

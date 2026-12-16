@@ -227,14 +227,8 @@ class LocalSpeechModel {
     return result;
   }
 
-  setGpuEnabled(enabled) {
-    const result = this.queue.then(async () => {
-      if (!this.gpu) return null;
-      if (enabled && !(await this.installedModel())) {
-        throw new Error("Download the CPU speech model first.");
-      }
-      return this.gpu.setEnabled(enabled);
-    });
+  removeGpuSpeech() {
+    const result = this.queue.then(() => this.gpu?.remove() ?? null);
     this.queue = result.catch(() => {});
     return result;
   }
@@ -450,7 +444,7 @@ module.exports = {
   downloadLocalModel: () => getModel().install(),
   getGpuSpeechStatus: () => getModel().gpu?.getStatus() ?? null,
   downloadGpuSpeech: () => getModel().gpu?.install() ?? null,
-  setGpuSpeechEnabled: (enabled) => getModel().setGpuEnabled(enabled),
+  removeGpuSpeech: () => getModel().removeGpuSpeech(),
   stopGpuSpeech: () => getModel().gpu?.shutdown(),
   transcribeLocalAudio: (audio, options) => getModel().transcribe(audio, options),
   getLocalCleanupStatus: () => getModel().cleanup?.getStatus() ?? null,

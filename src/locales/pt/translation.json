@@ -246,11 +246,6 @@
       "saveFailed": "Não foi possível salvar a transcrição",
       "uploadError": "Não foi possível enviar o áudio"
     },
-    "aiCta": {
-      "title": "A limpeza de texto está desativada",
-      "description": "Ative-a para remover palavras de preenchimento e corrigir gramática e pontuação.",
-      "enable": "Abrir Modelos de IA"
-    },
     "loading": "Carregando..."
   },
   "reasoning": {
@@ -420,25 +415,9 @@
       "unableToAccess": "Não foi possível acessar o microfone. Verifique as permissões."
     },
     "inputDevice": "Dispositivo de entrada",
-    "noBuiltInDetected": "Nenhum microfone integrado detectado. Usando o padrão do sistema.",
-    "preferBuiltIn": {
-      "label": "Preferir microfone integrado"
-    },
     "selectPlaceholder": "Selecione um microfone",
     "systemDefault": "Padrão do sistema",
-    "unknownDevice": "Dispositivo desconhecido",
-    "using": "Usando: {{device}}",
-    "warmHold": {
-      "label": "Manter o microfone ativo",
-      "description": "Após um ditado, mantenha o microfone aberto por um breve período para que o próximo comece na hora, sem palavras cortadas",
-      "privacyNote": "Enquanto o microfone estiver aberto, o indicador de microfone em uso do sistema permanece aceso. Nada é gravado entre os ditados.",
-      "options": {
-        "0": "Desativado",
-        "10": "10 segundos",
-        "60": "1 minuto",
-        "900": "15 minutos"
-      }
-    }
+    "unknownDevice": "Dispositivo desconhecido"
   },
   "pasteToolsInfo": {
     "checking": "Verificando capacidades do sistema...",
@@ -507,10 +486,6 @@
       }
     },
     "aiModels": {
-      "enableTextCleanup": "Ativar limpeza de texto",
-      "enableTextCleanupDescription": "Remove palavras de preenchimento e corrige gramática e pontuação. Desligado, o texto bruto é colado.",
-      "useMistral": "Usar Mistral Voxtral 3",
-      "useMistralDescription": "Transcrição ao vivo com sua chave Mistral (paga). Quando desativado, o Parakeet transcreve neste computador.",
       "modes": {
         "selfHosted": "Auto-hospedado"
       },
@@ -523,11 +498,6 @@
       "autoLearnDescription": "Quando você corrige uma palavra colada no app, o Only Whispers adiciona a palavra corrigida ao seu dicionário. Palavras comuns em inglês e nomes de pessoas são ignorados."
     },
     "general": {
-      "floatingIcon": {
-        "alwaysVisible": "Sempre visível",
-        "alwaysVisibleDescription": "Mantenha o ícone na tela mesmo quando não estiver ditando",
-        "title": "Ícone flutuante"
-      },
       "hotkey": {
         "activationMode": "Modo de ativação",
         "description": "As teclas que iniciam e param o ditado",
@@ -630,14 +600,9 @@
         },
         "wlCopyDesc": "Ferramenta de área de transferência da qual os apps Wayland leem o texto colado nesta área de trabalho"
       },
-      "pasting": {
-        "title": "Colagem",
-        "copyUnpasted": "Copiar para a área de transferência quando não for possível colar",
-        "copyUnpastedDescription": "Se nenhum campo de texto estiver em foco no fim de um ditado, o texto vai para a área de transferência. Ele sempre fica salvo no seu histórico."
-      },
       "pasteLastHotkey": {
         "title": "Atalho para colar a última transcrição",
-        "description": "Cola sua última transcrição no campo de texto em foco. Útil se você desativar a cópia para a área de transferência."
+        "description": "Cola sua última transcrição no campo de texto em foco."
       }
     },
     "permissions": {
@@ -824,7 +789,8 @@
     "download": "Baixar modelo",
     "downloading": "Baixando · {{percent}}%",
     "downloadFailed": "O download falhou. Verifique sua conexão com a internet e tente novamente. Os detalhes estão em Logs.",
-    "ready": "Pronto para transcrever sem conexão"
+    "ready": "Pronto para transcrever sem conexão",
+    "gpuRemove": "Remover"
   },
   "appSetup": {
     "description": "Baixe os modelos e comece a ditar.",
@@ -1119,8 +1085,6 @@
     "settings": {
       "saveChanges": "Salvar alterações",
       "saved": "Tom e estilo salvos",
-      "cleanupOff": "A limpeza de texto está desativada, então esses tons não são aplicados ao seu ditado. O assistente e os chats continuam usando-os.",
-      "turnOnCleanup": "Ativar limpeza de texto",
       "enabled": "Tons e vozes ativados",
       "enabledDescription": "A limpeza de texto, o assistente e os chats usam seu tom para cada tipo de app. Desativado, usam o tom padrão."
     }
@@ -1165,12 +1129,8 @@
     },
     "test": {
       "addressHint": "Tente chamar \"{{agentName}}\" para testar o modo de instrução",
-      "aiModels": "Modelos de IA",
       "baseUrlMissing": "URL base do {{provider}} ausente. Adicione nas configurações de Modelos de IA.",
       "cleanup": "Limpeza",
-      "disabledInSettingsPrefix": "A melhoria de texto com IA está desativada.",
-      "disabledInSettingsSuffix": "Ative em Modelos de IA para testar prompts.",
-      "disabledReasoning": "A melhoria de texto com IA está desativada. Ative em Modelos de IA para testar prompts.",
       "failed": "Teste falhou: {{error}}",
       "inputLabel": "Entrada",
       "inputPlaceholder": "Digite texto para testar...",

@@ -1,13 +1,11 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { SettingsRow } from "./SettingsSection";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
 import { Button } from "./button";
-import { RefreshCw, Mic } from "../icons";
+import { RefreshCw } from "../icons";
 import { isBuiltInMicrophone } from "../../utils/audioDeviceUtils";
 import { resolveSystemDefaultMicDevice } from "../../helpers/microphoneSelection";
 import { resolveMicDeviceSelection } from "../../helpers/micDeviceSelection";
-import { MIC_WARM_HOLD_CHOICES } from "../../stores/settingsStore";
 
 interface AudioDevice {
   kind: "audioinput";
@@ -17,23 +15,19 @@ interface AudioDevice {
 }
 
 interface MicrophoneSettingsProps {
-  microphoneSelectionMode: "system" | "built-in" | "specific";
+  microphoneSelectionMode: "system" | "specific";
   selectedMicDeviceId: string;
   selectedMicDeviceLabel: string;
-  micWarmHoldSeconds: number;
-  onSelectionModeChange: (mode: "system" | "built-in" | "specific") => void;
+  onSelectionModeChange: (mode: "system" | "specific") => void;
   onDeviceSelect: (deviceId: string, label: string) => void;
-  onMicWarmHoldSecondsChange: (seconds: number) => void;
 }
 
 const MicrophoneSettings: React.FC<MicrophoneSettingsProps> = ({
   microphoneSelectionMode,
   selectedMicDeviceId,
   selectedMicDeviceLabel,
-  micWarmHoldSeconds,
   onSelectionModeChange,
   onDeviceSelect,
-  onMicWarmHoldSecondsChange,
 }) => {
   const { t } = useTranslation();
   const [devices, setDevices] = useState<AudioDevice[]>([]);
@@ -98,14 +92,9 @@ const MicrophoneSettings: React.FC<MicrophoneSettingsProps> = ({
     };
   }, [loadDevices]);
 
-  const builtInDevice = devices.find((d) => d.isBuiltIn);
   const selectedDevice = devices.find((d) => d.deviceId === selectedMicDeviceId);
   const selectorValue =
-    microphoneSelectionMode === "system"
-      ? "__system__"
-      : microphoneSelectionMode === "built-in"
-        ? "__built-in__"
-        : selectedMicDeviceId || "__specific__";
+    microphoneSelectionMode === "system" ? "__system__" : selectedMicDeviceId || "__specific__";
 
   return (
     <div className="space-y-4">
@@ -135,10 +124,6 @@ const MicrophoneSettings: React.FC<MicrophoneSettingsProps> = ({
                 onSelectionModeChange("system");
                 return;
               }
-              if (value === "__built-in__") {
-                onSelectionModeChange("built-in");
-                return;
-              }
               const device = devices.find((candidate) => candidate.deviceId === value);
               if (!device) return;
               onDeviceSelect(value, device.label);
@@ -149,16 +134,11 @@ const MicrophoneSettings: React.FC<MicrophoneSettingsProps> = ({
               <SelectValue placeholder={t("microphoneSettings.selectPlaceholder")}>
                 {microphoneSelectionMode === "system"
                   ? `${t("microphoneSettings.systemDefault")}${systemDefaultLabel ? ` — ${systemDefaultLabel}` : ""}`
-                  : microphoneSelectionMode === "built-in"
-                    ? t("microphoneSettings.preferBuiltIn.label")
-                    : selectedDevice?.label || t("microphoneSettings.unknownDevice")}
+                  : selectedDevice?.label || t("microphoneSettings.unknownDevice")}
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="__system__">{t("microphoneSettings.systemDefault")}</SelectItem>
-              <SelectItem value="__built-in__">
-                {t("microphoneSettings.preferBuiltIn.label")}
-              </SelectItem>
               {devices
                 .filter((device) => device.deviceId !== "default")
                 .map((device) => (
@@ -175,53 +155,6 @@ const MicrophoneSettings: React.FC<MicrophoneSettingsProps> = ({
           </Select>
         )}
       </div>
-
-      {microphoneSelectionMode === "built-in" && builtInDevice && (
-        <div className="p-3 bg-success/10 dark:bg-success/20 border border-success/30 rounded-lg">
-          <div className="flex items-center gap-2">
-            <Mic className="w-4 h-4 text-success dark:text-success" />
-            <span className="text-sm text-success dark:text-success">
-              {t("microphoneSettings.using", { device: builtInDevice.label })}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {microphoneSelectionMode === "built-in" && !builtInDevice && devices.length > 0 && (
-        <div className="p-3 bg-warning/10 dark:bg-warning/20 border border-warning/30 rounded-lg">
-          <p className="text-sm text-warning dark:text-warning">
-            {t("microphoneSettings.noBuiltInDetected")}
-          </p>
-        </div>
-      )}
-
-      <SettingsRow
-        label={t("microphoneSettings.warmHold.label")}
-        description={t("microphoneSettings.warmHold.description")}
-      >
-        <Select
-          value={String(micWarmHoldSeconds)}
-          onValueChange={(value) => onMicWarmHoldSecondsChange(Number(value))}
-        >
-          <SelectTrigger className="w-40">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {/* Derived from the store's whitelist so a new option can't silently
-                snap to 0 in the setter; its label key is the value itself. */}
-            {MIC_WARM_HOLD_CHOICES.map((seconds) => (
-              <SelectItem key={seconds} value={String(seconds)}>
-                {t(`microphoneSettings.warmHold.options.${seconds}`)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </SettingsRow>
-      {micWarmHoldSeconds > 0 && (
-        <p className="text-xs text-muted-foreground">
-          {t("microphoneSettings.warmHold.privacyNote")}
-        </p>
-      )}
     </div>
   );
 };

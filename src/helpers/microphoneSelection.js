@@ -1,7 +1,6 @@
-import { isBuiltInMicrophone } from "../utils/audioDeviceUtils";
 import { resolveMicDeviceSelection } from "./micDeviceSelection";
 
-const MICROPHONE_SELECTION_MODES = ["system", "built-in", "specific"];
+const MICROPHONE_SELECTION_MODES = ["system", "specific"];
 
 // Chromium lists the Windows default input twice ("default" and the
 // "communications" role alias) under the device's own label. They are aliases,
@@ -12,7 +11,6 @@ export function getMicrophoneSelectionMode(settings = {}) {
   if (MICROPHONE_SELECTION_MODES.includes(settings.microphoneSelectionMode)) {
     return settings.microphoneSelectionMode;
   }
-  if (settings.preferBuiltInMic) return "built-in";
   return settings.selectedMicDeviceId && settings.selectedMicDeviceId !== "default"
     ? "specific"
     : "system";
@@ -83,14 +81,6 @@ export function resolveMicrophoneSelection(devices, settings, systemDefault = nu
     return { mode, ...resolveSystemDefaultMicDevice(inputs, systemDefault) };
   }
 
-  if (mode === "built-in") {
-    const device = inputs.find(
-      (candidate) =>
-        !CHROMIUM_ALIAS_DEVICE_IDS.has(candidate.deviceId) && isBuiltInMicrophone(candidate.label)
-    );
-    return { mode, device: device || null, status: device ? "built-in" : "unavailable" };
-  }
-
   const selection = resolveMicDeviceSelection(
     inputs,
     settings.selectedMicDeviceId,
@@ -114,7 +104,7 @@ export async function resolvePreferredMicrophone({
   getSystemDefault = (options) => window.electronAPI?.getSystemDefaultMicrophone?.(options),
 }) {
   const effectiveSettings = forceSystemDefault
-    ? { ...settings, microphoneSelectionMode: "system", preferBuiltInMic: false }
+    ? { ...settings, microphoneSelectionMode: "system" }
     : settings;
   const mode = getMicrophoneSelectionMode(effectiveSettings);
   const devices = await mediaDevices.enumerateDevices();

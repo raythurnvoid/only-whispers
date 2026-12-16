@@ -10,7 +10,6 @@ test("cleanup failure details ride the raw result instead of notifying before pa
     cachePrefix: "only-whispers-audio-cleanup-fallback-",
     settingsKey: "__audioCleanupFallbackSettings",
     settings: {
-      useCleanupModel: true,
       cleanupProvider: "bedrock",
       cleanupMode: "enterprise",
       cleanupDisableThinking: true,
@@ -96,7 +95,6 @@ test("a classified provider cleanup failure keeps the fields its toast needs", a
     cachePrefix: "only-whispers-classified-cleanup-failure-",
     settingsKey: "__classifiedCleanupFailureSettings",
     settings: {
-      useCleanupModel: true,
       cleanupProvider: "gemini",
       cleanupMode: "providers",
       cleanupDisableThinking: true,

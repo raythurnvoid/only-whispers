@@ -8,11 +8,8 @@ export type CleanupRoute = "local" | "luna";
 // The local model id the runner serves (localCleanup.js).
 export const LOCAL_CLEANUP_MODEL = "Qwen3.5-4B-Q4_K_M.gguf";
 
-export async function resolveCleanupMode(
-  settings: { useCleanupModel: boolean },
-  voiceAgentRequested = false
-): Promise<CleanupMode> {
-  if (!settings.useCleanupModel || voiceAgentRequested) return "none";
+export async function resolveCleanupMode(voiceAgentRequested = false): Promise<CleanupMode> {
+  if (voiceAgentRequested) return "none";
   const localReady = !!(await window.electronAPI?.localCleanupReady?.().catch(() => false));
   // The ChatGPT sign-in is optional: signed out, Luna is never used.
   const status = await window.electronAPI?.chatgptStatus?.().catch(() => null);

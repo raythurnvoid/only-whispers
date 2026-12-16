@@ -51,7 +51,6 @@ async function setup(t) {
     _batchSegments: [],
     micRecovery: { stop() {} },
     cleanupPreview() {},
-    _markCaptureStreamReleased() {},
     getEffectiveSttLanguage: () => "en",
     getWhisperPrompt: () => "",
     processTranscription: async (text) => "cleaned " + text,

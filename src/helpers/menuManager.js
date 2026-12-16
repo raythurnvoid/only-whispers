@@ -1,4 +1,4 @@
-const { Menu } = require("electron");
+const { app, Menu } = require("electron");
 const { i18nMain } = require("./i18nMain");
 
 class MenuManager {
@@ -79,7 +79,7 @@ class MenuManager {
           submenu: [
             { role: "reload" },
             { role: "forceReload" },
-            { role: "toggleDevTools" },
+            ...(app.isPackaged ? [] : [{ role: "toggleDevTools" }]),
             { type: "separator" },
             { role: "resetZoom" },
             { role: "zoomIn" },
@@ -148,7 +148,7 @@ class MenuManager {
           submenu: [
             { role: "reload" },
             { role: "forceReload" },
-            { role: "toggleDevTools" },
+            ...(app.isPackaged ? [] : [{ role: "toggleDevTools" }]),
             { type: "separator" },
             { role: "resetZoom" },
             { role: "zoomIn" },

@@ -246,11 +246,6 @@
       "saveFailed": "Impossible d'enregistrer la transcription",
       "uploadError": "Impossible d'importer l'audio"
     },
-    "aiCta": {
-      "title": "La correction de texte est désactivée",
-      "description": "Activez-la pour supprimer les mots de remplissage et corriger la grammaire et la ponctuation.",
-      "enable": "Ouvrir Modèles IA"
-    },
     "loading": "Chargement..."
   },
   "reasoning": {
@@ -420,25 +415,9 @@
       "unableToAccess": "Impossible d'accéder au microphone. Veuillez vérifier les permissions."
     },
     "inputDevice": "Périphérique d'entrée",
-    "noBuiltInDetected": "Aucun microphone intégré détecté. Utilisation du réglage par défaut du système.",
-    "preferBuiltIn": {
-      "label": "Préférer le microphone intégré"
-    },
     "selectPlaceholder": "Sélectionnez un microphone",
     "systemDefault": "Par défaut du système",
-    "unknownDevice": "Appareil inconnu",
-    "using": "Utilisation : {{device}}",
-    "warmHold": {
-      "label": "Garder le microphone actif",
-      "description": "Après une dictée, garder le microphone ouvert brièvement pour que la suivante démarre instantanément, sans mots coupés",
-      "privacyNote": "Tant que le microphone est maintenu ouvert, l'indicateur d'utilisation du micro du système reste allumé. Rien n'est enregistré entre les dictées.",
-      "options": {
-        "0": "Désactivé",
-        "10": "10 secondes",
-        "60": "1 minute",
-        "900": "15 minutes"
-      }
-    }
+    "unknownDevice": "Appareil inconnu"
   },
   "pasteToolsInfo": {
     "checking": "Vérification des capacités du système...",
@@ -507,10 +486,6 @@
       }
     },
     "aiModels": {
-      "enableTextCleanup": "Activer la correction de texte",
-      "enableTextCleanupDescription": "Supprime les mots de remplissage et corrige la grammaire et la ponctuation. Désactivé, le texte brut est collé.",
-      "useMistral": "Utiliser Mistral Voxtral 3",
-      "useMistralDescription": "Transcription en direct avec votre clé Mistral (payante). Si désactivé, Parakeet transcrit sur cet ordinateur.",
       "modes": {
         "selfHosted": "Auto-hébergé"
       },
@@ -523,11 +498,6 @@
       "autoLearnDescription": "Quand vous corrigez un mot collé dans l'application, Only Whispers ajoute le mot corrigé à votre dictionnaire. Les mots anglais courants et les noms de personnes sont ignorés."
     },
     "general": {
-      "floatingIcon": {
-        "alwaysVisible": "Toujours visible",
-        "alwaysVisibleDescription": "Garder l'icône à l'écran même quand vous ne dictez pas",
-        "title": "Icône flottante"
-      },
       "hotkey": {
         "activationMode": "Mode d'activation",
         "description": "Les touches qui démarrent et arrêtent la dictée",
@@ -630,14 +600,9 @@
         },
         "wlCopyDesc": "Outil de presse-papiers dans lequel les applications Wayland lisent le texte collé sur ce bureau"
       },
-      "pasting": {
-        "title": "Collage",
-        "copyUnpasted": "Copier dans le presse-papiers si le collage est impossible",
-        "copyUnpastedDescription": "Si aucun champ de texte n'a le focus à la fin d'une dictée, le texte va dans le presse-papiers. Il est toujours enregistré dans votre historique."
-      },
       "pasteLastHotkey": {
         "title": "Raccourci pour coller la dernière transcription",
-        "description": "Colle votre dernière transcription dans le champ de texte actif. Utile si vous désactivez la copie dans le presse-papiers."
+        "description": "Colle votre dernière transcription dans le champ de texte actif."
       }
     },
     "permissions": {
@@ -824,7 +789,8 @@
     "download": "Télécharger le modèle",
     "downloading": "Téléchargement · {{percent}} %",
     "downloadFailed": "Le téléchargement a échoué. Vérifiez votre connexion internet et réessayez. Les détails sont dans Journaux.",
-    "ready": "Prêt à transcrire hors ligne"
+    "ready": "Prêt à transcrire hors ligne",
+    "gpuRemove": "Supprimer"
   },
   "appSetup": {
     "description": "Téléchargez les modèles, puis commencez à dicter.",
@@ -1119,8 +1085,6 @@
     "settings": {
       "saveChanges": "Enregistrer les modifications",
       "saved": "Ton et style enregistrés",
-      "cleanupOff": "La correction de texte est désactivée, donc ces tons ne s'appliquent pas à votre dictée. L'assistant et les chats les utilisent toujours.",
-      "turnOnCleanup": "Activer la correction de texte",
       "enabled": "Tons et voix activés",
       "enabledDescription": "La correction de texte, l'assistant et les chats utilisent votre ton pour chaque type d'app. Si c'est désactivé, le ton standard s'applique."
     }
@@ -1165,12 +1129,8 @@
     },
     "test": {
       "addressHint": "Essayez d'interpeller « {{agentName}} » pour tester le mode instruction",
-      "aiModels": "Modèles IA",
       "baseUrlMissing": "URL de base {{provider}} manquante. Ajoutez-la dans les paramètres Modèles IA.",
       "cleanup": "Correction",
-      "disabledInSettingsPrefix": "L'amélioration de texte par IA est désactivée.",
-      "disabledInSettingsSuffix": "Activez-la dans Modèles IA pour tester les prompts.",
-      "disabledReasoning": "L'amélioration de texte par IA est désactivée. Activez-la dans Modèles IA pour tester les prompts.",
       "failed": "Échec du test : {{error}}",
       "inputLabel": "Entrée",
       "inputPlaceholder": "Saisissez du texte à tester...",

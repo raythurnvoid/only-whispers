@@ -9,22 +9,21 @@ test.before(async () => {
 
 const wordsText = (count) => Array.from({ length: count }, (_, i) => `w${i}`).join(" ");
 
-test("the cleanup mode follows the settings, the runner and the ChatGPT sign-in", async (t) => {
+test("the cleanup mode follows the runner and the ChatGPT sign-in", async (t) => {
   const original = globalThis.window;
   t.after(() => {
     if (original === undefined) delete globalThis.window;
     else globalThis.window = original;
   });
   const cases = [
-    // [useCleanupModel, voiceAgent, runner ready, signed in, mode]
-    [false, false, true, true, "none"],
-    [true, true, true, true, "none"],
-    [true, false, false, true, "luna-only"],
-    [true, false, false, false, "none"],
-    [true, false, true, true, "local-and-luna"],
-    [true, false, true, false, "local-only"],
+    // [voiceAgent, runner ready, signed in, mode]
+    [true, true, true, "none"],
+    [false, false, true, "luna-only"],
+    [false, false, false, "none"],
+    [false, true, true, "local-and-luna"],
+    [false, true, false, "local-only"],
   ];
-  for (const [useCleanupModel, voiceAgent, ready, signedIn, mode] of cases) {
+  for (const [voiceAgent, ready, signedIn, mode] of cases) {
     globalThis.window = {
       electronAPI: {
         localCleanupReady: async () => ready,
@@ -32,9 +31,9 @@ test("the cleanup mode follows the settings, the runner and the ChatGPT sign-in"
       },
     };
     assert.equal(
-      await route.resolveCleanupMode({ useCleanupModel }, voiceAgent),
+      await route.resolveCleanupMode(voiceAgent),
       mode,
-      JSON.stringify({ useCleanupModel, voiceAgent, ready, signedIn })
+      JSON.stringify({ voiceAgent, ready, signedIn })
     );
   }
 
@@ -47,8 +46,7 @@ test("the cleanup mode follows the settings, the runner and the ChatGPT sign-in"
       chatgptStatus: async () => ({ signedIn: true }),
     },
   };
-  const settings = { useCleanupModel: true };
-  assert.equal(await route.resolveCleanupMode(settings), "luna-only");
+  assert.equal(await route.resolveCleanupMode(), "luna-only");
   globalThis.window = {
     electronAPI: {
       localCleanupReady: async () => true,
@@ -57,9 +55,9 @@ test("the cleanup mode follows the settings, the runner and the ChatGPT sign-in"
       },
     },
   };
-  assert.equal(await route.resolveCleanupMode(settings), "local-only");
+  assert.equal(await route.resolveCleanupMode(), "local-only");
   globalThis.window.electronAPI.localCleanupReady = async () => false;
-  assert.equal(await route.resolveCleanupMode(settings), "none");
+  assert.equal(await route.resolveCleanupMode(), "none");
 });
 
 test("local cleanup takes up to 49 words; Luna takes 50 and more", () => {

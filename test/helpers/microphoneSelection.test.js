@@ -56,12 +56,8 @@ test("system mode never guesses the first physical microphone", async () => {
 test("legacy microphone preferences retain their behavior", async () => {
   const { getMicrophoneSelectionMode } = await import("../../src/helpers/microphoneSelection.js");
 
-  assert.equal(getMicrophoneSelectionMode({ preferBuiltInMic: true }), "built-in");
-  assert.equal(
-    getMicrophoneSelectionMode({ preferBuiltInMic: false, selectedMicDeviceId: "usb" }),
-    "specific"
-  );
-  assert.equal(getMicrophoneSelectionMode({ preferBuiltInMic: false }), "system");
+  assert.equal(getMicrophoneSelectionMode({ selectedMicDeviceId: "usb" }), "specific");
+  assert.equal(getMicrophoneSelectionMode({}), "system");
 });
 
 test("system mode ignores Chromium's Windows 'communications' alias when matching the native default", async () => {
@@ -102,26 +98,11 @@ test("system mode ignores the alias when the native name is only contained in th
   assert.equal(isCacheableMicrophoneResolution(result), false);
 });
 
-test("built-in mode pins the physical built-in device, not Chromium's Windows aliases", async () => {
-  const { resolveMicrophoneSelection } = await import("../../src/helpers/microphoneSelection.js");
-  const expected = mic("9f2c1e5a7b3d", "Microphone Array (Realtek(R) Audio)");
-  const result = resolveMicrophoneSelection(
-    [
-      mic("default", "Default - Microphone Array (Realtek(R) Audio)"),
-      mic("communications", "Communications - Microphone Array (Realtek(R) Audio)"),
-      expected,
-      mic("7a1b", "Jabra Evolve2 65"),
-    ],
-    { microphoneSelectionMode: "built-in" }
-  );
-
-  assert.equal(result.device, expected);
-  assert.equal(result.status, "built-in");
-});
-
 test("a cold press uses Chromium, then follows a changed default after refresh", async () => {
   const { resolvePreferredMicrophone } = await import("../../src/helpers/microphoneSelection.js");
-  const { createSystemDefaultMicrophoneResolver } = require("../../src/helpers/systemDefaultMicrophone");
+  const {
+    createSystemDefaultMicrophoneResolver,
+  } = require("../../src/helpers/systemDefaultMicrophone");
   const browser = mic("default", "Default - Desk");
   const desk = mic("desk", "Desk");
   const headset = mic("headset", "Headset");

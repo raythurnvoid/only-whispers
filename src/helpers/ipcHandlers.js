@@ -504,6 +504,13 @@ class IPCHandlers {
       return result;
     };
 
+    // The pill and control panel can both start before the old flag is cleared.
+    let mistralUpgrade;
+    ipcMain.handle("remove-disabled-mistral-key", () => {
+      mistralUpgrade ??= this.environmentManager.removeDisabledMistralKey();
+      return mistralUpgrade;
+    });
+
     for (const k of BYOK_API_KEYS) {
       ipcMain.handle(`get-${k.base}-key`, () => this.environmentManager[k.get]());
       ipcMain.handle(`save-${k.base}-key`, saveSecretKey(k.get, k.save, k.storeKey));
@@ -1309,10 +1316,8 @@ class IPCHandlers {
     ipcMain.handle("download-gpu-speech", (event) =>
       isSettingsFrame(event) ? localModel.downloadGpuSpeech() : null
     );
-    ipcMain.handle("set-gpu-speech-enabled", (event, enabled) =>
-      isSettingsFrame(event) && typeof enabled === "boolean"
-        ? localModel.setGpuSpeechEnabled(enabled)
-        : null
+    ipcMain.handle("remove-gpu-speech", (event) =>
+      isSettingsFrame(event) ? localModel.removeGpuSpeech() : null
     );
     ipcMain.handle("get-local-cleanup-status", (event) =>
       isSettingsFrame(event) ? localModel.getLocalCleanupStatus() : null
@@ -1476,17 +1481,13 @@ class IPCHandlers {
     ipcMain.handle(
       "proxy-mistral-transcription",
       serializeIpcError(
-        async (
-          event,
-          { audioBuffer, model, contextBias, preferLocal, mistralEnabled, requestId }
-        ) => {
+        async (event, { audioBuffer, model, contextBias, preferLocal, requestId }) => {
           const controller = new AbortController();
           if (requestId) pendingDictations.set(requestId, { controller, sender: event.sender });
           try {
             return await transcribeRecording(
               Buffer.from(audioBuffer),
-              // No key means Parakeet. Callers that don't send the switch keep Mistral.
-              mistralEnabled === false ? "" : this.environmentManager.getMistralKey(),
+              this.environmentManager.getMistralKey(),
               model,
               contextBias,
               preferLocal,
@@ -1807,7 +1808,7 @@ class IPCHandlers {
       try {
         const result = await transcribeRecording(
           buffer,
-          settings?.mistralEnabled === false ? "" : this.environmentManager.getMistralKey(),
+          this.environmentManager.getMistralKey(),
           settings?.cloudTranscriptionModel
         );
 

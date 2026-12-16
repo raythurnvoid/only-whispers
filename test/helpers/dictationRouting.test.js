@@ -452,7 +452,6 @@ test("lifecycle input kind is assistant for a voice-agent request, else dictatio
 test("an unconfigured cleanup warns once per broken setup, and again once it was fixed", async () => {
   const { cleanupUnconfiguredNotice } = await load();
   const settings = {
-    useCleanupModel: true,
     cleanupMode: "providers",
     cleanupProvider: "openai",
   };
@@ -478,10 +477,8 @@ test("an unconfigured cleanup warns once per broken setup, and again once it was
     notice: null,
   });
 
-  for (const fixed of [
-    { ...skipped, cleanupReachable: true },
-    { ...skipped, settings: { ...settings, useCleanupModel: false } },
-  ]) {
-    assert.deepEqual(cleanupUnconfiguredNotice(shownKey, fixed), { forget: true, notice: null });
-  }
+  assert.deepEqual(cleanupUnconfiguredNotice(shownKey, { ...skipped, cleanupReachable: true }), {
+    forget: true,
+    notice: null,
+  });
 });

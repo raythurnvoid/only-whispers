@@ -69,13 +69,10 @@ function SectionHeader({
   );
 }
 
-// One row in the speech model panel, under Parakeet: the switch and the key.
 function MistralKeyRow() {
   const { t } = useTranslation();
   const mistralApiKey = useSettingsStore((s) => s.mistralApiKey);
   const setMistralApiKey = useSettingsStore((s) => s.setMistralApiKey);
-  const mistralEnabled = useSettingsStore((s) => s.mistralEnabled);
-  const setMistralEnabled = useSettingsStore((s) => s.setMistralEnabled);
   const model = useSettingsStore((s) => s.cloudTranscriptionModel);
   const check = useConnectionAutoCheck({
     config: { scope: "transcription", provider: "mistral", apiKey: mistralApiKey, model },
@@ -84,14 +81,7 @@ function MistralKeyRow() {
 
   return (
     <SettingsPanelRow>
-      {/* Off keeps the saved key, but every transcription runs on Parakeet. */}
-      <SettingsRow
-        label={t("settingsPage.aiModels.useMistral")}
-        description={t("settingsPage.aiModels.useMistralDescription")}
-      >
-        <Toggle checked={mistralEnabled} onChange={setMistralEnabled} />
-      </SettingsRow>
-      <label className="mt-3 block">
+      <label className="block">
         <FieldLabel>{t("appSetup.mistralKey")}</FieldLabel>
         <ProviderCheckField
           aria-label={t("appSetup.mistralKey")}
@@ -120,24 +110,10 @@ function MistralKeyRow() {
 // Cleanup runs on gpt-6-luna through the user's ChatGPT plan, and on the
 // optional local model for short dictations.
 function CleanupSection() {
-  const { t } = useTranslation();
-  const { useCleanupModel, updateCleanupSettings } = useSettings();
-
   return (
     <div className="space-y-4">
       <SettingsPanel>
-        <SettingsPanelRow>
-          <SettingsRow
-            label={t("settingsPage.aiModels.enableTextCleanup")}
-            description={t("settingsPage.aiModels.enableTextCleanupDescription")}
-          >
-            <Toggle
-              checked={useCleanupModel}
-              onChange={(value) => updateCleanupSettings({ useCleanupModel: value })}
-            />
-          </SettingsRow>
-        </SettingsPanelRow>
-        <LocalCleanupSettings disabled={!useCleanupModel} />
+        <LocalCleanupSettings disabled={false} />
         <SettingsPanelRow>
           <ChatGPTSignIn />
         </SettingsPanelRow>
@@ -178,19 +154,13 @@ export default function SettingsPage({ activeSection = "general" }: SettingsPage
     microphoneSelectionMode,
     selectedMicDeviceId,
     selectedMicDeviceLabel,
-    micWarmHoldSeconds,
     setMicrophoneSelectionMode,
     setSelectedMicDevice,
-    setMicWarmHoldSeconds,
     setDictationKey,
     autoLearnCorrections,
     setAutoLearnCorrections,
-    floatingIconAutoHide,
-    setFloatingIconAutoHide,
     muteAppsOnDictation,
     setMuteAppsOnDictation,
-    copyUnpastedToClipboard,
-    setCopyUnpastedToClipboard,
     pasteLastKey,
     setPasteLastKey,
   } = useSettings();
@@ -334,10 +304,8 @@ export default function SettingsPage({ activeSection = "general" }: SettingsPage
                     microphoneSelectionMode={microphoneSelectionMode}
                     selectedMicDeviceId={selectedMicDeviceId}
                     selectedMicDeviceLabel={selectedMicDeviceLabel}
-                    micWarmHoldSeconds={micWarmHoldSeconds}
                     onSelectionModeChange={setMicrophoneSelectionMode}
                     onDeviceSelect={setSelectedMicDevice}
-                    onMicWarmHoldSecondsChange={setMicWarmHoldSeconds}
                   />
                 </SettingsPanelRow>
                 {/* Muting uses Windows audio sessions, so other platforms skip it. */}
@@ -351,42 +319,6 @@ export default function SettingsPage({ activeSection = "general" }: SettingsPage
                     </SettingsRow>
                   </SettingsPanelRow>
                 )}
-              </SettingsPanel>
-            </div>
-
-            {/* Floating Icon */}
-            <div>
-              <SectionHeader title={t("settingsPage.general.floatingIcon.title")} />
-              <SettingsPanel>
-                <SettingsPanelRow>
-                  <SettingsRow
-                    label={t("settingsPage.general.floatingIcon.alwaysVisible")}
-                    description={t("settingsPage.general.floatingIcon.alwaysVisibleDescription")}
-                  >
-                    <Toggle
-                      checked={!floatingIconAutoHide}
-                      onChange={(value) => setFloatingIconAutoHide(!value)}
-                    />
-                  </SettingsRow>
-                </SettingsPanelRow>
-              </SettingsPanel>
-            </div>
-
-            {/* Pasting */}
-            <div>
-              <SectionHeader title={t("settingsPage.general.pasting.title")} />
-              <SettingsPanel>
-                <SettingsPanelRow>
-                  <SettingsRow
-                    label={t("settingsPage.general.pasting.copyUnpasted")}
-                    description={t("settingsPage.general.pasting.copyUnpastedDescription")}
-                  >
-                    <Toggle
-                      checked={copyUnpastedToClipboard}
-                      onChange={setCopyUnpastedToClipboard}
-                    />
-                  </SettingsRow>
-                </SettingsPanelRow>
               </SettingsPanel>
             </div>
 

@@ -20,7 +20,6 @@ async function loadRealAudioManager(t) {
   t.after(() => service.destroy());
   const { useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");
   useSettingsStore.setState({
-    useCleanupModel: true,
     cleanupMode: "providers",
     cleanupProvider: "openai",
     cleanupModel: "",
@@ -70,9 +69,6 @@ test("cleanup on with no model warns once it is shown, and again after a fix bre
   assert.equal(manager._takePendingResultExtras().cleanupFailure, undefined);
   setSettings({ cleanupMode: "providers", cleanupProvider: "openai", cleanupModel: "" });
   assert.equal((await dictate(manager, "broken again")).messageKey, UNCONFIGURED);
-
-  setSettings({ useCleanupModel: false });
-  assert.equal(await dictate(manager, "cleanup off"), undefined);
 });
 
 test("the next batch dictation sees a fresh sign-in", async (t) => {

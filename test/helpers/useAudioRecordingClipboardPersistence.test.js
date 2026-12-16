@@ -369,12 +369,11 @@ test("the occurrence timestamp rides along on the persistence call", async (t) =
   ]);
 });
 
-test("a dictation with no text field to paste into goes to the clipboard by default", async (t) => {
+test("a dictation with no text field to paste into goes to the clipboard", async (t) => {
   const harness = await mountCompletionHarness(t, {
     settings: {
       autoPasteEnabled: true,
       keepTranscriptionInClipboard: false,
-      copyUnpastedToClipboard: true,
     },
     safePaste: async () => ({ pasted: false, reason: "no-text-field" }),
   });
@@ -389,29 +388,6 @@ test("a dictation with no text field to paste into goes to the clipboard by defa
 
   assert.equal(harness.pastes.length, 1);
   assert.deepEqual(harness.bridgeWrites, ["Text with nowhere to go"]);
-});
-
-test("with the clipboard copy off, an unpasted dictation stays only in the history", async (t) => {
-  const harness = await mountCompletionHarness(t, {
-    settings: {
-      autoPasteEnabled: true,
-      keepTranscriptionInClipboard: false,
-      copyUnpastedToClipboard: false,
-    },
-    safePaste: async () => ({ pasted: false, reason: "no-text-field" }),
-  });
-
-  await harness.complete({
-    success: true,
-    text: "Text kept in history",
-    rawText: "Raw text kept in history",
-    clientTranscriptionId: "client-history-only",
-    source: "openai",
-  });
-
-  assert.equal(harness.pastes.length, 1);
-  assert.deepEqual(harness.bridgeWrites, []);
-  assert.equal(harness.saves.length, 1);
 });
 
 test("the paste-last hotkey pastes the newest completed transcript", async (t) => {

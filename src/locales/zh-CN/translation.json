@@ -246,11 +246,6 @@
       "saveFailed": "无法保存转录",
       "uploadError": "无法上传音频"
     },
-    "aiCta": {
-      "title": "文本整理已关闭",
-      "description": "开启后会去除口头禅，并修正语法和标点。",
-      "enable": "打开AI 模型"
-    },
     "loading": "加载中..."
   },
   "reasoning": {
@@ -420,25 +415,9 @@
       "unableToAccess": "无法访问麦克风，请检查权限设置。"
     },
     "inputDevice": "输入设备",
-    "noBuiltInDetected": "未检测到内置麦克风，正在使用系统默认设备。",
-    "preferBuiltIn": {
-      "label": "优先使用内置麦克风"
-    },
     "selectPlaceholder": "选择麦克风",
     "systemDefault": "系统默认",
-    "unknownDevice": "未知设备",
-    "using": "当前使用：{{device}}",
-    "warmHold": {
-      "label": "保持麦克风预热",
-      "description": "听写结束后短暂保持麦克风开启，让下一次听写即刻开始且不丢字",
-      "privacyNote": "麦克风保持开启期间，系统的麦克风使用指示灯会一直亮起。听写之间不会录制任何内容。",
-      "options": {
-        "0": "关闭",
-        "10": "10 秒",
-        "60": "1 分钟",
-        "900": "15 分钟"
-      }
-    }
+    "unknownDevice": "未知设备"
   },
   "pasteToolsInfo": {
     "checking": "正在检查系统功能...",
@@ -507,10 +486,6 @@
       }
     },
     "aiModels": {
-      "enableTextCleanup": "启用文本整理",
-      "enableTextCleanupDescription": "去除语气词，修正语法和标点。关闭后，将粘贴原始文本。",
-      "useMistral": "使用 Mistral Voxtral 3",
-      "useMistralDescription": "使用你的 Mistral 密钥（付费）进行实时转录。关闭时，由 Parakeet 在这台电脑上转录。",
       "modes": {
         "selfHosted": "自托管"
       },
@@ -523,11 +498,6 @@
       "autoLearnDescription": "当你在应用中修改粘贴的词语时，Only Whispers 会把修改后的词语添加到你的词典。常见英文单词和人名会被跳过。"
     },
     "general": {
-      "floatingIcon": {
-        "alwaysVisible": "始终显示",
-        "alwaysVisibleDescription": "未在听写时也在屏幕上显示图标",
-        "title": "悬浮图标"
-      },
       "hotkey": {
         "activationMode": "激活模式",
         "description": "开始和停止听写的按键",
@@ -630,14 +600,9 @@
         },
         "wlCopyDesc": "此桌面上 Wayland 应用读取粘贴文本所用的剪贴板工具"
       },
-      "pasting": {
-        "title": "粘贴",
-        "copyUnpasted": "无法粘贴时复制到剪贴板",
-        "copyUnpastedDescription": "听写结束时如果没有文本框获得焦点，文本会放到剪贴板。它始终会保存在历史记录中。"
-      },
       "pasteLastHotkey": {
         "title": "粘贴最近转录的快捷键",
-        "description": "将最近一次转录粘贴到当前获得焦点的文本框。关闭复制到剪贴板时很有用。"
+        "description": "将最近一次转录粘贴到当前获得焦点的文本框。"
       }
     },
     "permissions": {
@@ -824,7 +789,8 @@
     "download": "下载模型",
     "downloading": "正在下载 · {{percent}}%",
     "downloadFailed": "下载失败。请检查网络连接后重试。详细信息见“日志”。",
-    "ready": "可以离线转写"
+    "ready": "可以离线转写",
+    "gpuRemove": "移除"
   },
   "appSetup": {
     "description": "下载模型，然后开始听写。",
@@ -1119,8 +1085,6 @@
     "settings": {
       "saveChanges": "保存更改",
       "saved": "语气与风格已保存",
-      "cleanupOff": "文本整理已关闭，因此这些语气不会应用到你的听写中。助手和聊天仍会使用它们。",
-      "turnOnCleanup": "开启文本整理",
       "enabled": "启用语气与声音",
       "enabledDescription": "文本整理、助手和聊天会为每类应用使用你的语气。关闭时使用标准语气。"
     }
@@ -1165,12 +1129,8 @@
     },
     "test": {
       "addressHint": "试试说“{{agentName}}”来测试指令模式",
-      "aiModels": "AI 模型",
       "baseUrlMissing": "{{provider}} 的 URL 缺失，请在 AI 模型设置中添加。",
       "cleanup": "文本整理",
-      "disabledInSettingsPrefix": "AI 文本增强已禁用。",
-      "disabledInSettingsSuffix": "请在 AI 模型中启用以测试提示词。",
-      "disabledReasoning": "AI 文本增强已禁用，请在 AI 模型中启用以测试提示词。",
       "failed": "测试失败：{{error}}",
       "inputLabel": "输入",
       "inputPlaceholder": "输入要测试的文本...",

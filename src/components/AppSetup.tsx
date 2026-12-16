@@ -56,7 +56,6 @@ export default function AppSetup({
         cleanupCloudMode: "byok",
         cleanupProvider: "openai",
         cleanupModel: CLEANUP_MODEL,
-        useCleanupModel: true,
         useDictationAgent: true,
       });
 
