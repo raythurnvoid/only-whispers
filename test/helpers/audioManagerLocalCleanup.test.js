@@ -1030,16 +1030,20 @@ test("local cleanup routing", async (t) => {
   });
 
   await t.test("a field context that comes after the first read is never used", async () => {
-    let answer;
-    const late = new Promise((resolve) => (answer = resolve));
+    // The read answers right after the first prefill, before the final request.
+    const late = async () => {
+      for (let i = 0; i < 1000 && count("chatgptSocketPrefill") === 0; i++) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      return FIELD;
+    };
     const run = await dictate({
       speech: growing(LONG),
       final: LONG,
-      field: () => late,
+      field: late,
       lunaText: tidy(LONG),
     });
-    answer(FIELD);
-    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(count("chatgptSocketPrefill") > 0);
     assert.deepEqual(withField("chatgptSocketPrefill"), []);
     assert.deepEqual(withField("chatgptSocketResponse"), []);
     assert.equal(count("chatgptSocketSetPrompt"), 0);
