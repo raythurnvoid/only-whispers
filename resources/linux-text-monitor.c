@@ -178,6 +178,41 @@ static AtspiAccessible *find_focused_in_active_window(AtspiAccessible *desktop, 
     return NULL;
 }
 
+/* The process that owns the active window now, desktop-wide. The probe found
+ * its field inside the target process, which keeps a focused element even after
+ * another app took the focus, so only this tells the caller whether the focus
+ * moved. -1 when no app or more than one app has an active window. */
+static gint active_app_pid(AtspiAccessible *desktop) {
+    gint found = -1;
+    int app_count = atspi_accessible_get_child_count(desktop, NULL);
+    for (int i = 0; i < app_count; i++) {
+        AtspiAccessible *app = atspi_accessible_get_child_at_index(desktop, i, NULL);
+        if (!app) continue;
+        int active = 0;
+        int window_count = atspi_accessible_get_child_count(app, NULL);
+        for (int j = 0; j < window_count && !active; j++) {
+            AtspiAccessible *win = atspi_accessible_get_child_at_index(app, j, NULL);
+            if (!win) continue;
+            AtspiStateSet *states = atspi_accessible_get_state_set(win);
+            active = states && atspi_state_set_contains(states, ATSPI_STATE_ACTIVE);
+            if (states) g_object_unref(states);
+            g_object_unref(win);
+        }
+        if (active) {
+            GError *pid_error = NULL;
+            gint pid = atspi_accessible_get_process_id(app, &pid_error);
+            if (pid_error || pid <= 0 || (found != -1 && found != pid)) {
+                g_clear_error(&pid_error);
+                g_object_unref(app);
+                return -1;
+            }
+            found = pid;
+        }
+        g_object_unref(app);
+    }
+    return found;
+}
+
 static char *read_text_value(AtspiText *text_iface) {
     GError *error = NULL;
 
@@ -210,12 +245,10 @@ static char *read_context_range(AtspiText *text, int start, int end) {
     return encoded;
 }
 
-static void print_field_context(AtspiAccessible *focused, gint target_pid,
+static void print_field_context(AtspiAccessible *focused, gint active_pid,
                                 int before_limit, int after_limit) {
     GError *error = NULL;
-    gint pid = atspi_accessible_get_process_id(focused, &error);
-    printf("FIELD_CONTEXT 1\nPID %d\n", error || pid <= 0 ? target_pid : pid);
-    g_clear_error(&error);
+    printf("FIELD_CONTEXT 1\nPID %d\n", active_pid);
 
     AtspiText *text = atspi_accessible_get_text_iface(focused);
     AtspiRange *selection = NULL;
@@ -309,8 +342,14 @@ int main(int argc, char **argv) {
     }
 
     AtspiAccessible *focused = NULL;
+    guint64 before = 0, after = 0;
+    int want_context = allow_selection && argc == 7 && strcmp(argv[4], "--field-context") == 0 &&
+        g_ascii_string_to_unsigned(argv[5], 10, 1, G_MAXINT, &before, NULL) &&
+        g_ascii_string_to_unsigned(argv[6], 10, 1, G_MAXINT, &after, NULL);
+    gint active_pid = -1;
     if (probe_editable) {
         focused = find_focused_in_active_window(desktop, target_pid);
+        if (focused && want_context) active_pid = active_app_pid(desktop);
     } else {
         /* Search for focused element across all applications */
         int app_count = atspi_accessible_get_child_count(desktop, &error);
@@ -404,11 +443,8 @@ int main(int argc, char **argv) {
             }
         }
         printf("%s\n", editable ? "EDITABLE" : "NOT_EDITABLE");
-        guint64 before, after;
-        if (editable && allow_selection && argc == 7 && strcmp(argv[4], "--field-context") == 0 &&
-            g_ascii_string_to_unsigned(argv[5], 10, 1, G_MAXINT, &before, NULL) &&
-            g_ascii_string_to_unsigned(argv[6], 10, 1, G_MAXINT, &after, NULL)) {
-            print_field_context(focused, target_pid, (int)before, (int)after);
+        if (editable && want_context) {
+            print_field_context(focused, active_pid, (int)before, (int)after);
         }
         fflush(stdout);
         g_object_unref(focused);

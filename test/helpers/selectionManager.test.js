@@ -1715,6 +1715,19 @@ test("record start keeps the context only for the captured window", async () => 
   });
   linux.manager.lastTarget = { kind: "hyprland-window", id: "0x1", windowClass: "gedit", pid: 42 };
   assert.deepEqual(await linux.manager.readFieldContext(), { status: "changed" });
+
+  // The helper prints -1 when it can't tell which app owns the active window.
+  for (const [pid, expected] of [
+    [42, fieldRead()],
+    [-1, { status: "changed" }],
+  ]) {
+    const read = focusManager({
+      platform: "linux",
+      verdict: { verdict: "editable", context: fieldRead({ pid }) },
+    });
+    read.manager.lastTarget = { kind: "hyprland-window", id: "0x1", windowClass: "gedit", pid: 42 };
+    assert.deepEqual(await read.manager.readFieldContext(), expected);
+  }
 });
 
 test("record start without a target or a text field reads nothing", async () => {
