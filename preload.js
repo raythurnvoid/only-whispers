@@ -197,6 +197,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
     (callback) => (_event, status) => callback(status)
   ),
   chatgptSocketWarmup: (prompt) => ipcRenderer.invoke("chatgpt-socket-warmup", prompt),
+  chatgptSocketSetPrompt: (prompt) => ipcRenderer.invoke("chatgpt-socket-set-prompt", prompt),
+  captureFieldContext: () => ipcRenderer.invoke("capture-field-context"),
   cancelCleanupReads: () => ipcRenderer.invoke("cancel-cleanup-reads"),
   chatgptSocketPrefill: (text, options) =>
     ipcRenderer.invoke("chatgpt-socket-prefill", text, options),
@@ -278,8 +280,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   removeLocalCleanup: () => ipcRenderer.invoke("remove-local-cleanup"),
   localCleanupReady: () => ipcRenderer.invoke("local-cleanup-ready"),
   localCleanupWarmup: (systemPrompt) => ipcRenderer.invoke("local-cleanup-warmup", systemPrompt),
-  localCleanupRequest: (systemPrompt, text) =>
-    ipcRenderer.invoke("local-cleanup-request", systemPrompt, text),
+  localCleanupRequest: (systemPrompt, text, options) =>
+    ipcRenderer.invoke("local-cleanup-request", systemPrompt, text, options),
   writeLocalRecordingChunk: (id, bytes, early) =>
     ipcRenderer.invoke("write-local-recording-chunk", id, bytes, early),
   finishLocalRecording: (id) => ipcRenderer.invoke("finish-local-recording", id),

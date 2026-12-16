@@ -32,7 +32,8 @@
         "screenContextSkipped": "تعذر إرسال لقطة الشاشة، لذا تم تشغيل أمرك بدون سياق الشاشة.",
         "providerKeyMissing": "لا يوجد مفتاح API مضبوط لـ {{provider}}. أضفه في الإعدادات ← نماذج الذكاء الاصطناعي.",
         "cleanupDuplicated": "كرر تنقيح الذكاء الاصطناعي النص. تم الاحتفاظ بالنص الأصلي.",
-        "localCleanupFailed": "فشل التنقيح المحلي. تم الاحتفاظ بالنص الأصلي."
+        "localCleanupFailed": "فشل التنقيح المحلي. تم الاحتفاظ بالنص الأصلي.",
+        "cleanupChangedText": "غيّر التنقيح بالذكاء الاصطناعي النص كثيرًا. تم الاحتفاظ بالنص الأصلي."
       },
       "selectionEditing": {
         "notAppliedTitle": "لم يتم تطبيق تعديل التحديد",
@@ -933,7 +934,7 @@
   },
   "appSetup": {
     "description": "نزّل النماذج، ثم ابدأ الإملاء.",
-    "chatgptOptional": "اختياري. سجّل الدخول لتنقيح الإملاء باستخدام Luna ضمن خطة ChatGPT الخاصة بك.",
+    "chatgptOptional": "اختياري. سجّل الدخول لتنقيح الإملاء باستخدام Luna ضمن خطة ChatGPT الخاصة بك. ترى Luna أيضًا بضع جمل حول المؤشر.",
     "mistralKey": "مفتاح Mistral API (اختياري)",
     "getMistralKey": "احصل على مفتاح من Mistral admin",
     "start": "ابدأ الإملاء"

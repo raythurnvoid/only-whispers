@@ -457,6 +457,7 @@ module.exports = {
     cleanup?.warm();
     if (systemPrompt) cleanup?.prime(systemPrompt);
   },
-  cleanLocally: (systemPrompt, text) => getModel().cleanup.clean(systemPrompt, text),
+  cleanLocally: (systemPrompt, text, options) =>
+    getModel().cleanup.clean(systemPrompt, text, options),
   stopLocalCleanup: () => getModel().cleanup?.shutdown(),
 };

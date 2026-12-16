@@ -20,8 +20,10 @@ export const localProvider: InferenceProvider = {
       ? "\n\nThe speaker dictated the line breaks in the transcript. Keep every line break."
       : "";
     const result = await window.electronAPI?.localCleanupRequest?.(
-      ctx.getSystemPrompt(agentName, config.toneStyle),
-      wrapCleanupTranscript(input) + note
+      ctx.getSystemPrompt(agentName, config.toneStyle, !!config.fieldContext),
+      wrapCleanupTranscript(input, config.fieldContext) + note,
+      // The answer's length limit counts the transcript, not the field text.
+      { budgetText: wrapCleanupTranscript(input) + note }
     );
     if (!result?.success || !result.text) {
       throw failure(result?.error || "Local cleanup is not available.", "LOCAL_CLEANUP_FAILED");

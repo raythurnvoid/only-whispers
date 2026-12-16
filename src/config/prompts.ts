@@ -1,4 +1,4 @@
-import { resolvePrompt } from "./prompts/index";
+import { resolvePrompt, FIELD_CONTEXT_SUFFIX } from "./prompts/index";
 import { appendToneStyleSuffix, buildWritingStyleBlock } from "./prompts/toneStyle";
 import type { DictationToneStyle, ToneAppCategory, ToneStyles } from "./toneStyle";
 import { SOURCE_FIDELITY_RULE } from "../helpers/sourceFidelity.js";
@@ -28,12 +28,14 @@ export function getCleanupSystemPrompt(
   customDictionary?: string[],
   language?: string,
   uiLanguage?: string,
-  toneStyle?: DictationToneStyle | null
+  toneStyle?: DictationToneStyle | null,
+  withFieldContext = false
 ): string {
-  return appendToneStyleSuffix(
+  const prompt = appendToneStyleSuffix(
     resolvePrompt("cleanup", { agentName, language, customDictionary, uiLanguage }),
     toneStyle
   );
+  return withFieldContext ? `${prompt}\n\n${FIELD_CONTEXT_SUFFIX}` : prompt;
 }
 
 export function getWordBoost(customDictionary?: string[]): string[] {

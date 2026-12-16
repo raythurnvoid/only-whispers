@@ -1016,7 +1016,7 @@ function focusManager({
 test("a focused text field takes the paste, even with selected text", async () => {
   const { manager, probes } = focusManager({ verdict: "editable" });
   assert.equal(await manager.isFocusWritable(), true);
-  assert.deepEqual(probes, [[null, undefined, { allowSelection: true }]]);
+  assert.deepEqual(probes, [[null, undefined, { allowSelection: true, fieldContext: null }]]);
 });
 
 test("no text field in focus means no paste", async () => {
@@ -1041,7 +1041,9 @@ test("without the probe binary the paste goes ahead as before", async () => {
 test("macOS probes the frontmost app, not the one from record start", async () => {
   const { manager, probes } = focusManager({ platform: "darwin", verdict: "not_editable" });
   assert.equal(await manager.isFocusWritable(), false);
-  assert.deepEqual(probes, [[{ kind: "mac-pid", pid: 42 }, undefined, { allowSelection: true }]]);
+  assert.deepEqual(probes, [
+    [{ kind: "mac-pid", pid: 42 }, undefined, { allowSelection: true, fieldContext: null }],
+  ]);
 });
 
 test("macOS and Linux paste when accessibility cannot see the focus", async () => {
@@ -1655,4 +1657,124 @@ test("a paste the clipboard helper reports as not pasted logs paste_failed", asy
   const [entry] = declines();
   assert.equal(entry.meta.code, "paste_failed");
   assert.equal(entry.meta.probeStatus, "editable");
+});
+
+// The field context: text around the cursor, read with the focus probe.
+const fieldRead = (extra = {}) => ({
+  pid: 42,
+  window: 0xf00d,
+  before: "Can you send me the ",
+  selected: "",
+  after: " before lunch?",
+  atStart: true,
+  atEnd: true,
+  ...extra,
+});
+
+test("record start never reads a terminal", async () => {
+  const windows = focusManager({ verdict: { verdict: "editable", context: fieldRead() } });
+  windows.manager.lastTarget = { kind: "win-hwnd", id: "0000F00D", isTerminal: true };
+  assert.deepEqual(await windows.manager.readFieldContext(), { status: "terminal" });
+  assert.equal(windows.probes.length, 0);
+
+  const linux = focusManager({
+    platform: "linux",
+    verdict: { verdict: "editable", context: fieldRead() },
+  });
+  linux.manager.lastTarget = { kind: "hyprland-window", id: "0x1", windowClass: "kitty", pid: 42 };
+  assert.deepEqual(await linux.manager.readFieldContext(), { status: "terminal" });
+  assert.equal(linux.probes.length, 0);
+
+  const mac = focusManager({
+    platform: "darwin",
+    terminalPid: true,
+    verdict: { verdict: "editable", context: fieldRead() },
+  });
+  mac.manager.textEditMonitor.lastTargetPid = 42;
+  assert.deepEqual(await mac.manager.readFieldContext(), { status: "terminal" });
+  assert.equal(mac.probes.length, 0);
+});
+
+test("record start keeps the context only for the captured window", async () => {
+  const { manager, probes } = focusManager({
+    verdict: { verdict: "editable", context: fieldRead() },
+  });
+  manager.lastTarget = { kind: "win-hwnd", id: "0000F00D", isTerminal: false };
+  assert.deepEqual(await manager.readFieldContext(), fieldRead());
+  assert.deepEqual(probes[0][2], {
+    allowSelection: true,
+    fieldContext: { before: 600, after: 300 },
+  });
+
+  manager.lastTarget = { kind: "win-hwnd", id: "0000BEEF", isTerminal: false };
+  assert.deepEqual(await manager.readFieldContext(), { status: "changed" });
+
+  const linux = focusManager({
+    platform: "linux",
+    verdict: { verdict: "editable", context: fieldRead({ pid: 77 }) },
+  });
+  linux.manager.lastTarget = { kind: "hyprland-window", id: "0x1", windowClass: "gedit", pid: 42 };
+  assert.deepEqual(await linux.manager.readFieldContext(), { status: "changed" });
+});
+
+test("record start without a target or a text field reads nothing", async () => {
+  const { manager, probes } = focusManager({
+    verdict: { verdict: "editable", context: fieldRead() },
+  });
+  assert.deepEqual(await manager.readFieldContext(), { status: "unknown" });
+  assert.equal(probes.length, 0);
+  const notText = focusManager({ verdict: { verdict: "not_editable", context: null } });
+  notText.manager.lastTarget = { kind: "win-hwnd", id: "0000F00D", isTerminal: false };
+  assert.deepEqual(await notText.manager.readFieldContext(), { status: "not_editable" });
+  const old = focusManager({ verdict: { verdict: "editable", context: null } });
+  old.manager.lastTarget = { kind: "win-hwnd", id: "0000F00D", isTerminal: false };
+  assert.deepEqual(await old.manager.readFieldContext(), { status: "unknown" });
+});
+
+test("paste time keeps a context only for a non-terminal in the same window", async () => {
+  const same = focusManager({ verdict: { verdict: "editable", context: fieldRead() } });
+  assert.deepEqual(await same.manager.isFocusWritable({ withContext: true }), {
+    writable: true,
+    context: fieldRead(),
+  });
+  assert.deepEqual(same.probes[0][2], {
+    allowSelection: true,
+    fieldContext: { before: 80, after: 40 },
+  });
+
+  const terminal = focusManager({
+    isTerminal: true,
+    verdict: { verdict: "editable", context: fieldRead() },
+  });
+  assert.deepEqual(await terminal.manager.isFocusWritable({ withContext: true }), {
+    writable: true,
+    context: null,
+  });
+
+  const moved = focusManager({
+    verdict: { verdict: "editable", context: fieldRead({ window: 0xbeef }) },
+  });
+  assert.equal((await moved.manager.isFocusWritable({ withContext: true })).context, null);
+});
+
+test("macOS and Linux check a terminal before reading at paste time", async () => {
+  const mac = focusManager({
+    platform: "darwin",
+    terminalPid: true,
+    verdict: { verdict: "editable", context: fieldRead() },
+  });
+  assert.deepEqual(await mac.manager.isFocusWritable({ withContext: true }), {
+    writable: true,
+    context: null,
+  });
+  assert.equal(mac.probes.length, 0);
+
+  const linux = focusManager({
+    platform: "linux",
+    verdict: { verdict: "editable", context: fieldRead() },
+  });
+  assert.deepEqual(await linux.manager.isFocusWritable({ withContext: true }), {
+    writable: true,
+    context: fieldRead(),
+  });
 });

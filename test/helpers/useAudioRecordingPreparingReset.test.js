@@ -33,6 +33,10 @@ export default class FakeAudioManager {
   async beginCleanupMode() {
     return "none";
   }
+  beginFieldContextCapture() {
+    this.fieldCaptures = (this.fieldCaptures || 0) + 1;
+  }
+  beginSelectionCapture() {}
   isSttConfigStale() {
     return false;
   }
@@ -169,4 +173,16 @@ test("the two Windows tap cancel events stop a pending streaming start", async (
     events.cancel?.();
   });
   assert.equal(manager.cancelStreamingRecording.mock.callCount(), 1, "cancel pending stream");
+});
+
+test("a dictation reads the field around the cursor; the voice assistant never does", async (t) => {
+  const { api, manager } = await mount(t);
+  await React.act(async () => {
+    await api.startRecording({ voiceAgentRequested: true });
+  });
+  assert.equal(manager.fieldCaptures ?? 0, 0);
+  await React.act(async () => {
+    await api.startRecording();
+  });
+  assert.equal(manager.fieldCaptures, 1);
 });

@@ -303,7 +303,8 @@
         "screenContextSkipped": "スクリーンショットを送信できなかったため、画面コンテキストなしでコマンドを実行しました。",
         "providerKeyMissing": "{{provider}} のAPIキーが設定されていません。設定 → AIモデル から追加してください。",
         "cleanupDuplicated": "AI クリーンアップが文字起こしを繰り返しました。元のテキストを保持しました。",
-        "localCleanupFailed": "ローカルクリーンアップに失敗しました。元のテキストを保持しました。"
+        "localCleanupFailed": "ローカルクリーンアップに失敗しました。元のテキストを保持しました。",
+        "cleanupChangedText": "AI クリーンアップでテキストが変わりすぎました。元のテキストを保持しました。"
       },
       "pushForceStopped": {
         "title": "文字起こしは貼り付けられませんでした",
@@ -798,7 +799,7 @@
   },
   "appSetup": {
     "description": "モデルをダウンロードして、音声入力を始めましょう。",
-    "chatgptOptional": "任意です。サインインすると、ChatGPT プランの Luna で音声入力の文章を整えます。",
+    "chatgptOptional": "任意です。サインインすると、ChatGPT プランの Luna で音声入力の文章を整えます。Luna はカーソル周辺の数文も参照します。",
     "mistralKey": "Mistral API キー（任意）",
     "getMistralKey": "Mistral admin でキーを取得",
     "start": "音声入力を開始"

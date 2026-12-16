@@ -527,6 +527,16 @@ async function startApp() {
 
   // Phase 2: Initialize remaining managers after windows are visible
   initializeDeferredManagers();
+  // The spell check behind the field context's English check and the paste
+  // fit. Building it blocks the main process for about 0.2 s, so it loads
+  // while the app is idle after startup, never during a dictation.
+  setTimeout(() => {
+    try {
+      require("./src/utils/correctionLearner").getSpellCheck();
+    } catch (error) {
+      debugLogger.warn("Spell check failed to load", { error: error.message });
+    }
+  }, 5000);
   if (process.platform === "darwin") {
     // Restore a Globe preference marker left by a crash without starting any
     // Accessibility-protected event monitors during onboarding.

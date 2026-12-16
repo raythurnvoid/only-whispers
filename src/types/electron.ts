@@ -295,6 +295,15 @@ export interface ScreenRecordingAccessResult {
   needsRelaunch?: boolean;
 }
 
+/** Text around the cursor in the focused field (`src/helpers/fieldContext.js`). */
+export interface FieldContext {
+  before: string;
+  selected: string;
+  after: string;
+  atStart: boolean;
+  atEnd: boolean;
+}
+
 export interface ScreenContextImage {
   mediaType: string;
   /** Base64 image bytes, no data-URL prefix. */
@@ -352,6 +361,10 @@ declare global {
           fromStreaming?: boolean;
           restoreClipboard?: boolean;
           allowClipboardFallback?: boolean;
+          /** Fit spacing (and, for raw text, case and period) to the focused field. */
+          fitToField?: boolean;
+          /** No cleanup model changed the text. */
+          raw?: boolean;
         }
       ) => Promise<
         | {
@@ -707,7 +720,9 @@ declare global {
       chatgptSocketWarmup?: (
         prompt: Record<string, unknown>
       ) => Promise<{ success: boolean; error?: string }>;
+      chatgptSocketSetPrompt?: (prompt: Record<string, unknown>) => Promise<void>;
       cancelCleanupReads?: () => Promise<void>;
+      captureFieldContext?: () => Promise<(FieldContext & { status: "ok" }) | { status: string }>;
       chatgptSocketPrefill?: (
         text: string,
         options?: { rolling?: boolean; parakeet?: boolean; closed?: boolean }
@@ -854,7 +869,8 @@ declare global {
       localCleanupWarmup: (systemPrompt?: string) => Promise<void>;
       localCleanupRequest: (
         systemPrompt: string,
-        text: string
+        text: string,
+        options?: { budgetText?: string }
       ) => Promise<{ success: boolean; text?: string; error?: string }>;
       warmLocalModel: {
         (): Promise<boolean>;

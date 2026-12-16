@@ -16,6 +16,11 @@
  *   NO_ELEMENT            - Could not get focused element
  *   NO_VALUE              - Focused element has no text value
  *
+ * --probe-editable --allow-selection --field-context <before> <after>: after
+ * EDITABLE, also prints FIELD_CONTEXT 1, PID <pid>, WINDOW <foreground hwnd>, then UNKNOWN or
+ * BEFORE_B64, SELECTED_B64, AFTER_B64 (the text around the caret, base64 UTF-8),
+ * AT_START 0|1 and AT_END 0|1.
+ *
  * Input (stdin):
  *   First line: original pasted text (informational)
  *
@@ -33,6 +38,9 @@
 #include <windows.h>
 #include <oleauto.h>
 #include <uiautomation.h>
+
+/* EM_GETSEL and GetClassNameW for the field context of classic edit controls. */
+#pragma comment(lib, "user32.lib")
 
 #define TIMEOUT_MS 30000
 #define POLL_INTERVAL_MS 500
@@ -177,6 +185,183 @@ static int focused_has_selection(IUIAutomationElement *focused) {
     return has_selection;
 }
 
+/* One BASE64 line of the --field-context output: the first `len` UTF-16 units
+ * of `value` as UTF-8. An empty part still prints its name. */
+static void print_b64_part(const char *name, const WCHAR *value, int len) {
+    char *utf8 = NULL;
+    int bytes = len > 0 ? WideCharToMultiByte(CP_UTF8, 0, value, len, NULL, 0, NULL, NULL) : 0;
+    if (bytes > 0) {
+        utf8 = (char *)malloc((size_t)bytes);
+        if (utf8) bytes = WideCharToMultiByte(CP_UTF8, 0, value, len, utf8, bytes, NULL, NULL);
+    }
+    char *encoded = utf8 && bytes > 0 ? base64_encode((const unsigned char *)utf8, (size_t)bytes) : NULL;
+    printf("%s %s\n", name, encoded ? encoded : "");
+    free(encoded);
+    free(utf8);
+}
+
+static BSTR range_text(IUIAutomationTextRange *range) {
+    BSTR text = NULL;
+    if (FAILED(IUIAutomationTextRange_GetText(range, -1, &text))) {
+        SysFreeString(text);
+        return NULL;
+    }
+    return text ? text : SysAllocString(L"");
+}
+
+/* The text around the caret through the Text pattern. Every range is clamped
+ * to the field: in Chromium a range moved by characters runs out of the field
+ * into the rest of the page. */
+static int text_pattern_context(IUIAutomationElement *focused, IUIAutomationTextPattern *tp,
+                                int max_before, int max_after, BSTR *before, BSTR *selected,
+                                BSTR *after, int *at_start, int *at_end) {
+    IUIAutomationTextRange *doc = NULL, *sel = NULL, *b = NULL, *a = NULL;
+    IUIAutomationTextRangeArray *ranges = NULL;
+    int ok = 0, length = 0, cmp_start = 0, cmp_end = 0, moved = 0;
+
+    if (FAILED(IUIAutomationTextPattern_get_DocumentRange(tp, &doc)) || !doc) return 0;
+    if (SUCCEEDED(IUIAutomationTextPattern_GetSelection(tp, &ranges)) && ranges) {
+        IUIAutomationTextRangeArray_get_Length(ranges, &length);
+        if (length > 0) IUIAutomationTextRangeArray_GetElement(ranges, 0, &sel);
+        IUIAutomationTextRangeArray_Release(ranges);
+    }
+    if (!sel) {
+        IUIAutomationTextPattern2 *tp2 = NULL;
+        BOOL active = FALSE;
+        IUIAutomationElement_GetCurrentPatternAs(
+            focused, UIA_TextPattern2Id, &IID_IUIAutomationTextPattern2, (void **)&tp2
+        );
+        if (tp2) {
+            IUIAutomationTextPattern2_GetCaretRange(tp2, &active, &sel);
+            IUIAutomationTextPattern2_Release(tp2);
+        }
+    }
+    if (!sel) goto done;
+
+    /* A selection outside this field (elsewhere on the page) is no caret. */
+    IUIAutomationTextRange_CompareEndpoints(sel, TextPatternRangeEndpoint_Start, doc,
+                                            TextPatternRangeEndpoint_Start, &cmp_start);
+    IUIAutomationTextRange_CompareEndpoints(sel, TextPatternRangeEndpoint_End, doc,
+                                            TextPatternRangeEndpoint_End, &cmp_end);
+    if (cmp_start < 0 || cmp_end > 0) goto done;
+
+    if (FAILED(IUIAutomationTextRange_Clone(sel, &b)) || !b) goto done;
+    IUIAutomationTextRange_MoveEndpointByRange(b, TextPatternRangeEndpoint_End, sel,
+                                               TextPatternRangeEndpoint_Start);
+    IUIAutomationTextRange_MoveEndpointByUnit(b, TextPatternRangeEndpoint_Start,
+                                              TextUnit_Character, -max_before, &moved);
+    IUIAutomationTextRange_CompareEndpoints(b, TextPatternRangeEndpoint_Start, doc,
+                                            TextPatternRangeEndpoint_Start, &cmp_start);
+    if (cmp_start <= 0) {
+        IUIAutomationTextRange_MoveEndpointByRange(b, TextPatternRangeEndpoint_Start, doc,
+                                                   TextPatternRangeEndpoint_Start);
+        *at_start = 1;
+    }
+
+    if (FAILED(IUIAutomationTextRange_Clone(sel, &a)) || !a) goto done;
+    IUIAutomationTextRange_MoveEndpointByRange(a, TextPatternRangeEndpoint_Start, sel,
+                                               TextPatternRangeEndpoint_End);
+    IUIAutomationTextRange_MoveEndpointByUnit(a, TextPatternRangeEndpoint_End,
+                                              TextUnit_Character, max_after, &moved);
+    IUIAutomationTextRange_CompareEndpoints(a, TextPatternRangeEndpoint_End, doc,
+                                            TextPatternRangeEndpoint_End, &cmp_end);
+    if (cmp_end >= 0) {
+        IUIAutomationTextRange_MoveEndpointByRange(a, TextPatternRangeEndpoint_End, doc,
+                                                   TextPatternRangeEndpoint_End);
+        *at_end = 1;
+    }
+
+    *before = range_text(b);
+    *after = range_text(a);
+    /* GetText caps a long selection, so it is never copied whole. */
+    if (FAILED(IUIAutomationTextRange_GetText(sel, max_before, selected))) *selected = NULL;
+    if (!*selected) *selected = SysAllocString(L"");
+    ok = *before && *after && *selected;
+
+done:
+    if (a) IUIAutomationTextRange_Release(a);
+    if (b) IUIAutomationTextRange_Release(b);
+    if (sel) IUIAutomationTextRange_Release(sel);
+    IUIAutomationTextRange_Release(doc);
+    return ok;
+}
+
+/* Classic Win32 edit controls (WinForms TextBox, RichTextBox) have only the
+ * Value pattern: the caret comes from EM_GETSEL. Its return value caps at
+ * 65,535, so read the two out-pointers. Never guess the caret. */
+static int value_pattern_context(IUIAutomationElement *focused, IUIAutomationValuePattern *vp,
+                                 int max_before, int max_after, BSTR *before, BSTR *selected,
+                                 BSTR *after, int *at_start, int *at_end) {
+    UIA_HWND handle = 0;
+    WCHAR class_name[64] = L"";
+    DWORD start = 0, end = 0;
+    DWORD_PTR result = 0;
+    BSTR value = NULL;
+
+    IUIAutomationElement_get_CurrentNativeWindowHandle(focused, &handle);
+    if (!handle || !GetClassNameW((HWND)handle, class_name, 64)) return 0;
+    _wcslwr_s(class_name, 64);
+    if (!wcsstr(class_name, L"edit")) return 0; /* EM_GETSEL means nothing to other windows */
+    if (!SendMessageTimeoutW((HWND)handle, EM_GETSEL, (WPARAM)&start, (LPARAM)&end,
+                             SMTO_ABORTIFHUNG, 200, &result)) return 0;
+    if (FAILED(IUIAutomationValuePattern_get_CurrentValue(vp, &value)) || !value) return 0;
+
+    DWORD len = SysStringLen(value);
+    if (start > end || end > len) {
+        SysFreeString(value);
+        return 0;
+    }
+    DWORD from = start > (DWORD)max_before ? start - (DWORD)max_before : 0;
+    DWORD to = len - end > (DWORD)max_after ? end + (DWORD)max_after : len;
+    DWORD sel_len = end - start > (DWORD)max_before ? (DWORD)max_before : end - start;
+    *before = SysAllocStringLen(value + from, start - from);
+    *selected = SysAllocStringLen(value + start, sel_len);
+    *after = SysAllocStringLen(value + end, to - end);
+    *at_start = from == 0;
+    *at_end = to == len;
+    SysFreeString(value);
+    return *before && *selected && *after;
+}
+
+/* --field-context <before> <after>: after an EDITABLE verdict, print the text
+ * around the caret for the cleanup model (password and read-only fields never
+ * get here). Old binaries ignore the flag and print only the verdict. */
+static void print_field_context(IUIAutomationElement *focused, IUIAutomationValuePattern *vp,
+                                int max_before, int max_after) {
+    IUIAutomationTextPattern *tp = NULL;
+    BSTR before = NULL, selected = NULL, after = NULL;
+    int at_start = 0, at_end = 0, ok = 0, pid = 0;
+
+    IUIAutomationElement_get_CurrentProcessId(focused, &pid);
+    printf("FIELD_CONTEXT 1\nPID %d\n", pid);
+    /* The same handle windows-fast-paste --detect-only prints as TARGET, so the
+       app can check the focus did not move to another window since then. */
+    printf("WINDOW %p\n", (void *)GetForegroundWindow());
+    IUIAutomationElement_GetCurrentPatternAs(
+        focused, UIA_TextPatternId, &IID_IUIAutomationTextPattern, (void **)&tp
+    );
+    if (tp) {
+        ok = text_pattern_context(focused, tp, max_before, max_after, &before, &selected,
+                                  &after, &at_start, &at_end);
+        IUIAutomationTextPattern_Release(tp);
+    } else if (vp) {
+        ok = value_pattern_context(focused, vp, max_before, max_after, &before, &selected,
+                                   &after, &at_start, &at_end);
+    }
+    if (ok) {
+        print_b64_part("BEFORE_B64", before, (int)SysStringLen(before));
+        print_b64_part("SELECTED_B64", selected, (int)SysStringLen(selected));
+        print_b64_part("AFTER_B64", after, (int)SysStringLen(after));
+        printf("AT_START %d\nAT_END %d\n", at_start, at_end);
+    } else {
+        printf("UNKNOWN\n");
+    }
+    fflush(stdout);
+    SysFreeString(before);
+    SysFreeString(selected);
+    SysFreeString(after);
+}
+
 int main(int argc, char **argv) {
     signal(SIGTERM, signal_handler);
     signal(SIGINT, signal_handler);
@@ -186,6 +371,12 @@ int main(int argc, char **argv) {
        the focus is a writable text field. */
     int allow_selection = probe_editable && argc >= 3 &&
         strcmp(argv[2], "--allow-selection") == 0;
+    int context_before = 0, context_after = 0;
+    if (allow_selection && argc >= 6 && strcmp(argv[3], "--field-context") == 0) {
+        context_before = atoi(argv[4]);
+        context_after = atoi(argv[5]);
+    }
+    int field_context = context_before > 0 && context_after > 0;
 
     /* Read original text from stdin (consume but don't use) */
     char stdin_buf[4096];
@@ -257,6 +448,9 @@ int main(int argc, char **argv) {
             (allow_selection || !focused_has_selection(focused));
         printf("%s\n", editable ? "EDITABLE" : "NOT_EDITABLE");
         fflush(stdout);
+        if (editable && field_context) {
+            print_field_context(focused, valuePattern, context_before, context_after);
+        }
         IUIAutomationValuePattern_Release(valuePattern);
         IUIAutomationElement_Release(focused);
         IUIAutomation_Release(automation);
@@ -297,6 +491,9 @@ int main(int argc, char **argv) {
                      controlType == UIA_DocumentControlTypeId);
                 printf("%s\n", editable ? "EDITABLE" : "NOT_EDITABLE");
                 fflush(stdout);
+                if (editable && field_context) {
+                    print_field_context(focused, NULL, context_before, context_after);
+                }
                 IUIAutomationTextPattern_Release(textPattern);
                 IUIAutomationElement_Release(focused);
                 IUIAutomation_Release(automation);

@@ -25,11 +25,15 @@ test("local cleanup routing", async (t) => {
     cachePrefix: "only-whispers-audio-local-cleanup-",
     mockModules: {
       // Info lines are kept, so a test can read the cleanup timing log.
+      // Every line is kept too, so a test can check no field text is logged.
       "/utils/logger":
-        "export default { debug() {}, info(...args) { globalThis.__infoLogs?.push(args); }, warn() {}, error() {}, logReasoning() {} };",
+        "const all = (...args) => globalThis.__allLogs?.push(args); export default { debug: all, info(...args) { all(...args); globalThis.__infoLogs?.push(args); }, warn: all, error: all, logReasoning: all };",
     },
   });
-  t.after(() => delete globalThis.__infoLogs);
+  t.after(() => {
+    delete globalThis.__infoLogs;
+    delete globalThis.__allLogs;
+  });
   const timingLogs = () =>
     globalThis.__infoLogs.filter(([message]) => message === "Luna cleanup timing");
   const AudioManager = (await vite.ssrLoadModule("/helpers/audioManager.js")).default;
@@ -46,16 +50,17 @@ test("local cleanup routing", async (t) => {
   };
   // Any Luna request over HTTP is recorded and fails.
   let calls = [];
-  t.mock.method(globalThis, "fetch", async () => {
-    calls.push({ name: "fetch" });
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    calls.push({ name: "fetch", args: [init?.body] });
     throw new Error("no network in tests");
   });
 
   // Every electronAPI call is recorded in order. An unknown ChatGPT call is
   // recorded too, so no Luna call can hide.
-  const installApi = ({ ready, signedIn, local }) => {
+  const installApi = ({ ready, signedIn, local, field, lunaText = LUNA_TEXT, socketFails }) => {
     calls = [];
     globalThis.__infoLogs = [];
+    globalThis.__allLogs = [];
     const record =
       (name, fn) =>
       async (...args) => {
@@ -70,17 +75,18 @@ test("local cleanup routing", async (t) => {
       localCleanupWarmup: record("localCleanupWarmup", () => {}),
       chatgptSocketPrefill: record("chatgptSocketPrefill", () => ({ success: true })),
       chatgptSocketEarly: record("chatgptSocketEarly", () => ({ success: true })),
+      captureFieldContext: async () => (typeof field === "function" ? field() : field),
       chatgptSocketResponse: record("chatgptSocketResponse", () => ({
-        success: true,
-        text: LUNA_TEXT,
+        success: !socketFails,
+        text: lunaText,
         prefilled: true,
         prefillSends: 7,
         early: false,
         prefillWaitMs: 12,
         firstTokenMs: 340,
       })),
-      localCleanupRequest: async (systemPrompt, text) => {
-        calls.push({ name: "localCleanupRequest", args: [systemPrompt, text] });
+      localCleanupRequest: async (systemPrompt, text, options) => {
+        calls.push({ name: "localCleanupRequest", args: [systemPrompt, text, options] });
         // A real request takes time, so a Luna request at the same time would show.
         await new Promise((resolve) => setTimeout(resolve, 20));
         calls.push({ name: "localCleanupSettled" });
@@ -130,9 +136,16 @@ test("local cleanup routing", async (t) => {
     lateText = null,
     // The next recording resets the shared route while this one awaits.
     resetRoute = false,
+    // What captureFieldContext answers (a function for a late answer); undefined: no capture.
+    field,
+    lunaText,
+    socketFails = false,
+    settings = {},
+    // The field context of a recording that starts while this one awaits.
+    nextRecordingField,
   }) => {
-    useSettingsStore.setState(baseSettings);
-    installApi({ ready, signedIn, local });
+    useSettingsStore.setState({ ...baseSettings, ...settings });
+    installApi({ ready, signedIn, local, field, lunaText, socketFails });
     let result;
     let showedCleanup = false;
     // The cleanup model the pill names, in order.
@@ -192,8 +205,19 @@ test("local cleanup routing", async (t) => {
         manager.cleanupRoute = null;
       };
     }
+    if (nextRecordingField) {
+      manager.consumeToneStyle = async () => {
+        window.electronAPI.captureFieldContext = async () => nextRecordingField;
+        manager.beginFieldContextCapture();
+        await new Promise((resolve) => setImmediate(resolve));
+        return null;
+      };
+    }
     manager.isReasoningAvailable = async () => true;
-    const mode = await manager.beginCleanupMode();
+    const modePromise = manager.beginCleanupMode();
+    // As useAudioRecording does: right after the mode, never for the assistant.
+    if (field !== undefined) manager.beginFieldContextCapture();
+    const mode = await modePromise;
     const routes = [];
     for (const live of speech) {
       manager.streamingPartialText = ` ${live}`;
@@ -274,6 +298,8 @@ test("local cleanup routing", async (t) => {
       rollingPrefills: prefills.filter((call) => call.args[1]?.rolling).length,
       // All but the last of the 52 words.
       releasePrefillWords: 51,
+      // No field read in this test.
+      fieldContext: "off",
       prefillSends: 7,
       prefilled: true,
       early: false,
@@ -932,4 +958,168 @@ test("local cleanup routing", async (t) => {
     await retryRow("Please send me the report.", { ready: true, signedIn: true, local: "clean" });
     assert.equal(count("localCleanupRequest"), 0, "short retries skip local cleanup too");
   });
+
+  // The field context: text around the cursor, captured at recording start.
+  const { FIELD_CONTEXT_SUFFIX } = await vite.ssrLoadModule("/config/prompts/index.ts");
+  const FIELD = {
+    status: "ok",
+    before: "Note for Zorbleck about the launch: ",
+    selected: "",
+    after: " Thanks again.",
+    atStart: true,
+    atEnd: true,
+  };
+  const BLOCK =
+    "<field_context>\n<before_cursor>Note for Zorbleck about the launch: </before_cursor>\n<after_cursor> Thanks again.</after_cursor>\n</field_context>\n";
+  const argsOf = (name) => calls.filter((call) => call.name === name).map((call) => call.args);
+  const finalBody = () => argsOf("chatgptSocketResponse")[0][0];
+  const finalText = () => finalBody().input[0].content[0].text;
+  const withField = (name) =>
+    argsOf(name).filter((args) => JSON.stringify(args).includes("Zorbleck"));
+  const fieldTimings = () => timingLogs().map(([, fields]) => fields.fieldContext);
+
+  await t.test("the field context reaches every Luna read and the final request", async () => {
+    const run = await dictate({
+      speech: growing(LONG),
+      final: LONG,
+      field: FIELD,
+      lunaText: tidy(LONG),
+    });
+    const prefills = argsOf("chatgptSocketPrefill");
+    assert.ok(prefills.length >= 2);
+    for (const [text] of prefills) assert.ok(text.startsWith(`${BLOCK}<transcript>\n`), text);
+    for (const [text] of argsOf("chatgptSocketEarly")) assert.ok(text.startsWith(BLOCK), text);
+    assert.ok(finalText().startsWith(`${BLOCK}<transcript>\n`));
+    // The rules go to the socket once, before the first read with the block.
+    const [warm] = argsOf("chatgptSocketWarmup")[0];
+    assert.equal(count("chatgptSocketSetPrompt"), 1);
+    assert.ok(indexOf("chatgptSocketSetPrompt") < indexOf("chatgptSocketPrefill"));
+    const [rules] = argsOf("chatgptSocketSetPrompt")[0];
+    assert.equal(rules.instructions, `${warm.instructions}\n\n${FIELD_CONTEXT_SUFFIX}`);
+    assert.equal(finalBody().instructions, rules.instructions);
+    assert.equal(run.result.text, tidy(LONG));
+    assert.equal(run.result.cleanupApplied, true);
+    assert.deepEqual(fieldTimings(), ["ok"]);
+    assert.ok(
+      !JSON.stringify(globalThis.__allLogs).includes("Zorbleck"),
+      "no field text in the logs"
+    );
+  });
+
+  await t.test("without a field context the requests are the same as before", async () => {
+    for (const field of [undefined, { status: "other_language" }, { status: "terminal" }]) {
+      const run = await dictate({
+        speech: growing(LONG),
+        final: LONG,
+        field,
+        lunaText: tidy(LONG),
+      });
+      const [warm] = argsOf("chatgptSocketWarmup")[0];
+      assert.equal(
+        finalText(),
+        `<transcript>\n${LONG}\n</transcript>\n\nOutput only the cleaned transcript.`
+      );
+      assert.equal(finalBody().instructions, warm.instructions);
+      assert.ok(!finalBody().instructions.includes("CURSOR CONTEXT"));
+      assert.equal(count("chatgptSocketSetPrompt"), 0);
+      for (const [text] of argsOf("chatgptSocketPrefill"))
+        assert.ok(text.startsWith("<transcript>\n"));
+      assert.equal(run.result.cleanupApplied, true);
+      assert.deepEqual(fieldTimings(), [field?.status ?? "off"]);
+    }
+  });
+
+  await t.test("a field context that comes after the first read is never used", async () => {
+    let answer;
+    const late = new Promise((resolve) => (answer = resolve));
+    const run = await dictate({
+      speech: growing(LONG),
+      final: LONG,
+      field: () => late,
+      lunaText: tidy(LONG),
+    });
+    answer(FIELD);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(withField("chatgptSocketPrefill"), []);
+    assert.deepEqual(withField("chatgptSocketResponse"), []);
+    assert.equal(count("chatgptSocketSetPrompt"), 0);
+    assert.equal(run.result.text, tidy(LONG));
+    assert.deepEqual(fieldTimings(), ["late"]);
+  });
+
+  await t.test("signed out, the field text never reaches Luna", async () => {
+    for (const ready of [true, false]) {
+      const run = await dictate({
+        signedIn: false,
+        ready,
+        field: FIELD,
+        speech: growing(LONG),
+        final: LONG,
+      });
+      assert.deepEqual(lunaCalls(), [], `no Luna call in ${run.mode}`);
+      const leaked = calls.filter(
+        (call) =>
+          call.name !== "localCleanupRequest" &&
+          JSON.stringify(call.args ?? []).includes("Zorbleck")
+      );
+      assert.deepEqual(leaked, []);
+      if (ready) {
+        // Local cleanup gets the block; its length limit counts the transcript only.
+        const [systemPrompt, text, options] = argsOf("localCleanupRequest")[0];
+        assert.ok(text.startsWith(BLOCK));
+        assert.ok(systemPrompt.endsWith(FIELD_CONTEXT_SUFFIX));
+        assert.ok(!options.budgetText.includes("Zorbleck"));
+        assert.equal(run.result.text, tidy(LONG));
+      } else {
+        assert.equal(run.result.text, LONG);
+      }
+    }
+  });
+
+  await t.test("the streaming batch fallback and the HTTP fallback carry the context", async () => {
+    await dictate({
+      speech: growing(LONG),
+      final: LONG,
+      batch: SHORT,
+      field: FIELD,
+      lunaText: tidy(SHORT),
+    });
+    assert.ok(finalText().startsWith(BLOCK), "batch fallback");
+    await dictate({ speech: growing(LONG), final: LONG, field: FIELD, socketFails: true });
+    const [[body]] = argsOf("fetch");
+    assert.ok(JSON.parse(body).input[0].content[0].text.startsWith(BLOCK), "HTTP fallback");
+  });
+
+  await t.test("an answer in other words than the transcript is not pasted", async () => {
+    const translated = "Bitte schick mir den Bericht morgen früh vor dem Mittagessen.";
+    for (const settings of [{}, { customPrompts: { cleanup: "Clean up this text." } }]) {
+      const run = await dictate({
+        speech: growing(LONG),
+        final: LONG,
+        field: FIELD,
+        lunaText: translated,
+        settings,
+      });
+      assert.equal(run.result.text, LONG, JSON.stringify(settings));
+      assert.equal(run.result.cleanupApplied, false);
+      assert.equal(
+        run.result.cleanupFailure?.messageKey,
+        "hooks.audioRecording.errorDescriptions.cleanupChangedText"
+      );
+    }
+  });
+
+  await t.test(
+    "the next recording's capture does not change this recording's context",
+    async () => {
+      await dictate({
+        speech: growing(LONG),
+        final: LONG,
+        field: FIELD,
+        lunaText: tidy(LONG),
+        nextRecordingField: { ...FIELD, before: "Quibbleton wrote: " },
+      });
+      assert.ok(finalText().startsWith(BLOCK));
+    }
+  );
 });

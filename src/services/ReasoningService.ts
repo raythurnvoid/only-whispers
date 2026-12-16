@@ -4,6 +4,7 @@ import { BaseReasoningService, ReasoningConfig } from "./BaseReasoningService";
 import { SecureCache } from "../utils/SecureCache";
 import logger from "../utils/logger";
 import { assertValidCleanupOutput } from "../utils/cleanupOutput";
+import { fieldContextRejection } from "../utils/localCleanupGuard";
 import { getSettings } from "../stores/settingsStore";
 import { streamText, stepCountIs } from "ai";
 import { getAIModel } from "./ai/providers";
@@ -50,8 +51,8 @@ class ReasoningService extends BaseReasoningService {
   }
 
   // The cleanup prompt, so local cleanup can cache it while the user speaks.
-  cleanupSystemPrompt(agentName: string | null): string {
-    return this.getSystemPrompt(agentName);
+  cleanupSystemPrompt(agentName: string | null, withFieldContext = false): string {
+    return this.getSystemPrompt(agentName, null, withFieldContext);
   }
 
   // The OpenAI API key, used only by the assistant panel's chat stream.
@@ -148,6 +149,21 @@ class ReasoningService extends BaseReasoningService {
       });
 
       if (validateCleanup) assertValidCleanupOutput(text, result);
+      // Also with a custom cleanup prompt: the field text must not come back.
+      const rejection =
+        config.fieldContext && !config.requiresAgent
+          ? fieldContextRejection(text, result, config.fieldContext)
+          : null;
+      if (rejection) {
+        logger.logReasoning("CLEANUP_OUTPUT_REJECTED", { reason: rejection, provider: providerId });
+        throw Object.assign(
+          new Error("AI cleanup changed the text too much. The original text was kept."),
+          {
+            code: "CLEANUP_OUTPUT_INVALID",
+            messageKey: "hooks.audioRecording.errorDescriptions.cleanupChangedText",
+          }
+        );
+      }
 
       logger.logReasoning("PROVIDER_SUCCESS", {
         provider: providerId,

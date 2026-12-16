@@ -1,0 +1,133 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const TextEditMonitor = require("../../src/helpers/textEditMonitor");
+
+const b64 = (text) => Buffer.from(text).toString("base64");
+// The same probe target works on every OS: macOS reads the mac-pid, Linux the pid.
+const target = { kind: "mac-pid", pid: 42 };
+const fieldContext = { before: 600, after: 300 };
+
+// Stands in for the native helper: a Node script that gets the helper's
+// arguments. "--" keeps the helper's flags away from Node.
+function monitorRunning(script) {
+  const monitor = new TextEditMonitor();
+  monitor.resolveBinary = () => ({ command: process.execPath, args: ["-e", script, "--"] });
+  return monitor;
+}
+const printing = (lines) =>
+  monitorRunning(`process.stdout.write(${JSON.stringify(lines.join("\n") + "\n")})`);
+
+const CONTEXT_LINES = [
+  "EDITABLE",
+  "FIELD_CONTEXT 1",
+  "PID 42",
+  "WINDOW 00000000001A0B2C",
+  `BEFORE_B64 ${b64("Can you send me the ")}`,
+  "SELECTED_B64 ",
+  `AFTER_B64 ${b64(" before lunch? ✓")}`,
+  "AT_START 1",
+  "AT_END 0",
+];
+
+test("the context lines after EDITABLE become the field context", async () => {
+  const result = await printing(CONTEXT_LINES).isFocusedEditable(target, 5000, {
+    allowSelection: true,
+    fieldContext,
+  });
+  assert.deepEqual(result, {
+    verdict: "editable",
+    context: {
+      pid: 42,
+      window: 0x1a0b2c,
+      before: "Can you send me the ",
+      selected: "",
+      after: " before lunch? ✓",
+      atStart: true,
+      atEnd: false,
+    },
+  });
+});
+
+test("UNKNOWN after the header is an unknown context", async () => {
+  const result = await printing([
+    "EDITABLE",
+    "FIELD_CONTEXT 1",
+    "PID 42",
+    "UNKNOWN",
+  ]).isFocusedEditable(target, 5000, { allowSelection: true, fieldContext });
+  assert.deepEqual(result, { verdict: "editable", context: { status: "unknown" } });
+});
+
+test("an older binary prints only its verdict: no context", async () => {
+  const result = await printing(["EDITABLE"]).isFocusedEditable(target, 5000, {
+    allowSelection: true,
+    fieldContext,
+  });
+  assert.deepEqual(result, { verdict: "editable", context: null });
+});
+
+test("context lines without the FIELD_CONTEXT header are ignored", async () => {
+  const lines = CONTEXT_LINES.filter((line) => line !== "FIELD_CONTEXT 1");
+  const result = await printing(lines).isFocusedEditable(target, 5000, {
+    allowSelection: true,
+    fieldContext,
+  });
+  assert.deepEqual(result, { verdict: "editable", context: null });
+});
+
+test("NOT_EDITABLE settles at once with no context", async () => {
+  const result = await printing(["NOT_EDITABLE"]).isFocusedEditable(target, 5000, {
+    allowSelection: true,
+    fieldContext,
+  });
+  assert.deepEqual(result, { verdict: "not_editable", context: null });
+});
+
+test("without the option the verdict is a string, as before", async () => {
+  assert.equal(
+    await printing(CONTEXT_LINES).isFocusedEditable(target, 5000, { allowSelection: true }),
+    "editable"
+  );
+});
+
+test("the context flag always comes after the probe flags", async () => {
+  // Prints the arguments it got, as a context the parser reads back.
+  const monitor = monitorRunning(`
+    const args = process.argv.slice(1);
+    const text = Buffer.from(JSON.stringify(args)).toString("base64");
+    process.stdout.write(["EDITABLE", "FIELD_CONTEXT 1", "PID 42", "BEFORE_B64 " + text, "AFTER_B64 ", ""].join("\\n"));
+  `);
+  const { context } = await monitor.isFocusedEditable(target, 5000, {
+    allowSelection: true,
+    fieldContext,
+  });
+  const args = JSON.parse(context.before);
+  const probe = args.findIndex((arg) => arg === "--probe-editable" || arg === "--editable-target");
+  assert.equal(probe, 0, "the probe flag comes first, so an old binary never starts watching");
+  assert.deepEqual(args.slice(-4), ["--allow-selection", "--field-context", "600", "300"]);
+});
+
+test("a context that never ends is unknown, and the verdict is kept", async () => {
+  const monitor = monitorRunning(
+    `process.stdout.write("EDITABLE\\nFIELD_CONTEXT 1\\n"); setInterval(() => {}, 1000);`
+  );
+  const start = Date.now();
+  const result = await monitor.isFocusedEditable(target, 1500, {
+    allowSelection: true,
+    fieldContext,
+  });
+  assert.deepEqual(result, { verdict: "editable", context: { status: "unknown" } });
+  assert.ok(Date.now() - start < 4000);
+});
+
+test("stdin is closed, so a binary that reads it still ends", async () => {
+  const monitor = monitorRunning(
+    `process.stdin.resume(); process.stdin.on("end", () => process.stdout.write("EDITABLE\\n"));`
+  );
+  const result = await monitor.isFocusedEditable(target, 5000, {
+    allowSelection: true,
+    fieldContext,
+  });
+  assert.deepEqual(result, { verdict: "editable", context: null });
+});

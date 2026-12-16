@@ -303,7 +303,8 @@
         "screenContextSkipped": "No se pudo enviar la captura, así que tu comando se ejecutó sin contexto de pantalla.",
         "providerKeyMissing": "No hay ninguna clave de API configurada para {{provider}}. Añádela en Ajustes → Modelos de IA.",
         "cleanupDuplicated": "La limpieza con IA repitió la transcripción. Se conservó el texto original.",
-        "localCleanupFailed": "La limpieza local falló. Se conservó el texto original."
+        "localCleanupFailed": "La limpieza local falló. Se conservó el texto original.",
+        "cleanupChangedText": "La limpieza con IA cambió demasiado el texto. Se conservó el texto original."
       },
       "pushForceStopped": {
         "title": "Transcripción no pegada",
@@ -798,7 +799,7 @@
   },
   "appSetup": {
     "description": "Descarga los modelos y empieza a dictar.",
-    "chatgptOptional": "Opcional. Inicia sesión para corregir los dictados con Luna en tu plan de ChatGPT.",
+    "chatgptOptional": "Opcional. Inicia sesión para corregir los dictados con Luna en tu plan de ChatGPT. Luna también ve unas pocas frases alrededor del cursor.",
     "mistralKey": "Clave de API de Mistral (opcional)",
     "getMistralKey": "Obtén una clave en Mistral admin",
     "start": "Empezar a dictar"

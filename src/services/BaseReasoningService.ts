@@ -4,7 +4,7 @@ import { resolveCleanupLanguage } from "../utils/chineseScript";
 import { getDictionaryHintWords } from "../utils/snippets";
 import type { InferenceScope } from "../config/inferenceScopes";
 import type { DictationToneStyle } from "../config/toneStyle";
-import type { ScreenContextImage } from "../types/electron";
+import type { FieldContext, ScreenContextImage } from "../types/electron";
 
 export interface ReasoningConfig {
   maxTokens?: number;
@@ -17,6 +17,8 @@ export interface ReasoningConfig {
   screenContext?: ScreenContextImage;
   /** Dictation cleanup only: the Tone & Style tone for the app being dictated into. */
   toneStyle?: DictationToneStyle | null;
+  /** Dictation cleanup only: the text around the cursor, frozen per dictation. */
+  fieldContext?: FieldContext | null;
   /** Dictation cleanup only: what Luna read ahead (counts, no text), for the timing log. */
   readAhead?: {
     liveDecodes: number;
@@ -27,6 +29,8 @@ export interface ReasoningConfig {
     draftAgeMs?: number;
     releasedAt?: number;
     draftSkip?: string;
+    /** "ok", "late", "not_editable", "terminal", "other_language", … ("off": not read). */
+    fieldContext?: string;
   } | null;
   /** Suffix-free prompt used when a screenshot-carrying request is retried text-only. */
   textOnlySystemPrompt?: string;
@@ -54,7 +58,8 @@ export abstract class BaseReasoningService {
 
   protected getSystemPrompt(
     agentName: string | null,
-    toneStyle?: DictationToneStyle | null
+    toneStyle?: DictationToneStyle | null,
+    withFieldContext = false
   ): string {
     // Always the English prompt: dictation is English only, and the UI
     // language can follow the OS language, which would pick a translated prompt.
@@ -63,7 +68,8 @@ export abstract class BaseReasoningService {
       this.getCustomDictionary(),
       this.getPreferredLanguage(),
       "en",
-      toneStyle
+      toneStyle,
+      withFieldContext
     );
   }
 

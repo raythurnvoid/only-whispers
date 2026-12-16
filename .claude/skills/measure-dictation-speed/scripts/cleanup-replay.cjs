@@ -40,20 +40,37 @@ if (auth.expires - Date.now() < 60000) {
 
 // The app's values (audioManager.js, mistralRealtimeStreaming.js). Change them here when the app changes.
 const DELAY_MS = 480;
-const AFTER_SPEECH_MS = { guess: 480 + 400, "guess-fast": 480 + 150 };
+const AFTER_SPEECH_MS = { guess: 480 + 400, "guess-fast": 480 + 150, context: 480 + 400 };
 const QUIET_MS = 150;
 const SPEECH_LEVEL = 300;
 const ROLLING_STEP = Number(process.env.ROLLING_STEP || 15);
+// The `context` mode: a fixed English field, cursor in mid sentence (500 characters before it,
+// the most the app sends). Set in main(), from the app's fieldContextBlock and FIELD_CONTEXT_SUFFIX.
+const FIELD = {
+  before:
+    "Hi all, quick update before the call tomorrow. I went through the numbers from last week with Lukas and most of them look fine, but the shipping costs for the northern region are still higher than we planned in the spring budget. The supplier says the new contract starts next month, so the prices should go down after that. I also talked to the warehouse team about the late deliveries, and they think the main problem is the old scanner software they use at the loading dock, which keeps crashing and ",
+  selected: "",
+  after: "",
+  atStart: false,
+  atEnd: true,
+};
+let fieldBlock = "";
+let rulesPrompt = "";
 // Same text as wrapCleanupTranscript and cleanupTranscriptStart (src/config/prompts/index.ts).
-const wrap = (text) => `<transcript>\n${text}\n</transcript>\n\nOutput only the cleaned transcript.`;
-const transcriptStart = (text) => `<transcript>\n${text}`;
-const body = (text) => ({
+const wrap = (text, block = "") =>
+  `${block}<transcript>\n${text}\n</transcript>\n\nOutput only the cleaned transcript.`;
+const transcriptStart = (text, block = "") => `${block}<transcript>\n${text}`;
+// Same as cleanupPlanPrompt (src/services/ai/chatgptPlan.ts), which the app warms the sockets with.
+const planPrompt = (instructions = prompts.cleanupPrompt) => ({
   model: "gpt-6-luna",
-  instructions: prompts.cleanupPrompt,
+  instructions,
+  reasoning: { effort: "none" },
+  service_tier: "priority",
+});
+const body = (text, instructions) => ({
+  ...planPrompt(instructions),
   input: [{ role: "user", content: [{ type: "input_text", text }] }],
   store: false,
-  service_tier: "priority",
-  reasoning: { effort: "none" },
 });
 // The live text without its last word, which may still be cut in half (as the app's prefill).
 const prefillText = (text) => {
@@ -82,7 +99,8 @@ function loadSocketModule() {
   const original = Module._load;
   Module._load = function load(request, parent, isMain) {
     if (parent?.filename === socketPath) {
-      if (request === "./chatgptAuth") return { getAccessToken: async () => auth.access };
+      if (request === "./chatgptAuth")
+        return { getAccessToken: async () => auth.access, onStatusChange() {} };
       if (request === "./debugLogger") return { debug() {} };
     }
     return original.call(this, request, parent, isMain);
@@ -104,8 +122,12 @@ async function replay(file, copy, mode, local) {
   const afterSpeech = AFTER_SPEECH_MS[mode === "route" ? "guess" : mode];
   const routed = mode === "route";
   let crossed = false; // route: the live text passed LOCAL_MAX_WORDS before release
+  const block = mode === "context" ? fieldBlock : "";
+  const instructions = mode === "context" ? rulesPrompt : prompts.cleanupPrompt;
   const pcm = loadPcm(file);
-  copy.warmup(); // dictation start
+  copy.warmup(planPrompt()); // dictation start
+  // The app sends the rules prompt once, when the field context is first read.
+  if (mode === "context") copy.setPrompt(planPrompt(rulesPrompt));
   const ws = new WebSocket(
     "wss://api.mistral.ai/v1/audio/transcriptions/realtime?model=voxtral-mini-transcribe-realtime-3",
     { headers: { Authorization: `Bearer ${mistralKey()}` } }
@@ -129,7 +151,7 @@ async function replay(file, copy, mode, local) {
     rollingWords = wordCount(start);
     rollingPrefills += 1;
     // A prefill does not generate, so it is not counted as a Luna request.
-    copy.prefillTranscript(transcriptStart(start), { rolling: true }).finally(() => {
+    copy.prefillTranscript(transcriptStart(start, block), { rolling: true }).finally(() => {
       rollingInFlight = false;
     });
   };
@@ -144,7 +166,7 @@ async function replay(file, copy, mode, local) {
     if (!live || live === lastGuess || lunaCalls >= LUNA_CAP) return;
     lastGuess = live;
     guessTimes.push(now);
-    luna(() => copy.sendEarly(wrap(live)));
+    luna(() => copy.sendEarly(wrap(live, block)));
   };
   const done = new Promise((resolve, reject) => {
     ws.on("message", (data) => {
@@ -201,7 +223,7 @@ async function replay(file, copy, mode, local) {
   ws.send(JSON.stringify({ type: "input_audio.end" }));
 
   const start = prefillText(text);
-  if (start && (!routed || crossed)) copy.prefillTranscript(transcriptStart(start));
+  if (start && (!routed || crossed)) copy.prefillTranscript(transcriptStart(start, block));
 
   const final = await done;
   finished = true;
@@ -229,7 +251,9 @@ async function replay(file, copy, mode, local) {
     }
   }
   if (route !== "local" && route !== "none") {
-    result = await luna(() => copy.createResponse(body(wrap(final.text)), 15000));
+    result = await luna(() =>
+      copy.createResponse(body(wrap(final.text, block), instructions), 15000)
+    );
   }
   return {
     mode,
@@ -281,6 +305,15 @@ async function loadLocal() {
 let local = null;
 (async () => {
   const copy = loadSocketModule();
+  if (modes.includes("context")) {
+    const { pathToFileURL } = require("url");
+    const ts = (file) => import(pathToFileURL(path.join(REPO, file)).href);
+    fieldBlock = (await ts("src/helpers/fieldContext.js")).fieldContextBlock(FIELD);
+    // Read from the file: importing prompts/index.ts pulls in the settings store.
+    const index = fs.readFileSync(path.join(REPO, "src/config/prompts/index.ts"), "utf8");
+    const suffix = index.match(/export const FIELD_CONTEXT_SUFFIX = `([\s\S]*?)`;/)[1];
+    rulesPrompt = `${prompts.cleanupPrompt}\n\n${suffix}`;
+  }
   local = modes.includes("route") ? await loadLocal() : null;
   // One cleanup, so later dictations have a prompt to warm, prefill and send early with.
   await luna(() => copy.createResponse(body(wrap("hello this is a test")), 15000));

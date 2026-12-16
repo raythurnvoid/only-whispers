@@ -276,8 +276,15 @@ test("the runner is ready only when a request without its key gets 401", async (
   // Chinese has no spaces: 6 words here, not 1.
   await runner.clean("Clean up.", "请把报告发给我们");
   assert.equal(JSON.parse(requests.at(-1).body).max_tokens, 77, "Chinese words are counted");
+  // The field context is not part of the answer, so only the transcript counts.
+  await runner.clean(
+    "Clean up.",
+    "<field_context>the text around the cursor in the field</field_context>\nsend the report",
+    { budgetText: "send the report" }
+  );
+  assert.equal(JSON.parse(requests.at(-1).body).max_tokens, 71, "the field text is not counted");
   // A long answer gets more time: 30 ms per token on top of 15 s.
-  assert.deepEqual(timeouts, [15000 + 71 * 30, 15000 + 77 * 30]);
+  assert.deepEqual(timeouts, [15000 + 71 * 30, 15000 + 77 * 30, 15000 + 71 * 30]);
 
   const restart = new LocalCleanup(dir);
   t.mock.method(restart, "isInstalled", async () => true);

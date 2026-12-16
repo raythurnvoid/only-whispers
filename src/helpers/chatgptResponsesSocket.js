@@ -203,6 +203,13 @@ function cancelReads() {
   }
 }
 
+// Changes the prompt of the next reads without closing the warm sockets: a
+// dictation with a field context sends it once, before its first prefill.
+// Only after a warm-up, so it never undoes cancelReads (a sign-out).
+function setPrompt(prompt) {
+  if (lastPrompt) lastPrompt = prompt;
+}
+
 function warmup(prompt) {
   cancelReads();
   lastPrompt = prompt;
@@ -484,4 +491,4 @@ async function createResponse(body, timeoutMs, standalone = false) {
   };
 }
 
-module.exports = { warmup, cancelReads, prefillTranscript, sendEarly, createResponse };
+module.exports = { warmup, setPrompt, cancelReads, prefillTranscript, sendEarly, createResponse };

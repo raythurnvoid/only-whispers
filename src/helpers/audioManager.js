@@ -2251,6 +2251,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     window.electronAPI?.cancelCleanupReads?.();
     this.cleanupMode = null;
     this.cleanupRoute = null;
+    this._fieldContext = null;
     const settings = getSettings();
     const promise = resolveCleanupMode(this.voiceAgentRequested).then((mode) => {
       if (this._cleanupModePromise === promise) {
@@ -2276,6 +2277,46 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     });
     this._cleanupModePromise = promise;
     return promise;
+  }
+
+  // Reads the text around the cursor while the user speaks (dictation only,
+  // after beginCleanupMode). Never waited for: see _fieldContextNow.
+  beginFieldContextCapture() {
+    const entry = { value: null, status: "pending", frozen: false };
+    this._fieldContext = entry;
+    Promise.resolve(window.electronAPI?.captureFieldContext?.()).then(
+      (context) => {
+        if (entry.frozen) return;
+        entry.status = context?.status || "unknown";
+        entry.value = context?.status === "ok" ? context : null;
+      },
+      () => {
+        if (!entry.frozen) entry.status = "unknown";
+      }
+    );
+  }
+
+  // The first reader fixes the context for the whole dictation, so every
+  // request of it (prefills, guesses, the final one) carries the same block
+  // and a prefill can be continued. A context that comes later is dropped.
+  _fieldContextNow() {
+    const entry = this._fieldContext;
+    if (!entry) return null;
+    if (!entry.frozen) {
+      entry.frozen = true;
+      if (entry.status === "pending") entry.status = "late";
+      // Prefills and guesses then use the prompt with the field-context rules.
+      if (entry.value && this._lunaMayClean()) {
+        window.electronAPI?.chatgptSocketSetPrompt?.(
+          cleanupPlanPrompt(
+            getEffectiveCleanupModel(),
+            ReasoningService.cleanupSystemPrompt(getAgentName(), true),
+            getSettings().cleanupReasoningEffort
+          )
+        );
+      }
+    }
+    return entry.value;
   }
 
   // The cleanup route, fixed once per dictation: a fallback keeps it.
@@ -2346,6 +2387,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     const agentName =
       typeof window !== "undefined" && window.localStorage ? getAgentName() : "Wisper";
     let route;
+    // Before any await: the next recording may replace the field.
+    const fieldContext = this._fieldContextNow();
+    const fieldContextStatus = this._fieldContext?.status ?? "off";
     try {
       const screenContext = this.voiceAgentRequested ? await this.consumeScreenContext() : null;
       if (wasCancelled()) return normalizedText;
@@ -2385,7 +2429,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           ? {
               ...route.config,
               toneStyle: await this.consumeToneStyle(),
-              readAhead: this._readAhead,
+              readAhead: this._readAhead && {
+                ...this._readAhead,
+                fieldContext: fieldContextStatus,
+              },
+              fieldContext,
             }
           : route.config;
 
@@ -2420,7 +2468,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
       logger.logReasoning("REASONING_SUCCESS", {
         resultLength: result.length,
-        resultPreview: result.substring(0, 100) + (result.length > 100 ? "..." : ""),
+        // A bad answer may hold words of the field, which are never logged.
+        ...(!fieldContext && {
+          resultPreview: result.substring(0, 100) + (result.length > 100 ? "..." : ""),
+        }),
         processingTime: new Date().toISOString(),
       });
 
@@ -2552,6 +2603,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       source,
       model: result.model || model,
       timings,
+      // A model's answer was used, so the paste keeps its case and period.
+      cleanupApplied: source !== provider,
     };
   }
 
@@ -3654,7 +3707,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     const live = this._localLive;
     if (sent)
       window.electronAPI?.chatgptSocketPrefill?.(
-        cleanupTranscriptStart(prefillText),
+        cleanupTranscriptStart(prefillText, this._fieldContextNow()),
         live ? { parakeet: true } : undefined
       );
     // Counts only, no text, for the cleanup timing log (chatgptPlan.ts).
@@ -3767,7 +3820,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       ) {
         guess.text = words;
         logger.debug("Early cleanup sent", { afterReleaseMs: null }, "streaming");
-        window.electronAPI?.chatgptSocketEarly?.(wrapCleanupTranscript(words), { parakeet: true });
+        window.electronAPI?.chatgptSocketEarly?.(
+          wrapCleanupTranscript(words, this._fieldContextNow()),
+          { parakeet: true }
+        );
       }
     } catch (error) {
       logger.debug("Live text failed", { error: error.message }, "audio");
@@ -3824,11 +3880,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       guess.prefilling = false;
     };
     Promise.resolve(
-      window.electronAPI?.chatgptSocketPrefill?.(cleanupTranscriptStart(text), {
-        rolling: true,
-        ...(live && { parakeet: true }),
-        ...(closed && { closed: true }),
-      })
+      window.electronAPI?.chatgptSocketPrefill?.(
+        cleanupTranscriptStart(text, this._fieldContextNow()),
+        {
+          rolling: true,
+          ...(live && { parakeet: true }),
+          ...(closed && { closed: true }),
+        }
+      )
     ).then(done, done);
   }
 
@@ -3852,7 +3911,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       },
       "streaming"
     );
-    window.electronAPI?.chatgptSocketEarly?.(wrapCleanupTranscript(text));
+    window.electronAPI?.chatgptSocketEarly?.(wrapCleanupTranscript(text, this._fieldContextNow()));
   }
 
   async _finalizeStreamingRecording(sessionId, delivery = {}, local = null) {
@@ -4090,6 +4149,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         };
 
     let usedBatchFallback = false;
+    let cleanupApplied = false;
     let batchWarning = null;
     let batchFallbackResult = null;
     let failureReport = null;
@@ -4107,6 +4167,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         streamingSttLanguage
       );
       this._noteCleanupRoute(stSettings, route);
+      const fieldContext = route.kind === "cleanup" ? this._fieldContextNow() : null;
+      const fieldContextStatus = this._fieldContext?.status ?? "off";
       const toneStyle = route.kind === "cleanup" ? await this.consumeToneStyle() : null;
 
       try {
@@ -4141,11 +4203,22 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
               cleanupRoute,
               finalText,
               agentName,
-              { ...route.config, toneStyle, readAhead: this._readAhead },
+              {
+                ...route.config,
+                toneStyle,
+                readAhead: this._readAhead && {
+                  ...this._readAhead,
+                  fieldContext: fieldContextStatus,
+                },
+                fieldContext,
+              },
               wasCancelled,
               cleaningState
             );
-            if (hasTextContent(reasoned)) finalText = reasoned;
+            if (hasTextContent(reasoned)) {
+              finalText = reasoned;
+              cleanupApplied = true;
+            }
             logger.info(
               "Streaming BYOK reasoning complete",
               { reasoningDurationMs: Math.round(performance.now() - reasoningStart) },
@@ -4281,6 +4354,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         rawText: batchFallbackResult?.rawText || rawStreamingText || finalText,
         stt: usedBatchFallback ? batchFallbackResult.stt : liveStt,
         source: batchFallbackResult?.source || `${providerName}-streaming`,
+        cleanupApplied: usedBatchFallback
+          ? batchFallbackResult.cleanupApplied === true
+          : cleanupApplied,
         clientTranscriptionId,
         analyticsOccurredAt: resultAnalyticsOccurredAt,
         ...this._takePendingResultExtras(),

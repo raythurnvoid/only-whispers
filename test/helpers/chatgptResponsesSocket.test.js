@@ -531,3 +531,49 @@ test("each guess takes a free spare socket, and the one with the final text is u
   assert.equal(result.guesses, 3);
   assert.equal(result.text, "Hi from socket 2.");
 });
+
+// The field context goes before the transcript, so the prefill reads it too.
+const block = (before) =>
+  `<field_context>\n<before_cursor>${before}</before_cursor>\n<after_cursor></after_cursor>\n</field_context>\n`;
+
+test("a prefill with a field context is continued only for the same context", async () => {
+  for (const [final, expected] of [
+    [block("Dear team, "), true],
+    [block("Hi all, "), false],
+  ]) {
+    const socket = loadSocket();
+    await socket.warmup(prompt);
+    await socket.prefillTranscript(`${block("Dear team, ")}<transcript>\nhello `, rolling);
+    const result = await socket.createResponse(
+      cleanupBody(`${final}<transcript>\nhello there`),
+      1000
+    );
+    assert.equal(result.prefilled, expected, final);
+  }
+});
+
+test("setPrompt changes the next reads' prompt and keeps the warm sockets", async () => {
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  const sockets = FakeSocket.instances.length;
+  const withRules = { ...prompt, instructions: "Clean up the transcript.\n\nCURSOR CONTEXT: …" };
+  socket.setPrompt(withRules);
+  assert.equal(FakeSocket.instances.length, sockets, "no socket was closed or opened");
+  await socket.prefillTranscript("hello ", rolling);
+  const sent = FakeSocket.instances.flatMap((ws) => ws.sent);
+  assert.equal(sent.at(-1).instructions, withRules.instructions);
+  const result = await socket.createResponse(
+    { ...cleanupBody("hello there"), instructions: withRules.instructions },
+    1000
+  );
+  assert.equal(result.prefilled, true, "the read with the new prompt is continued");
+});
+
+test("setPrompt after a sign-out cannot turn the reads back on", async () => {
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  statusChanged({ signedIn: false });
+  socket.setPrompt(prompt);
+  assert.equal((await socket.prefillTranscript("hello ", rolling)).success, false);
+  assert.equal(FakeSocket.instances.flatMap((ws) => ws.sent).length, 0);
+});

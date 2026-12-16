@@ -38,6 +38,13 @@ const { focusWindowsHotkeyCaptureWindow } = require("./hotkeyCaptureFocus");
 const { MistralRealtimeStreaming, MISTRAL_REALTIME_MODEL } = require("./mistralRealtimeStreaming");
 const AudioStorageManager = require("./audioStorage");
 const { applySmartSpacing } = require("./smartSpacing");
+const {
+  normalizeFieldContext,
+  fieldLanguage,
+  fitToField,
+  cursorPosition,
+} = require("./fieldContext");
+const { fieldWordChecks } = require("../utils/correctionLearner");
 const { applyAutoLearnSetting } = require("./autoLearnSetting");
 const {
   DEFAULT_RETENTION_SETTINGS,
@@ -449,6 +456,38 @@ class IPCHandlers {
       return { success: true, pid };
     });
 
+    // The text around the cursor for the cleanup prompt, read while the user
+    // speaks. Only the dictation window's top frame may ask: this text may go
+    // to Luna. The log has the status and sizes, never the text.
+    ipcMain.handle("capture-field-context", async (event) => {
+      const { sender, senderFrame } = event;
+      if (
+        sender !== this.windowManager?.mainWindow?.webContents ||
+        !senderFrame ||
+        senderFrame !== sender.mainFrame
+      ) {
+        return { status: "refused" };
+      }
+      const startedAt = Date.now();
+      const raw = (await this.selectionManager?.readFieldContext?.()) ?? { status: "unknown" };
+      const context = normalizeFieldContext(raw, {
+        isEnglishWord: fieldWordChecks()?.isEnglishWord ?? null,
+      });
+      debugLogger.debug(
+        "Field context",
+        {
+          status: context.status,
+          position: context.status === "ok" ? cursorPosition(context) : null,
+          beforeChars: context.before?.length ?? null,
+          selectedChars: context.selected?.length ?? null,
+          afterChars: context.after?.length ?? null,
+          ms: Date.now() - startedAt,
+        },
+        "clipboard"
+      );
+      return context;
+    });
+
     // Tone & Style: which kind of app the dictation is going into. Runs while
     // the user speaks; only the category reaches the renderer.
     ipcMain.handle("capture-dictation-app-category", async () => {
@@ -528,6 +567,9 @@ class IPCHandlers {
     chatgptAuth.onStatusChange((status) => broadcastToWindows("chatgpt-status-changed", status));
     ipcMain.handle("chatgpt-socket-warmup", (_event, prompt) =>
       chatgptResponsesSocket.warmup(prompt)
+    );
+    ipcMain.handle("chatgpt-socket-set-prompt", (_event, prompt) =>
+      chatgptResponsesSocket.setPrompt(prompt)
     );
     ipcMain.handle("cancel-cleanup-reads", () => chatgptResponsesSocket.cancelReads());
     ipcMain.handle("chatgpt-socket-prefill", (_event, text, options) =>
@@ -921,20 +963,36 @@ class IPCHandlers {
         }
       }
 
-      // Smart spacing (#856): append a trailing space so the next paste's leading
-      // space self-corrects the gap. Reading the char before the cursor to space
-      // the front instead would take a macOS Accessibility read costing hundreds
-      // of ms — too slow for the paste hot path.
-      const textToPaste = applySmartSpacing(text);
-
       // Paste only into the text field that has focus now. With no text field
-      // in focus the text is not pasted; it stays in the history.
+      // in focus the text is not pasted; it stays in the history. With
+      // fitToField the same probe reads a little text around the cursor.
       const focusCheckStart = Date.now();
-      if (this.selectionManager && !(await this.selectionManager.isFocusWritable())) {
+      const withContext = options?.fitToField === true;
+      const focus = this.selectionManager
+        ? await this.selectionManager.isFocusWritable({ withContext })
+        : true;
+      if (withContext ? !focus.writable : !focus) {
         debugLogger.info("No text field in focus, paste skipped", {}, "clipboard");
         return { success: true, pasted: false, reason: "no-text-field" };
       }
       const pasteStart = Date.now();
+
+      // Fit the text to the field around the cursor: spacing, and for raw text
+      // the first-word case and a final period. Without that text, smart
+      // spacing (#856) appends a trailing space so the next paste's leading
+      // space self-corrects the gap.
+      let textToPaste = applySmartSpacing(text);
+      if (withContext && focus.context) {
+        const context = normalizeFieldContext(focus.context, { checkLanguage: false });
+        const checks = fieldWordChecks();
+        // The lowercase rule only in an English field: German nouns are capitalized.
+        const english = checks && fieldLanguage(context, checks.isEnglishWord) === "english";
+        textToPaste = fitToField(text, context, {
+          raw: options.raw === true,
+          isLowercaseWord: english ? checks.isLowercaseWord : null,
+          dictionary: this._getDictionarySafe(),
+        });
+      }
 
       let pasteResult;
       try {
@@ -982,7 +1040,8 @@ class IPCHandlers {
           if (this._autoLearnPaste !== paste) return;
           paste.startPending = false;
           try {
-            this.textEditMonitor.startMonitoring(text, 30000, { targetPid });
+            // The text as pasted, so the diff does not count the fit as an edit.
+            this.textEditMonitor.startMonitoring(textToPaste.trim(), 30000, { targetPid });
           } catch (err) {
             debugLogger.debug("[AutoLearn] Failed to start monitoring", { error: err.message });
           }
@@ -1345,17 +1404,22 @@ class IPCHandlers {
         );
       }
     });
-    ipcMain.handle("local-cleanup-request", async (event, systemPrompt, text) => {
+    ipcMain.handle("local-cleanup-request", async (event, systemPrompt, text, options) => {
+      const budgetText = options?.budgetText;
       if (
         !isCleanupFrame(event) ||
         typeof systemPrompt !== "string" ||
         typeof text !== "string" ||
+        (budgetText !== undefined && typeof budgetText !== "string") ||
         systemPrompt.length + text.length > 65536
       ) {
         return { success: false, error: "Local cleanup request refused." };
       }
       try {
-        return { success: true, text: await localModel.cleanLocally(systemPrompt, text) };
+        return {
+          success: true,
+          text: await localModel.cleanLocally(systemPrompt, text, { budgetText }),
+        };
       } catch (error) {
         return { success: false, error: error.message };
       }

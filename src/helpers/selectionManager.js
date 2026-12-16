@@ -14,6 +14,10 @@ const ATSPI_TARGET_TIMEOUT_MS = 2000;
 const TARGET_CAPTURE_FRESHNESS_MS = 250;
 const ATSPI_COOLDOWN_MS = 2000;
 const FOCUS_CHECK_WAIT_MS = 800;
+// Characters read around the cursor: at record start for the cleanup prompt,
+// at paste time only for spacing, case and the final period.
+const RECORD_FIELD_CONTEXT = { before: 600, after: 300 };
+const PASTE_FIELD_CONTEXT = { before: 80, after: 40 };
 
 // Editors that copy the whole current line when Ctrl+C (⌘C on macOS) lands with
 // an empty selection (VS Code's editor.emptySelectionClipboard, Scintilla,
@@ -183,41 +187,110 @@ class SelectionManager {
   // replace. Windows refuses what it cannot confirm. macOS and Linux refuse only
   // a confirmed non-text focus, since their accessibility often cannot see the
   // field at all (a dormant Chromium tree, an app without AT-SPI).
-  async isFocusWritable() {
-    if (!this.textEditMonitor?.resolveBinary?.()) return true; // no probe: paste as before
+  // With withContext it resolves { writable, context }: the text around the
+  // cursor (or null), read in the same probe and kept in the main process.
+  async isFocusWritable({ withContext = false } = {}) {
+    const result = await this._focusWritable(withContext);
+    return withContext ? result : result.writable;
+  }
+
+  async _focusWritable(withContext) {
+    if (!this.textEditMonitor?.resolveBinary?.()) return { writable: true, context: null }; // no probe: paste as before
+    const fieldContext = withContext ? PASTE_FIELD_CONTEXT : null;
     if (this.platform === "win32") {
-      const [target, verdict] = await Promise.all([
+      // In parallel, so the paste is not slower. A terminal's text may be read
+      // here; it is dropped below, never logged or sent.
+      const [target, probe] = await Promise.all([
         this._probeTarget(),
-        this.textEditMonitor.isFocusedEditable(null, undefined, { allowSelection: true }),
+        this.textEditMonitor.isFocusedEditable(null, undefined, {
+          allowSelection: true,
+          fieldContext,
+        }),
       ]);
-      return verdict === "editable" || target?.isTerminal === true;
+      const verdict = withContext ? probe.verdict : probe;
+      const sameWindow =
+        target && !target.isTerminal && probe.context?.window === parseInt(target.id, 16);
+      return {
+        writable: verdict === "editable" || target?.isTerminal === true,
+        context: withContext && sameWindow && "before" in probe.context ? probe.context : null,
+      };
     }
     // A dormant Chromium tree answers only after its retry ladder, a stuck
     // AT-SPI peer after its timeout; a slow answer counts as unknown so it
     // never holds up the paste.
     return Promise.race([
-      this._isFocusWritableByAccessibility(),
-      new Promise((resolve) => setTimeout(() => resolve(true), FOCUS_CHECK_WAIT_MS)),
+      this._isFocusWritableByAccessibility(fieldContext),
+      new Promise((resolve) =>
+        setTimeout(() => resolve({ writable: true, context: null }), FOCUS_CHECK_WAIT_MS)
+      ),
     ]);
   }
 
-  async _isFocusWritableByAccessibility() {
+  async _isFocusWritableByAccessibility(fieldContext) {
     const target =
       this.platform === "darwin"
         ? { kind: "mac-pid", pid: await this.textEditMonitor._readFrontmostPid?.() }
         : await this._getLinuxTarget();
     const pid =
       target?.kind === "mac-pid" ? target.pid : target && (await this._linuxTargetPid(target));
-    if (!pid) return true;
-    const verdict = await this.textEditMonitor.isFocusedEditable({ ...target, pid }, undefined, {
-      allowSelection: true,
-    });
-    if (verdict !== "not_editable") return true;
-    return (
+    if (!pid) return { writable: true, context: null };
+    const isTerminal = async () =>
       this._isTerminalTarget(target) ||
       this.clipboardManager.isLinuxTerminalWindowClass?.(target.windowClass) === true ||
-      (await this._isTerminalPid(pid))
+      (await this._isTerminalPid(pid));
+    // A terminal's text is never read, so check it first when the probe reads text.
+    if (fieldContext && (await isTerminal())) return { writable: true, context: null };
+    const probe = await this.textEditMonitor.isFocusedEditable({ ...target, pid }, undefined, {
+      allowSelection: true,
+      fieldContext,
+    });
+    const verdict = fieldContext ? probe.verdict : probe;
+    if (verdict !== "not_editable") {
+      const context = probe.context;
+      const samePid = context && "before" in context && Number(context.pid) === Number(pid);
+      return { writable: true, context: samePid ? context : null };
+    }
+    return { writable: !fieldContext && (await isTerminal()), context: null };
+  }
+
+  // The text around the cursor at record start, for the cleanup prompt (it
+  // may go to Luna). A terminal is never read, so it is checked first, and a
+  // focus that moved to another window since the target capture is not used.
+  // Returns the context or { status } without text.
+  async readFieldContext() {
+    if (!this.textEditMonitor?.resolveBinary?.()) return { status: "unknown" };
+    let target = null;
+    let pid = null;
+    if (this.platform === "darwin") {
+      pid = this.textEditMonitor.lastTargetPid;
+      target = pid ? { kind: "mac-pid", pid } : null;
+    } else {
+      while (this._captureTargetPromise) {
+        await this._captureTargetPromise;
+      }
+      target = this.lastTarget;
+      if (target && this.platform === "linux") pid = await this._linuxTargetPid(target);
+    }
+    if (!target || (this.platform !== "win32" && !pid)) return { status: "unknown" };
+    if (
+      this._isTerminalTarget(target) ||
+      this.clipboardManager.isLinuxTerminalWindowClass?.(target.windowClass) === true ||
+      (pid && (await this._isTerminalPid(pid)))
+    ) {
+      return { status: "terminal" };
+    }
+    const { verdict, context } = await this.textEditMonitor.isFocusedEditable(
+      pid ? { ...target, pid } : target,
+      undefined,
+      { allowSelection: true, fieldContext: RECORD_FIELD_CONTEXT }
     );
+    if (verdict !== "editable") return { status: "not_editable" };
+    if (!context || !("before" in context)) return { status: "unknown" };
+    const sameFocus =
+      this.platform === "win32"
+        ? context.window === parseInt(target.id, 16)
+        : Number(context.pid) === Number(pid);
+    return sameFocus ? context : { status: "changed" };
   }
 
   // The dictation target as the Tone & Style classifier reads it: the app's

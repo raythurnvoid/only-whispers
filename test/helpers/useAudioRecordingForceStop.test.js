@@ -46,6 +46,7 @@ export default class FakeAudioManager {
   async beginCleanupMode() {
     return "none";
   }
+  beginFieldContextCapture() {}
   getRecordingAudioLevel() {
     return 0;
   }

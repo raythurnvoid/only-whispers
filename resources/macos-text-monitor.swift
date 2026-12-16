@@ -97,6 +97,59 @@ func isEditableTextElement(_ element: AXUIElement, allowSelection: Bool = false)
     ) == .success && settable.boolValue
 }
 
+func writeFieldContext(_ element: AXUIElement, pid: pid_t, beforeLimit: Int, afterLimit: Int) {
+    writeOutput("FIELD_CONTEXT 1")
+    writeOutput("PID \(pid)")
+    AXUIElementSetMessagingTimeout(element, 0.5)
+
+    var rangeValue: AnyObject?
+    var countValue: AnyObject?
+    var selection = CFRange(location: 0, length: 0)
+    guard AXUIElementCopyAttributeValue(
+        element, kAXSelectedTextRangeAttribute as CFString, &rangeValue
+    ) == .success, let range = rangeValue, CFGetTypeID(range) == AXValueGetTypeID(),
+        AXValueGetValue(range as! AXValue, .cfRange, &selection),
+        AXUIElementCopyAttributeValue(
+            element, kAXNumberOfCharactersAttribute as CFString, &countValue
+        ) == .success, let count = countValue as? Int,
+        selection.location >= 0, selection.location <= count,
+        selection.length >= 0, selection.length <= count - selection.location
+    else {
+        writeOutput("UNKNOWN")
+        return
+    }
+
+    // Ask only for these ranges. Never fall back to the full AXValue.
+    func readRange(_ location: Int, _ length: Int) -> String? {
+        if length == 0 { return "" }
+        var range = CFRange(location: location, length: length)
+        var value: AnyObject?
+        guard let parameter = AXValueCreate(.cfRange, &range),
+              AXUIElementCopyParameterizedAttributeValue(
+                  element, kAXStringForRangeParameterizedAttribute as CFString, parameter, &value
+              ) == .success, let text = value as? String, text.utf16.count == length
+        else { return nil }
+        return Data(text.utf8).base64EncodedString()
+    }
+
+    let start = selection.location
+    let end = start + selection.length
+    let beforeStart = max(0, start - beforeLimit)
+    let afterLength = min(count - end, afterLimit)
+    guard let before = readRange(beforeStart, start - beforeStart),
+          let selected = readRange(start, min(selection.length, beforeLimit)),
+          let after = readRange(end, afterLength)
+    else {
+        writeOutput("UNKNOWN")
+        return
+    }
+    writeOutput("BEFORE_B64 \(before)")
+    writeOutput("SELECTED_B64 \(selected)")
+    writeOutput("AFTER_B64 \(after)")
+    writeOutput("AT_START \(beforeStart == 0 ? 1 : 0)")
+    writeOutput("AT_END \(end + afterLength == count ? 1 : 0)")
+}
+
 func readCurrentValue() -> String? {
     guard let element = monitoredElement else { return nil }
     var value: AnyObject?
@@ -118,7 +171,7 @@ func observerCallback(
 
 // Usage: macos-text-monitor <pid>
 //        macos-text-monitor --selected-text <pid>
-//        macos-text-monitor --editable-target <pid> [--allow-selection]
+//        macos-text-monitor --editable-target <pid> [--allow-selection [--field-context <N> <M>]]
 //        macos-text-monitor --window-bounds <pid>
 //        macos-text-monitor --app-context <pid>
 let selectionReadMode = CommandLine.arguments.count >= 3 &&
@@ -276,6 +329,11 @@ if editableTargetMode {
     }
     if isEditableTextElement(element, allowSelection: allowSelection) {
         writeOutput("EDITABLE")
+        if allowSelection, CommandLine.arguments.count == 7, CommandLine.arguments[4] == "--field-context",
+           let before = Int(CommandLine.arguments[5]), before > 0,
+           let after = Int(CommandLine.arguments[6]), after > 0, !IsSecureEventInputEnabled() {
+            writeFieldContext(element, pid: targetPid, beforeLimit: before, afterLimit: after)
+        }
     } else {
         writeOutput(elementRole(element) == "AXWindow" ? "UNKNOWN" : "NOT_EDITABLE")
     }

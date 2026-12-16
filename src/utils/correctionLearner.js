@@ -14,15 +14,42 @@ const nspell = require("nspell");
 // days, places, brands and many names; the name lists add people's first
 // names and surnames.
 let isKnownWord = null;
+let spellCheck = null;
+
+// Hunspell en_US, plus its stems written with a capital ("John", "Friday"),
+// lowercased. Hunspell also has many of them as common words ("john", "may"),
+// so a word is safe to lowercase only when no capitalized stem exists.
+function getSpellCheck() {
+  if (spellCheck) return spellCheck;
+  // dictionary-en is an ES module with top-level await, so read its files directly.
+  const dictionaryDir = path.dirname(require.resolve("dictionary-en"));
+  const dic = fs.readFileSync(path.join(dictionaryDir, "index.dic"));
+  const spell = nspell(fs.readFileSync(path.join(dictionaryDir, "index.aff")), dic);
+  const capitalizedStems = new Set();
+  for (const line of dic.toString("utf8").split("\n")) {
+    if (/^\p{Lu}/u.test(line)) capitalizedStems.add(line.split("/")[0].toLowerCase());
+  }
+  spellCheck = { spell, capitalizedStems };
+  return spellCheck;
+}
+
+// The field-context word checks, or null while the spell check is not loaded
+// (main loads it a few seconds after startup, never during a dictation).
+function fieldWordChecks() {
+  if (!spellCheck) return null;
+  const { spell, capitalizedStems } = spellCheck;
+  return {
+    isEnglishWord: (word) => spell.correct(word),
+    isLowercaseWord: (word) => {
+      const lower = word.toLowerCase();
+      return spell.correct(lower) && !capitalizedStems.has(lower);
+    },
+  };
+}
 
 function getKnownWordCheck() {
   if (isKnownWord) return isKnownWord;
-  // dictionary-en is an ES module with top-level await, so read its files directly.
-  const dictionaryDir = path.dirname(require.resolve("dictionary-en"));
-  const spell = nspell(
-    fs.readFileSync(path.join(dictionaryDir, "index.aff")),
-    fs.readFileSync(path.join(dictionaryDir, "index.dic"))
-  );
+  const { spell } = getSpellCheck();
   const names = new Set();
   // First names in six languages. Each file exports a Map of lowercase name -> gender.
   for (const language of ["en", "it", "fr", "de", "es", "tr"]) {
@@ -232,4 +259,4 @@ function extractCorrections(originalText, fieldValue, existingDictionary) {
   return results;
 }
 
-module.exports = { extractCorrections };
+module.exports = { extractCorrections, getSpellCheck, fieldWordChecks };

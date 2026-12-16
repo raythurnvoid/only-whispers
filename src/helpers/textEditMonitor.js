@@ -87,6 +87,32 @@ const MACOS_AX_SCRIPT_BY_PID = (pid) =>
   `\treturn ""\n` +
   `end tell`;
 
+// Reads the lines after the verdict: "FIELD_CONTEXT 1", "PID <n>" (Windows
+// also "WINDOW <foreground hwnd>"), then "UNKNOWN" or the BEFORE/SELECTED/AFTER
+// base64 parts and AT_START/AT_END.
+function parseFieldContext(lines) {
+  if (lines[0] !== "FIELD_CONTEXT 1") return null;
+  const values = {};
+  for (const line of lines.slice(1)) {
+    const space = line.indexOf(" ");
+    values[space === -1 ? line : line.slice(0, space)] = space === -1 ? "" : line.slice(space + 1);
+  }
+  const pid = Number(values.PID);
+  if ("UNKNOWN" in values || !pid || !("BEFORE_B64" in values) || !("AFTER_B64" in values)) {
+    return { status: "unknown" };
+  }
+  const text = (key) => Buffer.from(values[key] || "", "base64").toString("utf8");
+  return {
+    pid,
+    window: values.WINDOW ? parseInt(values.WINDOW, 16) : null,
+    before: text("BEFORE_B64"),
+    selected: text("SELECTED_B64"),
+    after: text("AFTER_B64"),
+    atStart: values.AT_START === "1",
+    atEnd: values.AT_END === "1",
+  };
+}
+
 class TextEditMonitor extends EventEmitter {
   constructor() {
     super();
@@ -311,29 +337,40 @@ class TextEditMonitor extends EventEmitter {
   // dormant-Chromium signature, or NO_ELEMENT (a Linux app without AT-SPI, or a
   // failed Windows UIA read). The default timeout reuses SELECTED_TEXT_TIMEOUT_MS
   // because a dormant tree's verdict only arrives after the same retry ladder.
+  // With fieldContext ({ before, after } in characters, needs allowSelection)
+  // it resolves { verdict, context } instead: context is { pid, window,
+  // before, selected, after, atStart, atEnd }, { status: "unknown" }, or null when the
+  // binary printed no FIELD_CONTEXT line (an older binary). Never logs the text.
   async isFocusedEditable(
     target,
     timeoutMs = SELECTED_TEXT_TIMEOUT_MS,
-    { allowSelection = false } = {}
+    { allowSelection = false, fieldContext = null } = {}
   ) {
+    const withContext = allowSelection && !!fieldContext;
+    const result = (verdict, context = null) => (withContext ? { verdict, context } : verdict);
     const resolved = this.resolveBinary();
-    if (!resolved) return "not_editable";
+    if (!resolved) return result("not_editable");
 
     let args;
     if (process.platform === "darwin") {
       const pid = target?.kind === "mac-pid" ? target.pid : this.lastTargetPid;
-      if (!pid) return "not_editable";
+      if (!pid) return result("not_editable");
       args = [...resolved.args, "--editable-target", String(pid)];
     } else if (process.platform === "linux") {
       // The probe answers only for the target process's active window, so a
       // target whose process can't be resolved is never a caret.
-      if (!target?.pid) return "not_editable";
+      if (!target?.pid) return result("not_editable");
       args = [...resolved.args, "--probe-editable", String(target.pid)];
     } else {
       args = [...resolved.args, "--probe-editable"];
     }
     // An older binary ignores it and refuses a selection.
     if (allowSelection) args.push("--allow-selection");
+    // Always after the probe flags, so an older binary ignores it and still
+    // prints only its verdict (it never falls into watch mode).
+    if (withContext) {
+      args.push("--field-context", String(fieldContext.before), String(fieldContext.after));
+    }
 
     // The verdict is the first output line. A stale binary that predates the
     // probe flag falls into monitor mode instead: it blocks reading stdin,
@@ -350,25 +387,38 @@ class TextEditMonitor extends EventEmitter {
       const child = spawn(resolved.command, args, { stdio: ["pipe", "pipe", "ignore"] });
       let buffered = "";
       let settled = false;
-      const settle = (verdict) => {
+      const settle = (verdict, context) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         try {
           child.kill();
         } catch {}
-        resolve(verdict);
+        resolve(result(verdict, context));
       };
-      const timer = setTimeout(() => settle("not_editable"), timeoutMs);
+      const finish = () => {
+        const lines = buffered.split(/\r?\n/).map((line) => line.trim());
+        settle(toVerdict(lines[0]), withContext ? parseFieldContext(lines.slice(1)) : null);
+      };
+      const timer = setTimeout(
+        () =>
+          /^EDITABLE\r?\n/.test(buffered)
+            ? settle("editable", { status: "unknown" })
+            : settle("not_editable"),
+        timeoutMs
+      );
       child.stdin.on("error", () => {});
       child.stdin.end();
       child.stdout.on("data", (data) => {
         buffered += data.toString();
         const newline = buffered.indexOf("\n");
-        if (newline !== -1) settle(toVerdict(buffered.slice(0, newline).trim()));
+        if (newline === -1) return;
+        const first = buffered.slice(0, newline).trim();
+        // The context lines follow an EDITABLE verdict only, so wait for exit.
+        if (!withContext || first !== "EDITABLE") settle(toVerdict(first), null);
       });
       child.on("error", () => settle("not_editable"));
-      child.on("close", () => settle(toVerdict(buffered.trim())));
+      child.on("close", finish);
     });
   }
 

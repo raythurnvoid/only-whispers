@@ -13,6 +13,8 @@
  *   EDITABLE              - Focused element in the active window of <pid> is
  *                           writable with no live selection (--probe-editable <pid>;
  *                           add --allow-selection to accept a selection too)
+ *   FIELD_CONTEXT 1       - With --allow-selection --field-context <N> <M>,
+ *                           PID and text around the selection, or UNKNOWN
  *   NOT_EDITABLE          - Focused element is not safely writable
  *   NO_ELEMENT            - Could not get focused element (with --probe-editable,
  *                           also a missing or invalid pid, or no accessible app for it)
@@ -196,6 +198,68 @@ static char *read_text_value(AtspiText *text_iface) {
     return value;
 }
 
+static char *read_context_range(AtspiText *text, int start, int end) {
+    GError *error = NULL;
+    char *value = start == end ? g_strdup("") : atspi_text_get_text(text, start, end, &error);
+    char *encoded = NULL;
+    if (!error && value && g_utf8_strlen(value, -1) == end - start) {
+        encoded = base64_encode((const unsigned char *)value, strlen(value));
+    }
+    if (error) g_error_free(error);
+    g_free(value);
+    return encoded;
+}
+
+static void print_field_context(AtspiAccessible *focused, gint target_pid,
+                                int before_limit, int after_limit) {
+    GError *error = NULL;
+    gint pid = atspi_accessible_get_process_id(focused, &error);
+    printf("FIELD_CONTEXT 1\nPID %d\n", error || pid <= 0 ? target_pid : pid);
+    g_clear_error(&error);
+
+    AtspiText *text = atspi_accessible_get_text_iface(focused);
+    AtspiRange *selection = NULL;
+    char *before = NULL, *selected = NULL, *after = NULL;
+    if (!text) goto done;
+    int count = atspi_text_get_character_count(text, &error);
+    if (error || count < 0) goto done;
+    int caret = atspi_text_get_caret_offset(text, &error);
+    if (error || caret < 0 || caret > count) goto done;
+    int start = caret, end = caret;
+    int n_selections = atspi_text_get_n_selections(text, &error);
+    if (error || n_selections < 0) goto done;
+    if (n_selections > 0) {
+        selection = atspi_text_get_selection(text, 0, &error);
+        if (error || !selection || selection->start_offset < 0 ||
+            selection->end_offset < selection->start_offset || selection->end_offset > count) goto done;
+        if (selection->end_offset > selection->start_offset) {
+            start = selection->start_offset;
+            end = selection->end_offset;
+        }
+    }
+
+    int before_start = MAX(0, start - before_limit);
+    int after_end = end + MIN(count - end, after_limit);
+    before = read_context_range(text, before_start, start);
+    if (!before) goto done;
+    selected = read_context_range(text, start, start + MIN(end - start, before_limit));
+    if (!selected) goto done;
+    after = read_context_range(text, end, after_end);
+    if (!after) goto done;
+
+    printf("BEFORE_B64 %s\nSELECTED_B64 %s\nAFTER_B64 %s\n", before, selected, after);
+    printf("AT_START %d\nAT_END %d\n", before_start == 0, after_end == count);
+
+done:
+    if (!after) printf("UNKNOWN\n");
+    free(before);
+    free(selected);
+    free(after);
+    g_free(selection);
+    if (error) g_error_free(error);
+    if (text) g_object_unref(text);
+}
+
 int main(int argc, char **argv) {
     int probe_editable = argc >= 2 && strcmp(argv[1], "--probe-editable") == 0;
     /* The probe never reads `running`, so it keeps the default action and the
@@ -340,6 +404,12 @@ int main(int argc, char **argv) {
             }
         }
         printf("%s\n", editable ? "EDITABLE" : "NOT_EDITABLE");
+        guint64 before, after;
+        if (editable && allow_selection && argc == 7 && strcmp(argv[4], "--field-context") == 0 &&
+            g_ascii_string_to_unsigned(argv[5], 10, 1, G_MAXINT, &before, NULL) &&
+            g_ascii_string_to_unsigned(argv[6], 10, 1, G_MAXINT, &after, NULL)) {
+            print_field_context(focused, target_pid, (int)before, (int)after);
+        }
         fflush(stdout);
         g_object_unref(focused);
         return 0;

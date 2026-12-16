@@ -2,9 +2,11 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 let localCleanupRejection;
+let fieldContextRejection;
 
 test.before(async () => {
-  ({ localCleanupRejection } = await import("../../src/utils/localCleanupGuard.ts"));
+  ({ localCleanupRejection, fieldContextRejection } =
+    await import("../../src/utils/localCleanupGuard.ts"));
 });
 
 test("a local cleanup answer is rejected for each reason", () => {
@@ -16,7 +18,11 @@ test("a local cleanup answer is rejected for each reason", () => {
     ["number_changed", "meet at 5 pm", "Meet at 6 pm."],
     ["number_changed", "pay 10 then 15 dollars today", "Pay 15 then 10 dollars today."],
     ["dropped_text", "please pay three hundred dollars tomorrow", "Pay $300."],
-    ["number_changed", "please charge .50 dollars to my account", "Please charge 50 dollars to my account."],
+    [
+      "number_changed",
+      "please charge .50 dollars to my account",
+      "Please charge 50 dollars to my account.",
+    ],
     ["number_changed", "please use code 1234 for the door", "Please use code 4321 for the door."],
     ["negation_changed", "I can go tomorrow", "I can't go tomorrow."],
     ["negation_changed", "I can't go tomorrow", "I can go tomorrow."],
@@ -90,5 +96,69 @@ test("a good local cleanup answer is accepted", () => {
     ["um yes the build is green", "Yes, the build is green."],
   ]) {
     assert.equal(localCleanupRejection(original, cleaned), null, `${original} → ${cleaned}`);
+  }
+});
+
+const field = {
+  before: "The quarterly numbers look strong this year and ",
+  selected: "",
+  after: " before lunch.",
+  atStart: true,
+  atEnd: true,
+};
+
+test("a lowercase answer with no final period passes the local guard", () => {
+  assert.equal(
+    localCleanupRejection(
+      "Final version of the quarterly report.",
+      "final version of the quarterly report"
+    ),
+    null
+  );
+});
+
+test("an answer that copies six field words in a row is rejected", () => {
+  const transcript = "please send the final report today";
+  // Half the answer is the transcript, so only the copy rule can fire.
+  assert.equal(
+    fieldContextRejection(
+      transcript,
+      "The quarterly numbers look strong this, please send the final report today",
+      field
+    ),
+    "copied_field"
+  );
+  assert.equal(
+    fieldContextRejection(
+      transcript,
+      "Quarterly numbers look strong this, please send the final report today",
+      field
+    ),
+    null,
+    "five copied words are not enough"
+  );
+});
+
+test("an answer in other words than the transcript is rejected", () => {
+  assert.equal(
+    fieldContextRejection(
+      "please send me the final report before lunch",
+      "Bitte schick mir den finalen Bericht vor dem Mittagessen.",
+      field
+    ),
+    "different_text"
+  );
+});
+
+test("normal cleanups pass the field-context check", () => {
+  for (const [transcript, output] of [
+    ["um so please send the the report to jon", "Please send the report to John."],
+    ["um uh so like please uh send it", "Please send it."],
+    ["hello comma how are you question mark", "Hello, how are you?"],
+    ["one hundred twenty three thousand dollars", "123,000 dollars"],
+    // Exactly half the answer's words are in the transcript.
+    ["alpha beta", "alpha gamma"],
+  ]) {
+    assert.equal(fieldContextRejection(transcript, output, field), null, output);
   }
 });

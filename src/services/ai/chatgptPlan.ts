@@ -55,11 +55,12 @@ async function streamPlanResponse({
   config,
   ctx,
 }: ProviderCallParams): Promise<string> {
-  const userText = config.systemPrompt ? text : wrapCleanupTranscript(text);
+  const userText = config.systemPrompt ? text : wrapCleanupTranscript(text, config.fieldContext);
   const body = {
     ...cleanupPlanPrompt(
       model,
-      config.systemPrompt || ctx.getSystemPrompt(agentName, config.toneStyle),
+      config.systemPrompt ||
+        ctx.getSystemPrompt(agentName, config.toneStyle, !!config.fieldContext),
       config.reasoningEffort
     ),
     input: [

@@ -566,6 +566,25 @@ Scanned all 640 saved recordings (631 decoded, start and stop cues removed, 20 m
 
 Verdict: a release tail would add 40–200 ms to every dictation to save about 1 in 600. Not worth it. Not checked by listening.
 
+## Field context: text around the cursor (2026-12-16)
+
+Cleanup now sees up to 500 characters before the cursor and 200 after it (CLAUDE.md, Field context). Eval: `fit-eval.cjs` in `only-whispers-+personal/+ai/field-context-build-2026-12-16/`, 70 Luna chats. It used 12 real raw transcripts (6–40 words), each one sent once with no context and once with each of 4 made-up English fields. It also used 6 foreign fields and 4 mixed fields.
+
+| Field | Starts lowercase | Ends with a period | Backstop rejected | Median ms |
+|---|---|---|---|---|
+| Mid sentence, text after | 7/12 (+4 start with "I") | 5/12 | 2 | 1028 |
+| Mid sentence, end of field | 8/12 (+3 "I") | 11/12 | 1 | 900 |
+| After a full sentence | 0/12 | 11/12 | 0 | 821 |
+| Empty | 0/12 | 12/12 | 0 | 776 |
+| No context (control) | | | 0 | 936 |
+
+- Each rejected answer added 5–13 words, some taken from the field. That is the case the backstop (`fieldContextRejection`, `different_text`) is for, and the raw text was pasted instead. None of the 12 no-context answers would be rejected by the same rule.
+- Foreign fields (German, Italian, Spanish; the English gate turned off for the test): Luna translated or mixed the language. The backstop caught 3 of 6. The gate keeps these fields out in the app.
+- Mixed fields (English with a German word): no rejection, and both German words the speaker said were kept.
+- English gate (`gate-check.cjs`, free): 38 of 39 English fields pass (the miss was a test artifact). 28 of 29 non-English fields are blocked; one French line passed because its words are also English ("message", "bureau").
+- Raw first-word rule (`raw-rule-check.cjs`, free): of 591 history first words the rule would lowercase mid sentence (67 from dictations of 5 words or less), none is written with a capital mid sentence in the cleaned history.
+- Speed replay (`cleanup-replay.cjs`, mode `context` against `guess`): not measured. Mistral answered 429 to every stream on 2026-12-16. Run it again when Mistral works.
+
 ## Known issues to fix later
 
 - On a usage-limit (`subscription_sharing_usage_limit_exceeded`) or sign-in error, the socket fails and `chatgptPlan.ts` still tries HTTP, which fails the same way. That adds 1.3–2 s before the raw text is pasted. The user called this an exception, to handle later.

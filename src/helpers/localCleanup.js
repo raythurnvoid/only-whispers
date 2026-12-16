@@ -512,12 +512,14 @@ class LocalCleanup {
     );
   }
 
-  async clean(systemPrompt, userText) {
+  // budgetText: the text the answer's length is measured against (the user
+  // text without the field context); defaults to the whole user text.
+  async clean(systemPrompt, userText, { budgetText = userText } = {}) {
     const connection = this.isReady() && this.connection;
     if (!connection) throw new Error("Local cleanup is not ready.");
     // Words as the routing counts them, so Chinese or Japanese text without
     // spaces gets a fair budget too.
-    const words = [...WORDS.segment(userText)].filter((part) => part.isWordLike).length;
+    const words = [...WORDS.segment(budgetText)].filter((part) => part.isWordLike).length;
     // The same budget as the tests; a cut answer throws, so it is never pasted.
     const maxTokens = Math.min(1500, Math.round(words * 2.2 + 64));
     const startedAt = Date.now();

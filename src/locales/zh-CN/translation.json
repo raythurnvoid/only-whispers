@@ -303,7 +303,8 @@
         "screenContextSkipped": "截图无法发送，因此已在没有屏幕上下文的情况下执行你的命令。",
         "providerKeyMissing": "尚未为 {{provider}} 设置 API 密钥。请在“设置 → AI 模型”中添加。",
         "cleanupDuplicated": "AI 清理重复了转录内容。已保留原始文本。",
-        "localCleanupFailed": "本地清理失败。已保留原始文本。"
+        "localCleanupFailed": "本地清理失败。已保留原始文本。",
+        "cleanupChangedText": "AI 清理改动文本过多。已保留原始文本。"
       },
       "pushForceStopped": {
         "title": "转录内容未粘贴",
@@ -798,7 +799,7 @@
   },
   "appSetup": {
     "description": "下载模型，然后开始听写。",
-    "chatgptOptional": "可选。登录后，Luna 会通过你的 ChatGPT 套餐整理听写内容。",
+    "chatgptOptional": "可选。登录后，Luna 会通过你的 ChatGPT 套餐整理听写内容。Luna 还会看到光标附近的几句话。",
     "mistralKey": "Mistral API 密钥（可选）",
     "getMistralKey": "在 Mistral admin 获取密钥",
     "start": "开始听写"

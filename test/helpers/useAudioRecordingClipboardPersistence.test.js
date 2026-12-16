@@ -402,7 +402,10 @@ test("the paste-last hotkey pastes the newest completed transcript", async (t) =
 
   await harness.pasteLast();
 
-  assert.deepEqual(harness.pastes, [["Newest finished text", { restoreClipboard: true }]]);
+  // History does not say whether cleanup ran, so only the spacing is fitted.
+  assert.deepEqual(harness.pastes, [
+    ["Newest finished text", { restoreClipboard: true, fitToField: true, raw: false }],
+  ]);
 });
 
 test("the paste-last hotkey does nothing without a finished transcript", async (t) => {
@@ -413,4 +416,26 @@ test("the paste-last hotkey does nothing without a finished transcript", async (
   await harness.pasteLast();
 
   assert.deepEqual(harness.pastes, []);
+});
+
+test("a dictation's paste fits the field; raw text also gets case and period fixed", async (t) => {
+  const harness = await mountCompletionHarness(t, {
+    settings: { autoPasteEnabled: true, keepTranscriptionInClipboard: false },
+  });
+  for (const [cleanupApplied, raw] of [
+    [true, false],
+    [undefined, true],
+  ]) {
+    await harness.complete({
+      success: true,
+      text: "Final version.",
+      rawText: "final version",
+      clientTranscriptionId: `client-fit-${raw}`,
+      source: "openai",
+      cleanupApplied,
+    });
+    const [, options] = harness.pastes.at(-1);
+    assert.equal(options.fitToField, true);
+    assert.equal(options.raw, raw);
+  }
 });

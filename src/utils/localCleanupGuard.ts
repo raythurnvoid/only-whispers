@@ -32,6 +32,8 @@
 // - only content words count as added ("a", "it" or "then" fix grammar);
 // - a pronoun counts as new only when the speaker never used it.
 
+import type { FieldContext } from "../types/electron";
+
 // "not" covers every n't contraction once contractions are expanded.
 const NEGATIONS = new Set(
   "not never none nothing nobody nowhere neither nor cannot cant dont doesnt didnt wont wouldnt shouldnt couldnt isnt arent wasnt werent hasnt havent hadnt mustnt neednt aint".split(
@@ -281,6 +283,36 @@ export function localCleanupRejection(original: string, cleaned: string): string
     !(added === 0 && keepsSelfCorrectionTail(originalWords, cleanedWords))
   ) {
     return "dropped_text";
+  }
+  return null;
+}
+
+// A run of this many answer words found in the field but not in the transcript
+// was copied from the field.
+const COPIED_RUN = 6;
+
+/**
+ * Why a cleanup answer written with the field context may not replace the
+ * transcript, or null when it may: it copied field text, or it is mostly other
+ * words than the transcript (a translation, or the field rewritten).
+ */
+export function fieldContextRejection(
+  transcript: string,
+  output: string,
+  context: FieldContext
+): string | null {
+  const originalWords = expanded(words(transcript));
+  const outputWords = expanded(words(output));
+  const original = ` ${originalWords.join(" ")} `;
+  const field = ` ${expanded(words(`${context.before}\n${context.selected}\n${context.after}`)).join(" ")} `;
+  for (let i = 0; i + COPIED_RUN <= outputWords.length; i++) {
+    const run = ` ${outputWords.slice(i, i + COPIED_RUN).join(" ")} `;
+    if (field.includes(run) && !original.includes(run)) return "copied_field";
+  }
+  // words() splits "123,000" in two, so a number written as digits is left out.
+  const counted = outputWords.filter((word) => !/^\p{N}+$/u.test(word));
+  if (counted.length && sharedWords(originalWords, counted) / counted.length < 0.5) {
+    return "different_text";
   }
   return null;
 }
