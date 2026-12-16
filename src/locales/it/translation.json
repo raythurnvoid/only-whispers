@@ -83,6 +83,7 @@
     "pttUnavailable": "Il listener di tasti di only-whispers non è disponibile."
   },
   "common": {
+    "remove": "Rimuovi",
     "continue": "Continua",
     "retry": "Riprova",
     "back": "Indietro",
@@ -765,17 +766,21 @@
   },
   "localCleanup": {
     "title": "Pulizia locale",
-    "description": "Ripulisce le dettature fino a 49 parole sulla tua scheda grafica NVIDIA. Quelle più lunghe vanno a Luna finché hai effettuato l'accesso a ChatGPT. Senza accesso, la pulizia locale ripulisce anche quelle.",
-    "download": "Scarica la pulizia locale ({{size}})",
-    "downloaded": "Scaricato",
-    "starting": "Avvio della pulizia locale… Il primo avvio può richiedere qualche minuto.",
-    "ready": "Pulizia locale su {{device}}",
-    "fallback": "La pulizia locale non è attiva. Luna pulisce ogni dettatura.",
-    "fallbackNoLuna": "La pulizia locale non è attiva. Le dettature vengono incollate così come trascritte finché non riparte.",
-    "noGpu": "Nessuna scheda grafica NVIDIA trovata. La pulizia locale ne ha bisogno.",
-    "oldDriver": "Il tuo driver NVIDIA ({{driver}}) è troppo vecchio per la pulizia locale. Aggiornalo alla versione 551.61 o successiva, poi riavvia Only Whispers.",
-    "lowMemory": "Memoria grafica libera insufficiente. Chiudi le app che usano la scheda grafica, poi riprova.",
-    "remove": "Rimuovi"
+    "description": "Ripulisce i dettati fino a 49 parole sulla tua scheda grafica NVIDIA per incollarli più velocemente. Quelli più lunghi vengono inviati a Luna se hai effettuato l’accesso a ChatGPT.",
+    "download": "Scarica ({{size}})",
+    "starting": "Avvio… La prima volta può richiedere qualche minuto.",
+    "ready": "In esecuzione su {{device}}",
+    "fallback": "Non in esecuzione. Luna ripulisce tutti i dettati.",
+    "fallbackNoLuna": "Non in esecuzione. I dettati vengono incollati senza modifiche.",
+    "noGpu": "Richiede una scheda grafica NVIDIA.",
+    "oldDriver": "Aggiorna il driver NVIDIA alla versione 551.61 o successiva, poi riavvia Only Whispers. Versione attuale: {{driver}}.",
+    "lowMemory": "Memoria grafica libera insufficiente. Chiudi le altre app che la usano e riprova.",
+    "remove": "Rimuovi ({{size}})",
+    "missing": "Non installato.",
+    "resume": "Riprendi",
+    "paused": "Download in pausa al {{percent}}%.",
+    "retrying_one": "Download in pausa al {{percent}}%. Nuovo tentativo tra {{count}} minuto.",
+    "retrying_other": "Download in pausa al {{percent}}%. Nuovo tentativo tra {{count}} minuti."
   },
   "localSpeech": {
     "gpuTitle": "Riconoscimento vocale su GPU",
@@ -789,8 +794,7 @@
     "download": "Scarica modello",
     "downloading": "Download · {{percent}}%",
     "downloadFailed": "Il download non è riuscito. Controlla la connessione a internet e riprova. I dettagli sono in Log.",
-    "ready": "Pronto per la trascrizione offline",
-    "gpuRemove": "Rimuovi"
+    "ready": "Pronto per la trascrizione offline"
   },
   "appSetup": {
     "description": "Scarica i modelli, poi inizia a dettare.",

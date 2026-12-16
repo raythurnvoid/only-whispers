@@ -5,23 +5,19 @@ const { createRoot } = require("react-dom/client");
 const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
 const { installInteractiveDom } = require("../lib/interactiveDom");
 
-test("the card says Luna cleans up only when Luna can", async (t) => {
+test("local cleanup shows progress, recovery actions and the right fallback", async (t) => {
   let root = null;
   t.after(() => root && React.act(async () => root.unmount())); // first: before globals go
   let sendStatus = null;
-  let status = {
-    state: "ready",
-    enabled: true,
-    starting: false,
-    runtimeError: true,
-    model: "Qwen 3.5 4B",
-    totalBytes: 1,
-    downloadedBytes: 1,
-  };
+  let status;
+  const download = t.mock.fn(async () => ({ ...status, state: "downloading" }));
+  const remove = t.mock.fn(async () => ({ ...status, state: "missing" }));
   installBrowserGlobals(t, {
     window: {
       electronAPI: {
         getLocalCleanupStatus: async () => status,
+        downloadLocalCleanup: download,
+        removeLocalCleanup: remove,
         chatgptStatus: async () => ({ signedIn: true, email: "me@example.com" }),
         onChatGPTStatusChanged: (callback) => {
           sendStatus = callback;
@@ -35,7 +31,7 @@ test("the card says Luna cleans up only when Luna can", async (t) => {
     noExternal: ["react-i18next"],
     mockModules: {
       "react-i18next": `
-        const t = (key) => key;
+        const t = (key, values) => [key, ...Object.values(values || {})].join(" ");
         export function useTranslation() { return { t, i18n: { language: "en" } }; }
         export const initReactI18next = { type: "3rdParty", init() {} };
       `,
@@ -47,33 +43,58 @@ test("the card says Luna cleans up only when Luna can", async (t) => {
 
   const container = installInteractiveDom(t);
   root = createRoot(container);
-  // disabled: "Enable text cleanup" is off.
-  const render = (disabled = false) =>
-    React.act(async () => root.render(React.createElement(LocalCleanupSettings, { disabled })));
-  const line = () =>
-    [...container.textContent.matchAll(/localCleanup\.(fallbackNoLuna|fallback|lowMemory)/g)].map(
-      (match) => match[1]
+  const show = async (state, extra = {}) => {
+    status = { state, totalBytes: 3_500_000_000, downloadedBytes: 805_000_000, ...extra };
+    await React.act(async () =>
+      root.render(React.createElement(LocalCleanupSettings, { key: JSON.stringify(status) }))
+    );
+    assert.equal(container.querySelectorAll('[role="switch"]').length, 0);
+  };
+  const buttons = () => [...container.querySelectorAll("button")].map((b) => b.textContent);
+  const click = async () =>
+    React.act(async () =>
+      container.querySelectorAll("button")[0].dispatchEvent({ type: "click", bubbles: true })
     );
 
-  await render();
-  assert.deepEqual(line(), ["fallback"], "signed in: Luna cleans up");
+  await show("ready", { runtimeError: true });
+  assert.match(container.textContent, /localCleanup\.fallback(?!NoLuna)/);
+  assert.deepEqual(buttons(), ["common.retry", "localCleanup.remove 4.2 GB"]);
+  await React.act(async () => sendStatus({ signedIn: false }));
+  assert.match(container.textContent, /localCleanup\.fallbackNoLuna/);
+  await click();
+  assert.equal(download.mock.callCount(), 1);
 
-  await React.act(async () => sendStatus({ signedIn: false, email: "", expired: true }));
-  assert.deepEqual(line(), ["fallbackNoLuna"], "signed out: nothing cleans up");
+  await show("ready", { runtimeError: true, problem: "memory" });
+  assert.match(container.textContent, /localCleanup\.lowMemory/);
+  assert.equal(buttons()[0], "common.retry");
 
-  await React.act(async () => sendStatus({ signedIn: true, email: "me@example.com" }));
-  assert.deepEqual(line(), ["fallback"], "signing back in restores Luna");
-  await render(true);
-  assert.deepEqual(line(), ["fallbackNoLuna"], "cleanup off: nothing cleans up");
+  await show("ready", { starting: true });
+  assert.match(container.textContent, /localCleanup\.starting/);
+  await show("ready", { device: "Test NVIDIA" });
+  assert.match(container.textContent, /localCleanup\.ready Test NVIDIA/);
+  assert.deepEqual(buttons(), ["localCleanup.remove 4.2 GB"]);
+  await click();
+  assert.equal(remove.mock.callCount(), 1);
+  assert.match(container.textContent, /localCleanup\.missing/);
+  assert.deepEqual(buttons(), ["localCleanup.download 3.5 GB"]);
+  await click();
+  assert.match(container.textContent, /localSpeech\.downloading 23/);
+  assert.equal(container.querySelectorAll("progress").length, 1);
+  assert.deepEqual(buttons(), ["common.remove"]);
 
-  // The other states make no claim about Luna.
-  status = { ...status, problem: "memory" };
-  await React.act(async () => {
-    root.unmount();
-    root = createRoot(container);
-  });
-  await render();
-  assert.deepEqual(line(), ["lowMemory"]);
+  await show("error", { retryMinutes: 5, error: "terminated" });
+  assert.match(container.textContent, /localCleanup\.retrying 23 5/);
+  assert.equal(container.querySelectorAll("progress").length, 1);
+  assert.deepEqual(buttons(), ["localCleanup.resume"]);
+  await click();
+  assert.equal(download.mock.callCount(), 3);
+
+  await show("missing", { unsupported: "gpu" });
+  assert.match(container.textContent, /localCleanup\.noGpu/);
+  assert.deepEqual(buttons(), []);
+  await show("missing", { unsupported: "driver", driver: "537.13" });
+  assert.match(container.textContent, /localCleanup\.oldDriver 537.13/);
+  assert.deepEqual(buttons(), []);
 });
 
 test("a failed download shows a short message and logs the technical error", async (t) => {
@@ -83,10 +104,8 @@ test("a failed download shows a short message and logs the technical error", asy
   const logs = [];
   let status = {
     state: "missing",
-    enabled: false,
     starting: false,
     runtimeError: false,
-    model: "Qwen 3.5 4B",
     totalBytes: 3_500_000_000,
     downloadedBytes: 0,
   };
@@ -120,14 +139,12 @@ test("a failed download shows a short message and logs the technical error", asy
 
   const container = installInteractiveDom(t);
   root = createRoot(container);
-  await React.act(async () =>
-    root.render(React.createElement(LocalCleanupSettings, { disabled: false }))
-  );
+  await React.act(async () => root.render(React.createElement(LocalCleanupSettings)));
   const download = [...container.querySelectorAll("button")].find((b) =>
     b.textContent.includes("localCleanup.download")
   );
   await React.act(async () => download.dispatchEvent({ type: "click", bubbles: true }));
-  assert.match(container.textContent, /localSpeech\.downloadFailed/);
+  assert.match(container.textContent, /common\.errorSeeLogs/);
   assert.doesNotMatch(container.textContent, /terminated/, "no technical error in the UI");
   assert.ok(
     logs.some((entry) => JSON.stringify(entry.meta).includes("terminated")),
@@ -140,9 +157,7 @@ test("a failed download shows a short message and logs the technical error", asy
     root.unmount();
     root = createRoot(container);
   });
-  await React.act(async () =>
-    root.render(React.createElement(LocalCleanupSettings, { disabled: false }))
-  );
-  assert.match(container.textContent, /localSpeech\.downloadFailed/);
+  await React.act(async () => root.render(React.createElement(LocalCleanupSettings)));
+  assert.match(container.textContent, /localCleanup\.paused/);
   assert.doesNotMatch(container.textContent, /terminated/);
 });

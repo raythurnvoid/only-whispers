@@ -30,7 +30,6 @@ const ZIPS = [
   ],
 ];
 const MODEL = "Qwen3.5-4B-Q4_K_M.gguf";
-const MODEL_NAME = "Qwen3.5 4B";
 const DOWNLOADS = [
   ...ZIPS.map(([zip, size, checksum]) => [
     zip,
@@ -90,6 +89,7 @@ function pickDevice(listing) {
   return best;
 }
 
+const RETRY_MINUTES = [1, 5, 15];
 const SILENT = { info() {}, warn() {} };
 
 class LocalCleanup {
@@ -101,9 +101,9 @@ class LocalCleanup {
     this.directory = path.join(this.root, `${BUILD}-${MODEL_REVISION}`);
     this.executable = path.join(this.directory, "llama-server.exe");
     this.preference = path.join(this.root, "disabled");
-    this.enabled = !fs.existsSync(this.preference);
-    // Whether cleanup is on in the app; the dictation window reports it (setCleanupOn).
-    this.cleanupOn = false;
+    // The old switch wrote an empty file. Only Remove writes a marker with content.
+    this.removed = fs.statSync(this.preference, { throwIfNoEntry: false })?.size > 0;
+    this.retries = 0;
     this.downloadedBytes = 0;
   }
 
@@ -135,16 +135,15 @@ class LocalCleanup {
     return {
       state,
       ...(await this.checkGpu()),
-      enabled: this.enabled && (state === "ready" || fs.existsSync(this.directory)),
       starting: !!this.starting,
       device: this.connection?.device,
-      model: MODEL_NAME,
       runtimeError: !!this.runtimeError,
       // "gpu": no dedicated GPU; "memory": not enough free GPU memory.
       problem: this.runtimeError ? this.problem : undefined,
       error: this.installError,
-      // Files from a download that stopped (the app quit), so Remove can delete them.
-      partial: state === "missing" && fs.existsSync(this.directory + ".partial"),
+      retryMinutes: this.retryAt
+        ? Math.max(1, Math.ceil((this.retryAt - Date.now()) / 60000))
+        : undefined,
       totalBytes: TOTAL_BYTES,
       downloadedBytes: state === "ready" ? TOTAL_BYTES : this.downloadedBytes,
     };
@@ -169,53 +168,105 @@ class LocalCleanup {
 
   // Ready for a dictation now; a dictation never waits for a start.
   isReady() {
-    return !!this.connection && this.enabled && !this.runtimeError;
+    return !!this.connection && !this.runtimeError;
   }
 
-  async install() {
+  async install({ automatic = false } = {}) {
     if ((await this.checkGpu()).unsupported) {
+      if (automatic) return;
       throw new Error(`Local cleanup needs an NVIDIA GPU with driver ${MIN_DRIVER} or newer.`);
     }
+    const installed = await this.isInstalled();
+    if (this.shuttingDown || this.removing || (automatic && this.removed)) return;
+    if (installed) {
+      if (this.runtimeError && !automatic) {
+        await this.stop();
+        this.runtimeError = false;
+      }
+      this.warm();
+      return this.getStatus();
+    }
     if (!this.installing) {
+      clearTimeout(this.retryTimer);
+      this.retryAt = null;
+      this.downloadController = new AbortController();
+      const { signal } = this.downloadController;
       this.installError = undefined;
       this.downloadedBytes = 0;
       const startedAt = Date.now();
       this.logger.info("Local cleanup download started", { bytes: TOTAL_BYTES }, "local-cleanup");
-      this.installing = this.installFiles()
+      this.installing = this.installFiles(signal)
         .then(() => {
+          if (signal.aborted) return;
+          this.retries = 0;
           const seconds = Math.round((Date.now() - startedAt) / 1000);
           this.logger.info("Local cleanup download done", { seconds }, "local-cleanup");
         })
         .catch((error) => {
+          if (signal.aborted) return;
           this.installError = error.message;
           this.logger.warn(
             "Local cleanup download failed",
-            { error: error.message },
+            {
+              error: error.message,
+              cause: error.cause?.message,
+              code: error.cause?.code,
+              name: error.cause?.name,
+            },
             "local-cleanup"
           );
-          throw error;
+          // Only a dropped connection retries here. Bad files wait for Resume or a restart.
+          const minutes = RETRY_MINUTES[this.retries];
+          if (
+            minutes &&
+            error instanceof TypeError &&
+            /^(fetch failed|terminated)$/.test(error.message)
+          ) {
+            this.retries++;
+            this.retryAt = Date.now() + minutes * 60000;
+            this.retryTimer = setTimeout(() => {
+              this.install({ automatic: true }).catch((cause) => {
+                this.logger.warn(
+                  "Local cleanup retry failed",
+                  { error: cause.message },
+                  "local-cleanup"
+                );
+              });
+            }, minutes * 60000);
+            this.retryTimer.unref();
+          }
         })
         .finally(() => {
+          this.downloadController = null;
           this.installing = null;
         });
     }
     await this.installing;
-    await this.starting;
-    this.warm();
+    if (!this.installError) this.warm();
     return this.getStatus();
   }
 
-  async installFiles() {
-    if (await this.isInstalled()) return;
+  async installFiles(signal) {
+    await fs.promises.rm(this.preference, { force: true });
+    this.removed = false;
     const staging = this.directory + ".partial";
     await fs.promises.mkdir(staging, { recursive: true });
     for (const [file, url, size, checksum] of DOWNLOADS) {
-      await downloadSpeechFile(url, path.join(staging, file), file, size, checksum, (bytes) => {
-        this.downloadedBytes += bytes;
-      });
+      await downloadSpeechFile(
+        url,
+        path.join(staging, file),
+        file,
+        size,
+        checksum,
+        (bytes) => {
+          this.downloadedBytes += bytes;
+        },
+        signal
+      );
     }
     const unzipper = require("unzipper");
     for (const [zip] of ZIPS) {
+      signal?.throwIfAborted();
       await fs
         .createReadStream(path.join(staging, zip))
         .pipe(unzipper.Extract({ path: staging }))
@@ -227,60 +278,53 @@ class LocalCleanup {
     }
     await fs.promises.access(path.join(staging, "llama-server.exe"));
     await fs.promises.rm(this.directory, { recursive: true, force: true });
+    signal?.throwIfAborted();
     await fs.promises.rename(staging, this.directory);
+    await this.removeOldVersions().catch((error) => {
+      this.logger.warn(
+        "Could not remove an old local cleanup version",
+        { error: error.message },
+        "local-cleanup"
+      );
+    });
   }
 
-  async setEnabled(enabled) {
-    if (enabled) {
-      if (!(await this.isInstalled())) throw new Error("Download local cleanup first.");
-      await fs.promises.rm(this.preference, { force: true });
-      if (this.runtimeError) await this.stop();
-    } else {
-      await fs.promises.mkdir(this.root, { recursive: true });
-      await fs.promises.writeFile(this.preference, "");
+  async removeOldVersions() {
+    for (const entry of await fs.promises.readdir(this.root, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !/^b\d+-/.test(entry.name)) continue;
+      const folder = path.join(this.root, entry.name);
+      if (folder !== this.directory) await fs.promises.rm(folder, { recursive: true, force: true });
     }
-    this.enabled = enabled;
-    this.runtimeError = false;
-    if (enabled) this.warm();
-    else await this.stop();
-    return this.getStatus();
   }
 
-  // Deletes the download (about 4.2 GB). A later download starts turned on.
   async remove() {
-    if (this.installing) throw new Error("Wait for the download to finish.");
-    // No start while the files are being deleted (warm checks this).
     this.removing = true;
+    clearTimeout(this.retryTimer);
+    this.retryAt = null;
+    this.downloadController?.abort();
     try {
       await this.stop();
-      await fs.promises.rm(this.root, { recursive: true, force: true });
+      await this.installing;
+      await fs.promises.mkdir(this.root, { recursive: true });
+      await fs.promises.writeFile(this.preference, "removed");
+      this.removed = true;
+      await this.removeOldVersions();
+      await fs.promises.rm(this.directory, { recursive: true, force: true });
     } finally {
       this.removing = false;
     }
-    this.enabled = true;
+    this.retries = 0;
     this.runtimeError = false;
     this.installError = undefined;
     this.downloadedBytes = 0;
     return this.getStatus();
   }
 
-  // The dictation window reports at start and on each change whether cleanup is
-  // on. The runner (about 3 GB of GPU memory) runs only while it is. Changes run
-  // in order and read the latest value, so a quick off and on ends running.
-  setCleanupOn(on) {
-    this.cleanupOn = on;
-    this.cleanupOnChange = (this.cleanupOnChange ?? Promise.resolve()).then(() =>
-      this.cleanupOn ? this.warm() : this.stop()
-    );
-    return this.cleanupOnChange;
-  }
-
   warm() {
     if (
       this.shuttingDown ||
       this.removing ||
-      !this.cleanupOn ||
-      !this.enabled ||
+      this.removed ||
       this.runtimeError ||
       this.controller
     ) {
@@ -531,6 +575,8 @@ class LocalCleanup {
 
   shutdown() {
     this.shuttingDown = true;
+    clearTimeout(this.retryTimer);
+    this.downloadController?.abort();
     return this.stop();
   }
 }

@@ -421,9 +421,12 @@ async function startApp() {
   // contend for its port or storage lock.
   await reapStaleSidecars();
   if (process.platform === "win32" && process.arch === "x64") {
-    sidecarRegistry.register("gpu-speech", require("./src/helpers/localModel").stopGpuSpeech);
-    // The runner starts once the dictation window reports that cleanup is on.
-    sidecarRegistry.register("local-cleanup", require("./src/helpers/localModel").stopLocalCleanup);
+    const localModel = require("./src/helpers/localModel");
+    sidecarRegistry.register("gpu-speech", localModel.stopGpuSpeech);
+    sidecarRegistry.register("local-cleanup", localModel.stopLocalCleanup);
+    localModel.startLocalCleanup().catch((error) => {
+      debugLogger.warn("Local cleanup startup failed", { error: error.message }, "local-cleanup");
+    });
   }
 
   // Phase 1: Core managers + IPC handlers before windows

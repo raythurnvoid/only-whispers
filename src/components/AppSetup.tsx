@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import ChatGPTSignIn from "./ChatGPTSignIn";
-import LocalCleanupModel from "./settings/LocalCleanupModel";
+import LocalCleanupSettings from "./settings/LocalCleanupSettings";
 import LocalSpeechModel from "./settings/LocalSpeechModel";
 import LaurelLogo from "./LaurelLogo";
 import { Button } from "./ui/button";
@@ -97,7 +97,7 @@ export default function AppSetup({
             <div className="px-4 py-4">
               <LocalSpeechModel onReadyChange={setModelReady} />
             </div>
-            <LocalCleanupModel onReadyChange={setCleanupReady} />
+            <LocalCleanupSettings onReadyChange={setCleanupReady} />
             <div className="px-4 py-4">
               <ChatGPTSignIn description={t("appSetup.chatgptOptional")} />
             </div>

@@ -83,6 +83,7 @@
     "pttUnavailable": "O listener de teclas do only-whispers não está disponível."
   },
   "common": {
+    "remove": "Remover",
     "continue": "Continuar",
     "retry": "Tentar novamente",
     "back": "Voltar",
@@ -765,17 +766,21 @@
   },
   "localCleanup": {
     "title": "Limpeza local",
-    "description": "Limpa ditados de até 49 palavras na sua placa de vídeo NVIDIA. Os mais longos vão para o Luna enquanto você estiver conectado ao ChatGPT. Se você não estiver conectado, a limpeza local também os limpa.",
-    "download": "Baixar limpeza local ({{size}})",
-    "downloaded": "Baixado",
-    "starting": "Iniciando a limpeza local… A primeira inicialização pode levar alguns minutos.",
-    "ready": "Limpeza local em {{device}}",
-    "fallback": "A limpeza local não está em execução. A Luna limpa todos os ditados.",
-    "fallbackNoLuna": "A limpeza local não está em execução. Os ditados são colados como transcritos até ela voltar a funcionar.",
-    "noGpu": "Nenhuma placa de vídeo NVIDIA encontrada. A limpeza local precisa de uma.",
-    "oldDriver": "Seu driver NVIDIA ({{driver}}) é antigo demais para a limpeza local. Atualize para a versão 551.61 ou mais recente e reinicie o Only Whispers.",
-    "lowMemory": "Memória de vídeo livre insuficiente. Feche os apps que usam a placa de vídeo e tente de novo.",
-    "remove": "Remover"
+    "description": "Limpa ditados de até 49 palavras na sua placa de vídeo NVIDIA para colá-los mais rápido. Os mais longos vão para o Luna quando você está conectado ao ChatGPT.",
+    "download": "Baixar ({{size}})",
+    "starting": "Iniciando… Na primeira vez, isso pode levar alguns minutos.",
+    "ready": "Em execução em {{device}}",
+    "fallback": "Fora de execução. O Luna limpa todos os ditados.",
+    "fallbackNoLuna": "Fora de execução. Os ditados são colados sem limpeza.",
+    "noGpu": "Requer uma placa de vídeo NVIDIA.",
+    "oldDriver": "Atualize o driver da NVIDIA para a versão 551.61 ou posterior e reinicie o Only Whispers. Versão atual: {{driver}}.",
+    "lowMemory": "Não há memória gráfica livre suficiente. Feche os outros apps que a usam e tente novamente.",
+    "remove": "Remover ({{size}})",
+    "missing": "Não instalado.",
+    "resume": "Retomar",
+    "paused": "Download pausado em {{percent}}%.",
+    "retrying_one": "Download pausado em {{percent}}%. Nova tentativa em {{count}} minuto.",
+    "retrying_other": "Download pausado em {{percent}}%. Nova tentativa em {{count}} minutos."
   },
   "localSpeech": {
     "gpuTitle": "Reconhecimento de voz na GPU",
@@ -789,8 +794,7 @@
     "download": "Baixar modelo",
     "downloading": "Baixando · {{percent}}%",
     "downloadFailed": "O download falhou. Verifique sua conexão com a internet e tente novamente. Os detalhes estão em Logs.",
-    "ready": "Pronto para transcrever sem conexão",
-    "gpuRemove": "Remover"
+    "ready": "Pronto para transcrever sem conexão"
   },
   "appSetup": {
     "description": "Baixe os modelos e comece a ditar.",

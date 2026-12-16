@@ -10,7 +10,12 @@ test("setup waits for the local cleanup download only on a PC that can run it", 
   t.after(() => root && React.act(async () => root.unmount())); // first: before globals go
   let status = null;
   installBrowserGlobals(t, {
-    window: { electronAPI: { getLocalCleanupStatus: async () => status } },
+    window: {
+      electronAPI: {
+        getLocalCleanupStatus: async () => status,
+        chatgptStatus: async () => ({ signedIn: false }),
+      },
+    },
   });
   const vite = await createRendererServer(t, {
     cachePrefix: "only-whispers-local-cleanup-setup-",
@@ -23,8 +28,8 @@ test("setup waits for the local cleanup download only on a PC that can run it", 
       `,
     },
   });
-  const { default: LocalCleanupModel } = await vite.ssrLoadModule(
-    "/components/settings/LocalCleanupModel.tsx"
+  const { default: LocalCleanupSettings } = await vite.ssrLoadModule(
+    "/components/settings/LocalCleanupSettings.tsx"
   );
 
   const container = installInteractiveDom(t);
@@ -36,14 +41,12 @@ test("setup waits for the local cleanup download only on a PC that can run it", 
     await React.act(async () => {
       root?.unmount();
       root = createRoot(container);
-      root.render(React.createElement(LocalCleanupModel, { onReadyChange }));
+      root.render(React.createElement(LocalCleanupSettings, { onReadyChange }));
     });
   };
   const base = {
-    enabled: true,
     starting: false,
     runtimeError: false,
-    model: "Qwen 3.5 4B",
     totalBytes: 3_500_000_000,
     downloadedBytes: 0,
   };
@@ -54,7 +57,7 @@ test("setup waits for the local cleanup download only on a PC that can run it", 
 
   await show({ ...base, state: "missing", unsupported: "gpu" });
   assert.equal(ready, true, "no NVIDIA GPU: setup doesn't wait");
-  assert.equal(container.textContent, "");
+  assert.match(container.textContent, /localCleanup\.noGpu/);
 
   await show({ ...base, state: "missing", unsupported: "driver", driver: "531.00" });
   assert.equal(ready, true, "old driver: setup doesn't wait");
@@ -67,7 +70,12 @@ test("setup waits for the local cleanup download only on a PC that can run it", 
   await show({ ...base, state: "downloading", downloadedBytes: 1_000_000_000 });
   assert.equal(ready, false, "downloading: setup waits");
 
+  assert.doesNotMatch(container.textContent, /common\.remove/);
+  await show({ ...base, state: "error", error: "terminated", retryMinutes: 5 });
+  assert.equal(ready, false, "paused: setup waits");
+  assert.match(container.textContent, /localCleanup\.resume/);
+
   await show({ ...base, state: "ready", downloadedBytes: base.totalBytes });
   assert.equal(ready, true, "downloaded: setup can finish");
-  assert.match(container.textContent, /localCleanup\.downloaded/);
+  assert.match(container.textContent, /localCleanup\.starting/);
 });

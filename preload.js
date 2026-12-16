@@ -275,10 +275,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   removeGpuSpeech: () => ipcRenderer.invoke("remove-gpu-speech"),
   getLocalCleanupStatus: () => ipcRenderer.invoke("get-local-cleanup-status"),
   downloadLocalCleanup: () => ipcRenderer.invoke("download-local-cleanup"),
-  setLocalCleanupEnabled: (enabled) => ipcRenderer.invoke("set-local-cleanup-enabled", enabled),
   removeLocalCleanup: () => ipcRenderer.invoke("remove-local-cleanup"),
   localCleanupReady: () => ipcRenderer.invoke("local-cleanup-ready"),
-  setCleanupOn: (on) => ipcRenderer.invoke("set-cleanup-on", on),
   localCleanupWarmup: (systemPrompt) => ipcRenderer.invoke("local-cleanup-warmup", systemPrompt),
   localCleanupRequest: (systemPrompt, text) =>
     ipcRenderer.invoke("local-cleanup-request", systemPrompt, text),

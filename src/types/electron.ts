@@ -36,14 +36,11 @@ export interface GpuSpeechStatus extends Omit<LocalModelStatus, "name"> {
 }
 
 export interface LocalCleanupStatus extends GpuSpeechStatus {
-  enabled: boolean;
-  model: string;
   problem?: "gpu" | "memory";
   // Found before any download: no NVIDIA GPU, or a driver older than 551.61.
   unsupported?: "gpu" | "driver";
   driver?: string;
-  // Files left by a download that stopped.
-  partial?: boolean;
+  retryMinutes?: number;
 }
 
 export type TranscriptionStatus = "completed" | "failed" | "pending" | "discarded";
@@ -847,10 +844,8 @@ declare global {
       removeGpuSpeech: () => Promise<GpuSpeechStatus | null>;
       getLocalCleanupStatus: () => Promise<LocalCleanupStatus | null>;
       downloadLocalCleanup: () => Promise<LocalCleanupStatus | null>;
-      setLocalCleanupEnabled: (enabled: boolean) => Promise<LocalCleanupStatus | null>;
       removeLocalCleanup: () => Promise<LocalCleanupStatus | null>;
       localCleanupReady: () => Promise<boolean>;
-      setCleanupOn?: (on: boolean) => Promise<void>;
       localCleanupWarmup: (systemPrompt?: string) => Promise<void>;
       localCleanupRequest: (
         systemPrompt: string,

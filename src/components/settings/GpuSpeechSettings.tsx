@@ -90,7 +90,7 @@ export default function GpuSpeechSettings() {
             disabled={pending}
             onClick={() => void change(() => window.electronAPI.removeGpuSpeech())}
           >
-            {t("localSpeech.gpuRemove")}
+            {t("common.remove")}
           </Button>
         ) : (
           <Button

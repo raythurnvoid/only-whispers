@@ -83,6 +83,7 @@
     "pttUnavailable": "only-whispers's key listener isn't available."
   },
   "common": {
+    "remove": "Remove",
     "continue": "Continue",
     "retry": "Retry",
     "back": "Back",
@@ -765,17 +766,21 @@
   },
   "localCleanup": {
     "title": "Local cleanup",
-    "description": "Clean up dictations of up to 49 words on your NVIDIA graphics card. Longer ones go to Luna while you're signed in to ChatGPT. When you're signed out, local cleanup cleans them too.",
-    "download": "Download local cleanup ({{size}})",
-    "downloaded": "Downloaded",
-    "starting": "Starting local cleanup… The first start can take a few minutes.",
-    "ready": "Using {{device}} for local cleanup",
-    "fallback": "Local cleanup is not running. Luna cleans up every dictation.",
-    "fallbackNoLuna": "Local cleanup is not running. Dictations are pasted as transcribed until it runs again.",
-    "noGpu": "No NVIDIA graphics card found. Local cleanup needs one.",
-    "oldDriver": "Your NVIDIA driver ({{driver}}) is too old for local cleanup. Update it to version 551.61 or newer, then restart Only Whispers.",
-    "lowMemory": "Not enough free graphics memory. Close apps that use the graphics card, then retry.",
-    "remove": "Remove"
+    "description": "Cleans up dictations of up to 49 words on your NVIDIA graphics card, so they paste faster. Longer ones go to Luna when you're signed in to ChatGPT.",
+    "download": "Download ({{size}})",
+    "starting": "Starting… This can take a few minutes the first time.",
+    "ready": "Running on {{device}}",
+    "fallback": "Not running. Luna cleans up all dictations.",
+    "fallbackNoLuna": "Not running. Dictations are pasted without cleanup.",
+    "noGpu": "Needs an NVIDIA graphics card.",
+    "oldDriver": "Update your NVIDIA driver to 551.61 or later, then restart Only Whispers. Current version: {{driver}}.",
+    "lowMemory": "Not enough free graphics memory. Close other apps that use it, then retry.",
+    "remove": "Remove ({{size}})",
+    "missing": "Not installed.",
+    "resume": "Resume",
+    "paused": "Download paused at {{percent}}%.",
+    "retrying_one": "Download paused at {{percent}}%. Retrying in {{count}} minute.",
+    "retrying_other": "Download paused at {{percent}}%. Retrying in {{count}} minutes."
   },
   "localSpeech": {
     "gpuTitle": "GPU speech",
@@ -789,8 +794,7 @@
     "download": "Download model",
     "downloading": "Downloading · {{percent}}%",
     "downloadFailed": "The download failed. Check your internet connection and try again. Details are in Logs.",
-    "ready": "Ready for offline transcription",
-    "gpuRemove": "Remove"
+    "ready": "Ready for offline transcription"
   },
   "appSetup": {
     "description": "Download the models, then start dictating.",

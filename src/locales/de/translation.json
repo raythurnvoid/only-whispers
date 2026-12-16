@@ -83,6 +83,7 @@
     "pttUnavailable": "Der only-whispers-Tasten-Listener ist nicht verfügbar."
   },
   "common": {
+    "remove": "Entfernen",
     "continue": "Weiter",
     "retry": "Erneut versuchen",
     "back": "Zurück",
@@ -765,17 +766,21 @@
   },
   "localCleanup": {
     "title": "Lokale Bereinigung",
-    "description": "Diktate mit bis zu 49 Wörtern auf deiner NVIDIA-Grafikkarte bereinigen. Längere gehen an Luna, solange du bei ChatGPT angemeldet bist. Bist du abgemeldet, bereinigt die lokale Bereinigung auch diese.",
-    "download": "Lokale Bereinigung herunterladen ({{size}})",
-    "downloaded": "Heruntergeladen",
-    "starting": "Lokale Bereinigung wird gestartet… Der erste Start kann einige Minuten dauern.",
-    "ready": "Lokale Bereinigung auf {{device}}",
-    "fallback": "Die lokale Bereinigung läuft nicht. Luna bereinigt jedes Diktat.",
-    "fallbackNoLuna": "Die lokale Bereinigung läuft nicht. Diktate werden wie transkribiert eingefügt, bis sie wieder läuft.",
-    "noGpu": "Keine NVIDIA-Grafikkarte gefunden. Die lokale Bereinigung braucht eine.",
-    "oldDriver": "Dein NVIDIA-Treiber ({{driver}}) ist zu alt für die lokale Bereinigung. Aktualisiere ihn auf Version 551.61 oder neuer und starte Only Whispers neu.",
-    "lowMemory": "Nicht genug freier Grafikspeicher. Schließe Apps, die die Grafikkarte nutzen, und versuche es erneut.",
-    "remove": "Entfernen"
+    "description": "Bereinigt Diktate mit bis zu 49 Wörtern auf deiner NVIDIA-Grafikkarte, damit sie schneller eingefügt werden. Längere Diktate gehen an Luna, wenn du bei ChatGPT angemeldet bist.",
+    "download": "Herunterladen ({{size}})",
+    "starting": "Startet… Das kann beim ersten Mal ein paar Minuten dauern.",
+    "ready": "Läuft auf {{device}}",
+    "fallback": "Läuft nicht. Luna bereinigt alle Diktate.",
+    "fallbackNoLuna": "Läuft nicht. Diktate werden ohne Bereinigung eingefügt.",
+    "noGpu": "Eine NVIDIA-Grafikkarte ist erforderlich.",
+    "oldDriver": "Aktualisiere deinen NVIDIA-Treiber auf Version 551.61 oder höher und starte Only Whispers neu. Aktuelle Version: {{driver}}.",
+    "lowMemory": "Nicht genug freier Grafikspeicher. Schließe andere Apps, die ihn nutzen, und versuche es erneut.",
+    "remove": "Entfernen ({{size}})",
+    "missing": "Nicht installiert.",
+    "resume": "Fortsetzen",
+    "paused": "Download bei {{percent}} % angehalten.",
+    "retrying_one": "Download bei {{percent}} % angehalten. Neuer Versuch in {{count}} Minute.",
+    "retrying_other": "Download bei {{percent}} % angehalten. Neuer Versuch in {{count}} Minuten."
   },
   "localSpeech": {
     "gpuTitle": "GPU-Spracherkennung",
@@ -789,8 +794,7 @@
     "download": "Modell herunterladen",
     "downloading": "Download · {{percent}} %",
     "downloadFailed": "Der Download ist fehlgeschlagen. Prüfe deine Internetverbindung und versuche es erneut. Details findest du unter Protokolle.",
-    "ready": "Bereit für die Offline-Transkription",
-    "gpuRemove": "Entfernen"
+    "ready": "Bereit für die Offline-Transkription"
   },
   "appSetup": {
     "description": "Lade die Modelle herunter und beginne zu diktieren.",

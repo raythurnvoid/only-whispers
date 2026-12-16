@@ -31,12 +31,7 @@ function setup(t) {
   const pill = Object.assign(new EventEmitter(), { mainFrame: {} });
   const panel = Object.assign(new EventEmitter(), { mainFrame: {} });
   const other = Object.assign(new EventEmitter(), { mainFrame: {} });
-  for (const name of [
-    "getLocalCleanupStatus",
-    "downloadLocalCleanup",
-    "setLocalCleanupEnabled",
-    "removeLocalCleanup",
-  ]) {
+  for (const name of ["getLocalCleanupStatus", "downloadLocalCleanup", "removeLocalCleanup"]) {
     model[name] = t.mock.fn(async () => ({ state: "ready" }));
   }
   model.isLocalCleanupReady = t.mock.fn(() => true);
@@ -65,29 +60,20 @@ test("only the dictation window can use live guesses for its Luna final", async 
   );
 });
 
-test("only the Settings page downloads, turns on or removes local cleanup", async (t) => {
+test("only the Settings page downloads or removes local cleanup", async (t) => {
   const { pill, panel, other, call } = setup(t);
   for (const event of [frame(pill), frame(other), frame(panel, {})]) {
     assert.equal(await call("get-local-cleanup-status", event), null);
     assert.equal(await call("download-local-cleanup", event), null);
-    assert.equal(await call("set-local-cleanup-enabled", event, true), null);
     assert.equal(await call("remove-local-cleanup", event), null);
   }
-  assert.equal(await call("set-local-cleanup-enabled", frame(panel), "yes"), null);
-  for (const name of [
-    "getLocalCleanupStatus",
-    "downloadLocalCleanup",
-    "setLocalCleanupEnabled",
-    "removeLocalCleanup",
-  ]) {
+  for (const name of ["getLocalCleanupStatus", "downloadLocalCleanup", "removeLocalCleanup"]) {
     assert.equal(model[name].mock.callCount(), 0, name);
   }
 
   assert.deepEqual(await call("get-local-cleanup-status", frame(panel)), { state: "ready" });
   await call("download-local-cleanup", frame(panel));
-  await call("set-local-cleanup-enabled", frame(panel), false);
   await call("remove-local-cleanup", frame(panel));
-  assert.deepEqual(model.setLocalCleanupEnabled.mock.calls[0].arguments, [false]);
   assert.equal(model.downloadLocalCleanup.mock.callCount(), 1);
   assert.equal(model.removeLocalCleanup.mock.callCount(), 1);
 });

@@ -113,7 +113,7 @@ function CleanupSection() {
   return (
     <div className="space-y-4">
       <SettingsPanel>
-        <LocalCleanupSettings disabled={false} />
+        <LocalCleanupSettings />
         <SettingsPanelRow>
           <ChatGPTSignIn />
         </SettingsPanelRow>

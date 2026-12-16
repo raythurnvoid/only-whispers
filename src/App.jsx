@@ -96,10 +96,6 @@ export default function App() {
     };
   }, []);
 
-  useEffect(() => {
-    window.electronAPI?.setCleanupOn?.(true);
-  }, []);
-
   useWindowResizeCompensation();
   useMainProcessNotifications({ toast, dismiss, t });
 

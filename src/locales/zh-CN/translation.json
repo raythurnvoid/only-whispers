@@ -83,6 +83,7 @@
     "pttUnavailable": "only-whispers 按键监听器不可用。"
   },
   "common": {
+    "remove": "移除",
     "continue": "继续",
     "retry": "重试",
     "back": "返回",
@@ -765,17 +766,21 @@
   },
   "localCleanup": {
     "title": "本地清理",
-    "description": "在 NVIDIA 显卡上清理不超过 49 个词的听写内容。登录 ChatGPT 时，更长的内容交给 Luna；未登录时，也由本地清理处理。",
-    "download": "下载本地清理（{{size}}）",
-    "downloaded": "已下载",
-    "starting": "正在启动本地清理… 首次启动可能需要几分钟。",
-    "ready": "正在使用 {{device}} 进行本地清理",
-    "fallback": "本地清理未运行。Luna 会清理每段听写。",
-    "fallbackNoLuna": "本地清理未运行。在它恢复运行前，听写内容将按转录原样粘贴。",
-    "noGpu": "未找到 NVIDIA 显卡。本地清理需要 NVIDIA 显卡。",
-    "oldDriver": "你的 NVIDIA 驱动（{{driver}}）版本太旧，无法进行本地清理。请更新到 551.61 或更高版本，然后重启 Only Whispers。",
-    "lowMemory": "可用显存不足。请关闭使用显卡的应用，然后重试。",
-    "remove": "移除"
+    "description": "在 NVIDIA 显卡上润色不超过 49 个词的听写内容，以便更快粘贴。登录 ChatGPT 后，更长的听写内容会发送给 Luna。",
+    "download": "下载（{{size}}）",
+    "starting": "正在启动… 首次启动可能需要几分钟。",
+    "ready": "正在 {{device}} 上运行",
+    "fallback": "未运行。所有听写内容均由 Luna 润色。",
+    "fallbackNoLuna": "未运行。听写内容将直接粘贴，不做润色。",
+    "noGpu": "需要 NVIDIA 显卡。",
+    "oldDriver": "请将 NVIDIA 驱动程序更新至 551.61 或更高版本，然后重启 Only Whispers。当前版本：{{driver}}。",
+    "lowMemory": "可用显存不足。请关闭其他使用显存的应用，然后重试。",
+    "remove": "移除（{{size}}）",
+    "missing": "未安装。",
+    "resume": "继续下载",
+    "paused": "下载已暂停，进度为 {{percent}}%。",
+    "retrying_one": "下载已暂停，进度为 {{percent}}%。将在 {{count}} 分钟后重试。",
+    "retrying_other": "下载已暂停，进度为 {{percent}}%。将在 {{count}} 分钟后重试。"
   },
   "localSpeech": {
     "gpuTitle": "GPU 语音识别",
@@ -789,8 +794,7 @@
     "download": "下载模型",
     "downloading": "正在下载 · {{percent}}%",
     "downloadFailed": "下载失败。请检查网络连接后重试。详细信息见“日志”。",
-    "ready": "可以离线转写",
-    "gpuRemove": "移除"
+    "ready": "可以离线转写"
   },
   "appSetup": {
     "description": "下载模型，然后开始听写。",

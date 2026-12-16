@@ -18,7 +18,7 @@ let deviceListing = "";
 // What nvidia-smi prints for the driver; null: nvidia-smi is missing (no NVIDIA driver).
 let driverVersion = "621.24";
 let downloads = [];
-let failDownload = false;
+let downloadOverride;
 let spawned = [];
 const sourcePath = require.resolve("../../src/helpers/localCleanup");
 const pidFilePath = require.resolve("../../src/helpers/sidecarPidFile");
@@ -49,9 +49,9 @@ test.before(() => {
       if (name === "./gpuSpeech") return { localPort: async () => 41234 };
       if (name === "./speechModelDownload") {
         return {
-          downloadSpeechFile: async (url, target, file, size, checksum, onBytes) => {
+          downloadSpeechFile: async (url, target, file, size, checksum, onBytes, signal) => {
             downloads.push({ url, target, file, size, checksum });
-            if (failDownload) throw new Error("checksum mismatch");
+            if (downloadOverride) return downloadOverride(target, onBytes, signal);
             fs.writeFileSync(target, file.endsWith(".zip") ? fakeZip() : "model");
             onBytes(size);
           },
@@ -99,7 +99,7 @@ function setup(t) {
   const dir = userDataDir;
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   downloads = [];
-  failDownload = false;
+  downloadOverride = null;
   spawned = [];
   deviceListing = `Available devices:\n${NVIDIA}\n`;
   driverVersion = "621.24";
@@ -156,7 +156,7 @@ test("a PC without a CUDA GPU, or without free memory, reports why", async (t) =
     deviceListing = listing;
     const runner = new LocalCleanup(dir);
     t.mock.method(runner, "isInstalled", async () => true);
-    await runner.setCleanupOn(true);
+    await runner.install({ automatic: true });
     await runner.starting;
     const status = await runner.getStatus();
     assert.equal(status.runtimeError, true, listing);
@@ -216,6 +216,7 @@ test("a PC without an NVIDIA GPU, or with an old driver, never downloads", async
     const status = await runner.getStatus();
     assert.equal(status.unsupported, unsupported, String(driver));
     assert.equal(status.driver, driver ?? undefined);
+    await runner.install({ automatic: true });
     await assert.rejects(runner.install(), /NVIDIA GPU with driver 551.61/);
     assert.equal(downloads.length, 0, "nothing is downloaded");
   }
@@ -226,19 +227,17 @@ test("a PC without an NVIDIA GPU, or with an old driver, never downloads", async
 test("a failed download is never used", async (t) => {
   const dir = setup(t);
   const runner = new LocalCleanup(dir);
-  failDownload = true;
-  await assert.rejects(runner.install(), /checksum mismatch/);
+  downloadOverride = () => {
+    throw new Error("checksum mismatch");
+  };
+  await runner.install({ automatic: true });
   assert.equal(fs.existsSync(runner.directory), false);
   const status = await runner.getStatus();
   assert.equal(status.state, "error");
   assert.equal(status.error, "checksum mismatch");
   assert.equal(spawned.length, 0);
-
-  // After a restart the stopped download's files can still be removed.
-  const reopened = new LocalCleanup(dir);
-  assert.equal((await reopened.getStatus()).partial, true, "a stopped download can be removed");
-  assert.equal((await reopened.remove()).partial, false);
-  assert.equal(fs.existsSync(`${runner.directory}.partial`), false);
+  assert.equal(status.retryMinutes, undefined);
+  assert.equal(runner.retryTimer, undefined);
 });
 
 test("the runner is ready only when a request without its key gets 401", async (t) => {
@@ -246,7 +245,7 @@ test("the runner is ready only when a request without its key gets 401", async (
   const accepted = new LocalCleanup(dir);
   t.mock.method(accepted, "isInstalled", async () => true);
   mockServer(t, { openRoute: 200 });
-  await accepted.setCleanupOn(true);
+  await accepted.install({ automatic: true });
   await accepted.starting;
   assert.equal(accepted.isReady(), false, "a server that answers without the key is not ours");
   assert.equal((await accepted.getStatus()).runtimeError, true);
@@ -255,7 +254,7 @@ test("the runner is ready only when a request without its key gets 401", async (
   const runner = new LocalCleanup(dir);
   t.mock.method(runner, "isInstalled", async () => true);
   const requests = mockServer(t);
-  await runner.setCleanupOn(true);
+  await runner.install({ automatic: true });
   await runner.starting;
   assert.equal(runner.isReady(), true);
   const { args, options } = spawned.at(-1);
@@ -283,7 +282,7 @@ test("the runner is ready only when a request without its key gets 401", async (
   const restart = new LocalCleanup(dir);
   t.mock.method(restart, "isInstalled", async () => true);
   // A fresh key for every start.
-  await restart.setCleanupOn(true);
+  await restart.install({ automatic: true });
   await restart.starting;
   assert.notEqual(spawned.at(-1).options.env.LLAMA_API_KEY, key);
 });
@@ -297,7 +296,7 @@ test("a failed request stops the runner until Retry; a request too big for it do
     const runner = new LocalCleanup(dir);
     t.mock.method(runner, "isInstalled", async () => true);
     mockServer(t, { cleanStatus });
-    await runner.setCleanupOn(true);
+    await runner.install({ automatic: true });
     await runner.starting;
     assert.equal(runner.isReady(), true);
     await assert.rejects(runner.clean("Clean up.", "send the report"), /HTTP/);
@@ -307,121 +306,159 @@ test("a failed request stops the runner until Retry; a request too big for it do
   }
 });
 
-test("turning local cleanup off is remembered, and removing it deletes the files", async (t) => {
+test("startup resumes the existing partial zip and clears older versions", async (t) => {
   const dir = setup(t);
   const runner = new LocalCleanup(dir);
-  let installed = false;
-  t.mock.method(runner, "isInstalled", async () => installed);
-  await assert.rejects(runner.setEnabled(true), /Download local cleanup first/);
-
-  installed = true;
-  fs.mkdirSync(runner.directory, { recursive: true });
-  await runner.setEnabled(false);
-  assert.equal(fs.existsSync(path.join(dir, "local-cleanup", "disabled")), true);
-  const reopened = new LocalCleanup(dir);
-  const reopenedInstalled = t.mock.method(reopened, "isInstalled", async () => true);
-  const restart = t.mock.method(reopened, "start", async () => ({ device: "Test GPU" }));
-  await reopened.setCleanupOn(true);
-  await reopened.starting;
-  assert.equal((await reopened.getStatus()).enabled, false, "off stays off after restart");
-  assert.equal(restart.mock.callCount(), 0);
-  assert.equal(reopened.isReady(), false);
-
-  await reopened.setEnabled(true);
-  await reopened.starting;
-  assert.equal(reopened.isReady(), true);
-  assert.equal(restart.mock.callCount(), 1);
-
-  reopenedInstalled.mock.restore();
-  const removed = await reopened.remove();
-  assert.equal(fs.existsSync(path.join(dir, "local-cleanup")), false);
-  assert.equal(reopened.isReady(), false);
-  assert.equal(removed.enabled, false, "nothing is downloaded");
-  assert.equal(reopened.enabled, true, "a later download starts turned on");
+  const staging = runner.directory + ".partial";
+  const old = path.join(runner.root, "b12000-old.partial");
+  const oldInstalled = path.join(runner.root, "b12000-old");
+  fs.mkdirSync(staging, { recursive: true });
+  fs.mkdirSync(old);
+  fs.mkdirSync(oldInstalled);
+  const file = path.join(staging, "llama-b13146-bin-win-cuda-12.4-x64.zip");
+  const zip = fakeZip();
+  fs.writeFileSync(file + ".download", zip.subarray(0, 80));
+  const { downloadSpeechFile } = require("../../src/helpers/speechModelDownload");
+  const checksum = require("node:crypto").createHash("sha256").update(zip).digest("hex");
+  const fetch = t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response(zip.subarray(80), { status: 206 })
+  );
+  downloadOverride = async (target, onBytes, signal) => {
+    downloadOverride = null;
+    assert.equal(target, file);
+    await downloadSpeechFile(
+      "https://example.test/zip",
+      target,
+      file,
+      zip.length,
+      checksum,
+      onBytes,
+      signal
+    );
+  };
+  t.mock.method(runner, "isInstalled", async () => fs.existsSync(runner.directory));
+  t.mock.method(runner, "start", async () => ({ device: "Test GPU" }));
+  await runner.install({ automatic: true });
+  await runner.starting;
+  assert.equal(fetch.mock.calls[0].arguments[1].headers.Range, "bytes=80-");
+  assert.equal(runner.isReady(), true);
+  assert.equal(fs.existsSync(old), false);
+  assert.equal(fs.existsSync(oldInstalled), false);
+  await runner.install({ automatic: true });
+  assert.equal(downloads.length, 3, "no download when installed");
 });
 
-test("the runner runs only while cleanup is on", async (t) => {
-  const dir = setup(t);
-  const runner = new LocalCleanup(dir);
-  t.mock.method(runner, "isInstalled", async () => true);
-  const start = t.mock.method(runner, "start", async () => ({ device: "Test GPU" }));
-  runner.warm();
-  await runner.starting;
-  assert.equal(start.mock.callCount(), 0, "nothing starts before the app says cleanup is on");
-
-  await runner.setCleanupOn(true);
+test("a locked old folder does not block the new runner", async (t) => {
+  const runner = new LocalCleanup(setup(t));
+  t.mock.method(runner, "isInstalled", async () => fs.existsSync(runner.directory));
+  t.mock.method(runner, "start", async () => ({ device: "Test GPU" }));
+  t.mock.method(runner, "removeOldVersions", async () => {
+    throw new Error("locked");
+  });
+  await runner.install({ automatic: true });
   await runner.starting;
   assert.equal(runner.isReady(), true);
-  await runner.setCleanupOn(false);
-  assert.equal(runner.isReady(), false, "cleanup off stops the runner");
-  runner.warm();
-  await runner.starting;
-  assert.equal(start.mock.callCount(), 1, "a dictation's warm-up does not start it while off");
-
-  // Quick changes end in the last state.
-  runner.setCleanupOn(true);
-  runner.setCleanupOn(false);
-  await runner.setCleanupOn(true);
-  await runner.starting;
-  assert.equal(runner.isReady(), true, "off and on again ends running");
-  runner.setCleanupOn(false);
-  runner.setCleanupOn(true);
-  await runner.setCleanupOn(false);
-  await runner.starting;
-  assert.equal(runner.isReady(), false, "on and off again ends stopped");
 });
 
-test("Settings changed during a start never leave a runner the user turned off", async (t) => {
-  const dir = setup(t);
-  for (const turnOff of [
-    (runner) => runner.setEnabled(false),
-    (runner) => runner.setCleanupOn(false),
-  ]) {
-    const runner = new LocalCleanup(dir);
-    t.mock.method(runner, "isInstalled", async () => true);
-    let finish;
-    const start = t.mock.method(
-      runner,
-      "start",
-      () => new Promise((resolve) => (finish = () => resolve({ device: "Test GPU" })))
-    );
-    await runner.setCleanupOn(true);
-    assert.ok(runner.starting, "the start is running");
-    const off = turnOff(runner);
-    finish();
-    await off;
-    assert.equal(runner.isReady(), false, "a start that ends after the change is not used");
-    assert.equal((await runner.getStatus()).runtimeError, false);
-
-    // Turning it back on starts it again.
-    await runner.setEnabled(true);
-    await runner.setCleanupOn(true);
-    finish();
-    await runner.starting;
-    assert.equal(runner.isReady(), true);
-    assert.equal(start.mock.callCount(), 2);
-  }
-});
-
-test("nothing starts while Remove deletes the files", async (t) => {
+test("Remove prevents automatic downloads after restart until Download", async (t) => {
   const dir = setup(t);
   const runner = new LocalCleanup(dir);
+  fs.mkdirSync(runner.directory, { recursive: true });
+  await runner.remove();
+  assert.equal(fs.existsSync(runner.directory), false);
+  const reopened = new LocalCleanup(dir);
+  await reopened.install({ automatic: true });
+  assert.equal(downloads.length, 0, "Remove must prevent automatic downloads");
+  await reopened.install();
+  assert.equal(downloads.length, 3);
+  assert.equal(fs.existsSync(reopened.preference), false);
+});
+
+test("the old off switch does not block an installed runner", async (t) => {
+  const dir = setup(t);
+  const root = path.join(dir, "local-cleanup");
+  fs.mkdirSync(root);
+  fs.writeFileSync(path.join(root, "disabled"), "");
+  const runner = new LocalCleanup(dir);
   t.mock.method(runner, "isInstalled", async () => true);
-  let fail;
-  const start = t.mock.method(
-    runner,
-    "start",
-    () => new Promise((resolve, reject) => (fail = () => reject(new Error("files are gone"))))
-  );
-  // Cleanup is off. The user clicks Remove, then turns cleanup on before it ends.
-  const removed = runner.remove();
-  const on = runner.setCleanupOn(true);
-  await removed;
-  await on;
-  fail?.();
+  t.mock.method(runner, "start", async () => ({ device: "Test GPU" }));
+  await runner.install({ automatic: true });
   await runner.starting;
-  assert.equal(start.mock.callCount(), 0, "nothing starts while Remove deletes the files");
-  assert.equal((await runner.getStatus()).runtimeError, false, "a later download is not blocked");
+  assert.equal(runner.isReady(), true);
+  assert.equal(downloads.length, 0);
+});
+
+test("Remove aborts a running download before deleting the files", async (t) => {
+  const runner = new LocalCleanup(setup(t));
+  const started = Promise.withResolvers();
+  const stopped = Promise.withResolvers();
+  downloadOverride = async (target, onBytes, signal) => {
+    fs.writeFileSync(target + ".download", "partial");
+    started.resolve(signal);
+    await stopped.promise;
+    throw new TypeError("terminated");
+  };
+  const download = runner.install({ automatic: true });
+  const signal = await started.promise;
+  const removing = runner.remove();
+  const aborted = signal?.aborted;
+  stopped.resolve();
+  await Promise.all([download, removing]);
+  assert.equal(aborted, true, "Remove must abort the download signal");
+  assert.equal(fs.existsSync(runner.directory + ".partial"), false);
+  assert.equal(runner.retryTimer, undefined);
+  assert.equal((await runner.getStatus()).state, "missing");
+});
+
+test("network retries wait 1, 5 and 15 minutes, then stop until restart", async (t) => {
+  const dir = setup(t);
+  const warn = t.mock.fn();
+  const runner = new LocalCleanup(dir, { info() {}, warn });
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const cause = Object.assign(new Error("connection lost"), { code: "ECONNRESET" });
+  downloadOverride = (target, onBytes) => {
+    onBytes(123);
+    throw new TypeError("terminated", { cause });
+  };
+  const install = t.mock.method(runner, "install");
+  await runner.install({ automatic: true });
+  for (const [index, minutes] of [1, 5, 15].entries()) {
+    const status = await runner.getStatus();
+    assert.equal(status.retryMinutes, minutes, "retry delay in minutes");
+    assert.equal(status.downloadedBytes, 123);
+    t.mock.timers.tick(minutes * 60000 - 1);
+    assert.equal(install.mock.callCount(), index + 1);
+    t.mock.timers.tick(1);
+    await install.mock.calls.at(-1).result;
+    assert.equal(downloads.length, index + 2);
+  }
+  assert.equal(warn.mock.calls[0].arguments[1].code, "ECONNRESET");
+  assert.equal((await runner.getStatus()).retryMinutes, undefined);
+  t.mock.timers.tick(3600000);
+  assert.equal(install.mock.callCount(), 4);
+  const restart = new LocalCleanup(dir);
+  await restart.install({ automatic: true });
+  assert.equal(downloads.length, 5);
+  await restart.shutdown();
+  t.mock.timers.tick(60000);
+  assert.equal(downloads.length, 5);
+});
+
+test("Remove stops a start in progress and blocks new starts", async (t) => {
+  const runner = new LocalCleanup(setup(t));
+  t.mock.method(runner, "isInstalled", async () => true);
+  const started = Promise.withResolvers();
+  const start = t.mock.method(runner, "start", () => started.promise);
+  runner.warm();
+  await Promise.resolve();
+  const removing = runner.remove();
+  runner.warm();
+  started.resolve({ device: "Test GPU" });
+  await removing;
+  assert.equal(start.mock.callCount(), 1);
+  assert.equal(runner.isReady(), false);
 });
 
 test("a runner that exits after it was ready is not used until Retry", async (t) => {
@@ -429,7 +466,7 @@ test("a runner that exits after it was ready is not used until Retry", async (t)
   const runner = new LocalCleanup(dir);
   t.mock.method(runner, "isInstalled", async () => true);
   mockServer(t);
-  await runner.setCleanupOn(true);
+  await runner.install({ automatic: true });
   await runner.starting;
   assert.equal(runner.isReady(), true);
 
@@ -440,10 +477,8 @@ test("a runner that exits after it was ready is not used until Retry", async (t)
   assert.equal(runner.isReady(), false, "the next dictation sees no runner");
   const status = await runner.getStatus();
   assert.equal(status.runtimeError, true, "Settings shows Retry");
-  assert.equal(status.enabled, true);
 
-  // Retry in Settings turns it on again.
-  await runner.setEnabled(true);
+  await runner.install();
   await runner.starting;
   assert.equal(runner.isReady(), true, "Retry starts a new runner");
   assert.equal(spawned.length, 2);

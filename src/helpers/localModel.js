@@ -449,10 +449,9 @@ module.exports = {
   transcribeLocalAudio: (audio, options) => getModel().transcribe(audio, options),
   getLocalCleanupStatus: () => getModel().cleanup?.getStatus() ?? null,
   downloadLocalCleanup: () => getModel().cleanup?.install() ?? null,
-  setLocalCleanupEnabled: (enabled) => getModel().cleanup?.setEnabled(enabled) ?? null,
   removeLocalCleanup: () => getModel().cleanup?.remove() ?? null,
   isLocalCleanupReady: () => !!getModel().cleanup?.isReady(),
-  setCleanupOn: (on) => getModel().cleanup?.setCleanupOn(on),
+  startLocalCleanup: () => getModel().cleanup.install({ automatic: true }),
   warmLocalCleanup: (systemPrompt) => {
     const cleanup = getModel().cleanup;
     cleanup?.warm();

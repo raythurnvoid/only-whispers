@@ -1325,11 +1325,6 @@ class IPCHandlers {
     ipcMain.handle("download-local-cleanup", (event) =>
       isSettingsFrame(event) ? localModel.downloadLocalCleanup() : null
     );
-    ipcMain.handle("set-local-cleanup-enabled", (event, enabled) =>
-      isSettingsFrame(event) && typeof enabled === "boolean"
-        ? localModel.setLocalCleanupEnabled(enabled)
-        : null
-    );
     ipcMain.handle("remove-local-cleanup", (event) =>
       isSettingsFrame(event) ? localModel.removeLocalCleanup() : null
     );
@@ -1342,9 +1337,6 @@ class IPCHandlers {
     ipcMain.handle("local-cleanup-ready", (event) =>
       isCleanupFrame(event) ? localModel.isLocalCleanupReady() : false
     );
-    ipcMain.handle("set-cleanup-on", (event, on) => {
-      if (isCleanupFrame(event) && typeof on === "boolean") localModel.setCleanupOn(on);
-    });
     ipcMain.handle("local-cleanup-warmup", (event, systemPrompt) => {
       if (isCleanupFrame(event)) {
         localModel.warmLocalCleanup(
