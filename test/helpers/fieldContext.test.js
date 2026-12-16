@@ -190,6 +190,7 @@ test("fitToField: spacing", async () => {
   assert.equal(await fit("word|other", "foo", { raw: false }), " foo ");
   assert.equal(await fit("end|.", "foo", { raw: false }), " foo");
   assert.equal(await fit("你好|", "世界", { raw: false }), "世界");
+  assert.equal(await fit("你|好", "hello", { raw: false }), "hello", "no space next to CJK");
   assert.equal(
     await fit("a |", "line\n", { raw: false }),
     "line\n",

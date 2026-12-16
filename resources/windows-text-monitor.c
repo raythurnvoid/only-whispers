@@ -238,36 +238,42 @@ static int text_pattern_context(IUIAutomationElement *focused, IUIAutomationText
     }
     if (!sel) goto done;
 
-    /* A selection outside this field (elsewhere on the page) is no caret. */
-    IUIAutomationTextRange_CompareEndpoints(sel, TextPatternRangeEndpoint_Start, doc,
-                                            TextPatternRangeEndpoint_Start, &cmp_start);
-    IUIAutomationTextRange_CompareEndpoints(sel, TextPatternRangeEndpoint_End, doc,
-                                            TextPatternRangeEndpoint_End, &cmp_end);
-    if (cmp_start < 0 || cmp_end > 0) goto done;
+    /* A selection outside this field (elsewhere on the page) is no caret. Any
+       failed range call reads nothing, since an unclamped range can hold page
+       text from outside the field. */
+    if (FAILED(IUIAutomationTextRange_CompareEndpoints(sel, TextPatternRangeEndpoint_Start, doc,
+                                                       TextPatternRangeEndpoint_Start, &cmp_start)) ||
+        FAILED(IUIAutomationTextRange_CompareEndpoints(sel, TextPatternRangeEndpoint_End, doc,
+                                                       TextPatternRangeEndpoint_End, &cmp_end)) ||
+        cmp_start < 0 || cmp_end > 0) goto done;
 
-    if (FAILED(IUIAutomationTextRange_Clone(sel, &b)) || !b) goto done;
-    IUIAutomationTextRange_MoveEndpointByRange(b, TextPatternRangeEndpoint_End, sel,
-                                               TextPatternRangeEndpoint_Start);
-    IUIAutomationTextRange_MoveEndpointByUnit(b, TextPatternRangeEndpoint_Start,
-                                              TextUnit_Character, -max_before, &moved);
-    IUIAutomationTextRange_CompareEndpoints(b, TextPatternRangeEndpoint_Start, doc,
-                                            TextPatternRangeEndpoint_Start, &cmp_start);
+    if (FAILED(IUIAutomationTextRange_Clone(sel, &b)) || !b ||
+        FAILED(IUIAutomationTextRange_MoveEndpointByRange(b, TextPatternRangeEndpoint_End, sel,
+                                                          TextPatternRangeEndpoint_Start)) ||
+        FAILED(IUIAutomationTextRange_MoveEndpointByUnit(b, TextPatternRangeEndpoint_Start,
+                                                         TextUnit_Character, -max_before, &moved)) ||
+        FAILED(IUIAutomationTextRange_CompareEndpoints(b, TextPatternRangeEndpoint_Start, doc,
+                                                       TextPatternRangeEndpoint_Start, &cmp_start)))
+        goto done;
     if (cmp_start <= 0) {
-        IUIAutomationTextRange_MoveEndpointByRange(b, TextPatternRangeEndpoint_Start, doc,
-                                                   TextPatternRangeEndpoint_Start);
+        if (FAILED(IUIAutomationTextRange_MoveEndpointByRange(b, TextPatternRangeEndpoint_Start, doc,
+                                                              TextPatternRangeEndpoint_Start)))
+            goto done;
         *at_start = 1;
     }
 
-    if (FAILED(IUIAutomationTextRange_Clone(sel, &a)) || !a) goto done;
-    IUIAutomationTextRange_MoveEndpointByRange(a, TextPatternRangeEndpoint_Start, sel,
-                                               TextPatternRangeEndpoint_End);
-    IUIAutomationTextRange_MoveEndpointByUnit(a, TextPatternRangeEndpoint_End,
-                                              TextUnit_Character, max_after, &moved);
-    IUIAutomationTextRange_CompareEndpoints(a, TextPatternRangeEndpoint_End, doc,
-                                            TextPatternRangeEndpoint_End, &cmp_end);
+    if (FAILED(IUIAutomationTextRange_Clone(sel, &a)) || !a ||
+        FAILED(IUIAutomationTextRange_MoveEndpointByRange(a, TextPatternRangeEndpoint_Start, sel,
+                                                          TextPatternRangeEndpoint_End)) ||
+        FAILED(IUIAutomationTextRange_MoveEndpointByUnit(a, TextPatternRangeEndpoint_End,
+                                                         TextUnit_Character, max_after, &moved)) ||
+        FAILED(IUIAutomationTextRange_CompareEndpoints(a, TextPatternRangeEndpoint_End, doc,
+                                                       TextPatternRangeEndpoint_End, &cmp_end)))
+        goto done;
     if (cmp_end >= 0) {
-        IUIAutomationTextRange_MoveEndpointByRange(a, TextPatternRangeEndpoint_End, doc,
-                                                   TextPatternRangeEndpoint_End);
+        if (FAILED(IUIAutomationTextRange_MoveEndpointByRange(a, TextPatternRangeEndpoint_End, doc,
+                                                              TextPatternRangeEndpoint_End)))
+            goto done;
         *at_end = 1;
     }
 
@@ -331,12 +337,15 @@ static void print_field_context(IUIAutomationElement *focused, IUIAutomationValu
     IUIAutomationTextPattern *tp = NULL;
     BSTR before = NULL, selected = NULL, after = NULL;
     int at_start = 0, at_end = 0, ok = 0, pid = 0;
+    HWND window = GetForegroundWindow();
+    DWORD window_pid = 0;
 
     IUIAutomationElement_get_CurrentProcessId(focused, &pid);
+    GetWindowThreadProcessId(window, &window_pid);
     printf("FIELD_CONTEXT 1\nPID %d\n", pid);
     /* The same handle windows-fast-paste --detect-only prints as TARGET, so the
        app can check the focus did not move to another window since then. */
-    printf("WINDOW %p\n", (void *)GetForegroundWindow());
+    printf("WINDOW %p\n", (void *)window);
     IUIAutomationElement_GetCurrentPatternAs(
         focused, UIA_TextPatternId, &IID_IUIAutomationTextPattern, (void **)&tp
     );
@@ -348,6 +357,9 @@ static void print_field_context(IUIAutomationElement *focused, IUIAutomationValu
         ok = value_pattern_context(focused, vp, max_before, max_after, &before, &selected,
                                    &after, &at_start, &at_end);
     }
+    /* The focused element must belong to that window, and the window must not
+       change during the read, or the text may come from another window. */
+    if (ok && (pid <= 0 || (DWORD)pid != window_pid || GetForegroundWindow() != window)) ok = 0;
     if (ok) {
         print_b64_part("BEFORE_B64", before, (int)SysStringLen(before));
         print_b64_part("SELECTED_B64", selected, (int)SysStringLen(selected));

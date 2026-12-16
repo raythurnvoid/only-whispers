@@ -97,9 +97,11 @@ func isEditableTextElement(_ element: AXUIElement, allowSelection: Bool = false)
     ) == .success && settable.boolValue
 }
 
-func writeFieldContext(_ element: AXUIElement, pid: pid_t, beforeLimit: Int, afterLimit: Int) {
+func writeFieldContext(_ element: AXUIElement, beforeLimit: Int, afterLimit: Int) {
     writeOutput("FIELD_CONTEXT 1")
-    writeOutput("PID \(pid)")
+    // The frontmost app, not the pid asked for: the focused element read above
+    // belongs to that pid even when another app took the focus since then.
+    writeOutput("PID \(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1)")
     AXUIElementSetMessagingTimeout(element, 0.5)
 
     var rangeValue: AnyObject?
@@ -332,7 +334,7 @@ if editableTargetMode {
         if allowSelection, CommandLine.arguments.count == 7, CommandLine.arguments[4] == "--field-context",
            let before = Int(CommandLine.arguments[5]), before > 0,
            let after = Int(CommandLine.arguments[6]), after > 0, !IsSecureEventInputEnabled() {
-            writeFieldContext(element, pid: targetPid, beforeLimit: before, afterLimit: after)
+            writeFieldContext(element, beforeLimit: before, afterLimit: after)
         }
     } else {
         writeOutput(elementRole(element) == "AXWindow" ? "UNKNOWN" : "NOT_EDITABLE")

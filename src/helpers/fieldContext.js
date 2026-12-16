@@ -141,7 +141,7 @@ export function fitToField(text, ctx, { raw, isLowercaseWord, dictionary = [] })
     out = " " + out;
   }
   if (!/\s$/.test(out) && !CJK.test(Array.from(out).at(-1) || "")) {
-    if (!next || /[\p{L}\p{N}]/u.test(next)) out += " ";
+    if (!next || (/[\p{L}\p{N}]/u.test(next) && !CJK.test(next))) out += " ";
   }
   return out;
 }
