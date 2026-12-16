@@ -176,6 +176,11 @@ test("fitToField: the lowercase rule", async () => {
   assert.equal(await fit("move it to|", "Friday."), " Friday. ");
   assert.equal(await fit("then| said", "I'm late."), " I'm late");
   assert.equal(await fit("then| said", "NASA called."), " NASA called");
+  assert.equal(
+    await fit("then| said", "Kubernetes crashed."),
+    " Kubernetes crashed",
+    "an unknown word keeps its case"
+  );
   assert.equal(await fit("then| said", "May."), " May", "may has a capitalized stem");
 });
 
