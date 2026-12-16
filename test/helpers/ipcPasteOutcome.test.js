@@ -424,11 +424,11 @@ const fieldAt = (before, after) => ({
   atEnd: true,
 });
 
-test("paste-text fits raw text to the field around the cursor", async (t) => {
+test("paste-text fits the text to the field around the cursor", async (t) => {
   const { pasted, checks } = await pasteFitted(
     t,
     "Design.",
-    { fitToField: true, raw: true },
+    { fitToField: true },
     fieldAt("Send it to the", " team.")
   );
   assert.equal(pasted, " design");
@@ -439,7 +439,7 @@ test("paste-text keeps a custom dictionary word's case", async (t) => {
   const { pasted } = await pasteFitted(
     t,
     "Slack.",
-    { fitToField: true, raw: true },
+    { fitToField: true },
     fieldAt("send it on", " today")
   );
   assert.equal(pasted, " Slack");
@@ -449,7 +449,7 @@ test("paste-text never changes the case in a field that is not English", async (
   const { pasted } = await pasteFitted(
     t,
     "Design.",
-    { fitToField: true, raw: true },
+    { fitToField: true },
     fieldAt("Wir schicken es morgen an das", " team.")
   );
   assert.equal(pasted, " Design");
@@ -460,14 +460,14 @@ test("paste-text spaces from the field at paste time, not from record start", as
   const { pasted } = await pasteFitted(
     t,
     "Design.",
-    { fitToField: true, raw: true },
+    { fitToField: true },
     fieldAt("", "")
   );
   assert.equal(pasted, "Design. ");
 });
 
 test("paste-text without a field read keeps today's smart spacing", async (t) => {
-  const none = await pasteFitted(t, "Design.", { fitToField: true, raw: true }, null);
+  const none = await pasteFitted(t, "Design.", { fitToField: true }, null);
   assert.equal(none.pasted, "Design. ");
   const off = await pasteFitted(t, "Design.", undefined, fieldAt("Send it to the", " team."));
   assert.equal(off.pasted, "Design. ");

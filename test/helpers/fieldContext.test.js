@@ -14,11 +14,10 @@ function read(field, { selected = "", atStart = true, atEnd = true } = {}) {
   return { pid: 7, before, selected, after, atStart, atEnd };
 }
 
-async function fit(field, text, { raw = true, dictionary = [], english = true } = {}) {
+async function fit(field, text, { dictionary = [], english = true } = {}) {
   const { normalizeFieldContext, fitToField } = await load();
   const ctx = normalizeFieldContext(read(field), { checkLanguage: false });
   return fitToField(text, ctx, {
-    raw,
     isLowercaseWord: english ? isLowercaseWord : null,
     dictionary,
   });
@@ -114,34 +113,34 @@ test("the block escapes tags in the field text", async () => {
 
 // The worked examples of the plan (6.6).
 test("fitToField: worked examples", async () => {
-  // Cleaned text keeps the model's case and period; only spacing changes.
+  // Text that already fits keeps its case and period; only spacing changes.
   assert.equal(
-    await fit("Can you send me the| before lunch?", "final version of the quarterly report", {
-      raw: false,
-    }),
+    await fit("Can you send me the| before lunch?", "final version of the quarterly report"),
     " final version of the quarterly report"
   );
   assert.equal(
-    await fit("I think we should move it to|", "next Friday because the design is not ready.", {
-      raw: false,
-    }),
+    await fit("I think we should move it to|", "next Friday because the design is not ready."),
     " next Friday because the design is not ready. "
   );
   assert.equal(
-    await fit("The build passed. |", "We can ship it today after lunch.", { raw: false }),
+    await fit("The build passed. |", "We can ship it today after lunch."),
     "We can ship it today after lunch. "
   );
   assert.equal(await fit("|", "here is the summary"), "here is the summary ", "no capitalize rule");
   assert.equal(
-    await fit("|Let me know if you have questions.", "Here is the summary of the meeting.", {
-      raw: false,
-    }),
+    await fit("|Let me know if you have questions.", "Here is the summary of the meeting."),
     "Here is the summary of the meeting. "
   );
-  // Raw text (the 5-word skip): first-word case and the period.
+  // Raw or cleaned text that starts a sentence in mid sentence: first-word
+  // case and the period.
   assert.equal(
     await fit("Can you send me the| before lunch?", "Final version of the report."),
     " final version of the report"
+  );
+  assert.equal(
+    await fit("I checked it and| before we decide.", "We should wait. It is not ready."),
+    " we should wait. It is not ready",
+    "a cleaned answer of two sentences"
   );
   assert.equal(await fit("Send it to the| team.", "Design."), " design");
   assert.equal(await fit("Ask |about it.", "John."), "John ", "a capitalized Hunspell stem");
@@ -187,14 +186,10 @@ test("fitToField: the lowercase rule", async () => {
 test("fitToField: spacing", async () => {
   assert.equal(await fit("(|)", "note"), "note");
   assert.equal(await fit('He said "|"', "ok"), "ok");
-  assert.equal(await fit("word|other", "foo", { raw: false }), " foo ");
-  assert.equal(await fit("end|.", "foo", { raw: false }), " foo");
-  assert.equal(await fit("你好|", "世界", { raw: false }), "世界");
-  assert.equal(await fit("你|好", "hello", { raw: false }), "hello", "no space next to CJK");
-  assert.equal(
-    await fit("a |", "line\n", { raw: false }),
-    "line\n",
-    "never a space after whitespace"
-  );
-  assert.equal(await fit("a|", "\nnext", { raw: false }), "\nnext ", "a dictated newline stays");
+  assert.equal(await fit("word|other", "foo"), " foo ");
+  assert.equal(await fit("end|.", "foo"), " foo");
+  assert.equal(await fit("你好|", "世界"), "世界");
+  assert.equal(await fit("你|好", "hello"), "hello", "no space next to CJK");
+  assert.equal(await fit("a |", "line\n"), "line\n", "never a space after whitespace");
+  assert.equal(await fit("a|", "\nnext"), "\nnext ", "a dictated newline stays");
 });

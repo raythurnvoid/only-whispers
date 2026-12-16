@@ -977,8 +977,8 @@ class IPCHandlers {
       }
       const pasteStart = Date.now();
 
-      // Fit the text to the field around the cursor: spacing, and for raw text
-      // the first-word case and a final period. Without that text, smart
+      // Fit the text to the field around the cursor: spacing, the first-word
+      // case and a final period. Without that text, smart
       // spacing (#856) appends a trailing space so the next paste's leading
       // space self-corrects the gap.
       let textToPaste = applySmartSpacing(text);
@@ -988,7 +988,6 @@ class IPCHandlers {
         // The lowercase rule only in an English field: German nouns are capitalized.
         const english = checks && fieldLanguage(context, checks.isEnglishWord) === "english";
         textToPaste = fitToField(text, context, {
-          raw: options.raw === true,
           isLowercaseWord: english ? checks.isLowercaseWord : null,
           dictionary: this._getDictionarySafe(),
         });

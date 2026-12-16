@@ -104,26 +104,25 @@ export function fieldContextBlock(ctx) {
   );
 }
 
-// Paste fit. Spacing always; for raw text (no cleanup model changed it) also
-// the first-word case in mid sentence and one final period before a sentence
-// that goes on. isLowercaseWord is null when the field failed the English
-// gate or the spell check is not loaded: then the case is never changed.
-export function fitToField(text, ctx, { raw, isLowercaseWord, dictionary = [] }) {
+// Paste fit: spacing, the first-word case in mid sentence and one final period
+// before a sentence that goes on. Cleaned text gets it too, since the model
+// still capitalizes or ends with a period there at times. isLowercaseWord is
+// null when the field failed the English gate or the spell check is not
+// loaded: then the case is never changed.
+export function fitToField(text, ctx, { isLowercaseWord, dictionary = [] }) {
   let out = text;
-  if (raw) {
-    const first = out.match(/^\p{Lu}\p{Ll}+(?=$|[^\p{L}'’])/u)?.[0];
-    if (
-      first &&
-      isLowercaseWord &&
-      cursorPosition(ctx) === "mid_sentence" &&
-      isLowercaseWord(first) &&
-      !dictionary.includes(first)
-    ) {
-      out = first.toLowerCase() + out.slice(first.length);
-    }
-    const nextWord = ctx.after.replace(/^[ \t]+/, "").charAt(0);
-    if (/[\p{Ll}\p{N}]/u.test(nextWord) && /[^.]\.$/.test(out)) out = out.slice(0, -1);
+  const first = out.match(/^\p{Lu}\p{Ll}+(?=$|[^\p{L}'’])/u)?.[0];
+  if (
+    first &&
+    isLowercaseWord &&
+    cursorPosition(ctx) === "mid_sentence" &&
+    isLowercaseWord(first) &&
+    !dictionary.includes(first)
+  ) {
+    out = first.toLowerCase() + out.slice(first.length);
   }
+  const nextWord = ctx.after.replace(/^[ \t]+/, "").charAt(0);
+  if (/[\p{Ll}\p{N}]/u.test(nextWord) && /[^.]\.$/.test(out)) out = out.slice(0, -1);
 
   const prev = Array.from(ctx.before).at(-1) || "";
   const beforePrev = Array.from(ctx.before).at(-2) || "";

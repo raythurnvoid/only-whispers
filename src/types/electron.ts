@@ -361,10 +361,8 @@ declare global {
           fromStreaming?: boolean;
           restoreClipboard?: boolean;
           allowClipboardFallback?: boolean;
-          /** Fit spacing (and, for raw text, case and period) to the focused field. */
+          /** Fit spacing, case and period to the focused field. */
           fitToField?: boolean;
-          /** No cleanup model changed the text. */
-          raw?: boolean;
         }
       ) => Promise<
         | {

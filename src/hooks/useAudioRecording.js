@@ -608,9 +608,7 @@ export const useAudioRecording = (toast, options = {}) => {
               audioManagerRef.current.safePaste(result.text, {
                 ...(isStreaming ? { fromStreaming: true } : {}),
                 ...pasteOptions,
-                // Raw text also gets the first-word case and final period fixed.
                 fitToField: true,
-                raw: !result.cleanupApplied,
               })
             );
             if (pasteOutcome.reason === "modifiers-held") {
@@ -782,11 +780,9 @@ export const useAudioRecording = (toast, options = {}) => {
       const rows = await window.electronAPI.getTranscriptions(20);
       const last = rows?.find((row) => row.status === "completed" && row.text?.trim());
       if (!last) return;
-      // History does not say whether cleanup ran, so only the spacing is fitted.
       await audioManagerRef.current.safePaste(last.text, {
         restoreClipboard: !getSettings().keepTranscriptionInClipboard,
         fitToField: true,
-        raw: false,
       });
     });
 
