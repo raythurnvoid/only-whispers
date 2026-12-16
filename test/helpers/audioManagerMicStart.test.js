@@ -4,7 +4,7 @@ const { loadAudioManager } = require("./harness/audioManager");
 const { installMicCaptureGlobals } = require("../lib/rendererTestHarness");
 
 async function setup(t) {
-  const { createManager } = await loadAudioManager(t, {
+  const { createManager, vite } = await loadAudioManager(t, {
     cachePrefix: "only-whispers-mic-start-",
     settingsKey: "__micStartSettings",
     mockModules: {
@@ -31,11 +31,13 @@ async function setup(t) {
     else delete globalThis.MediaRecorder;
   });
 
-  return { createManager, PreparedMicCapture, logs };
+  return { createManager, PreparedMicCapture, logs, vite };
 }
 
 test("mic timing logs the first nonempty chunk once, including prepared audio", async (t) => {
   const { createManager, PreparedMicCapture, logs } = await setup(t);
+  const saved = [];
+  globalThis.window.electronAPI.logStartTiming = (data) => saved.push(data);
   let now = 100;
   t.mock.method(performance, "now", () => now);
   const chunk = { data: new Blob(["audio"]) };
@@ -51,6 +53,7 @@ test("mic timing logs the first nonempty chunk once, including prepared audio", 
   t.after(() => delete globalThis.MediaStreamTrackProcessor);
   for (const prepare of [false, true]) {
     const manager = createManager({
+      _micWarmedAt: prepare ? Date.now() : 0,
       preparedMicCapture: new PreparedMicCapture(),
       getAudioConstraints: async () => {
         now += 10;
@@ -74,7 +77,15 @@ test("mic timing logs the first nonempty chunk once, including prepared audio", 
       now += 20;
     }
     const start = now;
-    assert.equal(await manager.startRecording(), true);
+    const events = {
+      pillShownAt: performance.timeOrigin + start - 118,
+      listeningPaintAt: start - 110,
+      targetCaptureAt: start - 10,
+      targetCaptureMs: 8,
+      awaitedTargetCapture: true,
+      awaitedCleanupMode: false,
+    };
+    assert.equal(await manager.startRecording(false, undefined, events), true);
     manager.mediaRecorder.ondataavailable({ data: new Blob() });
     now += 60;
     manager.mediaRecorder.ondataavailable(chunk);
@@ -85,6 +96,18 @@ test("mic timing logs the first nonempty chunk once, including prepared audio", 
     await new Promise(setImmediate);
     assert.equal(logs.length, 1, "one timing row per start");
     const timing = logs.pop();
+    assert.equal(saved.length, 1, "one disk entry per dictation");
+    const entry = saved.pop();
+    assert.equal(entry.startEpochMs, Math.round(performance.timeOrigin + start));
+    assert.equal(entry.streaming, false);
+    assert.equal(entry.pillShownMs, -118);
+    assert.equal(entry.listeningPaintMs, -110);
+    assert.equal(entry.targetCaptureStartMs, -10);
+    assert.equal(entry.targetCaptureMs, 8);
+    assert.equal(entry.awaitedTargetCapture, true);
+    assert.equal(entry.awaitedCleanupMode, false);
+    assert.equal(entry.micWarm, prepare, "warmth is sampled before the mic opens");
+    assert.equal(entry.micWaitMs, prepare ? 0 : 30);
     assert.equal(timing.startRequestMs, start);
     assert.equal(timing.hotkeyMs, prepare ? -120 : null);
     assert.equal(timing.prepareMs, prepare ? -100 : null);
@@ -140,7 +163,7 @@ test("cancel before any audio logs a start with no first chunk", async (t) => {
 });
 
 async function streamingManager(t, start) {
-  const { createManager, PreparedMicCapture, logs } = await setup(t);
+  const { createManager, PreparedMicCapture, logs, vite } = await setup(t);
   const subscribe = () => () => {};
   const manager = createManager({
     preparedMicCapture: new PreparedMicCapture(),
@@ -170,8 +193,61 @@ async function streamingManager(t, start) {
     _sendCleanupGuess() {},
   });
   t.after(() => manager.cleanupStreamingListeners());
-  return { manager, logs };
+  return { manager, logs, vite };
 }
+
+test("a slow cue can finish after stop without delaying the recording", async (t) => {
+  const { manager, vite } = await streamingManager(t, async () => ({ success: true }));
+  const { playStartCue } = await vite.ssrLoadModule("/utils/dictationCues.js");
+  globalThis.__micStartSettings.audioCuesEnabled = true;
+  const resume = Promise.withResolvers();
+  const saved = [];
+  globalThis.window.electronAPI.logStartTiming = (data) => saved.push(data);
+  globalThis.window.AudioContext = class {
+    state = "suspended";
+    baseLatency = 0.01;
+    outputLatency = 0.03;
+    currentTime = 0;
+    async resume() {
+      await resume.promise;
+      this.state = "running";
+    }
+    createOscillator() {
+      return { frequency: { setValueAtTime() {} }, connect() {}, start() {}, stop() {} };
+    }
+    createGain() {
+      return {
+        gain: {
+          setValueAtTime() {},
+          linearRampToValueAtTime() {},
+          exponentialRampToValueAtTime() {},
+        },
+        connect() {},
+      };
+    }
+  };
+  let now = 100;
+  t.mock.method(performance, "now", () => now);
+  assert.equal(await manager.startStreamingRecording(), true);
+  now += 20;
+  manager.startTiming.cueDone = playStartCue(manager.startTiming);
+  manager.streamingProcessor.port.onmessage({ data: new ArrayBuffer(1600) });
+  manager._finalizeStreamingRecording = async () => {};
+  await manager.stopStreamingRecording();
+  await new Promise(setImmediate);
+  assert.equal(saved.length, 0);
+  now += 400;
+  resume.resolve();
+  await new Promise(setImmediate);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].streaming, true);
+  assert.equal(saved[0].cueStateBefore, "new");
+  assert.equal(saved[0].cueCalledMs, 20);
+  assert.equal(saved[0].cueResumeMs, 400);
+  assert.equal(saved[0].cueRunningMs, 420);
+  assert.equal(saved[0].cueScheduledMs, 420);
+  assert.equal(saved[0].cueOutputLatencyMs, 40);
+});
 
 for (const streaming of [false, true]) {
   test(`cancel during ${streaming ? "streaming" : "prepared"} device lookup skips mic open`, async (t) => {

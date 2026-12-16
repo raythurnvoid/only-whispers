@@ -294,37 +294,76 @@ async function observeFirstFrame(track, timing) {
   }
 }
 
-function logMicStart(firstChunk, start, timing, request, lookup, open, details, streaming = false) {
+function logMicStart(
+  firstChunk,
+  start,
+  timing,
+  request,
+  lookup,
+  open,
+  details,
+  events,
+  streaming = false
+) {
   const stopped = Promise.withResolvers();
   const offset = (at) => (at == null ? null : Math.round(at - start));
-  Promise.all([firstChunk, stopped.promise]).then(([at, stop]) => {
+  Promise.all([firstChunk, stopped.promise]).then(async ([at, stop]) => {
+    if (timing.restarted) return;
+    // Only the log waits for slow audio output. A suspended device may never resume.
+    let timer;
+    await Promise.race([
+      Promise.all([timing.cueDone, timing.outputLookup]),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, 2000);
+      }),
+    ]);
+    clearTimeout(timer);
+    const data = {
+      startRequestMs: Math.round(start),
+      hotkeyMs: offset(
+        events.hotkeyAt == null ? timing.hotkeyAt : events.hotkeyAt - performance.timeOrigin
+      ),
+      pillShownMs:
+        events.pillShownAt == null ? null : offset(events.pillShownAt - performance.timeOrigin),
+      listeningPaintMs: offset(events.listeningPaintAt),
+      prepareMs: offset(timing.prepareAt),
+      micRequestMs: offset(request),
+      lookupDoneMs: offset(lookup),
+      getUserMediaCallMs: offset(timing.callAt),
+      getUserMediaReturnMs: offset(timing.returnAt),
+      trackReadyMs: offset(timing.trackReadyAt),
+      micOpenMs: offset(open),
+      micWarm: timing.micWarm ?? null,
+      micWaitMs: Math.max(0, offset(open)),
+      firstFrameMs: offset(timing.firstFrameAt),
+      firstChunkMs: offset(at),
+      stopMs: offset(stop),
+      targetCaptureStartMs: offset(events.targetCaptureAt),
+      targetCaptureMs: events.targetCaptureMs ?? null,
+      awaitedTargetCapture: events.awaitedTargetCapture ?? null,
+      cleanupModeStartMs: offset(events.cleanupModeAt),
+      cleanupModeReadyMs: offset(events.cleanupModeReadyAt),
+      awaitedCleanupMode: events.awaitedCleanupMode ?? null,
+      cueCalledMs: offset(timing.cueCalledAt),
+      cueStateBefore: timing.cueStateBefore ?? null,
+      cueResumeMs: timing.cueResumeMs ?? null,
+      cueRunningMs: offset(timing.cueRunningAt),
+      cueScheduledMs: offset(timing.cueScheduledAt),
+      cueOutputLatencyMs: timing.cueOutputLatencyMs ?? null,
+      levelCtxState: timing.levelCtxState ?? null,
+      levelCtxRunningMs: offset(timing.levelCtxRunningAt),
+      firstLevelMs: offset(timing.firstLevelAt),
+      outputDevice: timing.outputDevice ?? null,
+      ...details,
+    };
+    window.electronAPI?.logStartTiming?.({
+      startEpochMs: Math.round(performance.timeOrigin + start),
+      streaming,
+      ...data,
+    });
     logger.info(
       streaming ? "Streaming start timing" : "Recording start timing",
-      {
-        startRequestMs: Math.round(start),
-        hotkeyMs: offset(timing.hotkeyAt),
-        prepareMs: offset(timing.prepareAt),
-        micRequestMs: offset(request),
-        lookupDoneMs: offset(lookup),
-        getUserMediaCallMs: offset(timing.callAt),
-        getUserMediaReturnMs: offset(timing.returnAt),
-        trackReadyMs: offset(timing.trackReadyAt),
-        micOpenMs: offset(open),
-        firstFrameMs: offset(timing.firstFrameAt),
-        firstChunkMs: offset(at),
-        stopMs: offset(stop),
-        targetCaptureMs: timing.targetCaptureMs ?? null,
-        cueCalledMs: offset(timing.cueCalledAt),
-        cueStateBefore: timing.cueStateBefore ?? null,
-        cueResumeMs: timing.cueResumeMs ?? null,
-        cueScheduledMs: offset(timing.cueScheduledAt),
-        cueOutputLatencyMs: timing.cueOutputLatencyMs ?? null,
-        levelCtxState: timing.levelCtxState ?? null,
-        levelCtxRunningMs: offset(timing.levelCtxRunningAt),
-        firstLevelMs: offset(timing.firstLevelAt),
-        outputDevice: timing.outputDevice ?? null,
-        ...details,
-      },
+      data,
       streaming ? "streaming" : "audio"
     );
   });
@@ -1035,6 +1074,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   async _acquireCaptureStream(constraints, timing = {}) {
+    timing.micWarm = isMicWarm(this._micWarmedAt, Date.now());
     timing.callAt = performance.now();
     const raw = await navigator.mediaDevices.getUserMedia(constraints);
     timing.returnAt = performance.now();
@@ -1042,7 +1082,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     const track = stream.getAudioTracks()[0];
     if (track?.readyState === "live" && !track.muted) timing.trackReadyAt = performance.now();
     void observeFirstFrame(track, timing);
-    navigator.mediaDevices
+    timing.outputLookup = navigator.mediaDevices
       .enumerateDevices()
       .then((devices) => {
         const output = devices.find((d) => d.kind === "audiooutput" && d.deviceId === "default");
@@ -1125,7 +1165,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     return stream;
   }
 
-  async startRecording(forceDefaultMic = false, wasCancelled = () => false) {
+  async startRecording(forceDefaultMic = false, wasCancelled = () => false, events = {}) {
     let prepared = null;
     let preparedAdopted = false;
     this._startInProgress = true;
@@ -1262,7 +1302,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           totalMs: Math.round(performance.now() - startRequestedAt),
           usedPreparedCapture: !!prepared,
           preparedAgeMs: prepared ? Math.round(performance.now() - prepared.micOpenAt) : 0,
-        }
+        },
+        events
       );
 
       await this.beginMicRecovery(micStream);
@@ -1278,7 +1319,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         // Pinned mic is gone (Chromium rotates IDs / device unplugged). Retry once on the default mic. See #900.
         logger.warn("Pinned microphone unavailable, retrying on default mic", {}, "audio");
         this.cachedMicDeviceId = null;
-        return this.startRecording(true, wasCancelled);
+        return this.startRecording(true, wasCancelled, events);
       }
 
       let errorTitle = "Recording Error";
@@ -3025,7 +3066,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     return { needsFallback: true };
   }
 
-  async startStreamingRecording(forceDefaultMic = false) {
+  async startStreamingRecording(forceDefaultMic = false, events = {}) {
     let acquiredStream = null;
     let usedPreparedCapture = false;
     let sessionId = null;
@@ -3265,7 +3306,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         getUserMediaMs: Math.round(tMedia - tConstraints),
         pipelineMs: Math.round(tPipeline - tMedia),
         usedPreparedCapture,
-        micWarm: isMicWarm(this._micWarmedAt, Date.now()),
       };
       this._stopMicTiming = logMicStart(
         firstChunk.promise,
@@ -3275,6 +3315,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         prepared?.lookupDoneAt ?? tConstraints,
         prepared?.micOpenAt ?? tMedia,
         details,
+        events,
         true
       );
       const stopTiming = this._stopMicTiming;
@@ -3316,10 +3357,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         this.isRecording = false;
         this.recordingStartTime = null;
         this.stopRequestedDuringStreamingStart = false;
+        timing.restarted = true;
         await this.cleanupStreaming();
         this.onStateChange?.({ isRecording: false, isProcessing: false, isStreaming: false });
         logger.debug("Streaming unavailable, falling back to regular recording", {}, "streaming");
-        return this.startRecording();
+        return this.startRecording(false, undefined, events);
       }
 
       if (ownsSession() && !this._streamingFailoverReason) this.onSpeechProvider?.("mistral");
@@ -3361,7 +3403,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         this.isRecording = false;
         this.recordingStartTime = null;
         this.onStateChange?.({ isRecording: false, isProcessing: false, isStreaming: false });
-        return this.startStreamingRecording(true);
+        return this.startStreamingRecording(true, events);
       }
 
       logger.error(

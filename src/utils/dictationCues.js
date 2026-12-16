@@ -74,13 +74,15 @@ const playCue = async (notes, timing = {}) => {
     if (!isEnabled()) return;
 
     timing.cueCalledAt = performance.now();
-    timing.cueStateBefore = audioContext?.state ?? "new";
+    timing.cueStateBefore =
+      !audioContext || audioContext.state === "closed" ? "new" : audioContext.state;
     const context = await resumeContextIfNeeded();
-    timing.cueResumeMs = Math.round(performance.now() - timing.cueCalledAt);
+    const resumedAt = performance.now();
+    timing.cueResumeMs = Math.round(resumedAt - timing.cueCalledAt);
     if (!context) {
       return;
     }
-
+    timing.cueRunningAt = resumedAt;
     timing.cueOutputLatencyMs = Math.round(
       ((context.baseLatency ?? 0) + (context.outputLatency ?? 0)) * 1000
     );

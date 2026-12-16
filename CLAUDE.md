@@ -378,6 +378,11 @@ Packaged Windows builds keep logger output off stdout/stderr by default. Launch 
 Default INFO entries are not persisted in this mode; enabling debug logging retains them
 in the existing log file without enabling terminal output.
 
+Dictation start timings also go to `userData/logs/start-timing.jsonl` at every log level.
+At stop, the app saves one line with mic, pill and beep times and the output device.
+It skips dictated text and window titles. At 256 KiB it keeps the newest half.
+Offsets use the recording start request as zero. The hotkey and pill often come first.
+
 ### 11. Windows Push-to-Talk
 
 Native Windows support for true push-to-talk functionality using low-level keyboard hooks:

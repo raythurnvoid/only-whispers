@@ -1002,6 +1002,7 @@ class WindowManager {
       return;
     }
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+      const hotkeyAt = Date.now();
       const isStarting = !this._isDictatingToggle;
       // Capture the paste target and any selection on every toggle press,
       // before the overlay steals focus — the paste can't refocus the target
@@ -1025,7 +1026,7 @@ class WindowManager {
       // max-age expiry, and the renderer dedups its own prepare call. Pass the
       // toggle's own kind, which the panel-open check reads.
       if (isStarting) {
-        this.sendPrepareDictation({ inputKind });
+        this.sendPrepareDictation({ inputKind, hotkeyAt });
       }
       this.mainWindow.webContents.send(channel);
     }
@@ -1137,6 +1138,8 @@ class WindowManager {
   }
 
   sendPrepareDictation({ inputKind = "dictation", hotkeyAt = Date.now() } = {}) {
+    // Each prepare follows the first show call, before any push-to-talk hold delay.
+    const pillShownAt = Date.now();
     if (!this._isOnboardingInputAllowed()) return;
     if (this._shouldBlockDictationInput(inputKind)) {
       return;
@@ -1148,7 +1151,7 @@ class WindowManager {
       return;
     }
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
-      this.mainWindow.webContents.send("prepare-dictation", { inputKind, hotkeyAt });
+      this.mainWindow.webContents.send("prepare-dictation", { inputKind, hotkeyAt, pillShownAt });
     }
   }
 

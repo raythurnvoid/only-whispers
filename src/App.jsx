@@ -174,6 +174,7 @@ export default function App() {
   });
   const {
     isRecording,
+    startEventsRef,
     isProcessing,
     speechProvider,
     isAssistantVoice,
@@ -413,6 +414,15 @@ export default function App() {
         : isProcessing || isStopping
           ? "processing"
           : null;
+  useLayoutEffect(() => {
+    const events = startEventsRef.current;
+    if (!events || activeDictationPhase !== "listening") return;
+    const frame = requestAnimationFrame(() => {
+      events.listeningPaintAt = performance.now();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [activeDictationPhase, startEventsRef]);
+
   // With auto-hide on, the pill keeps its last look while it fades out, so it
   // never shrinks to the idle circle before the window hides.
   const [heldDictationPhase, setHeldDictationPhase] = useState("listening");

@@ -434,7 +434,11 @@ declare global {
       onStartDictation?: (callback: () => void) => () => void;
       onStopDictation?: (callback: () => void) => () => void;
       onPrepareDictation?: (
-        callback: (options?: { inputKind?: "dictation" | "assistant"; hotkeyAt?: number }) => void
+        callback: (options?: {
+          inputKind?: "dictation" | "assistant";
+          hotkeyAt?: number;
+          pillShownAt?: number;
+        }) => void
       ) => () => void;
       onCancelDictationPreparation?: (callback: () => void) => () => void;
       onCancelDictation?: (callback: () => void) => () => void;
@@ -771,6 +775,7 @@ declare global {
 
       // Debug logging
       getLogLevel?: () => Promise<string>;
+      logStartTiming?: (entry: Record<string, number | boolean | string | null>) => void;
       log?: (entry: {
         level: string;
         message: string;

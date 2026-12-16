@@ -95,7 +95,8 @@ test("a physical release stops dictation without reporting a forced stop", (t) =
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   t.after(() => t.mock.timers.reset());
 
-  const { manager, channels } = startPush(t);
+  const { manager, channels, sent } = startPush(t);
+  assert.equal(sent[0].payload.pillShownAt, manager.winPushState.downTime + 5);
   t.mock.timers.tick(200); // held past DOUBLE_TAP_MAX_PRESS_MS, so not a tap
   manager.handleWindowsPushKeyUp("Control+Space");
 

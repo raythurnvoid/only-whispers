@@ -4,6 +4,7 @@ const fs = require("fs");
 const os = require("os");
 const crypto = require("crypto");
 const debugLogger = require("./debugLogger");
+const { writeStartTiming } = require("./startTimingLog");
 const { broadcastToWindows } = require("./windowBroadcast");
 const { openExternalUrl } = require("./externalUrlOpener");
 const { BYOK_API_KEYS } = require("../config/secretKeys");
@@ -1561,6 +1562,13 @@ class IPCHandlers {
 
     ipcMain.handle("get-log-level", async () => {
       return debugLogger.getLevel();
+    });
+
+    ipcMain.on("log-start-timing", (event, entry) => {
+      if (event.sender !== this.windowManager.mainWindow?.webContents) return;
+      void writeStartTiming(app.getPath("userData"), entry).catch((error) => {
+        debugLogger.warn("Could not save start timing", { code: error.code });
+      });
     });
 
     ipcMain.handle("app-log", async (event, entry) => {

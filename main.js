@@ -581,7 +581,7 @@ async function startApp() {
               return;
             }
             windowManager.showDictationPanel();
-            windowManager.sendPrepareDictation();
+            windowManager.sendPrepareDictation({ hotkeyAt: now });
             const pressTime = now;
             globeKeyDownTime = pressTime;
             globeKeyIsRecording = false;
@@ -704,7 +704,7 @@ async function startApp() {
         const now = Date.now();
         if (now - rightModLastStopTime < POST_STOP_COOLDOWN_MS) return;
         windowManager.showDictationPanel();
-        windowManager.sendPrepareDictation();
+        windowManager.sendPrepareDictation({ hotkeyAt: now });
         const pressTime = now;
         rightModActiveKey = modifier;
         rightModDownTime = pressTime;
@@ -793,7 +793,7 @@ async function startApp() {
         const now = Date.now();
         if (now - mouseButtonLastStopTime < POST_STOP_COOLDOWN_MS) return;
         windowManager.showDictationPanel();
-        windowManager.sendPrepareDictation();
+        windowManager.sendPrepareDictation({ hotkeyAt: now });
         const pressTime = now;
         mouseButtonActiveButton = button;
         mouseButtonDownTime = pressTime;

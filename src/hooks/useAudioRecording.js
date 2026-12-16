@@ -61,7 +61,7 @@ export const useAudioRecording = (toast, options = {}) => {
   const pushForceStoppedRef = useRef(false);
   const stopLockRef = useRef(false);
   const preparationGenerationRef = useRef(0);
-  const hotkeyAtRef = useRef(null);
+  const startEventsRef = useRef(null);
   const dictationErrorGenerationRef = useRef(0);
   const wasRecordingRef = useRef(false);
   const pastesInFlightRef = useRef(0);
@@ -127,8 +127,7 @@ export const useAudioRecording = (toast, options = {}) => {
 
         const preparationGeneration = ++preparationGenerationRef.current;
         const wasCancelled = () => preparationGeneration !== preparationGenerationRef.current;
-        const hotkeyAt = hotkeyAtRef.current;
-        hotkeyAtRef.current = null;
+        const events = (startEventsRef.current ??= {});
         setIsStopping(false);
         setIsPreparing(true);
         setSpeechProvider(audioManagerRef.current.shouldUseStreaming() ? "mistral" : "parakeet");
@@ -141,21 +140,22 @@ export const useAudioRecording = (toast, options = {}) => {
         // Start acquisition only after the listening chip has reached
         // the compositor. startRecording() joins this prepared capture, so the
         // device still opens exactly once.
-        void audioManagerRef.current.prepareMicCapture?.(hotkeyAt);
+        void audioManagerRef.current.prepareMicCapture?.(events.hotkeyAt);
 
         // The floating dictation panel only takes focus while the assistant panel
         // is open, so the foreground app is otherwise still the user's actual
         // editing target here. Refresh it for recordings
         // started from the panel itself as well as from global hotkeys; otherwise
         // paste can reactivate a stale target from the preceding dictation.
-        const targetCaptureAt = performance.now();
+        events.targetCaptureAt = performance.now();
+        events.awaitedTargetCapture = !!window.electronAPI.captureDictationTarget;
         try {
           await window.electronAPI.captureDictationTarget?.();
         } catch (error) {
           logger.warn("Failed to refresh dictation target", { error: error?.message });
         }
         if (wasCancelled()) return false;
-        const targetCaptureMs = Math.round(performance.now() - targetCaptureAt);
+        events.targetCaptureMs = Math.round(performance.now() - events.targetCaptureAt);
 
         audioManagerRef.current.setVoiceAgentRequested(voiceAgentRequested);
         audioManagerRef.current.setAssistantSelectionContext(assistantSelectionContext);
@@ -185,11 +185,15 @@ export const useAudioRecording = (toast, options = {}) => {
         // even when an older build saved toneStyleEnabled.
 
         // Fixes which cleanup models this dictation may use and warms them.
-        void audioManagerRef.current.beginCleanupMode();
+        events.cleanupModeAt = performance.now();
+        events.awaitedCleanupMode = false;
+        void audioManagerRef.current.beginCleanupMode().then(() => {
+          events.cleanupModeReadyAt = performance.now();
+        });
 
         const didStart = audioManagerRef.current.shouldUseStreaming()
-          ? await audioManagerRef.current.startStreamingRecording()
-          : await audioManagerRef.current.startRecording(false, wasCancelled);
+          ? await audioManagerRef.current.startStreamingRecording(false, events)
+          : await audioManagerRef.current.startRecording(false, wasCancelled, events);
         recordingStarted = didStart;
         if (didStart) {
           dictationErrorGenerationRef.current += 1;
@@ -225,12 +229,12 @@ export const useAudioRecording = (toast, options = {}) => {
           window.electronAPI?.registerCancelHotkey?.("Escape");
           // Timing for the start log, which is written at stop.
           const startTiming = audioManagerRef.current.startTiming ?? {};
-          startTiming.targetCaptureMs = targetCaptureMs;
-          void playStartCue(startTiming);
+          startTiming.cueDone = playStartCue(startTiming);
         }
 
         return didStart;
       } finally {
+        startEventsRef.current = null;
         startLockRef.current = false;
         // A stop that landed mid-start set isStopping expecting the started
         // recording's state change to clear it; if the recording never began,
@@ -784,7 +788,7 @@ export const useAudioRecording = (toast, options = {}) => {
       if (!audioManagerRef.current || startLockRef.current) return;
       if (!canStartDictation(audioManagerRef.current.getState())) return;
       const generation = ++preparationGenerationRef.current;
-      hotkeyAtRef.current = options?.hotkeyAt;
+      startEventsRef.current = { hotkeyAt: options?.hotkeyAt, pillShownAt: options?.pillShownAt };
       setIsAssistantVoice(false);
       setIsPreparing(true);
       setSpeechProvider(audioManagerRef.current.shouldUseStreaming() ? "mistral" : "parakeet");
@@ -798,7 +802,7 @@ export const useAudioRecording = (toast, options = {}) => {
     });
 
     const disposeCancelPreparation = window.electronAPI.onCancelDictationPreparation?.(() => {
-      hotkeyAtRef.current = null;
+      startEventsRef.current = null;
       preparationGenerationRef.current += 1;
       setIsPreparing(false);
       audioManagerRef.current?.cancelPreparedMicCapture?.();
@@ -845,7 +849,7 @@ export const useAudioRecording = (toast, options = {}) => {
 
   const cancelRecording = useCallback(async () => {
     if (audioManagerRef.current) {
-      hotkeyAtRef.current = null;
+      startEventsRef.current = null;
       preparationGenerationRef.current += 1;
       setIsPreparing(false);
       setIsStopping(false);
@@ -925,6 +929,7 @@ export const useAudioRecording = (toast, options = {}) => {
 
   return {
     isRecording,
+    startEventsRef,
     // A paste still waiting when the next recording starts must not paint that
     // recording's pill as processing.
     isProcessing: isProcessing || (isPasting && !isRecording),

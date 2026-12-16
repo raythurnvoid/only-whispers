@@ -123,6 +123,28 @@ test("a failed dictation start reports the lifecycle back to idle instead of sti
   assert.deepEqual(reported, ["preparing:dictation", "idle:dictation"]);
 });
 
+test("the start waits for target capture while cleanup runs in parallel", async (t) => {
+  const { events, manager } = await mount(t);
+  const target = Promise.withResolvers();
+  const cleanup = Promise.withResolvers();
+  globalThis.window.electronAPI.captureDictationTarget = () => target.promise;
+  manager.beginCleanupMode = () => cleanup.promise;
+  const start = t.mock.method(manager, "startRecording");
+  await React.act(async () => events.prepare({ hotkeyAt: 100, pillShownAt: 105 }));
+  await React.act(async () => events.start());
+  assert.equal(start.mock.callCount(), 0);
+  await React.act(async () => target.resolve());
+  assert.equal(start.mock.callCount(), 1);
+  const timing = start.mock.calls[0].arguments[2];
+  assert.equal(timing.hotkeyAt, 100);
+  assert.equal(timing.pillShownAt, 105);
+  assert.equal(timing.awaitedTargetCapture, true);
+  assert.equal(timing.awaitedCleanupMode, false);
+  assert.equal(timing.cleanupModeReadyAt, undefined);
+  await React.act(async () => cleanup.resolve());
+  assert.ok(timing.cleanupModeReadyAt >= timing.cleanupModeAt);
+});
+
 test("the X cancels a hold before its delayed start and the next hold still works", async (t) => {
   const { api, events, manager } = await mount(t);
   manager.cancelRecording = () => true;
