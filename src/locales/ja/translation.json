@@ -307,8 +307,7 @@
         "screenContextSkipped": "スクリーンショットを送信できなかったため、画面コンテキストなしでコマンドを実行しました。",
         "providerKeyMissing": "{{provider}} のAPIキーが設定されていません。設定 → AIモデル から追加してください。",
         "cleanupDuplicated": "AI クリーンアップが文字起こしを繰り返しました。元のテキストを保持しました。",
-        "localCleanupFailed": "ローカルクリーンアップに失敗しました。元のテキストを保持しました。",
-        "localCleanupNotReady": "ローカルクリーンアップの準備ができていないため、テキストはクリーンアップされませんでした。"
+        "localCleanupFailed": "ローカルクリーンアップに失敗しました。元のテキストを保持しました。"
       },
       "pushForceStopped": {
         "title": "文字起こしは貼り付けられませんでした",
@@ -811,9 +810,7 @@
     "noGpu": "NVIDIA グラフィックカードが見つかりません。ローカルクリーンアップには NVIDIA カードが必要です。",
     "oldDriver": "NVIDIA ドライバー ({{driver}}) が古すぎるため、ローカルクリーンアップを使えません。バージョン 551.61 以降に更新してから、Only Whispers を再起動してください。",
     "lowMemory": "空きグラフィックメモリが足りません。グラフィックカードを使うアプリを閉じてから再試行してください。",
-    "remove": "削除",
-    "neverLuna": "Luna を使わない",
-    "neverLunaDescription": "ローカルクリーンアップがすべての音声入力をクリーンアップし、テキストは Luna に送られません。動作できない場合は文字起こしのまま貼り付けます。Mistral キーがある場合、音声は引き続き Mistral に送られます。"
+    "remove": "削除"
   },
   "localSpeech": {
     "gpuTitle": "GPU 音声認識",

@@ -307,8 +307,7 @@
         "screenContextSkipped": "截圖無法傳送，因此已在沒有螢幕內容的情況下執行你的指令。",
         "providerKeyMissing": "尚未為 {{provider}} 設定 API 金鑰。請在「設定 → AI 模型」中新增。",
         "cleanupDuplicated": "AI 清理重複了轉錄內容。已保留原始文字。",
-        "localCleanupFailed": "本機清理失敗。已保留原始文字。",
-        "localCleanupNotReady": "本機清理尚未就緒，因此文字未經清理。"
+        "localCleanupFailed": "本機清理失敗。已保留原始文字。"
       },
       "pushForceStopped": {
         "title": "轉錄內容未貼上",
@@ -811,9 +810,7 @@
     "noGpu": "找不到 NVIDIA 顯示卡。本機清理需要 NVIDIA 顯示卡。",
     "oldDriver": "你的 NVIDIA 驅動程式（{{driver}}）版本太舊，無法進行本機清理。請更新到 551.61 或更新版本，然後重新啟動 Only Whispers。",
     "lowMemory": "可用顯示記憶體不足。請關閉使用顯示卡的應用程式，然後重試。",
-    "remove": "移除",
-    "neverLuna": "永不使用 Luna",
-    "neverLunaDescription": "本機清理會清理每段聽寫，不會有文字傳送給 Luna。如果無法執行，文字將按轉錄原樣貼上。如果設定了 Mistral 金鑰，音訊仍會傳送給 Mistral。"
+    "remove": "移除"
   },
   "localSpeech": {
     "gpuTitle": "GPU 語音辨識",

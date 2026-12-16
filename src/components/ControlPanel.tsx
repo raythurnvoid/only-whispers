@@ -296,11 +296,6 @@ export default function ControlPanel() {
                       ...(local ? { provider: "local" } : {}),
                     }
                   );
-                if (!route && getSettings().localCleanupOnly) {
-                  throw Object.assign(new Error("Local cleanup is not ready."), {
-                    messageKey: "hooks.audioRecording.errorDescriptions.localCleanupNotReady",
-                  });
-                }
                 const reasonedText =
                   route === "local"
                     ? await clean(true).catch((error) => {

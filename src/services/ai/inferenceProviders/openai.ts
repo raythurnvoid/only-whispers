@@ -19,6 +19,6 @@ export const openaiProvider: InferenceProvider = {
         }
       );
     }
-    return callChatGPTPlan({ text, model, agentName, config, ctx }, planToken);
+    return callChatGPTPlan({ text, model, agentName, config, ctx });
   },
 };

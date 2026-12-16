@@ -10,7 +10,7 @@ const RAW = "um so can you uh send me the report by friday";
 const CLEAN = "Can you send me the report by Friday?";
 const DUPLICATE = `**Cleaned transcript:**\n${CLEAN}\n\n${CLEAN}`;
 
-test("a privacy rejection on the socket does not fall back to HTTP", async (t) => {
+test("HTTP fallback respects sign-out and uses refreshed tokens", async (t) => {
   const { window } = installBrowserGlobals(t);
   const vite = await createRendererServer(t, { cachePrefix: "only-whispers-socket-privacy-" });
   const service = (await vite.ssrLoadModule("/services/ReasoningService.ts")).default;
@@ -20,12 +20,37 @@ test("a privacy rejection on the socket does not fall back to HTTP", async (t) =
     success: false,
     error: "Luna cleanup disabled",
   });
-  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(""));
+  const fetch = t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response(
+        `data: ${JSON.stringify({ type: "response.output_text.delta", delta: CLEAN })}\n\n`
+      )
+  );
   await assert.rejects(
     service.processText(RAW, "gpt-6-luna", null, { provider: "openai" }),
     /Luna cleanup disabled/
   );
   assert.equal(fetch.mock.callCount(), 0);
+
+  window.electronAPI.chatgptSocketResponse = async () => {
+    window.electronAPI.getChatGPTAccessToken = async () => "";
+    return { success: false, error: "ChatGPT socket closed" };
+  };
+  await assert.rejects(
+    service.processText(RAW, "gpt-6-luna", null, { provider: "openai" }),
+    /Not signed in with ChatGPT/
+  );
+  assert.equal(fetch.mock.callCount(), 0, "no HTTP fallback after sign-out");
+
+  window.electronAPI.getChatGPTAccessToken = async () => "plan-token";
+  window.electronAPI.chatgptSocketResponse = async () => {
+    window.electronAPI.getChatGPTAccessToken = async () => "refreshed-token";
+    return { success: false, error: "ChatGPT socket closed" };
+  };
+  assert.equal(await service.processText(RAW, "gpt-6-luna", null, { provider: "openai" }), CLEAN);
+  assert.equal(fetch.mock.calls[0].arguments[1].headers.Authorization, "Bearer refreshed-token");
 });
 
 test("cleanup validates completed provider output using the request's prompt settings", async (t) => {

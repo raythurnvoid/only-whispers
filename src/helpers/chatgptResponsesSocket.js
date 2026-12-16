@@ -36,7 +36,14 @@ let lastPrompt = null;
 const newDictation = () => ({ prefillSends: 0, guesses: [] });
 let dictation = newDictation();
 let privacyVersion = 0;
-let disabled = false;
+
+// Drop live reads and block queued requests, even if the user signs back in.
+chatgptAuth.onStatusChange(({ signedIn }) => {
+  if (!signedIn) {
+    privacyVersion++;
+    cancelReads();
+  }
+});
 
 const promptKey = (prompt) => JSON.stringify(prompt);
 const userMessage = (text) => ({ role: "user", content: [{ type: "input_text", text }] });
@@ -98,7 +105,7 @@ function touchIdleTimer(lane) {
 function send(lane, body, timeoutMs, { key, userText, speculative, current: recording, version }) {
   const run = async () => {
     const check = () => {
-      if (disabled || version !== privacyVersion) throw new Error("Luna cleanup disabled");
+      if (version !== privacyVersion) throw new Error("Luna cleanup disabled");
       if (speculative && (recording !== dictation || recording.finished)) {
         throw new Error("Cleanup cancelled");
       }
@@ -187,11 +194,7 @@ function send(lane, body, timeoutMs, { key, userText, speculative, current: reco
   return result;
 }
 
-function cancelReads(localOnly) {
-  if (typeof localOnly === "boolean") {
-    disabled = localOnly;
-    if (disabled) privacyVersion++;
-  }
+function cancelReads() {
   dictation = newDictation();
   lastPrompt = null;
   for (const lane of [main, ...spares]) {
@@ -202,7 +205,6 @@ function cancelReads(localOnly) {
 
 function warmup(prompt) {
   cancelReads();
-  if (disabled) return Promise.resolve({ success: false });
   lastPrompt = prompt;
   for (const lane of [main, ...spares]) {
     lane.warming = runWarmup(lane);

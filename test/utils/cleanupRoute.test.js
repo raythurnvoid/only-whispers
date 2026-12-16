@@ -16,18 +16,15 @@ test("the cleanup mode follows the settings, the runner and the ChatGPT sign-in"
     else globalThis.window = original;
   });
   const cases = [
-    // [useCleanupModel, localCleanupOnly, voiceAgent, runner ready, signed in, mode]
-    [false, false, false, true, true, "none"],
-    [true, false, true, true, true, "none"],
-    [true, true, false, true, true, "local-only"],
-    [true, true, false, true, false, "local-only"],
-    [true, true, false, false, true, "none"],
-    [true, false, false, false, true, "luna-only"],
-    [true, false, false, false, false, "none"],
-    [true, false, false, true, true, "local-and-luna"],
-    [true, false, false, true, false, "local-only"],
+    // [useCleanupModel, voiceAgent, runner ready, signed in, mode]
+    [false, false, true, true, "none"],
+    [true, true, true, true, "none"],
+    [true, false, false, true, "luna-only"],
+    [true, false, false, false, "none"],
+    [true, false, true, true, "local-and-luna"],
+    [true, false, true, false, "local-only"],
   ];
-  for (const [useCleanupModel, localCleanupOnly, voiceAgent, ready, signedIn, mode] of cases) {
+  for (const [useCleanupModel, voiceAgent, ready, signedIn, mode] of cases) {
     globalThis.window = {
       electronAPI: {
         localCleanupReady: async () => ready,
@@ -35,9 +32,9 @@ test("the cleanup mode follows the settings, the runner and the ChatGPT sign-in"
       },
     };
     assert.equal(
-      await route.resolveCleanupMode({ useCleanupModel, localCleanupOnly }, voiceAgent),
+      await route.resolveCleanupMode({ useCleanupModel }, voiceAgent),
       mode,
-      JSON.stringify({ useCleanupModel, localCleanupOnly, voiceAgent, ready, signedIn })
+      JSON.stringify({ useCleanupModel, voiceAgent, ready, signedIn })
     );
   }
 
@@ -50,7 +47,7 @@ test("the cleanup mode follows the settings, the runner and the ChatGPT sign-in"
       chatgptStatus: async () => ({ signedIn: true }),
     },
   };
-  const settings = { useCleanupModel: true, localCleanupOnly: false };
+  const settings = { useCleanupModel: true };
   assert.equal(await route.resolveCleanupMode(settings), "luna-only");
   globalThis.window = {
     electronAPI: {

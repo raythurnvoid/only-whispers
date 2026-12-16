@@ -16,7 +16,6 @@ const LONG_49 = firstWords(LONG, 49);
 const tidy = (text) => `${text[0].toUpperCase()}${text.slice(1)}.`;
 const LUNA_TEXT = "Luna cleaned this dictation.";
 const LOCAL_FAILED = "hooks.audioRecording.errorDescriptions.localCleanupFailed";
-const NOT_READY = "hooks.audioRecording.errorDescriptions.localCleanupNotReady";
 
 test("local cleanup routing", async (t) => {
   const { window } = installBrowserGlobals(t, { window: { dispatchEvent() {} } });
@@ -124,7 +123,6 @@ test("local cleanup routing", async (t) => {
   const dictate = async ({
     ready = true,
     signedIn = true,
-    only = false,
     local = "clean",
     speech = [],
     final,
@@ -133,10 +131,8 @@ test("local cleanup routing", async (t) => {
     lateText = null,
     // The next recording resets the shared route while this one awaits.
     resetRoute = false,
-    // "Never use Luna" as the user sets it while speaking.
-    onlyLater = only,
   }) => {
-    useSettingsStore.setState({ ...baseSettings, localCleanupOnly: only });
+    useSettingsStore.setState(baseSettings);
     installApi({ ready, signedIn, local });
     let result;
     let showedCleanup = false;
@@ -199,7 +195,6 @@ test("local cleanup routing", async (t) => {
     }
     manager.isReasoningAvailable = async () => true;
     const mode = await manager.beginCleanupMode();
-    useSettingsStore.setState({ localCleanupOnly: onlyLater });
     const routes = [];
     for (const live of speech) {
       manager.streamingPartialText = ` ${live}`;
@@ -303,7 +298,7 @@ test("local cleanup routing", async (t) => {
   });
 
   await t.test("(l) Luna reads ahead only while it may still clean", async () => {
-    useSettingsStore.setState({ ...baseSettings, localCleanupOnly: false });
+    useSettingsStore.setState(baseSettings);
     for (const [mode, route, reads] of [
       ["local-and-luna", null, true],
       ["local-and-luna", "luna", true],
@@ -345,13 +340,12 @@ test("local cleanup routing", async (t) => {
   // each decode; the test sets the clock fields the timer and analyser would.
   const liveDictate = async ({
     signedIn = true,
-    only = false,
     steps = [],
     liveText,
     keepTimer = false,
     beforeRelease = async () => {},
   }) => {
-    useSettingsStore.setState({ ...baseSettings, localCleanupOnly: only });
+    useSettingsStore.setState(baseSettings);
     installApi({ ready: true, signedIn, local: "clean" });
     const decoded = [];
     const manager = Object.assign(Object.create(AudioManager.prototype), {
@@ -499,16 +493,14 @@ test("local cleanup routing", async (t) => {
       assert.equal(count("transcribeLiveText"), 2, "one decode per second at most");
       assert.deepEqual(named("chatgptSocketPrefill")[0].args[1], { rolling: true, parakeet: true });
 
-      for (const options of [{ signedIn: false }, { only: true }]) {
-        const run = await liveDictate({
-          ...options,
-          steps: [{}, { pause: true }],
-          liveText: () => LONG,
-        });
-        assert.equal(run.mode, "local-only", JSON.stringify(options));
-        assert.equal(count("transcribeLiveText"), 0, "no live decode when Luna can't clean");
-        assert.deepEqual(lunaCalls(), [], "no Luna call in local-only");
-      }
+      const run = await liveDictate({
+        signedIn: false,
+        steps: [{}, { pause: true }],
+        liveText: () => LONG,
+      });
+      assert.equal(run.mode, "local-only");
+      assert.equal(count("transcribeLiveText"), 0, "no live decode when Luna can't clean");
+      assert.deepEqual(lunaCalls(), [], "no Luna call in local-only");
     }
   );
 
@@ -624,11 +616,6 @@ test("local cleanup routing", async (t) => {
     assert.deepEqual(reads, [true, true], "retry failed closed read");
   });
 
-  await t.test("(q) turning on Never use Luna while speaking stops the read-ahead", async () => {
-    await dictate({ speech: [SHORT], final: SHORT, onlyLater: true });
-    assert.deepEqual(lunaCalls(), [], "no prefill or guess after the switch");
-  });
-
   await t.test("(c) a final text past 49 words goes to Luna", async () => {
     const run = await dictate({ speech: growing(LONG_49), final: LONG });
     assert.ok(run.routes.every((route) => route === null));
@@ -662,12 +649,6 @@ test("local cleanup routing", async (t) => {
     assert.deepEqual(lunaCalls(), [], "no Luna call in local-only");
     assert.equal(run.result.text, SHORT);
     assert.equal(run.result.cleanupFailure?.messageKey, LOCAL_FAILED);
-
-    const setting = await dictate({ only: true, local: "fail", speech: [SHORT], final: SHORT });
-    assert.equal(setting.mode, "local-only", "localCleanupOnly while signed in");
-    assert.deepEqual(lunaCalls(), []);
-    assert.equal(setting.result.text, SHORT);
-    assert.equal(setting.result.cleanupFailure?.messageKey, LOCAL_FAILED);
   });
 
   await t.test("(f) a rejected local answer is never pasted", async () => {
@@ -676,55 +657,43 @@ test("local cleanup routing", async (t) => {
     assert.ok(indexOf("chatgptSocketResponse") > indexOf("localCleanupSettled"));
     assert.equal(both.result.text, LUNA_TEXT);
 
-    const localOnly = await dictate({ only: true, local: "reply", speech: [SHORT], final: SHORT });
+    const localOnly = await dictate({
+      signedIn: false,
+      local: "reply",
+      speech: [SHORT],
+      final: SHORT,
+    });
     assert.deepEqual(lunaCalls(), []);
     assert.equal(localOnly.result.text, SHORT);
     assert.equal(localOnly.result.cleanupFailure?.messageKey, LOCAL_FAILED);
     assert.match(localOnly.result.cleanupFailure.message, /rejected/);
   });
 
-  await t.test("(g) local cleanup only, runner not ready: raw text, no model", async () => {
-    const run = await dictate({ only: true, ready: false, speech: growing(LONG), final: LONG });
+  await t.test("(g) signed out without a runner keeps the raw text", async () => {
+    const run = await dictate({
+      signedIn: false,
+      ready: false,
+      speech: growing(LONG),
+      final: LONG,
+    });
     assert.equal(run.mode, "none", "no runner means no cleanup");
     assert.deepEqual(lunaCalls(), []);
     assert.equal(count("localCleanupRequest"), 0);
     assert.equal(run.result.text, LONG);
     assert.equal(run.showedCleanup, false);
-    assert.equal(run.result.cleanupFailure?.messageKey, NOT_READY, "a toast says why");
-    assert.equal(run.manager.pendingCleanupFailure, null, "the hint is used once");
+    assert.equal(run.result.cleanupFailure, undefined);
 
-    // The hint follows the setting from the start, as the route does.
-    const changed = await dictate({
-      only: true,
-      onlyLater: false,
-      ready: false,
-      speech: [SHORT],
-      final: SHORT,
-    });
-    assert.equal(changed.result.text, SHORT);
-    assert.equal(
-      changed.result.cleanupFailure?.messageKey,
-      NOT_READY,
-      "turning Never use Luna off while speaking keeps the hint"
-    );
-
-    // The batch fallback still ends in one result with one hint.
     const batch = await dictate({
-      only: true,
+      signedIn: false,
       ready: false,
       speech: [SHORT],
       final: SHORT,
       batch: SHORT,
     });
     assert.equal(batch.result.text, SHORT);
-    assert.equal(batch.result.cleanupFailure?.messageKey, NOT_READY);
-    assert.equal(batch.manager.pendingCleanupFailure, null);
+    assert.deepEqual(lunaCalls(), []);
+    assert.equal(batch.result.cleanupFailure, undefined);
 
-    // One to five words are never cleaned, so there is nothing to explain.
-    const short = await dictate({ only: true, ready: false, speech: ["Hello!"], final: "Hello!" });
-    assert.equal(short.result.cleanupFailure, undefined);
-
-    // Without "Never use Luna" a missing runner sends the text to Luna, with no hint.
     const luna = await dictate({ ready: false, speech: [SHORT], final: SHORT });
     assert.equal(luna.mode, "luna-only");
     assert.equal(luna.result.cleanupFailure, undefined);
@@ -777,19 +746,11 @@ test("local cleanup routing", async (t) => {
     }
   });
 
-  await t.test("Never use Luna blocks a final and local failure fallback", async () => {
-    for (const final of [LONG, SHORT]) {
-      await dictate({ speech: [SHORT], final, onlyLater: true, local: "fail" });
-      assert.equal(count("chatgptSocketResponse"), 0, "no final after Never use Luna");
-      assert.equal(count("getChatGPTAccessToken"), 0, "no token after Never use Luna");
-      assert.equal(count("fetch"), 0);
-    }
-  });
-
   await t.test("the start warms only the models the mode may use", async () => {
     for (const [options, warms] of [
       [{}, ["chatgptSocketWarmup", "localCleanupWarmup"]],
-      [{ only: true }, ["localCleanupWarmup"]],
+      [{ signedIn: false }, ["localCleanupWarmup"]],
+      [{ signedIn: false, ready: false }, []],
       [{ ready: false }, ["chatgptSocketWarmup"]],
     ]) {
       await dictate({ ...options, speech: [SHORT], final: SHORT });
@@ -919,7 +880,7 @@ test("local cleanup routing", async (t) => {
       providerErrorToastProps,
     });
     const retryRow = async (text, options) => {
-      useSettingsStore.setState({ ...baseSettings, localCleanupOnly: !!options.only });
+      useSettingsStore.setState(baseSettings);
       installApi(options);
       saved = undefined;
       toasts.length = 0;
@@ -951,7 +912,7 @@ test("local cleanup routing", async (t) => {
 
     for (const options of [
       { ready: true, signedIn: false, local: "fail" },
-      { ready: true, signedIn: true, local: "reply", only: true },
+      { ready: true, signedIn: false, local: "reply" },
     ]) {
       await retryRow(SHORT, options);
       assert.deepEqual(lunaCalls(), [], JSON.stringify(options));
@@ -962,13 +923,13 @@ test("local cleanup routing", async (t) => {
       );
     }
 
-    await retryRow(LONG, { ready: false, signedIn: true, local: "clean", only: true });
-    assert.deepEqual(lunaCalls(), [], "local cleanup only with no runner sends nothing");
+    await retryRow(LONG, { ready: false, signedIn: false, local: "clean" });
+    assert.deepEqual(lunaCalls(), [], "signed out with no runner sends nothing");
     assert.equal(count("localCleanupRequest"), 0);
     assert.equal(saved, undefined);
-    assert.ok(
-      toasts.some((toast) => toast.description === NOT_READY),
-      "a retry with no runner says why"
+    assert.equal(
+      toasts.some((toast) => toast.variant === "destructive"),
+      false
     );
 
     await retryRow("Please send me the report.", { ready: true, signedIn: true, local: "clean" });

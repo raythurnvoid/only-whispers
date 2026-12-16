@@ -2258,7 +2258,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     const promise = resolveCleanupMode(settings, this.voiceAgentRequested).then((mode) => {
       if (this._cleanupModePromise === promise) {
         this.cleanupMode = mode;
-        this.cleanupModeLocalOnly = settings.localCleanupOnly;
         if (mode !== "local-and-luna") this.cleanupRoute = cleanupRouteFor(mode, "");
         logger.logReasoning("CLEANUP_MODE", { mode });
         if (this._lunaMayClean()) {
@@ -2287,13 +2286,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (!this._cleanupModePromise) this.beginCleanupMode();
     await this._cleanupModePromise;
     this.cleanupRoute ??= cleanupRouteFor(this.cleanupMode, text);
-    // "Never use Luna" with the runner not ready: the raw text goes in, and a toast says why.
-    if (!this.cleanupRoute && this.cleanupModeLocalOnly && !this.pendingCleanupFailure) {
-      this.pendingCleanupFailure = {
-        message: "Local cleanup is not ready.",
-        messageKey: "hooks.audioRecording.errorDescriptions.localCleanupNotReady",
-      };
-    }
     return this.cleanupRoute;
   }
 
@@ -2318,7 +2310,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         this.onStateChange?.({ ...cleaningState, isCleaningUp: true, cleanupProvider: "openai" });
       }
     }
-    if (getSettings().localCleanupOnly) throw new Error("Luna cleanup is disabled.");
     return this.processWithReasoningModel(text, getEffectiveCleanupModel(), agentName, config);
   }
 
@@ -3618,12 +3609,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
   // Prefills and guesses go to Luna while Luna may still clean this dictation:
   // in local-and-luna until the route is local, since an unused one is only
-  // dropped. Never in local-only or none, or once "Never use Luna" is on.
+  // dropped. Never in local-only or none.
   _lunaMayClean() {
     return (
-      !getSettings().localCleanupOnly &&
-      (this.cleanupRoute === "luna" ||
-        (this.cleanupMode === "local-and-luna" && !this.cleanupRoute))
+      this.cleanupRoute === "luna" || (this.cleanupMode === "local-and-luna" && !this.cleanupRoute)
     );
   }
 

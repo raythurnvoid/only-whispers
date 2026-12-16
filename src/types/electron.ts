@@ -707,7 +707,7 @@ declare global {
       chatgptSocketWarmup?: (
         prompt: Record<string, unknown>
       ) => Promise<{ success: boolean; error?: string }>;
-      cancelCleanupReads?: (disabled?: boolean) => Promise<void>;
+      cancelCleanupReads?: () => Promise<void>;
       chatgptSocketPrefill?: (
         text: string,
         options?: { rolling?: boolean; parakeet?: boolean; closed?: boolean }

@@ -6,6 +6,7 @@ const { EventEmitter } = require("node:events");
 const modulePath = require.resolve("../../src/helpers/chatgptResponsesSocket");
 const originalLoad = Module._load;
 let token;
+let statusChanged;
 test.afterEach(() => {
   Module._load = originalLoad;
 });
@@ -58,7 +59,14 @@ function loadSocket() {
   Module._load = function loadWithMocks(request, parent, isMain) {
     if (parent?.filename !== modulePath) return originalLoad.call(this, request, parent, isMain);
     if (request === "ws") return FakeSocket;
-    if (request === "./chatgptAuth") return { getAccessToken: async () => token };
+    if (request === "./chatgptAuth") {
+      return {
+        getAccessToken: async () => token,
+        onStatusChange: (listener) => {
+          statusChanged = listener;
+        },
+      };
+    }
     if (request === "./debugLogger") return { debug() {} };
     return originalLoad.call(this, request, parent, isMain);
   };
@@ -310,7 +318,7 @@ test("a matching history final leaves the live guess for release", async () => {
   assert.equal((await socket.createResponse(body, 1000)).early, "hit");
 });
 
-test("Never use Luna blocks a queued history final even if switched back", async () => {
+test("signing out blocks a queued history final even after signing back in", async () => {
   const socket = loadSocket();
   await socket.warmup(prompt);
   const [main] = FakeSocket.instances;
@@ -319,23 +327,26 @@ test("Never use Luna blocks a queued history final even if switched back", async
   await new Promise(setImmediate);
   const queued = socket.createResponse(cleanupBody("second"), 1000, true);
   await new Promise(setImmediate);
-  socket.cancelReads(true);
-  socket.cancelReads(false);
+  statusChanged({ signedIn: false });
+  statusChanged({ signedIn: true });
   main.release();
   await first;
   await assert.rejects(queued, /disabled/);
   assert.equal(main.sent.length, 1);
 });
 
-test("Never use Luna also blocks a stale window's later request", async () => {
+test("a stale window cannot send reads, guesses or cleanup while signed out", async () => {
   const socket = loadSocket();
   await socket.warmup(prompt);
-  socket.cancelReads(true);
+  token = "";
+  statusChanged({ signedIn: false });
   await socket.warmup(prompt);
   await socket.prefillTranscript("hello ");
-  await assert.rejects(socket.createResponse(cleanupBody("hello there"), 1000), /disabled/);
+  await socket.sendEarly("hello there");
+  await assert.rejects(socket.createResponse(cleanupBody("hello there"), 1000), /Not signed in/);
   assert.equal(FakeSocket.instances.flatMap((ws) => ws.sent).length, 0);
-  socket.cancelReads(false);
+  token = "new-token";
+  statusChanged({ signedIn: true });
   await socket.warmup(prompt);
   assert.ok((await socket.createResponse(cleanupBody("hello"), 1000)).text);
 });
@@ -355,7 +366,18 @@ test("a slow spare cannot send after the final count", async () => {
   assert.equal(sent.length, 3);
 });
 
-test("Never use Luna stops sends waiting for a token", async () => {
+test("signing out stops a socket that is still opening", async () => {
+  const socket = loadSocket();
+  const final = socket.createResponse(cleanupBody("hello there"), 1000, true);
+  await new Promise(setImmediate);
+  const [main] = FakeSocket.instances;
+  assert.equal(main.listenerCount("open"), 1);
+  statusChanged({ signedIn: false });
+  await assert.rejects(final, /disabled/);
+  assert.equal(main.sent.length, 0);
+});
+
+test("signing out stops sends waiting for a token", async () => {
   const socket = loadSocket();
   await socket.warmup(prompt);
   const auth = Promise.withResolvers();
@@ -363,7 +385,7 @@ test("Never use Luna stops sends waiting for a token", async () => {
   const read = socket.prefillTranscript("hello ");
   const final = socket.createResponse(cleanupBody("hello there"), 1000);
   await new Promise(setImmediate);
-  socket.cancelReads(true);
+  statusChanged({ signedIn: false });
   auth.resolve("token");
   await read;
   await assert.rejects(final, /disabled/);

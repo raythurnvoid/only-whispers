@@ -521,9 +521,7 @@ class IPCHandlers {
     ipcMain.handle("chatgpt-socket-warmup", (_event, prompt) =>
       chatgptResponsesSocket.warmup(prompt)
     );
-    ipcMain.handle("cancel-cleanup-reads", (_event, disabled) =>
-      chatgptResponsesSocket.cancelReads(disabled)
-    );
+    ipcMain.handle("cancel-cleanup-reads", () => chatgptResponsesSocket.cancelReads());
     ipcMain.handle("chatgpt-socket-prefill", (_event, text, options) =>
       chatgptResponsesSocket.prefillTranscript(text, options)
     );

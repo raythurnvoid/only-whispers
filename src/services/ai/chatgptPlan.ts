@@ -1,7 +1,6 @@
 import type { ProviderCallParams } from "./inferenceProviders/types";
 import { API_ENDPOINTS, buildApiUrl } from "../../config/constants";
 import { wrapCleanupTranscript } from "../../config/prompts";
-import { getSettings } from "../../stores/settingsStore";
 import logger from "../../utils/logger";
 import { chosenReasoningEffort } from "../../models/reasoningEffort";
 import { abortOnCancel, isRequestCancelled, requestCancelledError } from "./requestCancellation";
@@ -29,10 +28,10 @@ export function cleanupPlanPrompt(model: string, instructions: string, reasoning
  * Luna is the only cleanup model: on a failure the dictation pastes the raw
  * transcript and shows the cleanup-failed toast (audioManager.js).
  */
-export async function callChatGPTPlan(params: ProviderCallParams, token: string): Promise<string> {
+export async function callChatGPTPlan(params: ProviderCallParams): Promise<string> {
   const startTime = Date.now();
   try {
-    const text = await streamPlanResponse(params, token);
+    const text = await streamPlanResponse(params);
     logger.logReasoning("CHATGPT_PLAN_SUCCESS", {
       model: params.model,
       processingTimeMs: Date.now() - startTime,
@@ -49,17 +48,14 @@ export async function callChatGPTPlan(params: ProviderCallParams, token: string)
   }
 }
 
-async function streamPlanResponse(
-  { text, model, agentName, config, ctx }: ProviderCallParams,
-  token: string
-): Promise<string> {
+async function streamPlanResponse({
+  text,
+  model,
+  agentName,
+  config,
+  ctx,
+}: ProviderCallParams): Promise<string> {
   const userText = config.systemPrompt ? text : wrapCleanupTranscript(text);
-  const checkPrivacy = () => {
-    if (config.inferenceScope === "dictationCleanup" && getSettings().localCleanupOnly) {
-      throw new Error("Luna cleanup is disabled.");
-    }
-  };
-  checkPrivacy();
   const body = {
     ...cleanupPlanPrompt(
       model,
@@ -146,7 +142,9 @@ async function streamPlanResponse(
     );
   }
 
-  checkPrivacy();
+  // The user may have signed out or refreshed the token while the socket waited.
+  const token = await window.electronAPI.getChatGPTAccessToken();
+  if (!token) throw new Error("Not signed in with ChatGPT");
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutSeconds * 1000);
   const unlinkCancel = abortOnCancel(config.requestId, controller);

@@ -91,6 +91,41 @@ test("a refresh that fails offline keeps the sign-in for the next try", async ()
   });
 });
 
+test("sign-out notifies sockets before the disk write finishes", async (t) => {
+  const auth = loadAuth();
+  const started = Promise.withResolvers();
+  const disk = Promise.withResolvers();
+  t.mock.method(fs.promises, "writeFile", () => {
+    started.resolve();
+    return disk.promise;
+  });
+  let signedIn = true;
+  auth.onStatusChange((status) => {
+    signedIn = status.signedIn;
+  });
+  const signOut = auth.signOut();
+  await started.promise;
+  assert.equal(signedIn, false);
+  disk.resolve();
+  await signOut;
+});
+
+test("a late token refresh cannot undo a sign-out", async () => {
+  const auth = loadAuth();
+  const started = Promise.withResolvers();
+  const reply = Promise.withResolvers();
+  global.fetch = () => {
+    started.resolve();
+    return reply.promise;
+  };
+  const token = auth.getAccessToken();
+  await started.promise;
+  await auth.signOut();
+  reply.resolve(Response.json({ access_token: "new-access", refresh_token: "new-refresh" }));
+  assert.equal(await token, "");
+  assert.equal((await auth.status()).signedIn, false);
+});
+
 test("a refresh that works returns the new token", async () => {
   const auth = loadAuth();
   global.fetch = async () =>

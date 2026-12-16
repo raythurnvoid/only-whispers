@@ -189,7 +189,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     (callback) => (_event, status) => callback(status)
   ),
   chatgptSocketWarmup: (prompt) => ipcRenderer.invoke("chatgpt-socket-warmup", prompt),
-  cancelCleanupReads: (disabled) => ipcRenderer.invoke("cancel-cleanup-reads", disabled),
+  cancelCleanupReads: () => ipcRenderer.invoke("cancel-cleanup-reads"),
   chatgptSocketPrefill: (text, options) =>
     ipcRenderer.invoke("chatgpt-socket-prefill", text, options),
   chatgptSocketEarly: (text, options) => ipcRenderer.invoke("chatgpt-socket-early", text, options),

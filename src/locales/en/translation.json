@@ -307,8 +307,7 @@
         "screenContextSkipped": "The screenshot couldn't be sent, so your command ran without screen context.",
         "providerKeyMissing": "No API key is set for {{provider}}. Add it in Settings → AI Models.",
         "cleanupDuplicated": "AI cleanup repeated the transcript. The original text was kept.",
-        "localCleanupFailed": "Local cleanup failed. The original text was kept.",
-        "localCleanupNotReady": "Local cleanup isn't ready, so the text wasn't cleaned up."
+        "localCleanupFailed": "Local cleanup failed. The original text was kept."
       },
       "pushForceStopped": {
         "title": "Transcription not pasted",
@@ -811,9 +810,7 @@
     "noGpu": "No NVIDIA graphics card found. Local cleanup needs one.",
     "oldDriver": "Your NVIDIA driver ({{driver}}) is too old for local cleanup. Update it to version 551.61 or newer, then restart Only Whispers.",
     "lowMemory": "Not enough free graphics memory. Close apps that use the graphics card, then retry.",
-    "remove": "Remove",
-    "neverLuna": "Never use Luna",
-    "neverLunaDescription": "Local cleanup cleans every dictation, and no text goes to Luna. If it can't run, the text is pasted as transcribed. With a Mistral key, your audio still goes to Mistral."
+    "remove": "Remove"
   },
   "localSpeech": {
     "gpuTitle": "GPU speech",

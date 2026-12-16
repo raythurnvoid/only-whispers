@@ -44,7 +44,6 @@ test("the card says Luna cleans up only when Luna can", async (t) => {
   const { default: LocalCleanupSettings } = await vite.ssrLoadModule(
     "/components/settings/LocalCleanupSettings.tsx"
   );
-  const { useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");
 
   const container = installInteractiveDom(t);
   root = createRoot(container);
@@ -56,7 +55,6 @@ test("the card says Luna cleans up only when Luna can", async (t) => {
       (match) => match[1]
     );
 
-  useSettingsStore.setState({ localCleanupOnly: false });
   await render();
   assert.deepEqual(line(), ["fallback"], "signed in: Luna cleans up");
 
@@ -64,10 +62,7 @@ test("the card says Luna cleans up only when Luna can", async (t) => {
   assert.deepEqual(line(), ["fallbackNoLuna"], "signed out: nothing cleans up");
 
   await React.act(async () => sendStatus({ signedIn: true, email: "me@example.com" }));
-  await React.act(async () => useSettingsStore.setState({ localCleanupOnly: true }));
-  assert.deepEqual(line(), ["fallbackNoLuna"], "Never use Luna: nothing cleans up");
-
-  await React.act(async () => useSettingsStore.setState({ localCleanupOnly: false }));
+  assert.deepEqual(line(), ["fallback"], "signing back in restores Luna");
   await render(true);
   assert.deepEqual(line(), ["fallbackNoLuna"], "cleanup off: nothing cleans up");
 

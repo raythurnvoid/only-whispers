@@ -62,6 +62,8 @@ async function load() {
 
 async function save(value) {
   saved = value;
+  // Block queued socket sends before waiting for the sign-out to reach disk.
+  if (!value.refresh) await notifyStatus();
   await fs.mkdir(path.dirname(authFile()), { recursive: true });
   await fs.writeFile(authFile(), secretCrypto.encrypt(JSON.stringify(value)));
 }
@@ -79,7 +81,6 @@ async function signOut() {
   const current = await load();
   // Keep the registered client and host IDs so the next sign-in reuses them.
   if (current) await save({ clientID: current.clientID, hostID: current.hostID });
-  await notifyStatus();
   return { signedIn: false };
 }
 
@@ -148,13 +149,16 @@ async function getAccessToken() {
     refresh_token: current.refresh,
     resource: RESOURCE,
   })
-    .then((tokens) => save({ ...current, ...credential(tokens) }))
+    .then((tokens) => {
+      // A late refresh must not undo a sign-out.
+      if (saved === current) return save({ ...current, ...credential(tokens) });
+    })
     .finally(() => {
       refreshing = null;
     });
   try {
     await refreshing;
-    return saved.access;
+    return saved.access || "";
   } catch (error) {
     debugLogger.warn("ChatGPT token refresh failed", { error: error.message }, "chatgpt");
     // 400/401: OpenAI refused the refresh token (revoked or expired), so every later
@@ -167,7 +171,6 @@ async function getAccessToken() {
         email: current.email,
         expired: true,
       });
-      await notifyStatus();
     }
     return "";
   }

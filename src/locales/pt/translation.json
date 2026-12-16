@@ -307,8 +307,7 @@
         "screenContextSkipped": "Não foi possível enviar a captura, então seu comando foi executado sem contexto de tela.",
         "providerKeyMissing": "Nenhuma chave de API definida para {{provider}}. Adicione-a em Configurações → Modelos de IA.",
         "cleanupDuplicated": "A limpeza por IA repetiu a transcrição. O texto original foi mantido.",
-        "localCleanupFailed": "A limpeza local falhou. O texto original foi mantido.",
-        "localCleanupNotReady": "A limpeza local não está pronta, então o texto não foi limpo."
+        "localCleanupFailed": "A limpeza local falhou. O texto original foi mantido."
       },
       "pushForceStopped": {
         "title": "Transcrição não colada",
@@ -811,9 +810,7 @@
     "noGpu": "Nenhuma placa de vídeo NVIDIA encontrada. A limpeza local precisa de uma.",
     "oldDriver": "Seu driver NVIDIA ({{driver}}) é antigo demais para a limpeza local. Atualize para a versão 551.61 ou mais recente e reinicie o Only Whispers.",
     "lowMemory": "Memória de vídeo livre insuficiente. Feche os apps que usam a placa de vídeo e tente de novo.",
-    "remove": "Remover",
-    "neverLuna": "Nunca usar a Luna",
-    "neverLunaDescription": "A limpeza local limpa todos os ditados, e nenhum texto vai para a Luna. Se ela não puder rodar, o texto é colado como transcrito. Com uma chave da Mistral, seu áudio ainda vai para a Mistral."
+    "remove": "Remover"
   },
   "localSpeech": {
     "gpuTitle": "Reconhecimento de voz na GPU",
