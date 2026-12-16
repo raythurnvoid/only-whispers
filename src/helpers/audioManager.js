@@ -263,7 +263,7 @@ const LOCAL_LIVE_PAUSE_MS = 400;
 // device's clock. Log its state and when it starts running, since a slow
 // output device delays the waveform but not the recording.
 function watchLevelContext(ctx, timing) {
-  timing.levelCtxState = ctx.state;
+  timing.levelCtxState ??= ctx.state;
   if (ctx.state === "running") {
     timing.levelCtxRunningAt = performance.now();
     return;
@@ -312,7 +312,7 @@ function logMicStart(
     // Only the log waits for slow audio output. A suspended device may never resume.
     let timer;
     await Promise.race([
-      Promise.all([timing.cueDone, timing.outputLookup]),
+      Promise.all([timing.cueDone, timing.outputLookup, events.cleanupDone]),
       new Promise((resolve) => {
         timer = setTimeout(resolve, 2000);
       }),
@@ -2956,8 +2956,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     );
   }
 
-  async getOrCreateAudioContext() {
+  async getOrCreateAudioContext(timing) {
     if (this.persistentAudioContext && this.persistentAudioContext.state !== "closed") {
+      if (timing) timing.levelCtxState = this.persistentAudioContext.state;
       if (this.persistentAudioContext.state === "suspended") {
         await this.persistentAudioContext.resume();
       }
@@ -3153,7 +3154,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       // 2. Set up audio pipeline so frames flow the instant WebSocket is ready.
       //    Frames sent before the connection is open are buffered (bounded) by
       //    sendAudio(), not dropped.
-      const audioContext = await this.getOrCreateAudioContext();
+      const audioContext = await this.getOrCreateAudioContext(timing);
       this.streamingAudioContext = audioContext;
       watchLevelContext(audioContext, timing);
       this.streamingSource = audioContext.createMediaStreamSource(stream);

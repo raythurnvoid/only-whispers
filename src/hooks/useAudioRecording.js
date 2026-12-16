@@ -187,9 +187,12 @@ export const useAudioRecording = (toast, options = {}) => {
         // Fixes which cleanup models this dictation may use and warms them.
         events.cleanupModeAt = performance.now();
         events.awaitedCleanupMode = false;
-        void audioManagerRef.current.beginCleanupMode().then(() => {
-          events.cleanupModeReadyAt = performance.now();
-        });
+        events.cleanupDone = audioManagerRef.current.beginCleanupMode().then(
+          () => {
+            events.cleanupModeReadyAt = performance.now();
+          },
+          () => {}
+        );
 
         const didStart = audioManagerRef.current.shouldUseStreaming()
           ? await audioManagerRef.current.startStreamingRecording(false, events)

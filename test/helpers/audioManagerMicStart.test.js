@@ -184,7 +184,7 @@ async function streamingManager(t, start) {
       send() {},
       start,
     }),
-    getOrCreateAudioContext: () => new globalThis.AudioContext(),
+    persistentAudioContext: new globalThis.AudioContext(),
     getEffectiveSttLanguage: () => "en",
     getKeyterms: () => [],
     beginMicRecovery: async () => {},
@@ -247,6 +247,32 @@ test("a slow cue can finish after stop without delaying the recording", async (t
   assert.equal(saved[0].cueRunningMs, 420);
   assert.equal(saved[0].cueScheduledMs, 420);
   assert.equal(saved[0].cueOutputLatencyMs, 40);
+});
+
+test("streaming logs the waveform state before resume and late cleanup readiness", async (t) => {
+  const { manager, logs } = await streamingManager(t, async () => ({ success: true }));
+  const cleanup = Promise.withResolvers();
+  const events = { cleanupDone: cleanup.promise };
+  let now = 100;
+  t.mock.method(performance, "now", () => now);
+  const context = manager.persistentAudioContext;
+  context.state = "suspended";
+  context.resume = async () => {
+    now += 80;
+    context.state = "running";
+  };
+  assert.equal(await manager.startStreamingRecording(false, events), true);
+  manager.streamingProcessor.port.onmessage({ data: new ArrayBuffer(1600) });
+  manager._finalizeStreamingRecording = async () => {};
+  await manager.stopStreamingRecording();
+  await new Promise(setImmediate);
+  assert.equal(logs.length, 0, "only the log waits for cleanup");
+  events.cleanupModeReadyAt = now + 20;
+  cleanup.resolve();
+  await new Promise(setImmediate);
+  assert.equal(logs[0].levelCtxState, "suspended");
+  assert.equal(logs[0].levelCtxRunningMs, 80);
+  assert.equal(logs[0].cleanupModeReadyMs, 100);
 });
 
 for (const streaming of [false, true]) {
