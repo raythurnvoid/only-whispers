@@ -85,7 +85,7 @@ test("local cleanup shows progress, recovery actions and the right fallback", as
   await show("error", { retryMinutes: 5, error: "terminated" });
   assert.match(container.textContent, /localCleanup\.retrying 23 5/);
   assert.equal(container.querySelectorAll("progress").length, 1);
-  assert.deepEqual(buttons(), ["localCleanup.resume"]);
+  assert.deepEqual(buttons(), ["localCleanup.resume", "common.remove"]);
   await click();
   assert.equal(download.mock.callCount(), 3);
 

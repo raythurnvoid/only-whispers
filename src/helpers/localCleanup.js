@@ -183,10 +183,7 @@ class LocalCleanup {
         await this.stop();
         this.runtimeError = false;
       }
-      this.warm();
-      return this.getStatus();
-    }
-    if (!this.installing) {
+    } else if (!this.installing) {
       clearTimeout(this.retryTimer);
       this.retryAt = null;
       this.downloadController = new AbortController();
@@ -242,7 +239,17 @@ class LocalCleanup {
         });
     }
     await this.installing;
-    if (!this.installError) this.warm();
+    if (!this.installError && !this.removing && !this.shuttingDown) {
+      this.warm();
+      // Windows can lock an old folder during an update. Try again on launch.
+      await this.removeOldVersions().catch((error) => {
+        this.logger.warn(
+          "Could not remove an old local cleanup version",
+          { error: error.message },
+          "local-cleanup"
+        );
+      });
+    }
     return this.getStatus();
   }
 
@@ -280,13 +287,6 @@ class LocalCleanup {
     await fs.promises.rm(this.directory, { recursive: true, force: true });
     signal?.throwIfAborted();
     await fs.promises.rename(staging, this.directory);
-    await this.removeOldVersions().catch((error) => {
-      this.logger.warn(
-        "Could not remove an old local cleanup version",
-        { error: error.message },
-        "local-cleanup"
-      );
-    });
   }
 
   async removeOldVersions() {

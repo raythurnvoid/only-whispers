@@ -156,7 +156,7 @@ export default function LocalCleanupSettings({
             {action}
           </Button>
         )}
-        {!onReadyChange && (ready || downloading) && (
+        {!onReadyChange && (ready || downloading || paused) && (
           <Button
             type="button"
             variant="outline"

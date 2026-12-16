@@ -346,7 +346,9 @@ test("startup resumes the existing partial zip and clears older versions", async
   assert.equal(runner.isReady(), true);
   assert.equal(fs.existsSync(old), false);
   assert.equal(fs.existsSync(oldInstalled), false);
+  fs.mkdirSync(oldInstalled);
   await runner.install({ automatic: true });
+  assert.equal(fs.existsSync(oldInstalled), false, "startup retries old folder removal");
   assert.equal(downloads.length, 3, "no download when installed");
 });
 
@@ -444,6 +446,21 @@ test("network retries wait 1, 5 and 15 minutes, then stop until restart", async 
   await restart.shutdown();
   t.mock.timers.tick(60000);
   assert.equal(downloads.length, 5);
+});
+
+test("Remove cancels a paused download's retry and deletes the partial files", async (t) => {
+  const runner = new LocalCleanup(setup(t));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  downloadOverride = () => {
+    throw new TypeError("fetch failed");
+  };
+  const install = t.mock.method(runner, "install");
+  await runner.install({ automatic: true });
+  assert.equal((await runner.getStatus()).retryMinutes, 1);
+  await runner.remove();
+  t.mock.timers.tick(60000);
+  assert.equal(install.mock.callCount(), 1);
+  assert.equal(fs.existsSync(runner.directory + ".partial"), false);
 });
 
 test("Remove stops a start in progress and blocks new starts", async (t) => {
