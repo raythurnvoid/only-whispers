@@ -6,7 +6,7 @@ const { getSpellCheck, fieldWordChecks } = require("../../src/utils/correctionLe
 const load = () => import("../../src/helpers/fieldContext.js");
 
 getSpellCheck();
-const { isEnglishWord, isLowercaseWord } = fieldWordChecks();
+const { isEnglishWord } = fieldWordChecks();
 
 // A read as the native helper gives it: "|" marks the cursor.
 function read(field, { selected = "", atStart = true, atEnd = true } = {}) {
@@ -14,13 +14,10 @@ function read(field, { selected = "", atStart = true, atEnd = true } = {}) {
   return { pid: 7, before, selected, after, atStart, atEnd };
 }
 
-async function fit(field, text, { dictionary = [], english = true } = {}) {
+async function fit(field, text) {
   const { normalizeFieldContext, fitToField } = await load();
   const ctx = normalizeFieldContext(read(field), { checkLanguage: false });
-  return fitToField(text, ctx, {
-    isLowercaseWord: english ? isLowercaseWord : null,
-    dictionary,
-  });
+  return fitToField(text, ctx);
 }
 
 test("a long read is cut at word edges and cleaned", async () => {
@@ -131,56 +128,20 @@ test("fitToField: worked examples", async () => {
     await fit("|Let me know if you have questions.", "Here is the summary of the meeting."),
     "Here is the summary of the meeting. "
   );
-  // Raw or cleaned text that starts a sentence in mid sentence: first-word
-  // case and the period.
+});
+
+// The case and the final period are the model's call: the paste never changes them.
+test("fitToField never changes the case or the final period", async () => {
   assert.equal(
     await fit("Can you send me the| before lunch?", "Final version of the report."),
-    " final version of the report"
+    " Final version of the report."
   );
-  assert.equal(
-    await fit("I checked it and| before we decide.", "We should wait. It is not ready."),
-    " we should wait. It is not ready",
-    "a cleaned answer of two sentences"
-  );
-  assert.equal(await fit("Send it to the| team.", "Design."), " design");
-  assert.equal(await fit("Ask |about it.", "John."), "John ", "a capitalized Hunspell stem");
-  assert.equal(await fit("Ask |about it.", "Siobhan."), "Siobhan ", "an unknown name");
+  assert.equal(await fit("Send it to the| team.", "Design."), " Design.");
+  assert.equal(await fit("Wait for| 2 days", "Maybe."), " Maybe.");
   assert.equal(
     await fit("// TODO: |", "Handle the empty list case first"),
-    "handle the empty list case first "
+    "Handle the empty list case first "
   );
-});
-
-test("fitToField: the period rule", async () => {
-  assert.equal(await fit("Send it to the| team.", "Design."), " design", "looks past the space");
-  assert.equal(await fit("Call|Let me know.", "John."), " John. ", "keeps it before a capital");
-  assert.equal(await fit("Call|\nnext line", "John."), " John.", "keeps it before a newline");
-  assert.equal(await fit("Wait for| 2 days", "Maybe."), " maybe", "drops it before a digit");
-  assert.equal(await fit("So| and more", "Well..."), " well...", "never touches an ellipsis");
-  assert.equal(await fit("So| and more", "Really?"), " really?");
-});
-
-test("fitToField: the lowercase rule", async () => {
-  assert.equal(await fit("send it on| today", "Slack."), " slack");
-  assert.equal(
-    await fit("send it on| today", "Slack.", { dictionary: ["Slack"] }),
-    " Slack",
-    "a dictionary word keeps its case"
-  );
-  assert.equal(
-    await fit("Send it to the| team.", "Design.", { english: false }),
-    " Design",
-    "skipped outside English"
-  );
-  assert.equal(await fit("move it to|", "Friday."), " Friday. ");
-  assert.equal(await fit("then| said", "I'm late."), " I'm late");
-  assert.equal(await fit("then| said", "NASA called."), " NASA called");
-  assert.equal(
-    await fit("then| said", "Kubernetes crashed."),
-    " Kubernetes crashed",
-    "an unknown word keeps its case"
-  );
-  assert.equal(await fit("then| said", "May."), " May", "may has a capitalized stem");
 });
 
 test("fitToField: spacing", async () => {

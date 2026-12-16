@@ -395,15 +395,12 @@ test("dictionary Undo and manual removal last for the current paste", async (t) 
 
 // The paste fit: the same focus probe reads a little text around the cursor.
 async function pasteFitted(t, text, options, context) {
-  require("../../src/utils/correctionLearner").getSpellCheck();
   const pastes = [];
   const checks = [];
   t.after(() => {
     target.selectionManager = null;
-    delete target._getDictionarySafe;
   });
   target.windowManager = {};
-  target._getDictionarySafe = () => ["Slack"];
   target.selectionManager = {
     isFocusWritable: async (check) => {
       checks.push(check);
@@ -424,45 +421,21 @@ const fieldAt = (before, after) => ({
   atEnd: true,
 });
 
-test("paste-text fits the text to the field around the cursor", async (t) => {
+// Spacing only: the case and the final period are the cleanup model's call.
+test("paste-text fits the spacing to the field around the cursor", async (t) => {
   const { pasted, checks } = await pasteFitted(
     t,
     "Design.",
     { fitToField: true },
     fieldAt("Send it to the", " team.")
   );
-  assert.equal(pasted, " design");
+  assert.equal(pasted, " Design.");
   assert.deepEqual(checks, [{ withContext: true }]);
 });
 
-test("paste-text keeps a custom dictionary word's case", async (t) => {
-  const { pasted } = await pasteFitted(
-    t,
-    "Slack.",
-    { fitToField: true },
-    fieldAt("send it on", " today")
-  );
-  assert.equal(pasted, " Slack");
-});
-
-test("paste-text never changes the case in a field that is not English", async (t) => {
-  const { pasted } = await pasteFitted(
-    t,
-    "Design.",
-    { fitToField: true },
-    fieldAt("Wir schicken es morgen an das", " team.")
-  );
-  assert.equal(pasted, " Design");
-});
-
 test("paste-text spaces from the field at paste time, not from record start", async (t) => {
-  // The focus moved to an empty field: no case change, the usual trailing space.
-  const { pasted } = await pasteFitted(
-    t,
-    "Design.",
-    { fitToField: true },
-    fieldAt("", "")
-  );
+  // The focus moved to an empty field: the usual trailing space.
+  const { pasted } = await pasteFitted(t, "Design.", { fitToField: true }, fieldAt("", ""));
   assert.equal(pasted, "Design. ");
 });
 

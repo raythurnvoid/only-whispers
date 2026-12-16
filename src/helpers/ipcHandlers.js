@@ -38,12 +38,7 @@ const { focusWindowsHotkeyCaptureWindow } = require("./hotkeyCaptureFocus");
 const { MistralRealtimeStreaming, MISTRAL_REALTIME_MODEL } = require("./mistralRealtimeStreaming");
 const AudioStorageManager = require("./audioStorage");
 const { applySmartSpacing } = require("./smartSpacing");
-const {
-  normalizeFieldContext,
-  fieldLanguage,
-  fitToField,
-  cursorPosition,
-} = require("./fieldContext");
+const { normalizeFieldContext, fitToField, cursorPosition } = require("./fieldContext");
 const { fieldWordChecks } = require("../utils/correctionLearner");
 const { applyAutoLearnSetting } = require("./autoLearnSetting");
 const {
@@ -977,20 +972,13 @@ class IPCHandlers {
       }
       const pasteStart = Date.now();
 
-      // Fit the text to the field around the cursor: spacing, the first-word
-      // case and a final period. Without that text, smart
-      // spacing (#856) appends a trailing space so the next paste's leading
-      // space self-corrects the gap.
+      // Fit the spacing to the field around the cursor. Without that text,
+      // smart spacing (#856) appends a trailing space so the next paste's
+      // leading space self-corrects the gap.
       let textToPaste = applySmartSpacing(text);
       if (withContext && focus.context) {
         const context = normalizeFieldContext(focus.context, { checkLanguage: false });
-        const checks = fieldWordChecks();
-        // The lowercase rule only in an English field: German nouns are capitalized.
-        const english = checks && fieldLanguage(context, checks.isEnglishWord) === "english";
-        textToPaste = fitToField(text, context, {
-          isLowercaseWord: english ? checks.isLowercaseWord : null,
-          dictionary: this._getDictionarySafe(),
-        });
+        textToPaste = fitToField(text, context);
       }
 
       let pasteResult;

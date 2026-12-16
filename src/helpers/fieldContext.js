@@ -40,7 +40,7 @@ const clean = (text) => text.replace(/\r\n?/g, "\n").replace(/￼/g, "");
 // Counts the all-lowercase words of 3+ letters (names and German nouns are
 // capitalized, so they never count). A field with none is checked with all its
 // 3+ letter words. An empty field passes: there is nothing to translate toward.
-export function fieldLanguage(ctx, isEnglishWord) {
+function fieldLanguage(ctx, isEnglishWord) {
   const all = `${ctx.before} ${ctx.selected} ${ctx.after}`.match(/\p{L}{3,}/gu) || [];
   if (all.length === 0) return "english";
   if (!isEnglishWord) return "not_ready";
@@ -104,26 +104,10 @@ export function fieldContextBlock(ctx) {
   );
 }
 
-// Paste fit: spacing, the first-word case in mid sentence and one final period
-// before a sentence that goes on. Cleaned text gets it too, since the model
-// still capitalizes or ends with a period there at times. isLowercaseWord is
-// null when the field failed the English gate or the spell check is not
-// loaded: then the case is never changed.
-export function fitToField(text, ctx, { isLowercaseWord, dictionary = [] }) {
+// Paste fit: spacing only. The case and the final period are the cleanup
+// model's call, never a rule here.
+export function fitToField(text, ctx) {
   let out = text;
-  const first = out.match(/^\p{Lu}\p{Ll}+(?=$|[^\p{L}'’])/u)?.[0];
-  if (
-    first &&
-    isLowercaseWord &&
-    cursorPosition(ctx) === "mid_sentence" &&
-    isLowercaseWord(first) &&
-    !dictionary.includes(first)
-  ) {
-    out = first.toLowerCase() + out.slice(first.length);
-  }
-  const nextWord = ctx.after.replace(/^[ \t]+/, "").charAt(0);
-  if (/[\p{Ll}\p{N}]/u.test(nextWord) && /[^.]\.$/.test(out)) out = out.slice(0, -1);
-
   const prev = Array.from(ctx.before).at(-1) || "";
   const beforePrev = Array.from(ctx.before).at(-2) || "";
   const next = ctx.after.charAt(0);
