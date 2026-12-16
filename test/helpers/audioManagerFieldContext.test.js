@@ -85,6 +85,19 @@ test("batch cleanup carries the field context and reports cleanupApplied", async
     assert.equal(result.cleanupApplied, false);
   });
 
+  await t.test("a recording cancelled during the capture sends nothing", async () => {
+    answer = () => "Can you send me the final version of the quarterly report?";
+    const sent = requests.length;
+    const manager = createManager();
+    manager.beginFieldContextCapture();
+    await assert.rejects(
+      manager.processWithOpenAIAPI(new Blob(["synthetic audio"]), {}, () => true),
+      { name: "AbortError" }
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(requests.length, sent);
+  });
+
   await t.test("without a capture (the voice assistant) no context is sent", async () => {
     answer = () => "Can you send me the final version of the quarterly report?";
     const manager = createManager();
