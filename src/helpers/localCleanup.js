@@ -171,6 +171,19 @@ class LocalCleanup {
     return !!this.connection && !this.runtimeError;
   }
 
+  scheduleRetry() {
+    const minutes = RETRY_MINUTES[this.retries];
+    if (!minutes) return;
+    this.retries++;
+    this.retryAt = Date.now() + minutes * 60000;
+    this.retryTimer = setTimeout(() => {
+      this.install({ automatic: true }).catch((cause) => {
+        this.logger.warn("Local cleanup retry failed", { error: cause.message }, "local-cleanup");
+      });
+    }, minutes * 60000);
+    this.retryTimer.unref();
+  }
+
   async install({ automatic = false } = {}) {
     if ((await this.checkGpu()).unsupported) {
       if (automatic) return;
@@ -178,14 +191,14 @@ class LocalCleanup {
     }
     const installed = await this.isInstalled();
     if (this.shuttingDown || this.removing || (automatic && this.removed)) return;
+    clearTimeout(this.retryTimer);
+    this.retryAt = null;
     if (installed) {
-      if (this.runtimeError && !automatic) {
+      if (this.runtimeError) {
         await this.stop();
         this.runtimeError = false;
       }
     } else if (!this.installing) {
-      clearTimeout(this.retryTimer);
-      this.retryAt = null;
       this.downloadController = new AbortController();
       const { signal } = this.downloadController;
       this.installError = undefined;
@@ -213,24 +226,8 @@ class LocalCleanup {
             "local-cleanup"
           );
           // Only a dropped connection retries here. Bad files wait for Resume or a restart.
-          const minutes = RETRY_MINUTES[this.retries];
-          if (
-            minutes &&
-            error instanceof TypeError &&
-            /^(fetch failed|terminated)$/.test(error.message)
-          ) {
-            this.retries++;
-            this.retryAt = Date.now() + minutes * 60000;
-            this.retryTimer = setTimeout(() => {
-              this.install({ automatic: true }).catch((cause) => {
-                this.logger.warn(
-                  "Local cleanup retry failed",
-                  { error: cause.message },
-                  "local-cleanup"
-                );
-              });
-            }, minutes * 60000);
-            this.retryTimer.unref();
+          if (error instanceof TypeError && /^(fetch failed|terminated)$/.test(error.message)) {
+            this.scheduleRetry();
           }
         })
         .finally(() => {
@@ -340,6 +337,7 @@ class LocalCleanup {
         const connection = await this.start(controller.signal);
         if (!controller.signal.aborted) {
           this.connection = connection;
+          this.retries = 0;
           this.logger.info(
             "Local cleanup ready",
             { device: connection.device, ms: Date.now() - startedAt },
@@ -352,9 +350,18 @@ class LocalCleanup {
           this.problem = error.problem;
           this.runtimeError = true;
           controller.abort();
+          if (error.problem !== "memory") this.scheduleRetry();
           this.logger.warn(
             "Local cleanup could not start",
-            { problem: error.problem, error: error.message },
+            {
+              problem: error.problem,
+              error: error.message,
+              code: error.code,
+              signal: error.signal,
+              killed: error.killed,
+              ms: Date.now() - startedAt,
+              uptimeMs: Math.round(process.uptime() * 1000),
+            },
             "local-cleanup"
           );
         }

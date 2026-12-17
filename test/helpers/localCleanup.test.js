@@ -32,6 +32,7 @@ execFile[util.promisify.custom] = async (file, args) => {
     return { stdout: `${driverVersion}\r\n`, stderr: "" };
   }
   assert.deepEqual(args, ["--list-devices"]);
+  if (deviceListing instanceof Error) throw deviceListing;
   return { stdout: deviceListing, stderr: "" };
 };
 const spawn = (file, args, options) => {
@@ -161,8 +162,82 @@ test("a PC without a CUDA GPU, or without free memory, reports why", async (t) =
     const status = await runner.getStatus();
     assert.equal(status.runtimeError, true, listing);
     assert.equal(status.problem, problem, listing);
+    if (problem === "memory") assert.equal(status.retryMinutes, undefined);
     assert.equal(runner.isReady(), false);
     assert.equal(spawned.length, 0, "the server never starts");
+    await runner.shutdown();
+  }
+});
+
+test("a failed device check retries after one minute and starts the installed runner", async (t) => {
+  const warn = t.mock.fn();
+  const runner = new LocalCleanup(setup(t), { info() {}, warn });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(runner, "isInstalled", async () => true);
+  const install = t.mock.method(runner, "install");
+  mockServer(t);
+  deviceListing = Object.assign(new Error("Command failed: llama-server --list-devices"), {
+    code: 1,
+    killed: false,
+  });
+  await runner.install({ automatic: true });
+  await runner.starting;
+  assert.equal(runner.isReady(), false);
+  const failure = warn.mock.calls.find(
+    (call) => call.arguments[0] === "Local cleanup could not start"
+  );
+  assert.equal(failure.arguments[1].code, 1);
+  assert.equal(failure.arguments[1].killed, false);
+  deviceListing = NVIDIA;
+  t.mock.timers.tick(59999);
+  assert.equal(install.mock.callCount(), 1);
+  t.mock.timers.tick(1);
+  await install.mock.calls.at(-1).result;
+  await runner.starting;
+  assert.equal(runner.isReady(), true, "the runner recovers without a click after one minute");
+  assert.equal(downloads.length, 0);
+  assert.equal(spawned.length, 1);
+  assert.equal((await runner.getStatus()).retryMinutes, undefined);
+});
+
+test("a persistent start failure stops after three retries", async (t) => {
+  const runner = new LocalCleanup(setup(t));
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  t.mock.method(runner, "isInstalled", async () => true);
+  const install = t.mock.method(runner, "install");
+  const start = t.mock.method(runner, "start", async () => {
+    throw new Error("Local cleanup stopped.");
+  });
+  await runner.install({ automatic: true });
+  await runner.starting;
+  for (const [index, minutes] of [1, 5, 15].entries()) {
+    t.mock.timers.tick(minutes * 60000 - 1);
+    assert.equal(install.mock.callCount(), index + 1);
+    t.mock.timers.tick(1);
+    await install.mock.calls.at(-1).result;
+    await runner.starting;
+    assert.equal(start.mock.callCount(), index + 2);
+  }
+  t.mock.timers.tick(3600000);
+  assert.equal(install.mock.callCount(), 4);
+  assert.equal((await runner.getStatus()).retryMinutes, undefined);
+});
+
+test("manual Retry, Remove and shutdown cancel a pending runner retry", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const action of ["install", "remove", "shutdown"]) {
+    const runner = new LocalCleanup(setup(t));
+    t.mock.method(runner, "isInstalled", async () => true);
+    const install = t.mock.method(runner, "install");
+    deviceListing = new Error("Device check failed");
+    await runner.install({ automatic: true });
+    await runner.starting;
+    assert.equal((await runner.getStatus()).retryMinutes, 1);
+    await runner[action]();
+    await runner.starting;
+    t.mock.timers.tick(60000);
+    assert.equal(install.mock.callCount(), action === "install" ? 2 : 1, action);
+    await runner.shutdown();
   }
 });
 
