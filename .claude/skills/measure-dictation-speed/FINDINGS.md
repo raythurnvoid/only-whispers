@@ -587,6 +587,38 @@ Cleanup now sees up to 500 characters before the cursor and 200 after it (CLAUDE
 - But round 2 lowercased the pronoun in 3 answers ("i checked"). Round 3 (`fit-eval-3.cjs`, 7 chats, only the transcripts whose control starts with "I") names "I", "I'm", "I'll", "I've" as never lowercased: 0 of 7 lowercase "I". One "text after" answer then ended with a period, with the same words as in round 2: run-to-run variation. Total 49 chats; the final prompt was not rerun on all 36 cases.
 - Speed replay (`cleanup-replay.cjs`, mode `context` against `guess`): not measured. Mistral answered 429 to every stream on 2026-12-16. Run it again when Mistral works.
 
+### Prompt rounds 0–5 (2026-12-17, 290 Luna chats, no change kept)
+
+Scripts: `prompt-rounds/` in the folder above (`run-round.cjs`, `score.cjs`, `qwen-run.cjs`). Tuning set: 36 cases from the 12 transcripts above (12 "text after", 12 "end of field", 6 "Hey Marco ", 6 after a full stop), plus 6 selection cases (a word selected mid-sentence, the dictation starts with it; 2 made-up transcripts, one of them 52 words). Saved no-context answers serve as the controls. Held-out set: 12 other history transcripts in new fields (colon, list item, comma, "Hi John ", a capital or a digit after the cursor, a URL, code, an empty field), frozen and run only in R0 and R5.
+
+- R1: selection note in the intro, "start lowercase even when the transcript … is several sentences long", "later sentences start with a capital", a selection example. R2: the "I" exception first, the "later sentences" line removed, an "I" example. Both made lowercase "i" (2 each) and dropped the selected word once.
+- R3 = R0 + 3 small notes (selection runs straight into the output, "period or a question mark", "even when the field is in another language"). R4 = R3 + "that sentence ends inside after_cursor, which already has its end mark". R5 = R4 again.
+- R4 and R5 used the same prompt and still differ by 2 lowercase "i" and 2 end marks: the noise between runs is as big as any change. On held-out, R5 ended 2 more answers with a period before text that goes on (0/3 against 2/3), so the current prompt stays.
+- Selection: on the current prompt all 6 selection cases (with the 52-word one) start lowercase and keep the word once. A real failure on 2026-12-17 (0.1.37, 56 words, "Is that " + selected "the", Luna wrote "The") could not be traced: the `Field context` line is a debug log, so at the default level it is never written.
+- Local Qwen (one-off server, same args, temperature 0, no spoken formatting): the same answers for both prompts. It mostly ignores the cursor rules (lowercase start 1/7, no end mark before text that goes on 0/3), and the backstop rejects 4 of 12 answers, so those paste raw or go to Luna.
+
+| Tuning set (42 cases) | R0 | R1 | R2 | R3 | R4 | R5 |
+|---|---|---|---|---|---|---|
+| Lowercase start (mid sentence, selection) | 30/30 | 28/30 | 28/30 | 29/30 | 30/30 | 28/30 |
+| Capital start (I, names, after a full stop) | 13/13 | 10/12 | 8/11 | 14/14 | 14/14 | 11/13 |
+| No end mark when the text goes on | 12/14 | 12/14 | 9/14 | 12/14 | 12/14 | 14/14 |
+| End mark at the end of a field | 27/28 | 28/28 | 27/28 | 27/28 | 28/28 | 27/28 |
+| Selected word kept once | 6/6 | 5/6 | 5/6 | 6/6 | 5/6 | 6/6 |
+| Lowercase "i" | 0 | 2 | 2 | 0 | 0 | 2 |
+| Rejected by the backstop | 2 | 1 | 0 | 1 | 0 | 0 |
+| Words differ from the no-context answer | 17/41 | 19/41 | 15/41 | 16/41 | 16/41 | 16/41 |
+
+| Held-out set (12 cases) | R0 Luna | R5 Luna | R0 Qwen | R5 Qwen |
+|---|---|---|---|---|
+| Lowercase start | 7/7 | 7/7 | 1/7 | 1/7 |
+| Capital start | 1/2 | 1/2 | 3/3 | 3/3 |
+| No end mark when the text goes on | 2/3 | 0/3 | 0/3 | 0/3 |
+| End mark at the end of a field | 7/8 | 8/8 | 8/8 | 8/8 |
+| Lowercase "i" | 0 | 0 | 0 | 0 |
+| Rejected by the backstop | 0 | 0 | 4 | 4 |
+
+Most "words differ" cases change 1 word, the same in every field type (a stable second cleanup choice). The 2 big ones are the one non-English transcript, translated in an English field.
+
 ## Compressed recordings and Parakeet (2026-12-16)
 
 Saved recordings were Chrome Opus, stereo, about 129 kbps (704 files, 158 MB, 9,786 s). Both channels hold the same signal (left minus right at −63 to −84 dB). 30 of them (1,123 s: 3 under 1 s, 7 short, 10 median, 10 longest) were copied and re-encoded with the app's ffmpeg-static 6.1.1, then each copy ran once through the app's `LocalSpeechModel` on the CPU (sherpa INT8, no GPU runner). Word edits against the original's text, fillers removed (2,002 words). Scripts: `only-whispers-+personal/+ai/compress-recordings-2026-12-16/`.
