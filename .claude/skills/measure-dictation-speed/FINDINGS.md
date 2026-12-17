@@ -676,8 +676,28 @@ Saved recordings were Chrome Opus, stereo, about 129 kbps (704 files, 158 MB, 9,
 | Mono Opus 16k / 12k | 13.6% / 10.5% | 8.49% / 10.09% |
 
 - **Parakeet's text moves with inaudible changes.** The FLAC copy decodes to the same 16 kHz samples within −135 dB (float rounding), with the same 30 s cut points and the same cue removal, and still changes 2.85% of words. So two recordings of the same speech can't be compared word for word below about 3–4%.
-- The app now keeps new recordings as mono Opus 64k (`compressAudio` in `audioStorage.js`), the smallest setting inside that noise. A replay of a saved recording made after this change hears the 64k copy.
+- 0.1.38 kept new recordings as mono Opus 64k on this result. The GPU test below showed it was wrong, and 0.1.39 keeps recordings as recorded.
 - `-application voip` was no better than the default `audio`. At 12k–32k voip, one 2.7 s clip came back empty.
+
+## Compressed recordings on the GPU (2026-12-17)
+
+The CPU test above hid the effect: sherpa INT8 changes about 3% of words even for a lossless copy. The GPU runner (nemo-speech Vulkan) gives the same text for the same file every time, so it shows what re-encoding does. 100 real recordings (34 short, 34 medium, 32 long, 2,162 s, 4,486 words), each copy run once through `LocalSpeechModel`. Exact = same text as the original. Word edits against the original's text, fillers removed. History = the 704-file history at that setting (original 158.2 MB).
+
+| Copy | GPU exact | GPU word edits | CPU exact | CPU word edits | History |
+|---|---:|---:|---:|---:|---:|
+| Same file, second run | 100 | 0.00% | 100 | 0.00% | 158.2 MB |
+| Lossless 24-bit FLAC | 96 | 0.04% | 61 | 3.36% | 799 MB |
+| Mono Opus 64k (0.1.38) | 69 | 1.03% | 43 | 3.56% | 79.7 MB |
+| Mono 96k / 128k / 160k | 75 / 78 / 79 | 0.69 / 0.74 / 0.60% | – | – | 122 / 163 / 205 MB |
+| Mono 96k CBR | 83 | 0.40% | 47 | 3.91% | 121 MB |
+| Mono 128k CBR | 85 | 0.65% | 47 | 3.52% | 161 MB |
+| Stereo 64k / 96k / 128k / 160k | 61 / 70 / 83 / 77 | 1.74 / 1.47 / 0.82 / 0.80% | – | – | 68 / 93 / 125 / 159 MB |
+| Left channel only 64k / 96k / 128k | 68 / 74 / 76 | 0.87 / 0.51 / 0.78% | – | – | 80 / 122 / 163 MB |
+
+- **No Opus setting comes near the lossless copy.** The best is 85 of 100, and it is bigger than the original. The original is already lossy Opus, so any new Opus encode moves the samples Parakeet hears (−25 dB error at 64k, −33 dB at 160k; FLAC −110 dB), and the GPU model flips words that were a close call.
+- The changes include changes of meaning, which FLAC never made: "why" → "what", "correcting" → "collecting", "these things" → "this thing", words dropped or added.
+- Other options changed little: `-vbr constrained`, `-frame_duration 60`, the left channel only, or the average of both channels. Lossless storage (FLAC) is 5 times bigger than the original.
+- So 0.1.39 keeps recordings as recorded, and the history was restored from the backup (704 files, hash and modified time checked). Scripts and results: `only-whispers-+personal/+ai/compress-recordings-2026-12-16/phase6/`.
 
 ## Known issues to fix later
 
