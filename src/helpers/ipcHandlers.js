@@ -1395,19 +1395,32 @@ class IPCHandlers {
     });
     ipcMain.handle("local-cleanup-request", async (event, systemPrompt, text, options) => {
       const budgetText = options?.budgetText;
+      const examples = options?.examples ?? [];
       if (
         !isCleanupFrame(event) ||
         typeof systemPrompt !== "string" ||
         typeof text !== "string" ||
         (budgetText !== undefined && typeof budgetText !== "string") ||
-        systemPrompt.length + text.length > 65536
+        !Array.isArray(examples) ||
+        !examples.every(
+          (turn) =>
+            (turn?.role === "user" || turn?.role === "assistant") &&
+            typeof turn.content === "string"
+        ) ||
+        systemPrompt.length +
+          text.length +
+          examples.reduce((n, turn) => n + turn.content.length, 0) >
+          65536
       ) {
         return { success: false, error: "Local cleanup request refused." };
       }
       try {
         return {
           success: true,
-          text: await localModel.cleanLocally(systemPrompt, text, { budgetText }),
+          text: await localModel.cleanLocally(systemPrompt, text, {
+            budgetText,
+            examples: examples.map(({ role, content }) => ({ role, content })),
+          }),
         };
       } catch (error) {
         return { success: false, error: error.message };

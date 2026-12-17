@@ -1028,6 +1028,9 @@ test("local cleanup routing", async (t) => {
       assert.equal(run.result.cleanupApplied, true);
       assert.deepEqual(fieldTimings(), [field?.status ?? "off"]);
     }
+    // Local cleanup gets no example turns either.
+    await dictate({ speech: [SHORT], final: SHORT });
+    assert.deepEqual(argsOf("localCleanupRequest")[0][2].examples, []);
   });
 
   await t.test("a field context that comes after the first read is never used", async () => {
@@ -1074,6 +1077,12 @@ test("local cleanup routing", async (t) => {
         assert.ok(text.startsWith(BLOCK));
         assert.ok(systemPrompt.endsWith(FIELD_CONTEXT_SUFFIX));
         assert.ok(!options.budgetText.includes("Zorbleck"));
+        // Example turns go first, each a full request with its own block.
+        assert.deepEqual(
+          options.examples.map((turn) => turn.role),
+          ["user", "assistant", "user", "assistant", "user", "assistant"]
+        );
+        assert.ok(options.examples[0].content.startsWith("<field_context>"));
         assert.equal(run.result.text, tidy(LONG));
       } else {
         assert.equal(run.result.text, LONG);

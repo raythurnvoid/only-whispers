@@ -478,7 +478,8 @@ class LocalCleanup {
     throw new Error("Local cleanup took too long to start.");
   }
 
-  async complete(connection, systemPrompt, userText, maxTokens, timeoutMs, signal) {
+  // examples: user and assistant turns that go before the request.
+  async complete(connection, systemPrompt, userText, maxTokens, timeoutMs, signal, examples = []) {
     const response = await fetch(connection.url + "/v1/chat/completions", {
       method: "POST",
       redirect: "error",
@@ -487,6 +488,7 @@ class LocalCleanup {
       body: JSON.stringify({
         messages: [
           { role: "system", content: systemPrompt },
+          ...examples,
           { role: "user", content: userText },
         ],
         temperature: 0,
@@ -521,7 +523,7 @@ class LocalCleanup {
 
   // budgetText: the text the answer's length is measured against (the user
   // text without the field context); defaults to the whole user text.
-  async clean(systemPrompt, userText, { budgetText = userText } = {}) {
+  async clean(systemPrompt, userText, { budgetText = userText, examples = [] } = {}) {
     const connection = this.isReady() && this.connection;
     if (!connection) throw new Error("Local cleanup is not ready.");
     // Words as the routing counts them, so Chinese or Japanese text without
@@ -539,7 +541,8 @@ class LocalCleanup {
         maxTokens,
         // A long answer takes longer: 30 ms per token is half the normal speed.
         REQUEST_MS + maxTokens * 30,
-        this.controller.signal
+        this.controller.signal,
+        examples
       );
     } catch (error) {
       const failed = { error: error.message, ms: Date.now() - startedAt };

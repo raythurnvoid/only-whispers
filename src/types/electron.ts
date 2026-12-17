@@ -869,7 +869,10 @@ declare global {
       localCleanupRequest: (
         systemPrompt: string,
         text: string,
-        options?: { budgetText?: string }
+        options?: {
+          budgetText?: string;
+          examples?: { role: "user" | "assistant"; content: string }[];
+        }
       ) => Promise<{ success: boolean; text?: string; error?: string }>;
       warmLocalModel: {
         (): Promise<boolean>;

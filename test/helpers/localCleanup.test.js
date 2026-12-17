@@ -358,8 +358,19 @@ test("the runner is ready only when a request without its key gets 401", async (
     { budgetText: "send the report" }
   );
   assert.equal(JSON.parse(requests.at(-1).body).max_tokens, 71, "the field text is not counted");
+  // Example turns go between the system prompt and the request.
+  const examples = [
+    { role: "user", content: "an example request" },
+    { role: "assistant", content: "an example answer" },
+  ];
+  await runner.clean("Clean up.", "send the report", { examples });
+  assert.deepEqual(JSON.parse(requests.at(-1).body).messages, [
+    { role: "system", content: "Clean up." },
+    ...examples,
+    { role: "user", content: "send the report" },
+  ]);
   // A long answer gets more time: 30 ms per token on top of 15 s.
-  assert.deepEqual(timeouts, [15000 + 71 * 30, 15000 + 77 * 30, 15000 + 71 * 30]);
+  assert.deepEqual(timeouts, [15000 + 71 * 30, 15000 + 77 * 30, 15000 + 71 * 30, 15000 + 71 * 30]);
 
   const restart = new LocalCleanup(dir);
   t.mock.method(restart, "isInstalled", async () => true);

@@ -619,6 +619,29 @@ Scripts: `prompt-rounds/` in the folder above (`run-round.cjs`, `score.cjs`, `qw
 
 Most "words differ" cases change 1 word, the same in every field type (a stable second cleanup choice). The 2 big ones are the one non-English transcript, translated in an English field.
 
+### Local Qwen rounds (2026-12-17, free, kept: example turns)
+
+`qwen-run2.cjs` sends what `local.ts` sends (spoken formatting, the line-break note, both guards, the app's server args, temperature 0) on a one-off `llama-server`, stopped after. Same sets as above; controls are local no-context answers. Temperature 0 makes a run repeatable, so a 1-case change is still treated as noise only because the sets are small.
+
+| Tuning set (42) | q0 (current) | q1 rule after the transcript | q2 q1 + "never repeat field words" | q3 3 example turns | q4 assistant prefill | q5 = q3 again |
+|---|---|---|---|---|---|---|
+| Lowercase start | 6/30 | 13/30 | 7/30 | 7/30 | 1/30 | 7/30 |
+| No end mark when the text goes on | 2/14 | 1/14 | 2/14 | 2/14 | 2/14 | 2/14 |
+| End mark at the end of a field | 26/28 | 26/28 | 26/28 | 26/28 | 26/28 | 26/28 |
+| Selected word kept once | 3/6 | 1/6 | 1/6 | 3/6 | 0/6 | 3/6 |
+| Rejected (local guard or backstop) | 1 | 6 | 2 | 1 | 33 | 1 |
+
+| Held-out set (12) | q0 | q5 (example turns) |
+|---|---|---|
+| Lowercase start | 1/7 | 0/7 |
+| No end mark when the text goes on | 0/3 | 0/3 |
+| End mark at the end of a field | 8/8 | 8/8 |
+| Rejected | 4 (different_text, much_longer ×2, added_words) | 0 |
+| Median request time | 529 ms | 484 ms |
+
+- Qwen 3.5 4B does not follow the case and period rules, whatever the wording: q1 lowercased more only by copying the text before the cursor (all 6 rejections were field words). A prefill of the answer with before_cursor made the server echo it (33 rejected); cutting the echo would rewrite the output, so it was dropped.
+- Kept: the 3 example turns (`fieldExamples` in `local.ts`, only with a field context). They stop the field copying on held-out (4 → 0 rejected), with no slower median (tuning 406 → 416 ms, held-out 529 → 484 ms). The no-context request is unchanged. Case and period on the local path stay the model's weak spot; a long dictation (50+ words) goes to Luna anyway.
+
 ## Compressed recordings and Parakeet (2026-12-16)
 
 Saved recordings were Chrome Opus, stereo, about 129 kbps (704 files, 158 MB, 9,786 s). Both channels hold the same signal (left minus right at −63 to −84 dB). 30 of them (1,123 s: 3 under 1 s, 7 short, 10 median, 10 longest) were copied and re-encoded with the app's ffmpeg-static 6.1.1, then each copy ran once through the app's `LocalSpeechModel` on the CPU (sherpa INT8, no GPU runner). Word edits against the original's text, fillers removed (2,002 words). Scripts: `only-whispers-+personal/+ai/compress-recordings-2026-12-16/`.

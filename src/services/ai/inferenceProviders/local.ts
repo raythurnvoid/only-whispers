@@ -10,6 +10,31 @@ const failure = (message: string, code: string) =>
     messageKey: "hooks.audioRecording.errorDescriptions.localCleanupFailed",
   });
 
+// Example turns, sent only with a field context. Qwen 3.5 4B copied field
+// words or added text without them: 4 of 12 held-out answers were rejected,
+// none with them (FINDINGS, 2026-12-17).
+const fieldExamples = [
+  {
+    before: "I checked the numbers this week and ",
+    after: " before the meeting.",
+    transcript: "Um we should wait for the final report.",
+    answer: "we should wait for the final report",
+  },
+  {
+    before: "Thanks for the update. ",
+    after: "",
+    transcript: "i will send the notes tomorrow",
+    answer: "I will send the notes tomorrow.",
+  },
+  {
+    before: "Is that ",
+    selected: "the",
+    after: "",
+    transcript: "The draft that we sent on Monday?",
+    answer: "the draft that we sent on Monday?",
+  },
+];
+
 // Cleanup on the local runner (Settings → AI Models → Local cleanup).
 export const localProvider: InferenceProvider = {
   id: "local",
@@ -23,7 +48,24 @@ export const localProvider: InferenceProvider = {
       ctx.getSystemPrompt(agentName, config.toneStyle, !!config.fieldContext),
       wrapCleanupTranscript(input, config.fieldContext) + note,
       // The answer's length limit counts the transcript, not the field text.
-      { budgetText: wrapCleanupTranscript(input) + note }
+      {
+        budgetText: wrapCleanupTranscript(input) + note,
+        examples: config.fieldContext
+          ? fieldExamples.flatMap(({ before, selected = "", after, transcript, answer }) => [
+              {
+                role: "user" as const,
+                content: wrapCleanupTranscript(transcript, {
+                  before,
+                  selected,
+                  after,
+                  atStart: true,
+                  atEnd: true,
+                }),
+              },
+              { role: "assistant" as const, content: answer },
+            ])
+          : [],
+      }
     );
     if (!result?.success || !result.text) {
       throw failure(result?.error || "Local cleanup is not available.", "LOCAL_CLEANUP_FAILED");
