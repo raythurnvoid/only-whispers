@@ -91,7 +91,10 @@ class AudioStorageManager {
       const before = fs.statSync(filePath);
       // FFmpeg reads a copy: on Windows a file it has open can't be deleted.
       fs.writeFileSync(inputPath, fs.readFileSync(filePath));
-      await require("./ffmpegUtils").convertToWebm(inputPath, tempPath);
+      // A hung ffmpeg must not block every later recording.
+      await require("./ffmpegUtils").convertToWebm(inputPath, tempPath, {
+        signal: AbortSignal.timeout(5 * 60 * 1000),
+      });
       const size = fs.statSync(tempPath).size;
       // The original may be deleted while ffmpeg runs. The check and the rename
       // are sync, so no delete can run between them.

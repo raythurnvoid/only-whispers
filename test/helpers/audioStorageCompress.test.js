@@ -127,3 +127,31 @@ test("does not bring back a recording deleted before the rename", async (t) => {
 
   assert.deepEqual(fs.readdirSync(storage.audioDir), []);
 });
+
+test(
+  "a hung ffmpeg is stopped, and the next recording is still compressed",
+  { timeout: 30000 },
+  async (t) => {
+    const { storage, file } = makeRecording(t);
+    const next = file.replace("-7.webm", "-8.webm");
+    fs.copyFileSync(file, next);
+    const original = fs.readFileSync(file);
+    const timeout = AbortSignal.timeout;
+    t.mock.method(AbortSignal, "timeout", () => timeout(200));
+    const convert = ffmpegUtils.convertToWebm;
+    let calls = 0;
+    t.mock.method(ffmpegUtils, "convertToWebm", (input, output, options) => {
+      if (++calls > 1) return convert(input, output, options);
+      // The first ffmpeg hangs until it is stopped.
+      return new Promise((resolve, reject) =>
+        options.signal.addEventListener("abort", () => reject(new Error("aborted")))
+      );
+    });
+
+    storage.compressAudio(file);
+    await storage.compressAudio(next);
+
+    assert.ok(fs.readFileSync(file).equals(original), "the hung one keeps its original");
+    assert.equal(channels(next), "mono");
+  }
+);
