@@ -4,7 +4,7 @@ const fs = require("fs");
 const os = require("os");
 const crypto = require("crypto");
 const debugLogger = require("./debugLogger");
-const { writeStartTiming } = require("./startTimingLog");
+const { writeStartTiming, writeCleanupOutcome } = require("./startTimingLog");
 const { broadcastToWindows } = require("./windowBroadcast");
 const { openExternalUrl } = require("./externalUrlOpener");
 const { BYOK_API_KEYS } = require("../config/secretKeys");
@@ -1621,6 +1621,13 @@ class IPCHandlers {
       if (event.sender !== this.windowManager.mainWindow?.webContents) return;
       void writeStartTiming(app.getPath("userData"), entry).catch((error) => {
         debugLogger.warn("Could not save start timing", { code: error.code });
+      });
+    });
+
+    ipcMain.on("log-cleanup-outcome", (event, entry) => {
+      if (event.sender !== this.windowManager.mainWindow?.webContents) return;
+      void writeCleanupOutcome(app.getPath("userData"), entry).catch((error) => {
+        debugLogger.warn("Could not save cleanup outcome", { code: error.code });
       });
     });
 

@@ -70,6 +70,7 @@ test("local cleanup routing", async (t) => {
     const api = {
       localCleanupReady: record("localCleanupReady", () => ready),
       cancelCleanupReads: record("cancelCleanupReads", () => {}),
+      logCleanupOutcome: record("logCleanupOutcome", () => {}),
       chatgptStatus: record("chatgptStatus", () => ({ signedIn })),
       getChatGPTAccessToken: record("getChatGPTAccessToken", () => "plan-token"),
       localCleanupWarmup: record("localCleanupWarmup", () => {}),
@@ -1111,6 +1112,63 @@ test("local cleanup routing", async (t) => {
         "hooks.audioRecording.errorDescriptions.cleanupChangedText"
       );
     }
+  });
+
+  await t.test("each dictation saves what cleaned it, with sizes only", async () => {
+    const outcome = () => {
+      const lines = argsOf("logCleanupOutcome");
+      assert.equal(lines.length, 1, "one line per dictation");
+      assert.ok(Number.isFinite(lines[0][0].atEpochMs));
+      assert.ok(!JSON.stringify(lines).includes("Zorbleck"), "no field text in the line");
+      return { ...lines[0][0], atEpochMs: 0 };
+    };
+    const sizes = {
+      atEpochMs: 0,
+      fieldContext: "ok",
+      position: "mid_sentence",
+      beforeChars: FIELD.before.length,
+      selectedChars: 0,
+      afterChars: FIELD.after.length,
+      route: "cleanup",
+    };
+    const rejected = await dictate({
+      speech: growing(LONG),
+      final: LONG,
+      field: FIELD,
+      lunaText: "Bitte schick mir den Bericht morgen früh vor dem Mittagessen.",
+    });
+    assert.equal(rejected.result.text, LONG);
+    assert.deepEqual(outcome(), {
+      ...sizes,
+      cleanup: "luna",
+      localFallback: false,
+      backstop: "different_text",
+      cleanupFailed: true,
+    });
+
+    await dictate({ speech: [SHORT], final: SHORT, field: FIELD });
+    assert.deepEqual(outcome(), {
+      ...sizes,
+      cleanup: "local",
+      localFallback: false,
+      backstop: null,
+      cleanupFailed: false,
+    });
+
+    await dictate({ local: "reply", speech: [SHORT], final: SHORT });
+    assert.deepEqual(outcome(), {
+      atEpochMs: 0,
+      fieldContext: "off",
+      position: null,
+      beforeChars: null,
+      selectedChars: null,
+      afterChars: null,
+      route: "cleanup",
+      cleanup: "luna",
+      localFallback: true,
+      backstop: null,
+      cleanupFailed: false,
+    });
   });
 
   await t.test(

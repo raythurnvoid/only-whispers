@@ -45,6 +45,7 @@ import { getCloudModel, getProviderDisplayName } from "../models/ModelRegistry";
 import { hasMistralKey, resolveMistralModel } from "./transcriptionRoute.ts";
 import { transcriptionFailureOutcome } from "./transcriptionFailureOutcome";
 import { errorFromIpcResult } from "./ipcErrorFields";
+import { cursorPosition } from "./fieldContext";
 import { PROVIDER_ERROR_CODES, asProviderError, providerError } from "./providerHttpErrors";
 import { hasTextContent } from "./textContent";
 import { stripAgentAddress } from "../config/agentDetection";
@@ -2024,6 +2025,26 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     this.pendingAssistantConversation = null;
     this.pendingSelectionEdit = null;
     this.pendingCleanupFailure = null;
+    // Saved at every log level, so a real miss can be explained later.
+    // Statuses and sizes only: never the field text or the transcript.
+    const outcome = this._cleanupOutcome;
+    this._cleanupOutcome = null;
+    if (outcome) {
+      const context = outcome.entry?.value;
+      window.electronAPI?.logCleanupOutcome?.({
+        atEpochMs: Date.now(),
+        fieldContext: outcome.entry?.status ?? "off",
+        position: context ? cursorPosition(context) : null,
+        beforeChars: context ? context.before.length : null,
+        selectedChars: context ? context.selected.length : null,
+        afterChars: context ? context.after.length : null,
+        route: outcome.route ?? null,
+        cleanup: outcome.cleanup,
+        localFallback: Boolean(outcome.localFallback),
+        backstop: outcome.backstop ?? null,
+        cleanupFailed: Boolean(outcome.cleanupFailed),
+      });
+    }
     return extras;
   }
 
@@ -2332,8 +2353,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   // `route` is the one the caller resolved: the shared field can be reset by
   // the next recording while this one awaits.
   async _cleanUp(route, text, agentName, config, wasCancelled, cleaningState) {
+    const outcome = this._cleanupOutcome ?? {};
     if (route === "local") {
       const recording = this._cleanupModePromise;
+      outcome.cleanup = "local";
       try {
         const result = await this.processWithReasoningModel(text, LOCAL_CLEANUP_MODEL, agentName, {
           ...config,
@@ -2342,13 +2365,30 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         if (recording === this._cleanupModePromise) window.electronAPI?.cancelCleanupReads?.();
         return result;
       } catch (error) {
-        if (wasCancelled() || this.cleanupMode !== "local-and-luna") throw error;
+        outcome.backstop = error.fieldContextRejection ?? null;
+        if (wasCancelled() || this.cleanupMode !== "local-and-luna") {
+          outcome.cleanupFailed = true;
+          throw error;
+        }
         logger.warn("Local cleanup failed, using Luna", { error: error.message }, "notes");
         this.cleanupRoute = "luna";
+        outcome.localFallback = true;
         this.onStateChange?.({ ...cleaningState, isCleaningUp: true, cleanupProvider: "openai" });
       }
     }
-    return this.processWithReasoningModel(text, getEffectiveCleanupModel(), agentName, config);
+    outcome.cleanup = "luna";
+    try {
+      return await this.processWithReasoningModel(
+        text,
+        getEffectiveCleanupModel(),
+        agentName,
+        config
+      );
+    } catch (error) {
+      outcome.backstop = error.fieldContextRejection ?? outcome.backstop ?? null;
+      outcome.cleanupFailed = true;
+      throw error;
+    }
   }
 
   async processTranscription(text, source, wasCancelled = neverCancelled, onReasoned) {
@@ -2390,6 +2430,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     // Before any await: the next recording may replace the field.
     const fieldContext = this._fieldContextNow();
     const fieldContextStatus = this._fieldContext?.status ?? "off";
+    const outcome = (this._cleanupOutcome = { entry: this._fieldContext, cleanup: "none" });
     try {
       const screenContext = this.voiceAgentRequested ? await this.consumeScreenContext() : null;
       if (wasCancelled()) return normalizedText;
@@ -2400,6 +2441,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         this.voiceAgentRequested,
         screenContext
       );
+      outcome.route = route.kind;
       this._noteCleanupRoute(settings, route);
       if (route.kind === "skip") return normalizedText;
       const cleaningState = { isRecording: false, isProcessing: true };
@@ -4169,6 +4211,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       this._noteCleanupRoute(stSettings, route);
       const fieldContext = route.kind === "cleanup" ? this._fieldContextNow() : null;
       const fieldContextStatus = this._fieldContext?.status ?? "off";
+      this._cleanupOutcome = { entry: this._fieldContext, route: route.kind, cleanup: "none" };
       const toneStyle = route.kind === "cleanup" ? await this.consumeToneStyle() : null;
 
       try {

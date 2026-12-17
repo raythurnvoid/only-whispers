@@ -161,6 +161,7 @@ class ReasoningService extends BaseReasoningService {
           {
             code: "CLEANUP_OUTPUT_INVALID",
             messageKey: "hooks.audioRecording.errorDescriptions.cleanupChangedText",
+            fieldContextRejection: rejection,
           }
         );
       }

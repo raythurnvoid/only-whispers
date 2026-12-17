@@ -17,8 +17,17 @@ const fields = `
   .trim()
   .split(/\s+/);
 
+// What reached the cleanup model, one line per dictation: statuses and sizes,
+// never the field text or the transcript.
+const outcomeFields = `
+  atEpochMs fieldContext position beforeChars selectedChars afterChars route cleanup
+  localFallback backstop cleanupFailed
+`
+  .trim()
+  .split(/\s+/);
+const outcomeText = ["fieldContext", "position", "route", "cleanup", "backstop"];
+
 function writeStartTiming(userData, entry) {
-  const file = path.join(userData, "logs", "start-timing.jsonl");
   const data = {};
   for (const key of fields) {
     const value = entry?.[key];
@@ -29,6 +38,20 @@ function writeStartTiming(userData, entry) {
     )
       data[key] = value.slice(0, 256);
   }
+  return append(path.join(userData, "logs", "start-timing.jsonl"), data);
+}
+
+function writeCleanupOutcome(userData, entry) {
+  const data = {};
+  for (const key of outcomeFields) {
+    const value = entry?.[key];
+    if (value === null || typeof value === "boolean" || Number.isFinite(value)) data[key] = value;
+    if (typeof value === "string" && outcomeText.includes(key)) data[key] = value.slice(0, 32);
+  }
+  return append(path.join(userData, "logs", "cleanup-outcome.jsonl"), data);
+}
+
+function append(file, data) {
   const line = JSON.stringify(data) + "\n";
   // Serialize the size check and write, even if a late cue finishes during the next stop.
   pending = pending
@@ -48,4 +71,4 @@ function writeStartTiming(userData, entry) {
   return pending;
 }
 
-module.exports = { writeStartTiming, MAX_BYTES };
+module.exports = { writeStartTiming, writeCleanupOutcome, MAX_BYTES };

@@ -789,6 +789,7 @@ declare global {
       // Debug logging
       getLogLevel?: () => Promise<string>;
       logStartTiming?: (entry: Record<string, number | boolean | string | null>) => void;
+      logCleanupOutcome?: (entry: Record<string, number | boolean | string | null>) => void;
       log?: (entry: {
         level: string;
         message: string;

@@ -3,7 +3,11 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const { MAX_BYTES, writeStartTiming } = require("../../src/helpers/startTimingLog");
+const {
+  MAX_BYTES,
+  writeCleanupOutcome,
+  writeStartTiming,
+} = require("../../src/helpers/startTimingLog");
 
 async function setup(t) {
   const userData = await fs.mkdtemp(path.join(os.tmpdir(), "start-timing-"));
@@ -50,4 +54,29 @@ test("caps the timing file by bytes and keeps recent whole lines", async (t) => 
     .map((item) => JSON.parse(item));
   assert.deepEqual(rows.at(-2), row);
   assert.deepEqual(rows.at(-1), last);
+});
+
+test("saves the cleanup outcome with statuses and sizes only", async (t) => {
+  const { userData } = await setup(t);
+  const entry = {
+    atEpochMs: 300,
+    fieldContext: "ok",
+    position: "mid_sentence",
+    beforeChars: 36,
+    selectedChars: 3,
+    afterChars: 0,
+    route: "cleanup",
+    cleanup: "luna",
+    localFallback: false,
+    backstop: "copied_field",
+    cleanupFailed: true,
+  };
+  await writeCleanupOutcome(userData, {
+    ...entry,
+    before: "private field text",
+    transcript: "secret",
+    title: "private",
+  });
+  const file = path.join(userData, "logs", "cleanup-outcome.jsonl");
+  assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), entry);
 });
