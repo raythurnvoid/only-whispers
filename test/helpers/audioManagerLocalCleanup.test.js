@@ -16,6 +16,8 @@ const LONG_49 = firstWords(LONG, 49);
 const tidy = (text) => `${text[0].toUpperCase()}${text.slice(1)}.`;
 const LUNA_TEXT = "Luna cleaned this dictation.";
 const LOCAL_FAILED = "hooks.audioRecording.errorDescriptions.localCleanupFailed";
+const FILLER_RULE =
+  "Filler words: always delete uh, um, er, erm and hmm, wherever they are in the transcript, also at the start.";
 
 test("local cleanup routing", async (t) => {
   const { window } = installBrowserGlobals(t, { window: { dispatchEvent() {} } });
@@ -1036,10 +1038,12 @@ test("local cleanup routing", async (t) => {
     }
     // Local cleanup gets no example turns and no JSON either.
     await dictate({ speech: [SHORT], final: SHORT });
-    const [, text, options] = argsOf("localCleanupRequest")[0];
+    const [systemPrompt, text, options] = argsOf("localCleanupRequest")[0];
     assert.deepEqual(options.examples, []);
     assert.equal(options.json, false);
     assert.ok(text.endsWith("Output only the cleaned transcript."));
+    // The filler line comes last in the system prompt.
+    assert.ok(systemPrompt.endsWith(`.\n\n${FILLER_RULE}`));
   });
 
   await t.test("a field context that comes after the first read is never used", async () => {
@@ -1085,7 +1089,12 @@ test("local cleanup routing", async (t) => {
         const [systemPrompt, text, options] = argsOf("localCleanupRequest")[0];
         assert.ok(text.startsWith(BLOCK));
         assert.ok(systemPrompt.includes(FIELD_CONTEXT_SUFFIX));
-        assert.ok(systemPrompt.endsWith('with "new_sentence" it starts with a capital letter.'));
+        // The filler line comes after the JSON rules (before them, it cost lowercase starts).
+        assert.ok(
+          systemPrompt.endsWith(
+            `with "new_sentence" it starts with a capital letter.\n\n${FILLER_RULE}`
+          )
+        );
         assert.ok(!options.budgetText.includes("Zorbleck"));
         // A JSON answer, with example turns first, each a full request with its own block.
         assert.equal(options.json, true);
@@ -1093,6 +1102,13 @@ test("local cleanup routing", async (t) => {
         assert.equal(options.examples.length, 16);
         assert.ok(options.examples[0].content.startsWith("<field_context>"));
         assert.equal(JSON.parse(options.examples[1].content).position, "mid_sentence");
+        // Some example transcripts have fillers; no example answer keeps one.
+        const FILLER = /\b(uh|um)\b/i;
+        const asked = options.examples.filter((turn) => turn.role === "user");
+        const answers = options.examples.filter((turn) => turn.role === "assistant");
+        const transcriptOf = (turn) => turn.content.split("<transcript>\n")[1];
+        assert.ok(asked.filter((turn) => FILLER.test(transcriptOf(turn))).length >= 4);
+        assert.ok(answers.every((turn) => !FILLER.test(JSON.parse(turn.content).text)));
         assert.equal(run.result.text, tidy(LONG));
       } else {
         assert.equal(run.result.text, LONG);

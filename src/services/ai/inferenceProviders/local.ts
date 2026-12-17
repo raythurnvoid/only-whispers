@@ -16,6 +16,12 @@ const failure = (message: string, code: string) =>
 const JSON_RULES =
   'Answer with a JSON object: {"position": ..., "text": ...}. First decide "position": "mid_sentence" when the text before the cursor stops in the middle of a sentence, so your text continues it; "new_sentence" when the text before the cursor is empty or ends a sentence. Then write "text", the cleaned transcript, to match that position: with "mid_sentence" it starts with a lowercase letter (except "I" and names); with "new_sentence" it starts with a capital letter.';
 const JSON_ASK = "\n</transcript>\n\nAnswer with the JSON object only.";
+// Qwen kept an "uh" or "um" in 13 of 105 held-out short dictations with a
+// field context and 7 without; with this line and the fillers in the
+// examples, 3 and 3 (FINDINGS, 2026-12-17). Keep it after JSON_RULES: placed
+// before them, it cost mid-sentence lowercase starts.
+const FILLER_RULE =
+  "Filler words: always delete uh, um, er, erm and hmm, wherever they are in the transcript, also at the start.";
 
 // Example turns before the request, so the model sees the rules applied.
 const fieldExamples = [
@@ -29,21 +35,21 @@ const fieldExamples = [
   {
     before: "Can you look at the budget and ",
     after: "",
-    transcript: "Tell me if the numbers look right.",
+    transcript: "Tell me if like the numbers look right.",
     answer: "tell me if the numbers look right.",
     position: "mid_sentence",
   },
   {
     before: "Thanks for the update. ",
     after: "",
-    transcript: "i will send the notes tomorrow",
-    answer: "I will send the notes tomorrow.",
+    transcript: "i like this plan uh i will send the notes tomorrow",
+    answer: "I like this plan. I will send the notes tomorrow.",
     position: "new_sentence",
   },
   {
     before: "The tests passed on Linux, but ",
     after: " on Windows.",
-    transcript: "I still see two failures",
+    transcript: "I still see uh two failures",
     answer: "I still see two failures",
     position: "mid_sentence",
   },
@@ -72,7 +78,7 @@ const fieldExamples = [
   {
     before: "Hi Tom,\n",
     after: "",
-    transcript: "so the release is ready we can ship it tomorrow",
+    transcript: "so um the release is ready you know we can ship it tomorrow",
     answer: "So the release is ready. We can ship it tomorrow.",
     position: "new_sentence",
   },
@@ -90,7 +96,9 @@ export const localProvider: InferenceProvider = {
     const field = config.fieldContext;
     const systemPrompt = ctx.getSystemPrompt(agentName, config.toneStyle, !!field);
     const result = await window.electronAPI?.localCleanupRequest?.(
-      field ? `${systemPrompt}\n\n${JSON_RULES}` : systemPrompt,
+      field
+        ? `${systemPrompt}\n\n${JSON_RULES}\n\n${FILLER_RULE}`
+        : `${systemPrompt}\n\n${FILLER_RULE}`,
       field
         ? cleanupTranscriptStart(input, field) + JSON_ASK + note
         : wrapCleanupTranscript(input) + note,

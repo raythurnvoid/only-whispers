@@ -712,6 +712,35 @@ q0–q4 had thinking off and only 4 ideas, so more were tried with `qwen-run3.cj
 - The end mark is not fixed by any prompt. Asked to decide `ending` first (q13, q14), Qwen picked `goes_on` right in 10 of 12 cases and still ended 9 of those with a period. The decision is right; the text does not follow it.
 - Thinking makes each request about 4 s slower and does not help. A short prompt makes Qwen copy field text (24 rejected).
 
+### Local Qwen keeps fillers (2026-12-17, free, kept: a filler line + fillers in 4 examples)
+
+Qwen 3.5 4B left "uh" or "um" in some short dictations, although the cleanup prompt says to remove fillers. Only the request was changed (system prompt, example turns, note); nothing edits the answer. Runner: the app's real `local.ts` with its exact request, sent to my own llama-server (the app's binary, model and args, temperature 0, `-ngl 20` because the GPU was shared; the same for every variant). Scripts, sets, exact variant texts and all numbers: `qwen-fillers-2026-12-17/report.md` in the personal folder.
+
+Sets: the 191 completed history dictations of 3 to 49 words with uh/um/er/erm/hmm (odd ids tuning 86, even ids held-out 105); 41 dictations with "like"/"you know" labeled by hand (18 filler uses, 29 real); 20 made-up look-alikes ("I like it", "do you know him"). Each ran without a field context and with one of 3 made-up English contexts. q16 sets for the field-context scores.
+
+| Tuning | uh/um left /86 (none / ctx) | Filler like left /18 | q16 lowercase /30 | Selection /6 | q16 rejected |
+|---|---|---|---|---|---|
+| Before | 3 / 8 | 6 / 9 | 22 | 5 | 3 |
+| Note "Delete every filler word (uh, um, er, hmm)" when the transcript has one | 1 / 0 | 6 / 10 | **14** | 5 | 0 |
+| Filler line at the end of the system prompt (with a like/you know clause) | 1 / 4 | 4 / 8 | 22 | 5 | 1 |
+| 4 plain examples without a field context | 3 / - | - | - | - | - |
+| Fillers in 4 of the 8 field examples | 3 / 5 | 6 / 4 | 21 | 5 | 2 |
+| 2 more filler examples (10 turns) | 3 / 5 | 6 / 7 | **18** | 5 | 2 |
+| Line with like clause + fillers in examples | 0 / 0 | 4 / 5 | 22 | **4** | 1 |
+| **Kept: short uh/um line + fillers in examples** | **0 / 0** | 6 / 4 | 21 | 5 | 1 |
+| Same, line before the JSON rules | - | - | 20 | 5 | 0 |
+
+| Held-out | uh/um left /105 (none / ctx) | Rejected | q16 lowercase /7 | End mark /8 |
+|---|---|---|---|---|
+| Before | 7 / 13 | 5 / 5 | 3 | 7 |
+| Kept | 3 / 3 | 5 / 5 (same reasons) | 4 | 7 |
+
+- Kept (`local.ts`): `FILLER_RULE` ("Filler words: always delete uh, um, er, erm and hmm, wherever they are in the transcript, also at the start.") ends the system prompt in both modes, after `JSON_RULES` with a field context; 4 field example transcripts got a filler (one with a real "like" kept in its answer).
+- A note in the user message fixes fillers but breaks lowercase: all 8 lost cases were ones where it fired. The same line before the JSON rules also costs lowercase. The like/you-know clause made Qwen drop a leading "we" that replaced a selected "we", in both runs.
+- No variant dropped a real "like" or "you know" in the look-alikes (0 of 20). No-end-mark-when-text-goes-on stayed 2/14.
+- Left: a sentence-initial "Uh," in long dictations (3 + 3 held-out), and filler "like" without a field context (6 of 18, unchanged).
+- Noise: a repeat of the old request on q16 gave the same scores, rejected 2 against 3.
+
 ## Compressed recordings and Parakeet (2026-12-16)
 
 Saved recordings were Chrome Opus, stereo, about 129 kbps (704 files, 158 MB, 9,786 s). Both channels hold the same signal (left minus right at −63 to −84 dB). 30 of them (1,123 s: 3 under 1 s, 7 short, 10 median, 10 longest) were copied and re-encoded with the app's ffmpeg-static 6.1.1, then each copy ran once through the app's `LocalSpeechModel` on the CPU (sherpa INT8, no GPU runner). Word edits against the original's text, fillers removed (2,002 words). Scripts: `only-whispers-+personal/+ai/compress-recordings-2026-12-16/`.
