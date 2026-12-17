@@ -158,6 +158,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("undo-learned-corrections", words, pasteId),
   dictionaryToastEnded: (pasteId, words, reason) =>
     ipcRenderer.send("dictionary-toast-ended", pasteId, words, reason),
+  openDictionaryWord: (word) => ipcRenderer.invoke("open-dictionary-word", word),
+  onShowDictionaryWord: registerListener("show-dictionary-word", (callback) => () => callback()),
+  getPendingDictionaryWord: () => ipcRenderer.invoke("get-pending-dictionary-word"),
 
   exportDictionary: (words) => ipcRenderer.invoke("export-dictionary", words),
 

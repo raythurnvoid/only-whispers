@@ -829,6 +829,7 @@
       },
       "addedToDict": "已將 {{words}} 加入到你的詞典",
       "undo": "復原",
+      "edit": "編輯",
       "cleanupFailed": {
         "title": "清理失敗",
         "description": "你的聽寫已直接貼上，未經 AI 清理。"

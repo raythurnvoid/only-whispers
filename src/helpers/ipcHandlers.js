@@ -792,6 +792,17 @@ class IPCHandlers {
       this._logDictionaryEdit(pasteId, `toast-${reason}`, words);
     });
 
+    ipcMain.handle("open-dictionary-word", async (event, word) => {
+      if (event.sender !== this.windowManager.mainWindow?.webContents) return { success: false };
+      if (typeof word !== "string" || !word.trim()) return { success: false };
+      await this.windowManager.openDictionaryWord(word.trim());
+      return { success: true };
+    });
+
+    ipcMain.handle("get-pending-dictionary-word", async () => {
+      return this.windowManager?.consumePendingDictionaryWord() ?? null;
+    });
+
     ipcMain.handle("undo-learned-corrections", async (_event, words, pasteId) => {
       try {
         if (!Array.isArray(words) || words.length === 0) {

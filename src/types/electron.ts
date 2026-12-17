@@ -580,6 +580,9 @@ declare global {
         words: string[],
         reason: "closed" | "timed-out"
       ) => void;
+      openDictionaryWord?: (word: string) => Promise<{ success: boolean }>;
+      onShowDictionaryWord?: (callback: () => void) => () => void;
+      getPendingDictionaryWord?: () => Promise<string | null>;
 
       exportDictionary: (words: string[]) => Promise<{ success: boolean; error?: string }>;
 

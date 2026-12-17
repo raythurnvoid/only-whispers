@@ -50,6 +50,7 @@ export default function ControlPanel() {
   const [isUploading, setIsUploading] = useState(false);
   const showDiscarded = useShowDiscarded();
   const [activeView, setActiveView] = useState<ControlPanelView>("home");
+  const [dictionaryEditWord, setDictionaryEditWord] = useState<string | null>(null);
   const navItems = useControlPanelNavItems();
   const {
     collapsed: sidebarCollapsed,
@@ -120,6 +121,21 @@ export default function ControlPanel() {
     };
     drain(false);
     const cleanup = window.electronAPI?.onShowSettings?.(() => drain(true));
+    return () => cleanup?.();
+  }, []);
+
+  // Edit on the "Added to your dictionary" toast opens that word on the
+  // Dictionary page. Like a settings section, the word waits in main.
+  useEffect(() => {
+    const drain = async () => {
+      const word = await window.electronAPI?.getPendingDictionaryWord?.();
+      if (!word) return;
+      setShowSettings(false);
+      setActiveView("dictionary");
+      setDictionaryEditWord(word);
+    };
+    drain();
+    const cleanup = window.electronAPI?.onShowDictionaryWord?.(drain);
     return () => cleanup?.();
   }, []);
 
@@ -511,7 +527,10 @@ export default function ControlPanel() {
               )}
               {activeView === "dictionary" && (
                 <Suspense fallback={null}>
-                  <DictionaryView />
+                  <DictionaryView
+                    editWord={dictionaryEditWord}
+                    onEditWordOpened={() => setDictionaryEditWord(null)}
+                  />
                 </Suspense>
               )}
               {activeView === "logs" && (

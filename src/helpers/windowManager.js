@@ -2127,6 +2127,22 @@ class WindowManager {
     return section;
   }
 
+  // Edit on the "Added to your dictionary" toast: the Dictionary page opens with
+  // this word ready to edit. The word waits here like a settings section.
+  async openDictionaryWord(word) {
+    this._pendingDictionaryWord = word;
+    await this.createControlPanelWindow();
+    if (this.controlPanelWindow && !this.controlPanelWindow.isDestroyed()) {
+      this.controlPanelWindow.webContents.send("show-dictionary-word");
+    }
+  }
+
+  consumePendingDictionaryWord() {
+    const word = this._pendingDictionaryWord;
+    this._pendingDictionaryWord = null;
+    return word;
+  }
+
   showLoadFailureDialog(windowName, errorCode, errorDescription, validatedURL) {
     if (this.loadErrorShown) {
       return;

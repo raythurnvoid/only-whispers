@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CornerDownLeft, Download, Pencil, Plus, Upload, X } from "./icons";
 import { Input } from "./ui/input";
@@ -14,7 +14,14 @@ import { useSettings } from "../hooks/useSettings";
 import { getAgentName } from "../utils/agentName";
 import { parseDictionaryImportText } from "../helpers/dictionaryImport";
 
-export default function DictionaryView() {
+export default function DictionaryView({
+  editWord,
+  onEditWordOpened,
+}: {
+  // A word to open for editing, from Edit on the "Added to your dictionary" toast.
+  editWord?: string | null;
+  onEditWordOpened?: () => void;
+} = {}) {
   const { t } = useTranslation();
   const { customDictionary, updateCustomDictionary } = useSettings();
   const agentName = getAgentName();
@@ -87,6 +94,17 @@ export default function DictionaryView() {
     setEditingWord(word);
     setEditValue(word);
   }, []);
+
+  // The search would hide the row, so clear it. The edit input focuses itself.
+  // The word can arrive before the dictionary has loaded, so wait for it.
+  useEffect(() => {
+    if (!editWord) return;
+    const stored = customDictionary.find((w) => w.toLowerCase() === editWord.toLowerCase());
+    if (!stored) return;
+    setNewWord("");
+    startEdit(stored);
+    onEditWordOpened?.();
+  }, [editWord, customDictionary, startEdit, onEditWordOpened]);
 
   const commitEdit = useCallback(() => {
     if (!editingWord) return;

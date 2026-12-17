@@ -53,23 +53,34 @@ export function useMainProcessNotifications({
             onTimeout: () =>
               window.electronAPI?.dictionaryToastEnded?.(pasteId, words, "timed-out"),
             action: (
-              <ToastActionButton
-                onClick={async () => {
-                  try {
-                    const result = await window.electronAPI?.undoLearnedCorrections?.(
-                      words,
-                      pasteId
-                    );
-                    if (result?.success) {
-                      dismiss(toastId);
+              <div className="flex items-center gap-1.5">
+                <ToastActionButton
+                  onClick={async () => {
+                    try {
+                      const result = await window.electronAPI?.undoLearnedCorrections?.(
+                        words,
+                        pasteId
+                      );
+                      if (result?.success) {
+                        dismiss(toastId);
+                      }
+                    } catch {
+                      // silently fail — word stays in dictionary
                     }
-                  } catch {
-                    // silently fail — word stays in dictionary
-                  }
-                }}
-              >
-                {t("app.toasts.undo")}
-              </ToastActionButton>
+                  }}
+                >
+                  {t("app.toasts.undo")}
+                </ToastActionButton>
+                {/* Opens the Dictionary page with the (first) learned word ready to edit. */}
+                <ToastActionButton
+                  onClick={() => {
+                    void window.electronAPI?.openDictionaryWord?.(words[0]);
+                    dismiss(toastId);
+                  }}
+                >
+                  {t("app.toasts.edit")}
+                </ToastActionButton>
+              </div>
             ),
           });
         }

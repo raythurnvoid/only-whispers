@@ -164,3 +164,20 @@ test("repeated compact resends keep a tray-hidden panel hidden", () => {
   assert.deepEqual(calls, []);
   assert.deepEqual(dockVisibilityCalls, []);
 });
+
+test("Edit on the dictionary toast opens the panel and hands it the word once", async () => {
+  const sent = [];
+  const fake = {
+    controlPanelWindow: {
+      isDestroyed: () => false,
+      webContents: { send: (channel) => sent.push(channel) },
+    },
+    createControlPanelWindow: async () => sent.push("open"),
+  };
+
+  await WindowManager.prototype.openDictionaryWord.call(fake, "qwen");
+
+  assert.deepEqual(sent, ["open", "show-dictionary-word"]);
+  assert.equal(WindowManager.prototype.consumePendingDictionaryWord.call(fake), "qwen");
+  assert.equal(WindowManager.prototype.consumePendingDictionaryWord.call(fake), null);
+});

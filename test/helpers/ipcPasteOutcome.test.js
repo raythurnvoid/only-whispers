@@ -446,3 +446,18 @@ test("paste-text without a field read keeps today's smart spacing", async (t) =>
   assert.equal(off.pasted, "Design. ");
   assert.deepEqual(off.checks, [{ withContext: false }], "no read without the option");
 });
+
+test("open-dictionary-word accepts a word only from the dictation window", async () => {
+  const opened = [];
+  const mainContents = { id: 1 };
+  target.windowManager = {
+    mainWindow: { webContents: mainContents },
+    openDictionaryWord: async (word) => opened.push(word),
+  };
+  const open = handlers.get("open-dictionary-word");
+
+  assert.deepEqual(await open({ sender: { id: 2 } }, "qwen"), { success: false });
+  assert.deepEqual(await open({ sender: mainContents }, "  "), { success: false });
+  assert.deepEqual(await open({ sender: mainContents }, " qwen "), { success: true });
+  assert.deepEqual(opened, ["qwen"]);
+});

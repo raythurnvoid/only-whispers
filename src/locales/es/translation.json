@@ -829,6 +829,7 @@
       },
       "addedToDict": "{{words}} añadido a tu diccionario",
       "undo": "Deshacer",
+      "edit": "Editar",
       "cleanupFailed": {
         "title": "Limpieza fallida",
         "description": "Tu dictado se pegó sin limpieza con IA."

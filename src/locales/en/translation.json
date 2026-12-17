@@ -829,6 +829,7 @@
       },
       "addedToDict": "Added {{words}} to your dictionary",
       "undo": "Undo",
+      "edit": "Edit",
       "cleanupFailed": {
         "title": "Cleanup failed",
         "description": "Original dictation pasted without AI cleanup."
