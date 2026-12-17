@@ -23,6 +23,10 @@ Read `FINDINGS.md` first. It has every result measured so far and the ideas alre
 
 ## Local Parakeet replay
 
+For language errors, group history by the revision in `stt_model`. CPU and GPU v3 can give different languages for the same clip. Check the saved file with ffprobe. Older files can be stereo. Test names and deliberate German phrases as well as ordinary English. Count dictionary misses separately from confirmed language errors.
+
+To test GPU recovery, fail the first `GpuSpeech.start` in a separate process, advance the retry timer and wait for `gpu.starting`. Check the revision returned by `LocalSpeechModel.transcribe` on each pass. Give the test runner its own PID file so it cannot change the app's record of its running process.
+
 Use public recordings with known transcripts for a repeatable quality check. This also lets a cloud comparison run without sharing personal audio.
 
 1. Use the OpenSLR LibriSpeech dataset (`openslr/librispeech_asr` on Hugging Face). Read rows 0, 250, 500, …, 2250 from both the `clean/test` and `other/test` splits. Keep the clip ID, speaker, duration and reference text. [Dataset card](https://huggingface.co/datasets/openslr/librispeech_asr)

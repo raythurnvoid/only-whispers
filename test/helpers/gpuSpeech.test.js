@@ -105,8 +105,10 @@ test("a queued file takes priority before the server is ready", async (t) => {
   assert.equal(fetch.mock.callCount(), 0, "queued audio must take priority");
 });
 
-test("a server that exits during startup only warms after a successful retry", async (t) => {
-  const { gpu, start, fetch, connection } = fakeSpeech(t);
+test("after a failed start, dictations return to GPU speech without a click", async (t) => {
+  const { model, gpu, start, fetch, connection, worker } = fakeSpeech(t);
+  gpu.logger = { warn: t.mock.fn() };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   start.mock.mockImplementationOnce(async () => {
     throw new Error("GPU speech stopped.");
   });
@@ -114,12 +116,50 @@ test("a server that exits during startup only warms after a successful retry", a
   await gpu.starting;
   assert.equal(gpu.runtimeError, true);
   assert.equal(fetch.mock.callCount(), 0);
-  await gpu.stop();
-  gpu.runtimeError = false;
-  gpu.warm();
+  await model.warm(true);
+  assert.equal(worker.mock.calls.at(-1).arguments[1], false, "use the CPU during the wait");
+  t.mock.timers.tick(59999);
+  assert.equal(start.mock.callCount(), 1);
+  t.mock.timers.tick(1);
+  await new Promise(setImmediate);
+  assert.equal(start.mock.callCount(), 2, "GPU speech retries after one minute");
+  const [message, details] = gpu.logger.warn.mock.calls[0].arguments;
+  assert.equal(message, "GPU speech could not start");
+  assert.equal(details.error, "GPU speech stopped.");
+  assert.equal(details.retryMinutes, 1);
   await gpu.starting;
   assert.equal(gpu.connection, connection);
   assert.equal(fetch.mock.callCount(), 1, "prime the successful retry");
+  await model.warm(true);
+  assert.equal(worker.mock.calls.at(-1).arguments[1], true, "the next dictation uses the GPU");
+});
+
+test("GPU retries stop after 1, 5 and 15 minutes or when removed or shut down", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const action of ["exhaust", "remove", "shutdown"]) {
+    const { gpu, start } = fakeSpeech(t);
+    gpu.root = await fs.mkdtemp(path.join(os.tmpdir(), "only-whispers-gpu-retry-"));
+    t.after(() => fs.rm(gpu.root, { recursive: true, force: true }));
+    start.mock.mockImplementation(async () => {
+      throw new Error("GPU unavailable");
+    });
+    gpu.warm();
+    await gpu.starting;
+    if (action === "exhaust") {
+      for (const [index, minutes] of [1, 5, 15].entries()) {
+        t.mock.timers.tick(minutes * 60000 - 1);
+        assert.equal(start.mock.callCount(), index + 1);
+        t.mock.timers.tick(1);
+        await new Promise(setImmediate);
+        assert.equal(start.mock.callCount(), index + 2);
+      }
+    } else {
+      await gpu[action]();
+    }
+    t.mock.timers.tick(3600000);
+    await new Promise(setImmediate);
+    assert.equal(start.mock.callCount(), action === "exhaust" ? 4 : 1);
+  }
 });
 
 test("a real recording or shutdown cancels a pending silent request", async (t) => {

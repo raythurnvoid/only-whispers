@@ -6,7 +6,7 @@ const os = require("node:os");
 const { createHash } = require("node:crypto");
 const { EventEmitter } = require("node:events");
 const { LocalSpeechModel } = require("../../src/helpers/localModel");
-const { GPU_REVISION } = require("../../src/helpers/gpuSpeech");
+const { GpuSpeech, GPU_REVISION } = require("../../src/helpers/gpuSpeech");
 
 test("warm starts the installed recognizer before the first clip and skips a missing model", async (t) => {
   const model = new LocalSpeechModel(os.tmpdir());
@@ -28,13 +28,10 @@ test("GPU results use the GPU revision, and a failed file decode retries with th
   const model = new LocalSpeechModel(os.tmpdir());
   const { directory } = model;
   const connection = { url: "http://127.0.0.1:55321", key: "test" };
-  model.gpu = {
-    connection,
-    warm() {},
-    async stop() {
-      this.connection = null;
-    },
-  };
+  model.gpu = new GpuSpeech(os.tmpdir());
+  model.gpu.connection = connection;
+  t.mock.method(model.gpu, "warm", () => {});
+  t.after(() => model.gpu.shutdown());
   t.mock.method(model, "installedModel", async () => ({ model: "parakeet", directory }));
   const decode = t.mock.method(model, "decode", async () => ({ text: "gpu" }));
   assert.equal((await model.transcribe("clip.wav")).modelRevision, GPU_REVISION);
@@ -58,6 +55,7 @@ test("GPU results use the GPU revision, and a failed file decode retries with th
   assert.equal(result.text, "cpu");
   assert.equal(result.modelRevision, path.basename(directory));
   assert.equal(model.gpu.runtimeError, true);
+  assert.equal(model.gpu.retries, 1, "retry the GPU after a failed decode");
   assert.deepEqual(
     decode.mock.calls.slice(2).map(({ arguments: args }) => args[5]),
     [connection, null]
@@ -79,8 +77,11 @@ test("a GPU worker that dies in its CPU second try still returns the GPU text", 
     worker.emit("exit");
   };
   t.mock.method(model, "getWorker", () => worker);
-  const stop = t.mock.fn();
-  model.gpu = { connection: { key: "fake" }, warm() {}, stop };
+  model.gpu = new GpuSpeech(os.tmpdir());
+  model.gpu.connection = { key: "fake" };
+  t.mock.method(model.gpu, "warm", () => {});
+  const stop = t.mock.method(model.gpu, "stop");
+  t.after(() => model.gpu.shutdown());
 
   const result = await model.transcribe("clip.wav").catch((error) => error);
   assert.equal(result.text, "GPU text", "the GPU text survives the CPU model's crash");

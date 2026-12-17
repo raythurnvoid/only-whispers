@@ -10,6 +10,7 @@ const { decodeWithGpu } = require("./parakeetWorker");
 
 const execFileAsync = promisify(execFile);
 const RUNNER_VERSION = "0.3.1";
+const RETRY_MINUTES = [1, 5, 15];
 const GPU_REVISION = "541d1f99c6b0c3cd0b11a95167540bb8edefd82b";
 const RUNTIME = `nemo-speech-${RUNNER_VERSION}-windows-x86_64-vulkan`;
 const ZIP = RUNTIME + ".zip";
@@ -68,11 +69,13 @@ async function localPort() {
 }
 
 class GpuSpeech {
-  constructor(userData) {
+  constructor(userData, logger) {
+    this.logger = logger;
     this.root = path.join(userData, "gpu-speech");
     this.directory = path.join(this.root, `${RUNNER_VERSION}-${GPU_REVISION}`);
     this.executable = path.join(this.directory, EXECUTABLE);
     this.downloadedBytes = 0;
+    this.retries = 0;
   }
 
   async isInstalled() {
@@ -123,6 +126,7 @@ class GpuSpeech {
     await this.installing;
     // Let a check that started before the download finish.
     await this.starting;
+    this.resetRetries();
     if (this.runtimeError) await this.stop();
     this.runtimeError = false;
     this.warm();
@@ -152,6 +156,7 @@ class GpuSpeech {
 
   async remove() {
     this.removing = true;
+    this.resetRetries();
     try {
       await this.stop();
       await fs.promises.rm(this.root, { recursive: true, force: true });
@@ -163,6 +168,32 @@ class GpuSpeech {
     }
   }
 
+  resetRetries() {
+    clearTimeout(this.retryTimer);
+    this.retries = 0;
+  }
+
+  // The CPU can switch languages on English speech. A failed GPU start or
+  // request should not leave every later dictation on the CPU.
+  retryLater(message, details) {
+    if (this.runtimeError || this.shuttingDown || this.removing) return;
+    this.runtimeError = true;
+    const minutes = RETRY_MINUTES[this.retries];
+    this.logger?.warn(
+      message,
+      { ...details, retryMinutes: minutes, uptimeMs: Math.round(process.uptime() * 1000) },
+      "gpu-speech"
+    );
+    if (!minutes) return;
+    this.retries++;
+    this.retryTimer = setTimeout(async () => {
+      await this.stop();
+      this.runtimeError = false;
+      this.warm();
+    }, minutes * 60000);
+    this.retryTimer.unref();
+  }
+
   warm({ forRecording = false } = {}) {
     if (forRecording) this.prime?.abort();
     if (this.shuttingDown || this.removing || this.runtimeError || this.controller) {
@@ -172,6 +203,7 @@ class GpuSpeech {
     this.controller = controller;
     const prime = forRecording ? null : new AbortController();
     this.prime = prime;
+    const startedAt = Date.now();
     this.starting = this.isInstalled()
       .then(async (installed) => {
         if (!installed || controller.signal.aborted) return;
@@ -189,9 +221,15 @@ class GpuSpeech {
           void decodeWithGpu(new Float32Array(3200), connection, signal).catch(() => {});
         }
       })
-      .catch(() => {
+      .catch((error) => {
         if (!controller.signal.aborted) {
-          this.runtimeError = true;
+          this.retryLater("GPU speech could not start", {
+            error: error.message,
+            code: error.code,
+            signal: error.signal,
+            killed: error.killed,
+            ms: Date.now() - startedAt,
+          });
           controller.abort();
         }
       })
@@ -247,11 +285,13 @@ class GpuSpeech {
       childError = error;
     });
     this.closed = new Promise((resolve) => {
-      child.once("close", () => {
+      child.once("close", (code, exitSignal) => {
         pidFile.clear(SIDECAR);
         if (this.connection === connection) {
           this.connection = null;
-          if (!signal.aborted) this.runtimeError = true;
+          if (!signal.aborted) {
+            this.retryLater("GPU speech stopped unexpectedly", { code, signal: exitSignal });
+          }
         }
         resolve();
       });
@@ -301,6 +341,7 @@ class GpuSpeech {
 
   shutdown() {
     this.shuttingDown = true;
+    this.resetRetries();
     return this.stop();
   }
 }

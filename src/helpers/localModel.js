@@ -40,12 +40,10 @@ class LocalSpeechModel {
     this.downloadedBytes = 0;
     this.queue = Promise.resolve();
     if (process.platform === "win32" && process.arch === "x64") {
-      this.gpu = new GpuSpeech(userDataPath);
       // The app's logger needs Electron; scripts and tests run this in plain Node.
-      this.cleanup = new LocalCleanup(
-        userDataPath,
-        process.versions.electron ? require("./debugLogger") : undefined
-      );
+      const logger = process.versions.electron ? require("./debugLogger") : undefined;
+      this.gpu = new GpuSpeech(userDataPath, logger);
+      this.cleanup = new LocalCleanup(userDataPath, logger);
     }
   }
 
@@ -306,7 +304,7 @@ class LocalSpeechModel {
           throw error;
         }
         if (!error.gpuFailure) throw error;
-        this.gpu.runtimeError = true;
+        this.gpu.retryLater("GPU speech request failed");
         await this.gpu.stop();
         if (live) throw error; // The renderer still has the complete recording.
         gpu = null;

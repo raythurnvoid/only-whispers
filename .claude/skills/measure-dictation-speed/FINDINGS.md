@@ -2,6 +2,23 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## Mixed languages after a failed GPU start (2026-12-17)
+
+The reported 20.5 s recording matched the saved mixed-language text on Parakeet v3 CPU (sherpa INT8, ed5d74). GPU v3 (Vulkan Q8, 541d1f) and English v2 produced English. All 11 local dictations that day in this snapshot used CPU v3. GPU speech was installed. We could not tell why it was unavailable. A failed start used to leave it off for the session.
+
+We checked 688 completed local dictations. Hunspell en_US missed at least one word in 174/405 CPU v3, 79/229 GPU v3, 11/42 CPU v2 and 5/12 older v3 clips with no revision. Names and technical terms count too. With at least three eligible words and over 40% unknown in a sentence, the counts were 4, 1, 0 and 0. We checked words of three or more letters, using lowercase words if present. Six GPU clips had Cyrillic. Today's short-clip retry cleared it on five. The sixth lasted 60 s, outside the 10 s limit.
+
+We replayed 38 saved WebM clips locally. After a simulated first start failure, we timed ten of them (99 s of audio) in both orders on an RTX 4060 Laptop. Each side had one cold run and 20 warm runs through `LocalSpeechModel.transcribe`, including FFmpeg. We advanced the retry timer and waited for the runner before timing. These times exclude background startup, cleanup and paste.
+
+| After the failed start | Cold | Warm median | Warm p90 | Wrong language on four problem clips |
+| --- | ---: | ---: | ---: | ---: |
+| Stayed on CPU | 15,092 ms | 2,816 ms | 6,667 ms | 4 |
+| Recovered GPU | 2,252 ms | 608 ms | 1,006 ms | 1 |
+
+Both v3 builds kept a German place name in four real clips and the same three of six synthetic German examples. V2 lost all three. Trying v2 only above the 40% threshold on the CPU replay would catch two of the four errors and replace one correct German phrase. A separate v2 pass over 32 clips took a median 4,766 ms. We kept v3 and retry GPU startup in the background. This helps after a temporary failure. It cannot force English.
+
+The pinned GPU runner (0.3.1) gave identical text with and without `language=en` on five clips. CPU modified beam search still failed on both clips tried for language errors. Adding silence did not fix the short clip both v3 builds missed.
+
 ## Parakeet GPU, Parakeet CPU and Whisper on 520 real clips (2026-12-12)
 
 520 Wispr Flow WAV clips from 2026-12-01 to 12-11 (8,536 s: 80 under 3 s, 211 of 3–10 s, 153 of 10–30 s, 76 of 30 s or more). Each clip ran once per engine through the app's own worker code, so FFmpeg, cue removal and the 30 s windows were the same. Engines: NeMo Parakeet v3 Q8 on Vulkan (the app's GPU runner), Whisper large-v3-turbo Q5 on CUDA (whisper.cpp server, English mode) and the app's sherpa INT8 CPU model. RTX 4060 Laptop, with the dev app's own runners loaded on the same GPU. Nothing left the PC. The reference is Flow's saved speech text (509 clips have one). It is not a human transcript.
