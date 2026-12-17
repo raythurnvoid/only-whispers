@@ -1418,6 +1418,7 @@ class IPCHandlers {
           text: await localModel.cleanLocally(systemPrompt, text, {
             budgetText,
             examples: examples.map(({ role, content }) => ({ role, content })),
+            json: options?.json === true,
           }),
         };
       } catch (error) {

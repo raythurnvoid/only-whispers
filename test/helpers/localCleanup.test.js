@@ -369,8 +369,20 @@ test("the runner is ready only when a request without its key gets 401", async (
     ...examples,
     { role: "user", content: "send the report" },
   ]);
+  assert.equal(JSON.parse(requests.at(-1).body).response_format, undefined);
+  // A JSON request asks for the position first, then the text.
+  await runner.clean("Clean up.", "send the report", { json: true });
+  const format = JSON.parse(requests.at(-1).body).response_format;
+  assert.equal(format.type, "json_schema");
+  assert.deepEqual(Object.keys(format.json_schema.schema.properties), ["position", "text"]);
   // A long answer gets more time: 30 ms per token on top of 15 s.
-  assert.deepEqual(timeouts, [15000 + 71 * 30, 15000 + 77 * 30, 15000 + 71 * 30, 15000 + 71 * 30]);
+  assert.deepEqual(timeouts, [
+    15000 + 71 * 30,
+    15000 + 77 * 30,
+    15000 + 71 * 30,
+    15000 + 71 * 30,
+    15000 + 71 * 30,
+  ]);
 
   const restart = new LocalCleanup(dir);
   t.mock.method(restart, "isInstalled", async () => true);

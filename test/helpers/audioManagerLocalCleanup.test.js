@@ -95,9 +95,15 @@ test("local cleanup routing", async (t) => {
         if (local === "reply") return { success: true, text: "Sure, I can help you with that." };
         const transcript = text.match(/<transcript>\n?([\s\S]*?)\n?<\/transcript>/)?.[1] ?? text;
         // "spaces": a Markdown line break (spaces before the newline).
-        if (local === "spaces")
-          return { success: true, text: tidy(transcript.trim()).replace("\n", "  \n") };
-        return { success: true, text: tidy(transcript.trim()) };
+        const reply =
+          local === "spaces"
+            ? tidy(transcript.trim()).replace("\n", "  \n")
+            : tidy(transcript.trim());
+        // With a field context the runner answers in JSON.
+        return {
+          success: true,
+          text: options?.json ? JSON.stringify({ position: "new_sentence", text: reply }) : reply,
+        };
       },
     };
     window.electronAPI = new Proxy(api, {
@@ -1028,9 +1034,12 @@ test("local cleanup routing", async (t) => {
       assert.equal(run.result.cleanupApplied, true);
       assert.deepEqual(fieldTimings(), [field?.status ?? "off"]);
     }
-    // Local cleanup gets no example turns either.
+    // Local cleanup gets no example turns and no JSON either.
     await dictate({ speech: [SHORT], final: SHORT });
-    assert.deepEqual(argsOf("localCleanupRequest")[0][2].examples, []);
+    const [, text, options] = argsOf("localCleanupRequest")[0];
+    assert.deepEqual(options.examples, []);
+    assert.equal(options.json, false);
+    assert.ok(text.endsWith("Output only the cleaned transcript."));
   });
 
   await t.test("a field context that comes after the first read is never used", async () => {
@@ -1075,14 +1084,15 @@ test("local cleanup routing", async (t) => {
         // Local cleanup gets the block; its length limit counts the transcript only.
         const [systemPrompt, text, options] = argsOf("localCleanupRequest")[0];
         assert.ok(text.startsWith(BLOCK));
-        assert.ok(systemPrompt.endsWith(FIELD_CONTEXT_SUFFIX));
+        assert.ok(systemPrompt.includes(FIELD_CONTEXT_SUFFIX));
+        assert.ok(systemPrompt.endsWith('with "new_sentence" it starts with a capital letter.'));
         assert.ok(!options.budgetText.includes("Zorbleck"));
-        // Example turns go first, each a full request with its own block.
-        assert.deepEqual(
-          options.examples.map((turn) => turn.role),
-          ["user", "assistant", "user", "assistant", "user", "assistant"]
-        );
+        // A JSON answer, with example turns first, each a full request with its own block.
+        assert.equal(options.json, true);
+        assert.ok(text.endsWith("Answer with the JSON object only."));
+        assert.equal(options.examples.length, 16);
         assert.ok(options.examples[0].content.startsWith("<field_context>"));
+        assert.equal(JSON.parse(options.examples[1].content).position, "mid_sentence");
         assert.equal(run.result.text, tidy(LONG));
       } else {
         assert.equal(run.result.text, LONG);

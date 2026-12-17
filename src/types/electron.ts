@@ -872,6 +872,7 @@ declare global {
         options?: {
           budgetText?: string;
           examples?: { role: "user" | "assistant"; content: string }[];
+          json?: boolean;
         }
       ) => Promise<{ success: boolean; text?: string; error?: string }>;
       warmLocalModel: {

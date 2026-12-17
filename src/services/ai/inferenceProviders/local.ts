@@ -1,5 +1,5 @@
 import type { InferenceProvider } from "./types";
-import { wrapCleanupTranscript } from "../../../config/prompts";
+import { cleanupTranscriptStart, wrapCleanupTranscript } from "../../../config/prompts";
 import { applySpokenFormatting } from "../../../utils/spokenFormatting";
 import { localCleanupRejection } from "../../../utils/localCleanupGuard";
 import logger from "../../../utils/logger";
@@ -10,21 +10,49 @@ const failure = (message: string, code: string) =>
     messageKey: "hooks.audioRecording.errorDescriptions.localCleanupFailed",
   });
 
-// Example turns, sent only with a field context. Qwen 3.5 4B copied field
-// words or added text without them: 4 of 12 held-out answers were rejected,
-// none with them (FINDINGS, 2026-12-17).
+// With a field context, Qwen 3.5 4B answers in JSON and states the cursor
+// position before the text: lowercase starts after a mid-sentence cursor went
+// from 7 of 30 to 18 of 30 (FINDINGS, 2026-12-17). Only "text" is used.
+const JSON_RULES =
+  'Answer with a JSON object: {"position": ..., "text": ...}. First decide "position": "mid_sentence" when the text before the cursor stops in the middle of a sentence, so your text continues it; "new_sentence" when the text before the cursor is empty or ends a sentence. Then write "text", the cleaned transcript, to match that position: with "mid_sentence" it starts with a lowercase letter (except "I" and names); with "new_sentence" it starts with a capital letter.';
+const JSON_ASK = "\n</transcript>\n\nAnswer with the JSON object only.";
+
+// Example turns before the request, so the model sees the rules applied.
 const fieldExamples = [
   {
     before: "I checked the numbers this week and ",
     after: " before the meeting.",
     transcript: "Um we should wait for the final report.",
     answer: "we should wait for the final report",
+    position: "mid_sentence",
+  },
+  {
+    before: "Can you look at the budget and ",
+    after: "",
+    transcript: "Tell me if the numbers look right.",
+    answer: "tell me if the numbers look right.",
+    position: "mid_sentence",
   },
   {
     before: "Thanks for the update. ",
     after: "",
     transcript: "i will send the notes tomorrow",
     answer: "I will send the notes tomorrow.",
+    position: "new_sentence",
+  },
+  {
+    before: "The tests passed on Linux, but ",
+    after: " on Windows.",
+    transcript: "I still see two failures",
+    answer: "I still see two failures",
+    position: "mid_sentence",
+  },
+  {
+    before: "We met the design team yesterday and ",
+    after: "",
+    transcript: "Sarah liked the new layout a lot.",
+    answer: "Sarah liked the new layout a lot.",
+    position: "mid_sentence",
   },
   {
     before: "Is that ",
@@ -32,6 +60,21 @@ const fieldExamples = [
     after: "",
     transcript: "The draft that we sent on Monday?",
     answer: "the draft that we sent on Monday?",
+    position: "mid_sentence",
+  },
+  {
+    before: "",
+    after: "",
+    transcript: "uh please move the call to three pm",
+    answer: "Please move the call to 3 PM.",
+    position: "new_sentence",
+  },
+  {
+    before: "Hi Tom,\n",
+    after: "",
+    transcript: "so the release is ready we can ship it tomorrow",
+    answer: "So the release is ready. We can ship it tomorrow.",
+    position: "new_sentence",
   },
 ];
 
@@ -44,34 +87,54 @@ export const localProvider: InferenceProvider = {
     const note = /[^\n]\n[^\n]/.test(input)
       ? "\n\nThe speaker dictated the line breaks in the transcript. Keep every line break."
       : "";
+    const field = config.fieldContext;
+    const systemPrompt = ctx.getSystemPrompt(agentName, config.toneStyle, !!field);
     const result = await window.electronAPI?.localCleanupRequest?.(
-      ctx.getSystemPrompt(agentName, config.toneStyle, !!config.fieldContext),
-      wrapCleanupTranscript(input, config.fieldContext) + note,
+      field ? `${systemPrompt}\n\n${JSON_RULES}` : systemPrompt,
+      field
+        ? cleanupTranscriptStart(input, field) + JSON_ASK + note
+        : wrapCleanupTranscript(input) + note,
       // The answer's length limit counts the transcript, not the field text.
       {
         budgetText: wrapCleanupTranscript(input) + note,
-        examples: config.fieldContext
-          ? fieldExamples.flatMap(({ before, selected = "", after, transcript, answer }) => [
-              {
-                role: "user" as const,
-                content: wrapCleanupTranscript(transcript, {
-                  before,
-                  selected,
-                  after,
-                  atStart: true,
-                  atEnd: true,
-                }),
-              },
-              { role: "assistant" as const, content: answer },
-            ])
+        json: !!field,
+        examples: field
+          ? fieldExamples.flatMap(
+              ({ before, selected = "", after, transcript, answer, position }) => [
+                {
+                  role: "user" as const,
+                  content:
+                    cleanupTranscriptStart(transcript, {
+                      before,
+                      selected,
+                      after,
+                      atStart: true,
+                      atEnd: true,
+                    }) + JSON_ASK,
+                },
+                { role: "assistant" as const, content: JSON.stringify({ position, text: answer }) },
+              ]
+            )
           : [],
       }
     );
-    if (!result?.success || !result.text) {
-      throw failure(result?.error || "Local cleanup is not available.", "LOCAL_CLEANUP_FAILED");
+    let answer = result?.success ? result.text : "";
+    if (field && answer) {
+      try {
+        answer = String(JSON.parse(answer).text ?? "").trim();
+      } catch {
+        answer = "";
+      }
+    }
+    if (!answer) {
+      throw failure(
+        result?.error ||
+          (result?.success ? "Local cleanup returned no text." : "Local cleanup is not available."),
+        "LOCAL_CLEANUP_FAILED"
+      );
     }
     // The model sometimes ends a line with spaces (a Markdown line break).
-    const output = result.text.replace(/[ \t]+\n/g, "\n");
+    const output = answer.replace(/[ \t]+\n/g, "\n");
     // A small model can answer the dictation or change its meaning.
     const reason = localCleanupRejection(input, output);
     if (reason) {

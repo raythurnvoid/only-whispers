@@ -659,6 +659,36 @@ Most "words differ" cases change 1 word, the same in every field type (a stable 
 - Qwen 3.5 4B does not follow the case and period rules, whatever the wording: q1 lowercased more only by copying the text before the cursor (all 6 rejections were field words). A prefill of the answer with before_cursor made the server echo it (33 rejected); cutting the echo would rewrite the output, so it was dropped.
 - Kept: the 3 example turns (`fieldExamples` in `local.ts`, only with a field context). They stop the field copying on held-out (4 → 0 rejected), with no slower median (tuning 406 → 416 ms, held-out 529 → 484 ms). The no-context request is unchanged. Case and period on the local path stay the model's weak spot; a long dictation (50+ words) goes to Luna anyway.
 
+### Local Qwen rounds 2 (2026-12-17, free, kept: JSON position first + 8 examples)
+
+q0–q4 had thinking off and only 4 ideas, so more were tried with `qwen-run3.cjs` (same sets, same rules: prompt or request only, temperature 0, the app's answer budget unless noted). The exact text of every variant and all numbers: `field-context-build-2026-12-16/prompt-rounds/local-variants-report.md` in the personal folder.
+
+| Tuning set (42) | Lowercase start /30 | No end mark /14 | Selection /6 | Rejected | Median ms |
+|---|---|---|---|---|---|
+| q3 3 example turns (before this round) | 7 | 2 | 3 | 1 | 362 |
+| q6 EXAMPLES header says "no field context" (conflicting rules) | 6 | 2 | 3 | 1 | 425 |
+| q7 short prompt (core rules + cursor rules only) | 1 | 1 | 2 | 24 | 533 |
+| q8 one line with a ⟦HERE⟧ marker | 12 | 2 | 4 | 4 | 441 |
+| q9 JSON: `position` first, then `text` | 23 (3 lowercase "i") | 2 | 4 | 2 | 683 |
+| q10 thinking on, budget 256 | 7 | 3 | 0 | 9 | 4540 |
+| q11 8 example turns | 8 | 2 | 5 | 3 | 437 |
+| q12 q9 + 8 JSON example turns | 18 | 2 | 6 | 2 | 568 |
+| q13 q9 + an `ending` decision (`goes_on`/`ends`) | 16 | 3 | 1 | 6 | 837 |
+| q14 q13 + 8 JSON example turns | 18 | 2 | 6 | 1 | 611 |
+| q16 q12 as shipped (app budget) | 19 | 2 | 6 | 2 | 560 |
+
+| Held-out set (12) | q3 | q16 |
+|---|---|---|
+| Lowercase start | 0/7 | 3/7 |
+| No end mark when the text goes on | 0/3 | 0/3 |
+| End mark at the end of a field | 8/8 | 7/8 |
+| Rejected | 0 | 0 |
+
+- Kept: q16 (`JSON_RULES`, `fieldExamples` with a `position`, `response_format` json_schema in `localCleanup.js`). Only `text` is pasted, as written; a request without a field context is unchanged.
+- Delay on the same server, q3 against the same request: +91 to +152 ms (4 pairs), about +30%. It comes from the 8 examples and the JSON wrapper.
+- The end mark is not fixed by any prompt. Asked to decide `ending` first (q13, q14), Qwen picked `goes_on` right in 10 of 12 cases and still ended 9 of those with a period. The decision is right; the text does not follow it.
+- Thinking makes each request about 4 s slower and does not help. A short prompt makes Qwen copy field text (24 rejected).
+
 ## Compressed recordings and Parakeet (2026-12-16)
 
 Saved recordings were Chrome Opus, stereo, about 129 kbps (704 files, 158 MB, 9,786 s). Both channels hold the same signal (left minus right at −63 to −84 dB). 30 of them (1,123 s: 3 under 1 s, 7 short, 10 median, 10 longest) were copied and re-encoded with the app's ffmpeg-static 6.1.1, then each copy ran once through the app's `LocalSpeechModel` on the CPU (sherpa INT8, no GPU runner). Word edits against the original's text, fillers removed (2,002 words). Scripts: `only-whispers-+personal/+ai/compress-recordings-2026-12-16/`.

@@ -74,6 +74,22 @@ const SIDECAR = "local-cleanup";
 // %APPDATA%\NVIDIA\ComputeCache, so later starts take seconds.
 const START_MS = 10 * 60000;
 const REQUEST_MS = 15000;
+// The cleanup answer with a field context: the position first, then the text.
+const CLEANUP_JSON = {
+  type: "json_schema",
+  json_schema: {
+    name: "cleanup",
+    schema: {
+      type: "object",
+      properties: {
+        position: { type: "string", enum: ["mid_sentence", "new_sentence"] },
+        text: { type: "string" },
+      },
+      required: ["position", "text"],
+      additionalProperties: false,
+    },
+  },
+};
 const WORDS = new Intl.Segmenter("und", { granularity: "word" });
 
 // "  CUDA0: NVIDIA GeForce RTX 4060 Laptop GPU (8187 MiB, 7179 MiB free)"
@@ -479,7 +495,17 @@ class LocalCleanup {
   }
 
   // examples: user and assistant turns that go before the request.
-  async complete(connection, systemPrompt, userText, maxTokens, timeoutMs, signal, examples = []) {
+  // json: the answer is {"position", "text"}, the position decided first.
+  async complete(
+    connection,
+    systemPrompt,
+    userText,
+    maxTokens,
+    timeoutMs,
+    signal,
+    examples = [],
+    json = false
+  ) {
     const response = await fetch(connection.url + "/v1/chat/completions", {
       method: "POST",
       redirect: "error",
@@ -496,6 +522,7 @@ class LocalCleanup {
         cache_prompt: true,
         chat_template_kwargs: { enable_thinking: false },
         stream: false,
+        ...(json && { response_format: CLEANUP_JSON }),
       }),
     });
     if (!response.ok) {
@@ -523,7 +550,7 @@ class LocalCleanup {
 
   // budgetText: the text the answer's length is measured against (the user
   // text without the field context); defaults to the whole user text.
-  async clean(systemPrompt, userText, { budgetText = userText, examples = [] } = {}) {
+  async clean(systemPrompt, userText, { budgetText = userText, examples = [], json = false } = {}) {
     const connection = this.isReady() && this.connection;
     if (!connection) throw new Error("Local cleanup is not ready.");
     // Words as the routing counts them, so Chinese or Japanese text without
@@ -542,7 +569,8 @@ class LocalCleanup {
         // A long answer takes longer: 30 ms per token is half the normal speed.
         REQUEST_MS + maxTokens * 30,
         this.controller.signal,
-        examples
+        examples,
+        json
       );
     } catch (error) {
       const failed = { error: error.message, ms: Date.now() - startedAt };
