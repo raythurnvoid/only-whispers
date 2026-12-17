@@ -233,12 +233,11 @@ function convertToMp3(inputPath, outputPath, options = {}) {
 }
 
 // Mono Opus WebM, the same format as dictation recordings, so an uploaded file
-// can be stored and retried like one. The format is set, so the output name
-// may end in something other than .webm.
+// can be stored and retried like one.
 function convertToWebm(inputPath, outputPath, options = {}) {
-  const { audioBitrate = "32k", signal } = options;
+  const { signal } = options;
   return runFFmpegConversion(
-    ["-i", inputPath, "-vn", "-c:a", "libopus", "-b:a", audioBitrate, "-ac", "1", "-f", "webm"],
+    ["-i", inputPath, "-vn", "-c:a", "libopus", "-b:a", "32k", "-ac", "1"],
     outputPath,
     { signal }
   );

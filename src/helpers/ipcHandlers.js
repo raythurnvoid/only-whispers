@@ -630,8 +630,6 @@ class IPCHandlers {
         });
         const updated = this.databaseManager.getTranscriptionById(id);
         if (updated) broadcastToWindows("transcription-updated", updated);
-        // In the background, so the save does not wait for ffmpeg.
-        this.audioStorageManager.compressAudio(result.path);
       }
       return result;
     });

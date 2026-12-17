@@ -98,8 +98,6 @@ function buildFakeThis() {
     audioStorageManager: {
       // 7 is a stored WebM recording.
       getAudioBuffer: (id) => (id === 7 ? Buffer.from([1, 2, 3]) : null),
-      saveAudio: (id) => (id === 7 ? { success: true, path: "/audio/7.webm" } : { success: false }),
-      compressAudio: () => new Promise(() => {}),
     },
     databaseManager: {
       updateTranscriptionText: (id, text) => textUpdates.push({ id, text }),
@@ -341,20 +339,4 @@ test("upload: an HTTP failure logs its status and a redacted body", async (t) =>
   assert.equal(failure.meta.status, 401);
   assert.match(failure.meta.body, /Incorrect API key provided/);
   assert.equal(failure.meta.body.includes("sk-proj-leakedKey12345"), false);
-});
-
-test("saving a dictation's audio starts compression without waiting for it", async (t) => {
-  const save = handlers.get("save-transcription-audio");
-  const compress = t.mock.method(fakeThis.audioStorageManager, "compressAudio");
-
-  // compressAudio never settles here, so this returns only if the save does not wait.
-  const result = await save({ sender: {} }, 7, new ArrayBuffer(3), { durationMs: 1200 });
-  assert.equal(result.success, true);
-  assert.deepEqual(
-    compress.mock.calls.map((call) => call.arguments),
-    [["/audio/7.webm"]]
-  );
-
-  await save({ sender: {} }, 8, new ArrayBuffer(3), {});
-  assert.equal(compress.mock.calls.length, 1, "a failed save compresses nothing");
 });
