@@ -144,7 +144,7 @@ test(
       if (++calls > 1) return convert(input, output, options);
       // The first ffmpeg hangs until it is stopped.
       return new Promise((resolve, reject) =>
-        options.signal.addEventListener("abort", () => reject(new Error("aborted")))
+        options?.signal?.addEventListener("abort", () => reject(new Error("aborted")))
       );
     });
 
