@@ -63,6 +63,29 @@ All 7 Cyrillic clips are 1.2–4.6 s. The CPU model wrote every one in Latin let
 
 Scripts and numbers: the personal local-cleanup-models-2026-12-10/phase7 folder (`run520.cjs`, `score520.cjs`, `fillers2.cjs`, `retry-analysis.cjs`, `known.cjs`, `summary.txt`). No dictated text is included here.
 
+## Made-up acronyms: Parakeet against Whisper turbo on app recordings (2026-12-17)
+
+Parakeet writes all-caps words for normal words: "the PR" as DPR, "babysit" as BBC, "evals" as EVAs, "Opus" as OPUP. In 762 Parakeet dictations, 29 such uses in 23 dictations, plus 8 names squeezed into letters (Busy Peasy as BZPZ) and 5 wrong letters for a real acronym. Both Parakeet builds do it, and so does Canary 180M (also NeMo). Confidence does not catch it (see the DPR note: median 0.91 on the D token).
+
+223 app recordings (150 random by length, all acronym and DPR clips) and 6 synthetic German clips, each engine through the app's worker code. Reference: a word vote of Parakeet GPU, Whisper turbo and Canary (pivot), plus a hand check of the 157 places where Parakeet and Whisper differ in 100 random clips.
+
+| | Parakeet GPU | Whisper turbo | Whisper + dictionary prompt | Parakeet CPU |
+| --- | ---: | ---: | ---: | ---: |
+| Made-up acronyms left, of 27 known cases | 19 | 10 | 11 | – |
+| Word errors against the vote (fillers removed) | 4.9% | 5.0% | 6.2% | 8.6% |
+| Dropped words | 87 | 164 | 221 | 207 |
+| Hand check: this engine right | 17 | 26 (21 without Cyrillic clips) | – | – |
+| German phrases kept (3) | 3 | 1 | 3 | 3 |
+| "Thank you." / "Bye." added at the end | 0 | 5 | 0 | 0 |
+| GPU request median / p90 | 311 / 753 ms | 429 / 1,075 ms | 421 / 1,096 ms | – |
+| GPU memory | about +750 MiB | about +900 MiB | same | – |
+
+- The dictionary as Whisper's prompt (just the word list) stops the added endings and keeps German, but drops more words.
+- Luna with both texts (12 chats): the app's cleanup prompt plus Whisper's text in `<second_transcript>` and one general rule fixed 5 of 6 made-up acronym spots; Parakeet's text alone fixed 0. It did not take Whisper's added "Thank you.".
+- Verdict: keep Parakeet. Whisper as a second opinion for Luna is the promising fix (NVIDIA only, +0.9 GB GPU memory, a 1.25 GB download); it needs a larger Luna check before building. Whisper alone is not better overall, as on the 520 Flow clips above.
+
+Scripts and numbers: the personal acronyms-2026-12-17 folder (`run.cjs`, `score.cjs`, `spans.cjs`, `acrreview.cjs`, `luna-both.cjs`, `report.md`). No dictated text is included here.
+
 ## Windows microphone start delay (2026-12-12)
 
 Before the fix, 9 of 71 timed dev starts over seven days waited more than 1 s for the mic. This includes 7 of the 11 starts after the last restart. No installed-app timing logs covered those days. These are start events and can include a cancelled press.
