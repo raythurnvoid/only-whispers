@@ -232,12 +232,28 @@ function convertToMp3(inputPath, outputPath, options = {}) {
   );
 }
 
-// Mono Opus WebM, the same format as dictation recordings, so an uploaded file
-// can be stored and retried like one.
+// Mono 32k Opus WebM from 16 kHz audio, the format saved recordings are
+// compressed to, so an uploaded file can be stored and retried like one.
+// Parakeet reads 16 kHz, so no bits go to sound above 8 kHz. The format is set,
+// so the output name may end in something other than .webm.
 function convertToWebm(inputPath, outputPath, options = {}) {
   const { signal } = options;
   return runFFmpegConversion(
-    ["-i", inputPath, "-vn", "-c:a", "libopus", "-b:a", "32k", "-ac", "1"],
+    [
+      "-i",
+      inputPath,
+      "-vn",
+      "-c:a",
+      "libopus",
+      "-b:a",
+      "32k",
+      "-ac",
+      "1",
+      "-ar",
+      "16000",
+      "-f",
+      "webm",
+    ],
     outputPath,
     { signal }
   );
