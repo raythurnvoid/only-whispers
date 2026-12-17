@@ -8,6 +8,19 @@ class AudioStorageManager {
   constructor() {
     this.audioDir = path.join(app.getPath("userData"), "audio");
     this.ensureAudioDir();
+    // A quit during compressAudio can leave its temp files. They hold the
+    // user's audio, and no other cleanup sees them.
+    try {
+      for (const file of fs.readdirSync(this.audioDir)) {
+        if (file.endsWith(".tmp")) this._removeTemp(path.join(this.audioDir, file));
+      }
+    } catch (error) {
+      debugLogger.warn(
+        "Failed to list audio temp files",
+        { error: error.message },
+        "audio-storage"
+      );
+    }
   }
 
   ensureAudioDir() {
@@ -55,6 +68,63 @@ class AudioStorageManager {
         "audio-storage"
       );
       return { success: false };
+    }
+  }
+
+  // The mic records the same signal on both channels at about 130 kbps. Mono
+  // 64k Opus is half the size, and Parakeet transcripts change no more than
+  // for a lossless copy. Runs one file at a time and never rejects.
+  compressAudio(filePath) {
+    this.compressQueue = (this.compressQueue || Promise.resolve()).then(() =>
+      this._compressAudio(filePath)
+    );
+    return this.compressQueue;
+  }
+
+  async _compressAudio(filePath) {
+    // Not .webm, so no reader picks up a half-written file.
+    const inputPath = `${filePath}.in.tmp`;
+    const tempPath = `${filePath}.tmp`;
+    try {
+      const before = fs.statSync(filePath);
+      // FFmpeg reads a copy: on Windows a file it has open can't be deleted.
+      fs.writeFileSync(inputPath, fs.readFileSync(filePath));
+      await require("./ffmpegUtils").convertToWebm(inputPath, tempPath, { audioBitrate: "64k" });
+      const size = fs.statSync(tempPath).size;
+      // The original may be deleted while ffmpeg runs. The check and the rename
+      // are sync, so no delete can run between them.
+      if (size >= before.size || !fs.existsSync(filePath)) return;
+      // Retention deletes audio by its modified time.
+      fs.utimesSync(tempPath, before.atime, before.mtime);
+      fs.renameSync(tempPath, filePath);
+      debugLogger.debug(
+        "Audio compressed",
+        { file: path.basename(filePath), before: before.size, after: size },
+        "audio-storage"
+      );
+    } catch (error) {
+      debugLogger.warn(
+        "Audio compression failed, keeping the original",
+        { file: path.basename(filePath), error: error.message },
+        "audio-storage"
+      );
+    } finally {
+      this._removeTemp(inputPath);
+      this._removeTemp(tempPath);
+    }
+  }
+
+  // One locked file must not stop the next removal or the queue. A file left
+  // here is removed at the next startup.
+  _removeTemp(filePath) {
+    try {
+      fs.rmSync(filePath, { force: true });
+    } catch (error) {
+      debugLogger.warn(
+        "Failed to remove an audio temp file",
+        { file: path.basename(filePath), error: error.message },
+        "audio-storage"
+      );
     }
   }
 

@@ -587,6 +587,26 @@ Cleanup now sees up to 500 characters before the cursor and 200 after it (CLAUDE
 - But round 2 lowercased the pronoun in 3 answers ("i checked"). Round 3 (`fit-eval-3.cjs`, 7 chats, only the transcripts whose control starts with "I") names "I", "I'm", "I'll", "I've" as never lowercased: 0 of 7 lowercase "I". One "text after" answer then ended with a period, with the same words as in round 2: run-to-run variation. Total 49 chats; the final prompt was not rerun on all 36 cases.
 - Speed replay (`cleanup-replay.cjs`, mode `context` against `guess`): not measured. Mistral answered 429 to every stream on 2026-12-16. Run it again when Mistral works.
 
+## Compressed recordings and Parakeet (2026-12-16)
+
+Saved recordings were Chrome Opus, stereo, about 129 kbps (704 files, 158 MB, 9,786 s). Both channels hold the same signal (left minus right at −63 to −84 dB). 30 of them (1,123 s: 3 under 1 s, 7 short, 10 median, 10 longest) were copied and re-encoded with the app's ffmpeg-static 6.1.1, then each copy ran once through the app's `LocalSpeechModel` on the CPU (sherpa INT8, no GPU runner). Word edits against the original's text, fillers removed (2,002 words). Scripts: `only-whispers-+personal/+ai/compress-recordings-2026-12-16/`.
+
+| Copy | Size | Word edits |
+|---|---:|---:|
+| Same file, second run | 100% | 0.00% |
+| Lossless 24-bit FLAC | – | 2.85% |
+| 16-bit WAV | – | 4.30% |
+| Stereo Opus 128k | 76.5% | 2.95% |
+| Mono Opus 64k | 49.3% | 2.85% |
+| Mono Opus 48k | 37.7% | 5.00% |
+| Mono Opus 32k (8 kHz cutoff / plain) | 25.2% / 25.4% | 5.99% / 6.24% |
+| Mono Opus 24k (8 kHz cutoff / plain) | 19.3% / 19.4% | 6.39% / 9.09% |
+| Mono Opus 16k / 12k | 13.6% / 10.5% | 8.49% / 10.09% |
+
+- **Parakeet's text moves with inaudible changes.** The FLAC copy decodes to the same 16 kHz samples within −135 dB (float rounding), with the same 30 s cut points and the same cue removal, and still changes 2.85% of words. So two recordings of the same speech can't be compared word for word below about 3–4%.
+- The app now keeps new recordings as mono Opus 64k (`compressAudio` in `audioStorage.js`), the smallest setting inside that noise. A replay of a saved recording made after this change hears the 64k copy.
+- `-application voip` was no better than the default `audio`. At 12k–32k voip, one 2.7 s clip came back empty.
+
 ## Known issues to fix later
 
 - On a usage-limit (`subscription_sharing_usage_limit_exceeded`) or sign-in error, the socket fails and `chatgptPlan.ts` still tries HTTP, which fails the same way. That adds 1.3–2 s before the raw text is pasted. The user called this an exception, to handle later.
