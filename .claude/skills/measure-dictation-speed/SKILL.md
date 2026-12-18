@@ -56,6 +56,14 @@ Include a short control and several recordings longer than 30 seconds. Alternate
 - Keep timing for raw speech separate from model load, audio conversion, cleanup, and paste. The benchmark can use a short-lived Whisper server bound to `127.0.0.1`. No audio or text needs to leave the PC.
 - For a GPU comparison, check the device and profile it as needed. A runner can use both CPU and GPU even when the GPU is selected. Record the model format and compare the same clips and cuts. With NeMo-Speech.cpp, turn off batching for single requests.
 
+### Test a format for saved recordings
+
+- Score against Flow's text, not against the original's own Parakeet text: any re-encode moves some close-call words, and only the reference tells whether they got worse. Encode each Flow WAV like a Chrome recording first (stereo Opus 128k, 48 kHz, 60 ms frames, CBR, about 130 kbps), then re-encode that file, as the app does.
+- One encode is noisy: the same setting with the volume moved by 0.5% scored up to ±3% apart on the GPU. Judge each finalist on the mean of 3 encodes (`~a`/`~b` in `settings.cjs`), against the mean of 3 for today.
+- Check the CPU model too. It is stricter than the GPU and goes down step by step with the bitrate, so it decides the choice (FINDINGS 2026-12-18).
+- Run at most 4 CPU workers at once (8 threads each on this 32-thread PC). With 7, one long clip took over 180 s, and a run that took the late answer for the next clip shifted every later text by one. `run.cjs` now starts a new worker after a timeout.
+- Scripts: `compress-recordings-2026-12-16/phase7/` in the personal folder (`export.cjs`, `settings.cjs`, `encode.cjs`, `run.cjs`, `score.cjs`, `mean.cjs`, `real-sizes.cjs`, and `history/` for compressing the user's history).
+
 ## 1. Timing of real dictations (the app's own logs)
 
 The log parser below follows the live Voxtral path. For Parakeet, use the batch `Pipeline timing` row and the `CHATGPT_PLAN_SOCKET` row. When debug logging is off, the history row can give release-to-raw `stt_latency_ms`. Time the Luna stage separately on the saved raw text and label their sum as an estimate before paste.

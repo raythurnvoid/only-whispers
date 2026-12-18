@@ -780,6 +780,30 @@ The CPU test above hid the effect: sherpa INT8 changes about 3% of words even fo
 - The changes include changes of meaning, which FLAC never made: "why" → "what", "correcting" → "collecting", "these things" → "this thing", words dropped or added.
 - Other options changed little: `-vbr constrained`, `-frame_duration 60`, the left channel only, or the average of both channels. Lossless storage (FLAC) is 5 times bigger than the original.
 - So 0.1.39 keeps recordings as recorded, and the history was restored from the backup (704 files, hash and modified time checked). Scripts and results: `only-whispers-+personal/+ai/compress-recordings-2026-12-16/phase6/`.
+- The next section measures against Wispr Flow's text instead, and 0.1.42 compresses again.
+
+## Compressed recordings against Wispr Flow's text (2026-12-18)
+
+The user wants compression with the smallest loss. The yardstick is Flow's saved text (the 520-clip set above: 509 clips with text, 18,878 words, fillers removed), not our own text. Each Flow WAV was first encoded like a Chrome recording ("today": stereo Opus 128k CBR, 48 kHz, 60 ms frames, 129 kbps), then re-encoded the way the app would. Engines: the app's GPU worker (nemo-speech Vulkan, with its CPU second try) and the CPU worker. Pass = the mean of 3 encodes (the setting, and the same with the volume moved by ±0.5%) is at most 5% above today's mean of 3. Size = MB per minute on 15 real app recordings (today 0.974).
+
+| Setting | MB/min | GPU word diff | Change | CPU word diff | Change | Pass |
+|---|---:|---:|---:|---:|---:|---|
+| Today (stereo Opus ~130 kbps) | 0.974 | 6.62% | 0 | 9.25% | 0 | – |
+| **Mono 32k, 16 kHz input (0.1.42)** | **0.255** | 6.81% | +2.9% | 9.61% | +3.9% | **yes** |
+| Mono 24k, 16 kHz input | 0.196 | 6.94% | +4.7% | 9.97% | +7.8% | no (CPU) |
+| Mono 24k voip | 0.198 | 6.73% | +1.7% | 10.64%* | +15% | no (CPU) |
+| Mono 20k, 16 kHz input | 0.166 | 6.84% | +3.2% | 10.36%* | +12% | no (CPU) |
+| Mono 16k, 16 kHz input | 0.137 | 6.92% | +4.4% | 10.72%* | +16% | no (CPU) |
+| Mono 24k voip, 16 kHz input | 0.195 | 6.97% | +5.2% | – | – | no |
+
+\* one encode. Single GPU encodes (no means): mono 24k / 32k / 40k / 48k / 64k at 48 kHz 7.0 / 7.0 / 7.1 / 6.8 / 6.7%, 32k CBR 7.1%, 32k voip 7.1%, 32k at 24 kHz 6.9%, 12k at 16 kHz 6.9%, MP3 32k 6.9%, AAC 48k 6.7%, Vorbis 48k 6.8%, AMR-WB 6.9% (0.184 MB/min), FLAC 16 kHz 6.62% (1.0 MB/min). The raw Flow WAV: 6.66%.
+
+- **16 kHz input is the best per bit.** Parakeet reads 16 kHz, so `-ar 16000` spends no bits above 8 kHz. Plain mono 32k at 48 kHz failed (7.03%, +6.2%).
+- **One encode is not enough on the GPU.** The same setting with the volume moved by 0.5% scored up to ±3% apart, and smaller settings sometimes beat bigger ones. The same file twice gives the same text (520 of 520), so the noise comes from the encode, not the runner.
+- **The CPU model decides.** It goes down step by step with the bitrate: 9.4 / 10.0 / 10.4 / 10.7% at 32k / 24k / 20k / 16k (first encode). Today's 3 encodes were 9.32 / 9.33 / 9.11%.
+- Meaning changes against today's text (clips with a changed number, "not", person or name): mono 32k at 16 kHz input 43 of 520 on the GPU (a 0.5% volume change alone gives 7–8) and 72 on the CPU (42–49). Many number changes are only the form ("ten" → "10"). Meaning errors against Flow barely move: GPU 138 → 142, CPU 160 → 161.
+- The user's history (793 files) on 2026-12-18: 721 stereo files compressed, 71 files that 0.1.38 had made mono left alone, 1 kept (a 0.18 s clip just under the 0.9 correlation check). 173.7 MB → 51.7 MB. All decode, same length (0 ms), same modified time, no orphans. A copy of the originals (173.7 MB) is in `phase7/history/originals-2026-12-18/`.
+- Scripts and results: `only-whispers-+personal/+ai/compress-recordings-2026-12-16/phase7/`.
 
 ## Known issues to fix later
 
