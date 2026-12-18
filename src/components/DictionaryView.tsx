@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CornerDownLeft, Download, Pencil, Plus, Upload, X } from "./icons";
+import { CornerDownLeft, Download, Pencil, Plus, X } from "./icons";
 import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
 import { Button } from "./ui/button";
@@ -29,14 +29,11 @@ export default function DictionaryView({
 
   const [newWord, setNewWord] = useState("");
   const [showEmptyInput, setShowEmptyInput] = useState(false);
-  const [bulkText, setBulkText] = useState("");
-  const [showBulkImport, setShowBulkImport] = useState(false);
   const [editingWord, setEditingWord] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
-  const addInputRef = useRef<HTMLInputElement>(null);
-
-  const pendingImportCount = useMemo(() => parseDictionaryImportText(bulkText).length, [bulkText]);
+  const addInputRef = useRef<HTMLTextAreaElement>(null);
+  const pendingWords = useMemo(() => parseDictionaryImportText(newWord), [newWord]);
 
   // Same membership rule as agentNameDictionaryChanges: a stored spelling that
   // differs only by case is still the agent name's entry, so keep it hidden.
@@ -45,43 +42,29 @@ export default function DictionaryView({
     return customDictionary.filter((w) => w.trim().toLowerCase() !== agentWord);
   }, [customDictionary, agentName]);
 
-  const searchQuery = newWord.trim().toLowerCase();
+  const searchQuery = /[,\n]/.test(newWord) ? "" : newWord.trim().toLowerCase();
   const visibleWords = useMemo(
     () =>
       searchQuery ? userWords.filter((w) => w.toLowerCase().includes(searchQuery)) : userWords,
     [userWords, searchQuery]
   );
 
-  const addWords = useCallback(
-    (text: string): number => {
-      const existing = new Set(customDictionary.map((w) => w.toLowerCase()));
-      const words = parseDictionaryImportText(text).filter((w) => {
-        if (existing.has(w.toLowerCase())) return false;
-        existing.add(w.toLowerCase());
-        return true;
-      });
-      if (words.length > 0) {
-        updateCustomDictionary({ add: words });
-      }
-      return words.length;
-    },
-    [customDictionary, updateCustomDictionary]
-  );
+  function handleAdd(e: React.SyntheticEvent) {
+    e.preventDefault();
+    const existing = new Set(customDictionary.map((w) => w.toLowerCase()));
+    const words = pendingWords.filter((w) => {
+      if (existing.has(w.toLowerCase())) return false;
+      existing.add(w.toLowerCase());
+      return true;
+    });
+    if (!words.length) return;
 
-  const handleAdd = useCallback(() => {
-    if (addWords(newWord) > 0) {
-      setNewWord("");
-      setShowEmptyInput(false);
-      // The first word moves the input from the empty card to the top of the list.
-      requestAnimationFrame(() => addInputRef.current?.focus());
-    }
-  }, [addWords, newWord]);
-
-  const handleImport = useCallback(() => {
-    addWords(bulkText);
-    setBulkText("");
-    setShowBulkImport(false);
-  }, [addWords, bulkText]);
+    updateCustomDictionary({ add: words });
+    setNewWord("");
+    setShowEmptyInput(false);
+    // The first word moves the input from the empty card to the top of the list.
+    requestAnimationFrame(() => addInputRef.current?.focus());
+  }
 
   const handleRemove = useCallback(
     (word: string) => {
@@ -130,40 +113,27 @@ export default function DictionaryView({
   }, [customDictionary, toast, t]);
 
   const addWordInput = (
-    <div className="relative">
-      <Input
+    <form className="flex items-end gap-2" onSubmit={handleAdd}>
+      <Textarea
         dir="auto"
         ref={addInputRef}
+        rows={1}
         autoFocus={userWords.length === 0}
-        placeholder={t("dictionary.addPlaceholder")}
+        aria-label={t("dictionary.addWord")}
+        placeholder={t("dictionary.separateWithCommas")}
         value={newWord}
         onChange={(e) => setNewWord(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") handleAdd();
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) handleAdd(e);
           if (e.key === "Escape" && userWords.length === 0) setShowEmptyInput(false);
         }}
-        className="h-11 w-full pe-24 text-base placeholder:text-foreground/45"
+        className="field-sizing-content min-h-10 max-h-48 min-w-0 flex-1 resize-none px-3 py-2 leading-[22px] placeholder-shown:truncate placeholder:text-foreground/45"
       />
-      <div className="absolute end-3 top-1/2 flex -translate-y-1/2 items-center gap-2">
-        <button
-          onClick={handleAdd}
-          disabled={!newWord.trim()}
-          aria-label={t("dictionary.addWord")}
-          className="flex items-center gap-1 text-xs text-foreground/45 transition-colors enabled:hover:text-primary disabled:text-foreground/45"
-        >
-          {t("dictionary.add")}
-          <CornerDownLeft size={12} />
-        </button>
-        <div className="h-4 w-px bg-foreground/10 dark:bg-white/8" />
-        <button
-          onClick={() => setShowBulkImport(true)}
-          aria-label={t("dictionary.importWords")}
-          className="text-foreground/45 transition-colors hover:text-foreground/60"
-        >
-          <Upload size={14} />
-        </button>
-      </div>
-    </div>
+      <Button type="submit" disabled={!pendingWords.length}>
+        {t("dictionary.add")}
+        <CornerDownLeft size={14} />
+      </Button>
+    </form>
   );
 
   const emptyState = (
@@ -200,47 +170,6 @@ export default function DictionaryView({
       <div className={cn(PAGE_CONTENT_WIDTH_CLASS, "flex flex-col gap-3 px-6 py-5")}>
         {/* ─── Add word ─── */}
         {userWords.length > 0 && addWordInput}
-
-        {/* ─── Bulk import ─── */}
-        {showBulkImport && (
-          <div className="rounded-md border border-primary/30 dark:border-primary/40 px-3 pt-2.5 pb-2">
-            <Textarea
-              dir="auto"
-              autoFocus
-              value={bulkText}
-              onChange={(e) => setBulkText(e.target.value)}
-              placeholder={t("dictionary.importPlaceholder")}
-              rows={4}
-              className="min-h-[72px] resize-none border-0 shadow-none rounded-none bg-transparent p-0 text-xs text-foreground placeholder:text-foreground/45 hover:border-0 focus:border-0 focus:ring-0"
-            />
-            <div className="flex items-center justify-between pt-1.5">
-              <p className="text-xs text-foreground/45">
-                {t("dictionary.separateWithCommas")}
-                {pendingImportCount > 0 && (
-                  <span className="text-success">
-                    {" • "}
-                    {t("dictionary.wordsReady", { count: pendingImportCount })}
-                  </span>
-                )}
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setBulkText("");
-                    setShowBulkImport(false);
-                  }}
-                >
-                  {t("common.cancel")}
-                </Button>
-                <Button size="sm" onClick={handleImport} disabled={pendingImportCount === 0}>
-                  {t("dictionary.import")}
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* ─── Dictionary list ─── */}
         <div
