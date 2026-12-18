@@ -14,7 +14,9 @@ const firstWords = (text, count) => text.split(" ").slice(0, count).join(" ");
 const LONG_49 = firstWords(LONG, 49);
 // A good local answer: the same words, with a capital and a period.
 const tidy = (text) => `${text[0].toUpperCase()}${text.slice(1)}.`;
-const LUNA_TEXT = "Luna cleaned this dictation.";
+const LUNA_TEXT = tidy(LONG);
+const TRANSLATED =
+  "Bitte schick mir den Bericht morgen früh vor dem Mittagessen. Danach können wir die nächste Besprechung für Montag planen und die Unterlagen für die Kunden vorbereiten.";
 const LOCAL_FAILED = "hooks.audioRecording.errorDescriptions.localCleanupFailed";
 const FILLER_RULE =
   "Filler words: always delete uh, um, er, erm and hmm, wherever they are in the transcript, also at the start.";
@@ -1130,14 +1132,54 @@ test("local cleanup routing", async (t) => {
     assert.ok(JSON.parse(body).input[0].content[0].text.startsWith(BLOCK), "HTTP fallback");
   });
 
+  await t.test("Luna returns only the ending after a prefill", async (t) => {
+    const tail = "The customer call on Monday morning before lunch.";
+    const input = {
+      speech: growing(LONG),
+      final: LONG,
+      field: { ...FIELD, before: "", after: "\n" },
+      lunaText: tail,
+    };
+    let reply = tidy(LONG);
+    const http = t.mock.method(
+      globalThis,
+      "fetch",
+      async () =>
+        new Response(
+          `data: ${JSON.stringify({ type: "response.output_text.delta", delta: reply })}\n\n`
+        )
+    );
+    const recovered = await dictate(input);
+    assert.equal(http.mock.callCount(), 1, "retry the whole dictation once");
+    const body = JSON.parse(http.mock.calls[0].arguments[1].body);
+    assert.equal(body.previous_response_id, undefined);
+    assert.deepEqual(body.input, finalBody().input);
+    assert.ok(body.input[0].content[0].text.includes(LONG));
+    assert.equal(recovered.result.text, tidy(LONG));
+    assert.equal(recovered.result.cleanupApplied, true);
+
+    reply = tail;
+    const rejected = await dictate({ ...input, field: undefined });
+    assert.equal(http.mock.callCount(), 2);
+    assert.equal(rejected.result.text, LONG, "keep all the raw words after a second short answer");
+    assert.equal(rejected.result.cleanupApplied, false);
+    assert.equal(argsOf("logCleanupOutcome")[0][0].backstop, "dropped_text");
+
+    const custom = await dictate({
+      ...input,
+      settings: { customPrompts: { cleanup: "Summarize" } },
+    });
+    assert.equal(custom.result.text, tail);
+    assert.equal(http.mock.callCount(), 2, "a custom prompt may shorten the text");
+  });
+
   await t.test("an answer in other words than the transcript is not pasted", async () => {
-    const translated = "Bitte schick mir den Bericht morgen früh vor dem Mittagessen.";
     for (const settings of [{}, { customPrompts: { cleanup: "Clean up this text." } }]) {
       const run = await dictate({
         speech: growing(LONG),
         final: LONG,
         field: FIELD,
-        lunaText: translated,
+        lunaText: TRANSLATED,
         settings,
       });
       assert.equal(run.result.text, LONG, JSON.stringify(settings));
@@ -1170,7 +1212,7 @@ test("local cleanup routing", async (t) => {
       speech: growing(LONG),
       final: LONG,
       field: FIELD,
-      lunaText: "Bitte schick mir den Bericht morgen früh vor dem Mittagessen.",
+      lunaText: TRANSLATED,
     });
     assert.equal(rejected.result.text, LONG);
     assert.deepEqual(outcome(), {

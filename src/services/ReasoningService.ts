@@ -4,7 +4,7 @@ import { BaseReasoningService, ReasoningConfig } from "./BaseReasoningService";
 import { SecureCache } from "../utils/SecureCache";
 import logger from "../utils/logger";
 import { assertValidCleanupOutput } from "../utils/cleanupOutput";
-import { fieldContextRejection } from "../utils/localCleanupGuard";
+import { droppedMostWords, fieldContextRejection } from "../utils/localCleanupGuard";
 import { getSettings } from "../stores/settingsStore";
 import { streamText, stepCountIs } from "ai";
 import { getAIModel } from "./ai/providers";
@@ -144,16 +144,25 @@ class ReasoningService extends BaseReasoningService {
         text,
         model: trimmedModel,
         agentName,
+        validateCleanup,
         config,
         ctx: this.providerContext,
       });
 
       if (validateCleanup) assertValidCleanupOutput(text, result);
       // Also with a custom cleanup prompt: the field text must not come back.
-      const rejection =
+      let rejection =
         config.fieldContext && !config.requiresAgent
           ? fieldContextRejection(text, result, config.fieldContext)
           : null;
+      if (
+        !rejection &&
+        validateCleanup &&
+        providerId === "openai" &&
+        droppedMostWords(text, result)
+      ) {
+        rejection = "dropped_text";
+      }
       if (rejection) {
         logger.logReasoning("CLEANUP_OUTPUT_REJECTED", { reason: rejection, provider: providerId });
         throw Object.assign(

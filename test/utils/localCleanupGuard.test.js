@@ -3,10 +3,28 @@ const assert = require("node:assert/strict");
 
 let localCleanupRejection;
 let fieldContextRejection;
+let droppedMostWords;
 
 test.before(async () => {
-  ({ localCleanupRejection, fieldContextRejection } =
+  ({ localCleanupRejection, fieldContextRejection, droppedMostWords } =
     await import("../../src/utils/localCleanupGuard.ts"));
+});
+
+test("Luna may drop fillers and stutters or write a long number as digits", () => {
+  const first = "please check the last report before we send the files";
+  const last = "we are moving the whole meeting to next week instead";
+  const raw = `um ${first} uh ${last} instead`;
+  assert.equal(
+    droppedMostWords(raw, "We're moving the whole meeting to next week instead."),
+    false
+  );
+  assert.equal(droppedMostWords(raw, "We're moving the meeting to next week instead."), true);
+  assert.equal(droppedMostWords(first, "Check the report."), false);
+  const number = "one two three four five six seven eight nine zero";
+  assert.equal(
+    droppedMostWords(`use code ${number} ${number}`, "Use code 12345678901234567890."),
+    false
+  );
 });
 
 test("a local cleanup answer is rejected for each reason", () => {

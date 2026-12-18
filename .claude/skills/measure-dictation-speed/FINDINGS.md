@@ -2,6 +2,14 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## Luna returned only the ending (2026-12-18)
+
+On Windows 0.1.43, one 38.1 s GPU Parakeet v3 dictation went from 60 words to 9. A replay of the saved audio cut at 29.95 s. The last 10 words matched the end of the original exactly. The old field check accepted the saved reply. The logs did not record whether Luna used a prefill or a guess.
+
+Two Luna socket replays with the saved transcript and an empty field kept the earlier speech. Sending the first 50 words ahead gave 46 words back. A single message gave 44. Neither repeated the loss. A fake reply with only the ending reproduced the bug.
+
+The new check flagged only this pair in 1,073 completed recordings. Nine matched a Luna outcome by save time. Three older pairs below half length had 14–17 input words and no recorded cleanup model.
+
 ## Mixed languages after a failed GPU start (2026-12-17)
 
 The reported 20.5 s recording matched the saved mixed-language text on Parakeet v3 CPU (sherpa INT8, ed5d74). GPU v3 (Vulkan Q8, 541d1f) and English v2 produced English. All 11 local dictations that day in this snapshot used CPU v3. GPU speech was installed. We could not tell why it was unavailable. A failed start used to leave it off for the session.

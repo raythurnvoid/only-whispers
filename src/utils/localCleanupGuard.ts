@@ -120,6 +120,17 @@ function onlySpokenNumberChanged(original: string[], cleaned: string[]) {
   );
 }
 
+// Luna can return just the last part of a dictation. Allow short corrections,
+// stutters, filler removal and spoken numbers written as digits.
+export function droppedMostWords(original: string, cleaned: string): boolean {
+  const input = expanded(words(original)).filter(
+    (word, i, all) => !FILLERS.has(word) && word !== all[i - 1]
+  );
+  if (input.length < 20) return false;
+  const output = expanded(words(cleaned));
+  return output.length * 2 < input.length && !onlySpokenNumberChanged(input, output);
+}
+
 function countBy(list: string[], keep: (word: string) => boolean) {
   const counts = new Map<string, number>();
   for (const word of list) if (keep(word)) counts.set(word, (counts.get(word) ?? 0) + 1);

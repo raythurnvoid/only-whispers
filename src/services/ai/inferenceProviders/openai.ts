@@ -5,7 +5,7 @@ import { PROVIDER_ERROR_CODES, providerError } from "../../../helpers/providerHt
 export const openaiProvider: InferenceProvider = {
   id: "openai",
   supportsImages: true,
-  async call({ text, model, agentName, config, ctx }) {
+  async call(params) {
     // OpenAI models run only on the user's ChatGPT plan ("Sign in with ChatGPT").
     const planToken =
       typeof window !== "undefined" ? await window.electronAPI?.getChatGPTAccessToken?.() : "";
@@ -19,6 +19,6 @@ export const openaiProvider: InferenceProvider = {
         }
       );
     }
-    return callChatGPTPlan({ text, model, agentName, config, ctx });
+    return callChatGPTPlan(params);
   },
 };

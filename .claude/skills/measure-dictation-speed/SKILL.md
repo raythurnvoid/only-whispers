@@ -126,6 +126,8 @@ vp env exec node $S/analyze-live.cjs results-1.jsonl results-2.jsonl
 
 ## 3. Luna
 
+- For a missing start, match `cleanup-outcome.jsonl` to the history save time (`created_at`, UTC). Check `errors.log` for `dropped_text`, prefill use and guess status. Replay the saved transcript both whole and split at the audio cut. Parakeet drafts already include finished words. A fresh replay cannot prove which request ran earlier.
+
 - For vocabulary changes, test the saved raw text and make synthetic controls with nearby app names, literal sound-alikes, and unclear sentences. Run the same samples through each prompt and alternate the order. Save a fresh set for after tuning and count wrong replacements as well as fixes. Log only the score for saved dictations.
 
 - To compare cleanup prompts on Luna and local Qwen together, reuse `bench/bench.cjs` and `bench/cases.cjs` in `+ai/accuracy-b-over-c-2026-12-13/` (synthetic targets and controls, plus recent real dictations). Qwen runs through the app's runner, spoken formatting and guard. It needs about 3.2 GB of free GPU memory, so the dev app (whose runner holds it) must be closed first. Run Luna first while the token is fresh.

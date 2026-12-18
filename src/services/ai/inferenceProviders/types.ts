@@ -13,6 +13,7 @@ export interface ProviderCallParams {
   text: string;
   model: string;
   agentName: string | null;
+  validateCleanup: boolean;
   config: ReasoningConfig;
   ctx: ProviderContext;
 }

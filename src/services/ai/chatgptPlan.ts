@@ -2,6 +2,7 @@ import type { ProviderCallParams } from "./inferenceProviders/types";
 import { API_ENDPOINTS, buildApiUrl } from "../../config/constants";
 import { wrapCleanupTranscript } from "../../config/prompts";
 import logger from "../../utils/logger";
+import { droppedMostWords } from "../../utils/localCleanupGuard";
 import { chosenReasoningEffort } from "../../models/reasoningEffort";
 import { abortOnCancel, isRequestCancelled, requestCancelledError } from "./requestCancellation";
 import {
@@ -52,6 +53,7 @@ async function streamPlanResponse({
   text,
   model,
   agentName,
+  validateCleanup,
   config,
   ctx,
 }: ProviderCallParams): Promise<string> {
@@ -97,7 +99,10 @@ async function streamPlanResponse({
     throw new Error(viaSocket.error);
   }
   if (isRequestCancelled(config.requestId)) throw requestCancelledError();
-  if (viaSocket?.success && viaSocket.text.trim()) {
+  // A continuation can return only the words after the prefill. HTTP sends
+  // the whole transcript in one message, with no previous response id.
+  const dropped = validateCleanup && viaSocket?.success && droppedMostWords(text, viaSocket.text);
+  if (viaSocket?.success && viaSocket.text.trim() && !dropped) {
     logger.logReasoning("CHATGPT_PLAN_SOCKET", {
       model,
       warm: viaSocket.warm,
@@ -138,7 +143,17 @@ async function streamPlanResponse({
     // often the socket fails and how long the user waited before HTTP.
     logger.warn(
       "ChatGPT socket failed, using HTTP",
-      { model, error: "error" in viaSocket ? viaSocket.error : "no text", socketMs },
+      {
+        model,
+        error: "error" in viaSocket ? viaSocket.error : dropped ? "dropped_text" : "no text",
+        ...(dropped && {
+          prefilled: viaSocket.prefilled,
+          early: viaSocket.early,
+          inputChars: text.length,
+          outputChars: viaSocket.text.length,
+        }),
+        socketMs,
+      },
       "reasoning"
     );
   }
