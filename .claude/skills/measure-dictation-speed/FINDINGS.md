@@ -2,6 +2,22 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## Ask Luna for both parts of a split transcript (2026-12-18)
+
+Follow-up to the two replays below. On Windows, the live GPU Parakeet v3 worker returned all 50 finished words in every draft after the cut. In four fake socket replays, the final message sent the last 10 words with the ID of the 50-word prefill. The two inputs together matched the complete request.
+
+78 live Luna cleanups through the 0.1.44 socket, alternating the order in each pair. English defaults, current dictionary, empty field, priority, no reasoning. The first message used `generate: false`. Only the closing instruction in the continuation changed. We asked for both parts of the same transcript, from the first word to the last.
+
+| Words sent early + remaining | Old wording lost the start | New wording lost the start |
+| --- | --- | --- |
+| 50 + 10 | 8/15 (runs 3, 4, 7, 8, 9, 12, 13, 14) | 0/15 |
+| 63 + 31 | 0/12 | 0/12 |
+| 58 + 31 | 0/12 | 0/12 |
+
+All eight short replies had 9–10 words and no matching words from the first part in sequence. The app's length check caught all eight. No other reply had a gap of ten consecutive words. The original socket path was not logged.
+
+From sending the continuation to completion, before any retry, median / p90 went from 1,595 / 1,789 ms to 1,672 / 1,766 ms (39 each). The old short replies finished early. For the 31 pairs with complete replies, median / p90 went from 1,665 / 1,789 ms to 1,678 / 1,766 ms. Median first token was 637 ms for both across all runs. Keep the prefill and the full-text retry.
+
 ## Luna returned only the ending (2026-12-18)
 
 On Windows 0.1.43, one 38.1 s GPU Parakeet v3 dictation went from 60 words to 9. A replay of the saved audio cut at 29.95 s. The last 10 words matched the end of the original exactly. The old field check accepted the saved reply. The logs did not record whether Luna used a prefill or a guess.

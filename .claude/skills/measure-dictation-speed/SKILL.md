@@ -127,6 +127,7 @@ vp env exec node $S/analyze-live.cjs results-1.jsonl results-2.jsonl
 ## 3. Luna
 
 - For a missing start, match `cleanup-outcome.jsonl` to the history save time (`created_at`, UTC). Check `errors.log` for `dropped_text`, prefill use and guess status. Replay the saved transcript both whole and split at the audio cut. Parakeet drafts already include finished words. A fresh replay cannot prove which request ran earlier.
+- Test split wording with the real socket and `previous_response_id`. Check the first reply before HTTP can retry. Count missing starts separately and compare latency on pairs where both replies were complete. A reply with only the ending looks fast. Two successful replays missed a failure that happened 8 times in 15 runs.
 
 - For vocabulary changes, test the saved raw text and make synthetic controls with nearby app names, literal sound-alikes, and unclear sentences. Run the same samples through each prompt and alternate the order. Save a fresh set for after tuning and count wrong replacements as well as fixes. Log only the score for saved dictations.
 

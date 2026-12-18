@@ -423,6 +423,34 @@ test("the cleanup after a prefill sends only the rest of the transcript", async 
   assert.equal(typeof result.firstTokenMs, "number");
 });
 
+test("a split cleanup asks for both parts in the final request and in a guess", async () => {
+  const first = "<transcript>\nPlease send the report to the team.";
+  const last = " Then call me.\n</transcript>\n\n";
+  const full = first + last + "Output only the cleaned transcript.";
+  for (const guess of [false, true]) {
+    const socket = loadSocket();
+    await socket.warmup(prompt);
+    const [main, spare] = FakeSocket.instances;
+    await socket.prefillTranscript(first, { ...rolling, closed: !guess });
+    if (guess) await socket.sendEarly(full, local);
+    const result = await socket.createResponse(cleanupBody(full), 1000);
+    const [read, continuation] = spare.sent;
+    assert.equal(result.early, guess ? "hit" : "none");
+    assert.deepEqual(inputText(read), [first]);
+    assert.equal(continuation.previous_response_id, read.id);
+    assert.deepEqual(
+      inputText(continuation),
+      [
+        last +
+          "This is the end of the same transcript that began in the previous message. Output only the full cleaned transcript, including both parts from the first word to the last.",
+      ],
+      "ask for the full transcript across both messages"
+    );
+    await socket.createResponse(cleanupBody(full), 1000, true);
+    assert.deepEqual(inputText(main.sent.at(-1)), [full], "standalone cleanup stays unchanged");
+  }
+});
+
 test("starting the next recording opens sockets without sending a model request", async () => {
   const { main, spare, spare2, spare3 } = await afterFirstCleanup();
   assert.equal(main.sent.length, 1); // Only the previous recording's cleanup.

@@ -336,9 +336,15 @@ function continueLane(lane, body, key, userText, ws, recording) {
     prefill.key === key &&
     userText.startsWith(prefill.text)
   ) {
-    const rest = userMessage(userText.slice(prefill.text.length));
+    // Luna can clean only the last message unless we ask for both parts.
+    const rest = userText
+      .slice(prefill.text.length)
+      .replace(
+        /\n\nOutput only the cleaned transcript\.$/u,
+        "\n\nThis is the end of the same transcript that began in the previous message. Output only the full cleaned transcript, including both parts from the first word to the last."
+      );
     return {
-      request: { ...body, previous_response_id: prefill.id, input: [rest] },
+      request: { ...body, previous_response_id: prefill.id, input: [userMessage(rest)] },
       prefilled: true,
       prefillMs: prefill.ms,
     };
