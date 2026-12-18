@@ -17,9 +17,11 @@ export interface ResolvePromptOptions {
 }
 
 export function resolvePrompt(kind: PromptKind, opts: ResolvePromptOptions): string {
-  const custom = useSettingsStore.getState().customPrompts[kind];
-  const template = custom || getDefaultPromptText(kind, opts.uiLanguage);
-  return applySubstitutions(template, opts);
+  const { customPrompts, cleanupInstructions } = useSettingsStore.getState();
+  const template = customPrompts[kind] || getDefaultPromptText(kind, opts.uiLanguage);
+  const prompt = applySubstitutions(template, opts);
+  const extra = kind === "cleanup" && cleanupInstructions.trim();
+  return extra ? `${prompt}\n\nCUSTOM INSTRUCTIONS:\n${extra}` : prompt;
 }
 
 export function getDefaultPromptText(kind: PromptKind, uiLanguage?: string): string {

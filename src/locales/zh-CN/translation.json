@@ -488,6 +488,9 @@
       }
     },
     "aiModels": {
+      "customInstructions": "自定义指令",
+      "customInstructionsHelp": "选填。这些指令会补充默认的文本整理规则，并发送给你用来整理文本的每个模型。",
+      "customInstructionsPlaceholder": "请使用短段落。",
       "modes": {
         "selfHosted": "自托管"
       },

@@ -110,12 +110,34 @@ function MistralKeyRow() {
 // Cleanup runs on gpt-6-luna through the user's ChatGPT plan, and on the
 // optional local model for short dictations.
 function CleanupSection() {
+  const { t } = useTranslation();
+  const instructions = useSettingsStore((s) => s.cleanupInstructions);
+  const setInstructions = useSettingsStore((s) => s.setCleanupInstructions);
+
   return (
     <div className="space-y-4">
       <SettingsPanel>
         <LocalCleanupSettings />
         <SettingsPanelRow>
           <ChatGPTSignIn />
+        </SettingsPanelRow>
+        <SettingsPanelRow>
+          <label htmlFor="cleanupInstructions" className="font-medium text-foreground">
+            {t("settingsPage.aiModels.customInstructions")}
+          </label>
+          <p id="cleanupInstructionsHelp" className="mt-0.5 text-sm text-muted-foreground">
+            {t("settingsPage.aiModels.customInstructionsHelp")}
+          </p>
+          <textarea
+            id="cleanupInstructions"
+            aria-describedby="cleanupInstructionsHelp"
+            dir="auto"
+            rows={3}
+            className="mt-2 block w-full resize-y px-3 py-2 text-sm focus:outline-none"
+            value={instructions}
+            onChange={(event) => setInstructions(event.target.value)}
+            placeholder={t("settingsPage.aiModels.customInstructionsPlaceholder")}
+          />
         </SettingsPanelRow>
       </SettingsPanel>
     </div>

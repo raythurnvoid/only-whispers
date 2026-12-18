@@ -488,6 +488,9 @@
       }
     },
     "aiModels": {
+      "customInstructions": "Istruzioni personalizzate",
+      "customInstructionsHelp": "Facoltativo. Queste istruzioni si aggiungono alle regole di pulizia standard. Ogni modello che usi per la pulizia le riceve.",
+      "customInstructionsPlaceholder": "Usa paragrafi brevi.",
       "modes": {
         "selfHosted": "Self-hosted"
       },

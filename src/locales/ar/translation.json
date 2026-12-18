@@ -554,6 +554,9 @@
       }
     },
     "aiModels": {
+      "customInstructions": "تعليمات مخصصة",
+      "customInstructionsHelp": "اختياري. تُضاف هذه التعليمات إلى قواعد التنقيح الأساسية. يتلقاها كل نموذج تستخدمه للتنقيح.",
+      "customInstructionsPlaceholder": "استخدم فقرات قصيرة.",
       "modes": {
         "selfHosted": "مستضاف ذاتيًا"
       },

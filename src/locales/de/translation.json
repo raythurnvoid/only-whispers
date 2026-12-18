@@ -488,6 +488,9 @@
       }
     },
     "aiModels": {
+      "customInstructions": "Eigene Anweisungen",
+      "customInstructionsHelp": "Optional. Diese Anweisungen ergänzen die Standardregeln für die Bereinigung. Jedes Modell, das du zur Bereinigung verwendest, erhält sie.",
+      "customInstructionsPlaceholder": "Verwende kurze Absätze.",
       "modes": {
         "selfHosted": "Selbst gehostet"
       },

@@ -48,6 +48,7 @@ test("local cleanup routing", async (t) => {
     cleanupMode: "providers",
     cleanupProvider: "openai",
     cleanupModel: "gpt-6-luna",
+    cleanupInstructions: "",
     useDictationAgent: false,
     customPrompts: { cleanup: "" },
     preferredLanguage: "en",
@@ -989,6 +990,29 @@ test("local cleanup routing", async (t) => {
     argsOf(name).filter((args) => JSON.stringify(args).includes("Zorbleck"));
   const fieldTimings = () => timingLogs().map(([, fields]) => fields.fieldContext);
 
+  await t.test("custom instructions reach both models and their early prompts", async () => {
+    const cleanupInstructions = "Keep project codes uppercase.";
+    await dictate({
+      speech: growing(SHORT),
+      final: SHORT,
+      field: FIELD,
+      settings: { cleanupInstructions },
+      local: "fail",
+      lunaText: tidy(SHORT),
+    });
+    const [warm] = argsOf("localCleanupWarmup")[0];
+    assert.ok(warm.endsWith(cleanupInstructions), "local warm-up includes custom instructions");
+    assert.equal(argsOf("chatgptSocketWarmup")[0][0].instructions, warm);
+    const rules = `${warm}\n\n${FIELD_CONTEXT_SUFFIX}`;
+    assert.equal(argsOf("chatgptSocketSetPrompt")[0][0].instructions, rules);
+    assert.equal(finalBody().instructions, rules);
+    const [system, , options] = argsOf("localCleanupRequest")[0];
+    assert.ok(system.startsWith(`${rules}\n\nAnswer with a JSON object`));
+    assert.ok(system.endsWith(FILLER_RULE));
+    assert.equal(options.examples.length, 16);
+    assert.ok(!JSON.stringify(globalThis.__allLogs).includes(cleanupInstructions));
+  });
+
   await t.test("the field context reaches every Luna read and the final request", async () => {
     const run = await dictate({
       speech: growing(LONG),
@@ -1139,6 +1163,7 @@ test("local cleanup routing", async (t) => {
       final: LONG,
       field: { ...FIELD, before: "", after: "\n" },
       lunaText: tail,
+      settings: { cleanupInstructions: "Use short sentences." },
     };
     let reply = tidy(LONG);
     const http = t.mock.method(
@@ -1152,6 +1177,8 @@ test("local cleanup routing", async (t) => {
     const recovered = await dictate(input);
     assert.equal(http.mock.callCount(), 1, "retry the whole dictation once");
     const body = JSON.parse(http.mock.calls[0].arguments[1].body);
+    assert.match(body.instructions, /Use short sentences\./);
+    assert.equal(body.instructions, finalBody().instructions);
     assert.equal(body.previous_response_id, undefined);
     assert.deepEqual(body.input, finalBody().input);
     assert.ok(body.input[0].content[0].text.includes(LONG));

@@ -375,6 +375,8 @@ export interface SettingsState
   dictationAgentVisionReasoningEffort: string;
   chatAgentReasoningEffort: string;
 
+  cleanupInstructions: string;
+  setCleanupInstructions: (value: string) => void;
   customPrompts: Record<PromptKind, string>;
   setCustomPrompt: (kind: PromptKind, value: string) => void;
 
@@ -714,6 +716,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   dictationAgentVisionReasoningEffort: readString("dictationAgentVisionReasoningEffort", ""),
   chatAgentReasoningEffort: readString("chatAgentReasoningEffort", ""),
 
+  cleanupInstructions: readString("cleanupInstructions", ""),
+  setCleanupInstructions: createStringSetter("cleanupInstructions"),
   customPrompts: PROMPT_KIND_LIST.reduce(
     (acc, kind) => ({ ...acc, [kind]: readString(`customPrompt.${kind}`, "") }),
     {} as Record<PromptKind, string>

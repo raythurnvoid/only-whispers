@@ -488,6 +488,9 @@
       }
     },
     "aiModels": {
+      "customInstructions": "Instruções personalizadas",
+      "customInstructionsHelp": "Opcional. Estas instruções complementam as regras padrão de revisão. Cada modelo que você usar para revisar o texto vai recebê-las.",
+      "customInstructionsPlaceholder": "Use parágrafos curtos.",
       "modes": {
         "selfHosted": "Auto-hospedado"
       },

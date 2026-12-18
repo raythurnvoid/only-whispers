@@ -488,6 +488,9 @@
       }
     },
     "aiModels": {
+      "customInstructions": "カスタム指示",
+      "customInstructionsHelp": "任意です。標準の整形ルールに指示を追加できます。指示は整形に使う各モデルに送信されます。",
+      "customInstructionsPlaceholder": "段落を短くしてください。",
       "modes": {
         "selfHosted": "セルフホスト"
       },

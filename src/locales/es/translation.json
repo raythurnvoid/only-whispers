@@ -488,6 +488,9 @@
       }
     },
     "aiModels": {
+      "customInstructions": "Instrucciones personalizadas",
+      "customInstructionsHelp": "Opcional. Estas instrucciones se añaden a las reglas de corrección estándar. Cada modelo que uses para corregir el texto las recibirá.",
+      "customInstructionsPlaceholder": "Usa párrafos cortos.",
       "modes": {
         "selfHosted": "Autoalojado"
       },

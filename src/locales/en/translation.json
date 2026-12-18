@@ -488,6 +488,9 @@
       }
     },
     "aiModels": {
+      "customInstructions": "Custom instructions",
+      "customInstructionsHelp": "Optional. These instructions add to the standard cleanup rules. Each cleanup model you use receives them.",
+      "customInstructionsPlaceholder": "Use short paragraphs.",
       "modes": {
         "selfHosted": "Self-Hosted"
       },
