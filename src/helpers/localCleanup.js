@@ -398,7 +398,7 @@ class LocalCleanup {
     const options = { cwd: this.directory, env, windowsHide: true, signal };
     const { stdout } = await execFileAsync(this.executable, ["--list-devices"], {
       ...options,
-      timeout: 6000,
+      timeout: 30000,
     });
     const device = pickDevice(stdout);
     if (!device) {

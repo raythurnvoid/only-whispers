@@ -247,7 +247,7 @@ class GpuSpeech {
     const options = { cwd: this.directory, env, windowsHide: true, signal };
     const { stdout } = await execFileAsync(this.executable, ["doctor", "--json"], {
       ...options,
-      timeout: 6000,
+      timeout: 30000,
     });
     const devices = JSON.parse(stdout).devices.filter((device) => /^Vulkan\d+$/.test(device.name));
     const device = devices.find((candidate) => candidate.type === "gpu") ?? devices[0];
