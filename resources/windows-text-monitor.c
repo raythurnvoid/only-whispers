@@ -209,10 +209,60 @@ static BSTR range_text(IUIAutomationTextRange *range) {
     return text ? text : SysAllocString(L"");
 }
 
+/* Chromium can put a caret just past the document end. Only use that end
+ * when the caret belongs to this field and both positions have the same
+ * previous character. Moving range endpoints does not move the real caret. */
+static int align_end_caret(IUIAutomation *automation, IUIAutomationElement *focused,
+                           IUIAutomationTextRange *sel, IUIAutomationTextRange *doc) {
+    IUIAutomationElement *element = NULL;
+    IUIAutomationTreeWalker *walker = NULL;
+    IUIAutomationTextRange *last = NULL;
+    BOOL same = FALSE;
+    int cmp = 0, moved = 0, ok = 0;
+
+    if (FAILED(IUIAutomationTextRange_CompareEndpoints(sel, TextPatternRangeEndpoint_Start, sel,
+                                                       TextPatternRangeEndpoint_End, &cmp)) || cmp != 0 ||
+        FAILED(IUIAutomationTextRange_GetEnclosingElement(sel, &element)) || !element ||
+        FAILED(IUIAutomation_get_RawViewWalker(automation, &walker)) || !walker) goto done;
+    while (element) {
+        if (FAILED(IUIAutomation_CompareElements(automation, focused, element, &same))) goto done;
+        if (same) break;
+        IUIAutomationElement *parent = NULL;
+        if (FAILED(IUIAutomationTreeWalker_GetParentElement(walker, element, &parent))) goto done;
+        IUIAutomationElement_Release(element);
+        element = parent;
+    }
+    if (!same) goto done;
+
+    if (FAILED(IUIAutomationTextRange_Clone(doc, &last)) || !last ||
+        FAILED(IUIAutomationTextRange_MoveEndpointByRange(last, TextPatternRangeEndpoint_Start, doc,
+                                                          TextPatternRangeEndpoint_End)) ||
+        FAILED(IUIAutomationTextRange_MoveEndpointByUnit(last, TextPatternRangeEndpoint_Start,
+                                                         TextUnit_Character, -1, &moved)) || moved != -1 ||
+        FAILED(IUIAutomationTextRange_CompareEndpoints(last, TextPatternRangeEndpoint_Start, doc,
+                                                       TextPatternRangeEndpoint_Start, &cmp)) || cmp < 0 ||
+        FAILED(IUIAutomationTextRange_MoveEndpointByUnit(sel, TextPatternRangeEndpoint_Start,
+                                                         TextUnit_Character, -1, &moved)) || moved != -1 ||
+        FAILED(IUIAutomationTextRange_CompareEndpoints(sel, TextPatternRangeEndpoint_Start, last,
+                                                       TextPatternRangeEndpoint_Start, &cmp)) || cmp != 0)
+        goto done;
+
+    ok = SUCCEEDED(IUIAutomationTextRange_MoveEndpointByRange(sel, TextPatternRangeEndpoint_End, doc,
+                                                              TextPatternRangeEndpoint_End)) &&
+         SUCCEEDED(IUIAutomationTextRange_MoveEndpointByRange(sel, TextPatternRangeEndpoint_Start, doc,
+                                                              TextPatternRangeEndpoint_End));
+done:
+    if (last) IUIAutomationTextRange_Release(last);
+    if (walker) IUIAutomationTreeWalker_Release(walker);
+    if (element) IUIAutomationElement_Release(element);
+    return ok;
+}
+
 /* The text around the caret through the Text pattern. Every range is clamped
  * to the field: in Chromium a range moved by characters runs out of the field
  * into the rest of the page. */
-static int text_pattern_context(IUIAutomationElement *focused, IUIAutomationTextPattern *tp,
+static int text_pattern_context(IUIAutomation *automation, IUIAutomationElement *focused,
+                                IUIAutomationTextPattern *tp,
                                 int max_before, int max_after, BSTR *before, BSTR *selected,
                                 BSTR *after, int *at_start, int *at_end) {
     IUIAutomationTextRange *doc = NULL, *sel = NULL, *b = NULL, *a = NULL;
@@ -245,7 +295,8 @@ static int text_pattern_context(IUIAutomationElement *focused, IUIAutomationText
                                                        TextPatternRangeEndpoint_Start, &cmp_start)) ||
         FAILED(IUIAutomationTextRange_CompareEndpoints(sel, TextPatternRangeEndpoint_End, doc,
                                                        TextPatternRangeEndpoint_End, &cmp_end)) ||
-        cmp_start < 0 || cmp_end > 0) goto done;
+        cmp_start < 0) goto done;
+    if (cmp_end > 0 && (length != 1 || !align_end_caret(automation, focused, sel, doc))) goto done;
 
     if (FAILED(IUIAutomationTextRange_Clone(sel, &b)) || !b ||
         FAILED(IUIAutomationTextRange_MoveEndpointByRange(b, TextPatternRangeEndpoint_End, sel,
@@ -332,7 +383,8 @@ static int value_pattern_context(IUIAutomationElement *focused, IUIAutomationVal
 /* --field-context <before> <after>: after an EDITABLE verdict, print the text
  * around the caret for the cleanup model (password and read-only fields never
  * get here). Old binaries ignore the flag and print only the verdict. */
-static void print_field_context(IUIAutomationElement *focused, IUIAutomationValuePattern *vp,
+static void print_field_context(IUIAutomation *automation, IUIAutomationElement *focused,
+                                IUIAutomationValuePattern *vp,
                                 int max_before, int max_after) {
     IUIAutomationTextPattern *tp = NULL;
     BSTR before = NULL, selected = NULL, after = NULL;
@@ -350,7 +402,7 @@ static void print_field_context(IUIAutomationElement *focused, IUIAutomationValu
         focused, UIA_TextPatternId, &IID_IUIAutomationTextPattern, (void **)&tp
     );
     if (tp) {
-        ok = text_pattern_context(focused, tp, max_before, max_after, &before, &selected,
+        ok = text_pattern_context(automation, focused, tp, max_before, max_after, &before, &selected,
                                   &after, &at_start, &at_end);
         IUIAutomationTextPattern_Release(tp);
     } else if (vp) {
@@ -461,7 +513,7 @@ int main(int argc, char **argv) {
         printf("%s\n", editable ? "EDITABLE" : "NOT_EDITABLE");
         fflush(stdout);
         if (editable && field_context) {
-            print_field_context(focused, valuePattern, context_before, context_after);
+            print_field_context(automation, focused, valuePattern, context_before, context_after);
         }
         IUIAutomationValuePattern_Release(valuePattern);
         IUIAutomationElement_Release(focused);
@@ -504,7 +556,7 @@ int main(int argc, char **argv) {
                 printf("%s\n", editable ? "EDITABLE" : "NOT_EDITABLE");
                 fflush(stdout);
                 if (editable && field_context) {
-                    print_field_context(focused, NULL, context_before, context_after);
+                    print_field_context(automation, focused, NULL, context_before, context_after);
                 }
                 IUIAutomationTextPattern_Release(textPattern);
                 IUIAutomationElement_Release(focused);

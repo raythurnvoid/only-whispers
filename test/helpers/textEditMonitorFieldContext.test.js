@@ -49,6 +49,23 @@ test("the context lines after EDITABLE become the field context", async () => {
   });
 });
 
+test("a caret at the end of a filled field keeps the text before it", async () => {
+  const { context } = await printing([
+    "EDITABLE",
+    "FIELD_CONTEXT 1",
+    "PID 42",
+    `BEFORE_B64 ${b64("sample")}`,
+    "SELECTED_B64 ",
+    "AFTER_B64 ",
+    "AT_START 1",
+    "AT_END 1",
+  ]).isFocusedEditable(target, 5000, { allowSelection: true, fieldContext });
+  assert.equal(context.before, "sample");
+  assert.equal(context.selected, "");
+  assert.equal(context.after, "");
+  assert.equal(context.atEnd, true);
+});
+
 test("UNKNOWN after the header is an unknown context", async () => {
   const result = await printing([
     "EDITABLE",
