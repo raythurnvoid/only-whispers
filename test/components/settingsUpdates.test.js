@@ -9,6 +9,7 @@ test("opening Settings checks for updates and offers retry or restart", async (t
   let root;
   t.after(() => root && React.act(async () => root.unmount()));
   const checks = [];
+  let progress;
   let downloaded;
   let restarts = 0;
   installBrowserGlobals(t, {
@@ -18,6 +19,12 @@ test("opening Settings checks for updates and offers retry or restart", async (t
           const request = Promise.withResolvers();
           checks.push(request);
           return request.promise;
+        },
+        onUpdateProgress: (listener) => {
+          progress = listener;
+          return () => {
+            progress = null;
+          };
         },
         onUpdateDownloaded: (listener) => {
           downloaded = listener;
@@ -92,6 +99,21 @@ test("opening Settings checks for updates and offers retry or restart", async (t
   await settle("current");
 
   await click("controlPanel.update.check");
+  const update = { status: "downloading", currentVersion: "1.0.0", updateVersion: "1.1.0" };
+  await React.act(async () => progress?.(update));
+  assert.match(container.textContent, /controlPanel.update.downloading 1.1.0/);
+  assert.doesNotMatch(container.textContent, /controlPanel.update.check/);
+  assert.doesNotMatch(container.textContent, /%/, "wait for a real percentage");
+  await React.act(async () => progress({ ...update, percent: 42 }));
+  assert.match(container.textContent, /42%/);
+  assert.equal(container.querySelector("progress").getAttribute("value"), "42");
+  await settle("downloadError");
+  assert.match(container.textContent, /controlPanel.update.downloadError/);
+  assert.equal(container.querySelector("progress"), null);
+  await click("common.retry");
+  await React.act(async () => progress({ ...update, status: "preparing" }));
+  assert.match(container.textContent, /controlPanel.update.preparing 1.1.0/);
+  assert.doesNotMatch(container.textContent, /controlPanel.update.restart/);
   await React.act(async () => downloaded({ version: "1.1.0" }));
   await settle("current"); // An older check must not hide the downloaded update.
   assert.match(container.textContent, /controlPanel.update.readyTitleVersion 1.1.0/);

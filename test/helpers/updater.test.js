@@ -93,7 +93,7 @@ test("an installed app checks at launch and every 4 hours", async (t) => {
 
 test("Settings joins a background download and keeps the ready update for restart", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
-  const { manager, autoUpdater } = createUpdateManager(t);
+  const { manager, autoUpdater, sent } = createUpdateManager(t);
   const download = Promise.withResolvers();
   const check = t.mock.method(autoUpdater, "checkForUpdates", async () => ({
     isUpdateAvailable: true,
@@ -104,11 +104,20 @@ test("Settings joins a background download and keeps the ready update for restar
   t.mock.timers.tick(3000);
   await new Promise(setImmediate);
 
+  const downloading = { status: "downloading", currentVersion: "0.1.0", updateVersion: "0.2.0" };
+  assert.deepEqual(sent, [{ channel: "update-progress", payload: downloading }]);
+  autoUpdater.emit("download-progress", { percent: 42.8 });
+  const progress = { channel: "update-progress", payload: { ...downloading, percent: 42 } };
+  assert.deepEqual(sent.at(-1), progress);
+  sent.length = 0;
   const fromSettings = manager.checkForUpdates();
+  assert.deepEqual(sent, [progress], "opening Settings replays the current percentage");
   assert.equal(check.mock.callCount(), 1);
+  assert.equal(manager.installUpdate(), false);
   download.resolve();
   const ready = { status: "ready", currentVersion: "0.1.0", updateVersion: "0.2.0" };
   assert.deepEqual(await fromSettings, ready);
+  assert.equal(autoUpdater.listenerCount("download-progress"), 0);
   assert.deepEqual(await manager.checkForUpdates(), ready);
   assert.equal(check.mock.callCount(), 1);
   manager.cleanup();
@@ -130,9 +139,13 @@ test("macOS offers restart only after Squirrel verifies the downloaded update", 
   autoUpdater.emit("update-downloaded", info);
   await new Promise(setImmediate);
   assert.equal(manager.installUpdate(), false);
-  assert.deepEqual(sent, []);
+  assert.deepEqual(sent.at(-1), {
+    channel: "update-progress",
+    payload: { status: "preparing", currentVersion: "0.1.0", updateVersion: info.version },
+  });
+  assert.ok(!sent.some(({ channel }) => channel === "update-downloaded"));
   nativeUpdater.emit("error", new Error("verification failed"));
-  assert.deepEqual(await failed, { status: "error", currentVersion: "0.1.0" });
+  assert.deepEqual(await failed, { status: "downloadError", currentVersion: "0.1.0" });
 
   const retry = manager.checkForUpdates();
   autoUpdater.emit("update-downloaded", info);
@@ -142,13 +155,13 @@ test("macOS offers restart only after Squirrel verifies the downloaded update", 
     currentVersion: "0.1.0",
     updateVersion: info.version,
   });
-  assert.deepEqual(sent, [{ channel: "update-downloaded", payload: info }]);
+  assert.deepEqual(sent.at(-1), { channel: "update-downloaded", payload: info });
   assert.equal(manager.installUpdate(), true);
   manager.cleanup();
 });
 
 test("Settings can retry a failed check and a failed download", async (t) => {
-  const { manager, autoUpdater } = createUpdateManager(t);
+  const { manager, autoUpdater, sent } = createUpdateManager(t);
   const check = t.mock.method(autoUpdater, "checkForUpdates", async () => {
     throw new Error("offline");
   });
@@ -156,9 +169,13 @@ test("Settings can retry a failed check and a failed download", async (t) => {
   assert.deepEqual(await manager.checkForUpdates(), error);
   check.mock.mockImplementation(async () => ({
     isUpdateAvailable: true,
+    updateInfo: { version: "0.2.0" },
     downloadPromise: Promise.reject(new Error("download failed")),
   }));
-  assert.deepEqual(await manager.checkForUpdates(), error);
+  const downloadError = { status: "downloadError", currentVersion: "0.1.0" };
+  assert.deepEqual(await manager.checkForUpdates(), downloadError);
+  assert.deepEqual(sent.at(-1), { channel: "update-progress", payload: downloadError });
+  assert.equal(autoUpdater.listenerCount("download-progress"), 0);
   check.mock.mockImplementation(async () => ({ isUpdateAvailable: false }));
   assert.deepEqual(await manager.checkForUpdates(), { status: "current", currentVersion: "0.1.0" });
   assert.equal(check.mock.callCount(), 3);
@@ -177,7 +194,7 @@ test("a downloaded update tells the control panel and can install now", async (t
 
   await manager.checkForUpdates();
 
-  assert.deepEqual(sent, [{ channel: "update-downloaded", payload: { version: "0.2.0" } }]);
+  assert.deepEqual(sent.at(-1), { channel: "update-downloaded", payload: { version: "0.2.0" } });
   assert.equal(manager.getDownloadedVersion(), "0.2.0");
   assert.equal(manager.installUpdate(), true);
   assert.deepEqual(autoUpdater.installs, [[true, true]]);

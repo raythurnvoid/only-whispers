@@ -256,6 +256,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
   checkForUpdates: () => ipcRenderer.invoke("check-for-updates"),
   getDownloadedUpdate: () => ipcRenderer.invoke("get-downloaded-update"),
   installUpdate: () => ipcRenderer.invoke("install-update"),
+  onUpdateProgress: registerListener(
+    "update-progress",
+    (callback) => (_event, payload) => callback(payload)
+  ),
   onUpdateDownloaded: registerListener(
     "update-downloaded",
     (callback) => (_event, payload) => callback(payload)

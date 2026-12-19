@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { version } from "../../../package.json";
 import type { UpdateCheck } from "../../types/electron";
+import { Loader2 } from "../icons";
 import { Button } from "../ui/button";
 import { SettingsPanel, SettingsPanelRow, SettingsRow } from "../ui/SettingsSection";
 
@@ -16,6 +17,8 @@ export default function UpdatesSection({ visible }: { visible: boolean }) {
   const [downloaded, setDownloaded] = useState<string>();
   const [install, setInstall] = useState<"idle" | "restarting" | "failed">("idle");
 
+  useEffect(() => window.electronAPI?.onUpdateProgress?.(setCheck), []);
+
   useEffect(() => {
     return window.electronAPI?.onUpdateDownloaded?.(({ version }) => setDownloaded(version));
   }, []);
@@ -28,7 +31,7 @@ export default function UpdatesSection({ visible }: { visible: boolean }) {
   useEffect(() => {
     let active = true;
     setCheck((previous) =>
-      previous.status === "checking" || previous.status === "ready"
+      previous.status === "checking" || "updateVersion" in previous
         ? previous
         : { status: "checking", currentVersion: previous.currentVersion }
     );
@@ -59,12 +62,15 @@ export default function UpdatesSection({ visible }: { visible: boolean }) {
   // A deep link still checks when Settings opens, even if the row is hidden.
   if (!visible) return null;
   const readyVersion = downloaded || (check.status === "ready" && check.updateVersion);
+  const busy = check.status === "downloading" || check.status === "preparing";
+  const percent = check.status === "downloading" ? check.percent : undefined;
+  const failed = check.status === "error" || check.status === "downloadError";
   const message =
     install === "failed"
       ? t("controlPanel.update.installError")
       : readyVersion
         ? t("controlPanel.update.readyTitleVersion", { version: readyVersion })
-        : t(`controlPanel.update.${check.status}`);
+        : t(`controlPanel.update.${check.status}`, busy ? { version: check.updateVersion } : {});
 
   return (
     <section className="mb-6">
@@ -85,6 +91,18 @@ export default function UpdatesSection({ visible }: { visible: boolean }) {
                     : "controlPanel.update.restart"
                 )}
               </Button>
+            ) : percent !== undefined ? (
+              <div className="flex items-center gap-2">
+                <progress
+                  className="h-1.5 w-32 appearance-none overflow-hidden rounded-xs border border-border [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary"
+                  aria-label={message}
+                  max={100}
+                  value={percent}
+                />
+                <span className="w-10 text-end text-sm tabular-nums">{percent}%</span>
+              </div>
+            ) : busy ? (
+              <Loader2 size={16} className="animate-spin text-primary" />
             ) : check.status !== "dev" && check.status !== "unsupported" ? (
               <Button
                 type="button"
@@ -93,7 +111,7 @@ export default function UpdatesSection({ visible }: { visible: boolean }) {
                 disabled={check.status === "checking"}
                 onClick={() => setAttempt((value) => value + 1)}
               >
-                {t(check.status === "error" ? "common.retry" : "controlPanel.update.check")}
+                {t(failed ? "common.retry" : "controlPanel.update.check")}
               </Button>
             ) : null}
           </SettingsRow>

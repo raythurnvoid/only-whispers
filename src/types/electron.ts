@@ -18,8 +18,12 @@ export type ChineseScriptPreference = "simplified" | "traditional" | "as-transcr
 export type InferenceMode = "providers" | "local" | "self-hosted" | "enterprise";
 
 export type UpdateCheck =
-  | { status: "current" | "error" | "unsupported" | "dev"; currentVersion: string }
-  | { status: "ready"; currentVersion: string; updateVersion: string };
+  | {
+      status: "current" | "error" | "downloadError" | "unsupported" | "dev";
+      currentVersion: string;
+    }
+  | { status: "downloading"; currentVersion: string; updateVersion: string; percent?: number }
+  | { status: "preparing" | "ready"; currentVersion: string; updateVersion: string };
 
 export interface LocalModelStatus {
   state: "missing" | "downloading" | "ready" | "error";
@@ -643,6 +647,7 @@ declare global {
       /** Version of an update downloaded and waiting to install, or null. */
       getDownloadedUpdate?: () => Promise<string | null>;
       installUpdate?: () => Promise<boolean>;
+      onUpdateProgress?: (callback: (progress: UpdateCheck) => void) => () => void;
       onUpdateDownloaded?: (callback: (payload: { version: string | null }) => void) => () => void;
       openExternal: (url: string) => Promise<{ success: boolean; error?: string }>;
 

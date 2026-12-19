@@ -21,6 +21,7 @@ class UpdateManager {
   constructor() {
     this.windowManager = null;
     this.downloadedVersion = null;
+    this.progress = null;
     this.checking = null;
     this.isQuittingForUpdate = false;
     this.updateCheckInterval = null;
@@ -61,6 +62,17 @@ class UpdateManager {
     return this.downloadedVersion;
   }
 
+  sendToControlPanel(channel, payload) {
+    const win = this.windowManager?.controlPanelWindow;
+    if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+  }
+
+  reportProgress(progress) {
+    this.progress = progress;
+    this.sendToControlPanel("update-progress", progress);
+    return progress;
+  }
+
   async checkForUpdates() {
     const currentVersion = app.getVersion();
     if (!app.isPackaged) return { status: "dev", currentVersion };
@@ -73,7 +85,11 @@ class UpdateManager {
     if (!this.checking) {
       this.checking = this.checkAndDownload(currentVersion).finally(() => {
         this.checking = null;
+        this.progress = null;
       });
+    } else if (this.progress) {
+      // Settings may have opened halfway through a background download.
+      this.sendToControlPanel("update-progress", this.progress);
     }
     return this.checking;
   }
@@ -90,24 +106,40 @@ class UpdateManager {
             () => true,
             () => false
           )
-        : true;
+        : null;
+    // Electron only reports progress if a listener exists when the download starts.
+    const onProgress = ({ percent }) => {
+      if (this.progress?.status !== "downloading") return;
+      const whole = Math.floor(percent);
+      if (whole !== this.progress.percent) {
+        this.reportProgress({ ...this.progress, percent: whole });
+      }
+    };
+    autoUpdater.on("download-progress", onProgress);
     try {
       const result = await autoUpdater.checkForUpdates();
       if (!result) return { status: "error", currentVersion };
       if (!result.isUpdateAvailable) return { status: "current", currentVersion };
       if (!result.downloadPromise) return { status: "error", currentVersion };
-      await result.downloadPromise;
-      if (!(await verified)) return { status: "error", currentVersion };
-
       const version = result.updateInfo.version;
+      this.reportProgress({ status: "downloading", currentVersion, updateVersion: version });
+      await result.downloadPromise;
+      if (verified) {
+        this.reportProgress({ status: "preparing", currentVersion, updateVersion: version });
+        if (!(await verified)) {
+          return this.reportProgress({ status: "downloadError", currentVersion });
+        }
+      }
+
       this.downloadedVersion = version;
       debugLogger.info("Update downloaded", { version }, "updater");
-      const win = this.windowManager?.controlPanelWindow;
-      if (win && !win.isDestroyed()) win.webContents.send("update-downloaded", { version });
+      this.sendToControlPanel("update-downloaded", { version });
       return { status: "ready", currentVersion, updateVersion: version };
     } catch {
+      if (this.progress) return this.reportProgress({ status: "downloadError", currentVersion });
       return { status: "error", currentVersion };
     } finally {
+      autoUpdater.removeListener("download-progress", onProgress);
       // Remove both native listeners even on a failed check or an up-to-date install.
       controller.abort();
     }
