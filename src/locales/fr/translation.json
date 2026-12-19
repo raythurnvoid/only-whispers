@@ -490,6 +490,7 @@
     "aiModels": {
       "customInstructions": "Instructions personnalisées",
       "customInstructionsHelp": "Facultatif. Ces instructions complètent les règles de nettoyage par défaut. Chaque modèle utilisé pour le nettoyage les reçoit.",
+      "customInstructionsLimit": "Seuls les {{max}} premiers caractères sont utilisés.",
       "customInstructionsPlaceholder": "Utilise des paragraphes courts.",
       "modes": {
         "selfHosted": "Auto-hébergé"

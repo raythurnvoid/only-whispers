@@ -43,5 +43,6 @@ test("the field context goes before the transcript, and only when there is one",
     prompts.getCleanupSystemPrompt(null, ["Zorbleck"], "en", "en", null, true),
     `${base}\n\n${FIELD_CONTEXT_SUFFIX}`
   );
-  assert.match(FIELD_CONTEXT_SUFFIX, /never translate/);
+  assert.match(base, /never translate/i);
+  assert.doesNotMatch(FIELD_CONTEXT_SUFFIX, /translate/i);
 });

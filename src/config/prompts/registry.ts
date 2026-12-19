@@ -1,5 +1,7 @@
 import { en as enPrompts, type PromptBundle } from "../../locales/prompts";
 
+export const MAX_CLEANUP_INSTRUCTIONS = 1500;
+
 // When changing this text, move its old hash to the retired set in
 // src/config/retiredPrompts.js and update the current-hash snapshot there.
 const DEFAULT_CHAT_AGENT_PROMPT =

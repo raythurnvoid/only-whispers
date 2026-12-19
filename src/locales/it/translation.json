@@ -490,6 +490,7 @@
     "aiModels": {
       "customInstructions": "Istruzioni personalizzate",
       "customInstructionsHelp": "Facoltativo. Queste istruzioni si aggiungono alle regole di pulizia standard. Ogni modello che usi per la pulizia le riceve.",
+      "customInstructionsLimit": "Vengono usati solo i primi {{max}} caratteri.",
       "customInstructionsPlaceholder": "Usa paragrafi brevi.",
       "modes": {
         "selfHosted": "Self-hosted"

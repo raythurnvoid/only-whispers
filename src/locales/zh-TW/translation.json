@@ -490,6 +490,7 @@
     "aiModels": {
       "customInstructions": "自訂指示",
       "customInstructionsHelp": "選填。這些指示會補充預設的文字整理規則，並傳送給你用來整理文字的每個模型。",
+      "customInstructionsLimit": "只會使用前 {{max}} 個字元。",
       "customInstructionsPlaceholder": "請使用簡短的段落。",
       "modes": {
         "selfHosted": "自架主機"

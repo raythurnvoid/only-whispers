@@ -14,14 +14,14 @@ const failure = (message: string, code: string) =>
 // position before the text: lowercase starts after a mid-sentence cursor went
 // from 7 of 30 to 18 of 30 (FINDINGS, 2026-12-17). Only "text" is used.
 const JSON_RULES =
-  'Answer with a JSON object: {"position": ..., "text": ...}. First decide "position": "mid_sentence" when the text before the cursor stops in the middle of a sentence, so your text continues it; "new_sentence" when the text before the cursor is empty or ends a sentence. Then write "text", the cleaned transcript, to match that position: with "mid_sentence" it starts with a lowercase letter (except "I" and names); with "new_sentence" it starts with a capital letter.';
+  'Answer with a JSON object: {"position": ..., "text": ...}. First set "position" to "mid_sentence" if the text continues a sentence or "new_sentence" if it starts one. Then put only the cleaned transcript in "text". Follow the cursor rules for its case and punctuation.';
 const JSON_ASK = "\n</transcript>\n\nAnswer with the JSON object only.";
 // Qwen kept an "uh" or "um" in 13 of 105 held-out short dictations with a
 // field context and 7 without; with this line and the fillers in the
 // examples, 3 and 3 (FINDINGS, 2026-12-17). Keep it after JSON_RULES: placed
 // before them, it cost mid-sentence lowercase starts.
 const FILLER_RULE =
-  "Filler words: always delete uh, um, er, erm and hmm, wherever they are in the transcript, also at the start.";
+  "Remove uh, um, er, erm and hmm when used as fillers, even at the start. Keep them when they carry meaning.";
 
 // Example turns before the request, so the model sees the rules applied.
 const fieldExamples = [

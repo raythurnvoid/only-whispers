@@ -42,6 +42,7 @@ import logger from "../utils/logger";
 import { SettingsRow, SettingsPanel, SettingsPanelRow } from "./ui/SettingsSection";
 import { FieldLabel, ProviderCheckField } from "./ui/ProviderCheckField";
 import { useSettingsStore } from "../stores/settingsStore";
+import { MAX_CLEANUP_INSTRUCTIONS } from "../config/prompts/registry";
 
 export type SettingsSectionType = "general" | "hotkeys" | "llms";
 
@@ -122,15 +123,32 @@ function CleanupSection() {
           <ChatGPTSignIn />
         </SettingsPanelRow>
         <SettingsPanelRow>
-          <label htmlFor="cleanupInstructions" className="font-medium text-foreground">
-            {t("settingsPage.aiModels.customInstructions")}
-          </label>
+          <div className="flex items-baseline justify-between gap-2">
+            <label htmlFor="cleanupInstructions" className="font-medium text-foreground">
+              {t("settingsPage.aiModels.customInstructions")}
+            </label>
+            <output
+              id="cleanupInstructionsCount"
+              dir="ltr"
+              className="shrink-0 text-xs tabular-nums text-muted-foreground"
+            >
+              {instructions.length} / {MAX_CLEANUP_INSTRUCTIONS}
+            </output>
+          </div>
           <p id="cleanupInstructionsHelp" className="mt-0.5 text-sm text-muted-foreground">
             {t("settingsPage.aiModels.customInstructionsHelp")}
+            {instructions.length > MAX_CLEANUP_INSTRUCTIONS && (
+              <span className="block text-destructive">
+                {t("settingsPage.aiModels.customInstructionsLimit", {
+                  max: MAX_CLEANUP_INSTRUCTIONS,
+                })}
+              </span>
+            )}
           </p>
           <textarea
             id="cleanupInstructions"
-            aria-describedby="cleanupInstructionsHelp"
+            aria-describedby="cleanupInstructionsHelp cleanupInstructionsCount"
+            maxLength={MAX_CLEANUP_INSTRUCTIONS}
             dir="auto"
             rows={3}
             className="mt-2 block w-full resize-y px-3 py-2 text-sm focus:outline-none"

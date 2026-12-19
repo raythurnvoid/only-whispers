@@ -556,6 +556,7 @@
     "aiModels": {
       "customInstructions": "تعليمات مخصصة",
       "customInstructionsHelp": "اختياري. تُضاف هذه التعليمات إلى قواعد التنقيح الأساسية. يتلقاها كل نموذج تستخدمه للتنقيح.",
+      "customInstructionsLimit": "تُستخدم أول {{max}} حرف فقط.",
       "customInstructionsPlaceholder": "استخدم فقرات قصيرة.",
       "modes": {
         "selfHosted": "مستضاف ذاتيًا"

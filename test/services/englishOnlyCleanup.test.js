@@ -33,6 +33,10 @@ test("cleanup uses the English prompt without assuming the speaker's background"
   useSettingsStore.setState({ customPrompts: { cleanup: "Keep my exact words." } });
   assert.match(service.getSystemPrompt(null), /^Keep my exact words\./);
   assert.doesNotMatch(service.getSystemPrompt(null), /sound-alike/);
+  for (const withField of [true, false]) {
+    const legacy = service.cleanupSystemPrompt(null, withField);
+    assert.equal(legacy.match(/never translate/gi)?.length, 1, "keep the shared language rule");
+  }
 });
 
 test("custom instructions add to cleanup only and can be cleared", async (t) => {
@@ -49,7 +53,9 @@ test("custom instructions add to cleanup only and can be cleared", async (t) => 
   assert.equal(cleanupInstructions, "");
   const extra = "Use short paragraphs.\nKeep {{agentName}} as written.";
   setCleanupInstructions(`  ${extra}\n`);
-  assert.equal(cleanup(), `${original}\n\nCUSTOM INSTRUCTIONS:\n${extra}`);
+  assert.ok(cleanup().startsWith(`${original}\n\nCUSTOM INSTRUCTIONS:\n`));
+  assert.match(cleanup(), /only when they fit the cleanup, cursor and response format rules/);
+  assert.ok(cleanup().endsWith(`\n${extra}`));
   assert.match(original, /Zorbleck/);
   assert.deepEqual(agents(), originalAgents);
   assert.equal(useSettingsStore.getState().customPrompts.cleanup, "");
@@ -58,4 +64,20 @@ test("custom instructions add to cleanup only and can be cleared", async (t) => 
     assert.equal(storage.getItem("cleanupInstructions"), empty);
     assert.equal(cleanup(), original);
   }
+});
+
+test("long saved instructions stay intact but only the first 1500 characters are used", async (t) => {
+  const allowed = "Keep names. ".repeat(125);
+  const saved = allowed + "Past the limit.";
+  const { storage } = installBrowserGlobals(t, { initialStorage: { cleanupInstructions: saved } });
+  const vite = await createRendererServer(t);
+  const { useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");
+  const { getCleanupSystemPrompt } = await vite.ssrLoadModule("/config/prompts.ts");
+  assert.ok(getCleanupSystemPrompt(null).endsWith(allowed.trim()), "cap the prompt only");
+  assert.equal(useSettingsStore.getState().cleanupInstructions, saved);
+  assert.equal(storage.getItem("cleanupInstructions"), saved);
+
+  const prefix = "a".repeat(1499);
+  useSettingsStore.getState().setCleanupInstructions(prefix + "🌟");
+  assert.ok(getCleanupSystemPrompt(null).endsWith(prefix), "do not send half an emoji");
 });

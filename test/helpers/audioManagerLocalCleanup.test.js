@@ -19,7 +19,7 @@ const TRANSLATED =
   "Bitte schick mir den Bericht morgen früh vor dem Mittagessen. Danach können wir die nächste Besprechung für Montag planen und die Unterlagen für die Kunden vorbereiten.";
 const LOCAL_FAILED = "hooks.audioRecording.errorDescriptions.localCleanupFailed";
 const FILLER_RULE =
-  "Filler words: always delete uh, um, er, erm and hmm, wherever they are in the transcript, also at the start.";
+  "Remove uh, um, er, erm and hmm when used as fillers, even at the start. Keep them when they carry meaning.";
 
 test("local cleanup routing", async (t) => {
   const { window } = installBrowserGlobals(t, { window: { dispatchEvent() {} } });
@@ -990,13 +990,54 @@ test("local cleanup routing", async (t) => {
     argsOf(name).filter((args) => JSON.stringify(args).includes("Zorbleck"));
   const fieldTimings = () => timingLogs().map(([, fields]) => fields.fieldContext);
 
+  for (const local of [false, true]) {
+    for (const field of [undefined, FIELD]) {
+      const name = `${local ? "Qwen" : "Luna"} ${field ? "with" : "without"} cursor context`;
+      await t.test(
+        `${name} preserves spoken languages and asks for one response format`,
+        async () => {
+          const mixed = "please tell Anna guten Morgen and ask when the next meeting starts";
+          await dictate({
+            ready: local,
+            signedIn: !local,
+            speech: [mixed],
+            final: mixed,
+            field,
+            lunaText: tidy(mixed),
+          });
+          const [system, user, options] = local
+            ? argsOf("localCleanupRequest")[0]
+            : [finalBody().instructions, finalText()];
+          assert.ok(user.includes(mixed));
+          assert.match(system, /LANGUAGE CONTEXT: The user speaks English\./);
+          assert.equal(system.match(/never translate/gi)?.length, 1, "one language rule");
+          assert.doesNotMatch(system, /non-native|entire output in English|always delete uh/i);
+          assert.match(system, /sound-alike/);
+          assert.match(system, /uncertain name/);
+          assert.doesNotMatch(system, /exactly the cleaned transcript and nothing else/);
+          if (field) assert.match(system, /take priority over standalone examples and tone/);
+          if (local) assert.ok(system.endsWith(FILLER_RULE));
+          if (local && field) {
+            assert.equal(options.json, true);
+            assert.match(system, /Answer with a JSON object/);
+            assert.ok(user.endsWith("Answer with the JSON object only."));
+            assert.doesNotMatch(user, /Output only the cleaned transcript/);
+          } else {
+            assert.ok(user.endsWith("Output only the cleaned transcript."));
+            assert.doesNotMatch(system + user, /JSON object/);
+          }
+        }
+      );
+    }
+  }
+
   await t.test("custom instructions reach both models and their early prompts", async () => {
-    const cleanupInstructions = "Keep project codes uppercase.";
+    const cleanupInstructions = "Keep project codes uppercase.".padStart(1500, "x");
     await dictate({
       speech: growing(SHORT),
       final: SHORT,
       field: FIELD,
-      settings: { cleanupInstructions },
+      settings: { cleanupInstructions: cleanupInstructions + "Past the limit." },
       local: "fail",
       lunaText: tidy(SHORT),
     });
@@ -1010,7 +1051,7 @@ test("local cleanup routing", async (t) => {
     assert.ok(system.startsWith(`${rules}\n\nAnswer with a JSON object`));
     assert.ok(system.endsWith(FILLER_RULE));
     assert.equal(options.examples.length, 16);
-    assert.ok(!JSON.stringify(globalThis.__allLogs).includes(cleanupInstructions));
+    assert.ok(!JSON.stringify(globalThis.__allLogs).includes("Keep project codes uppercase."));
   });
 
   await t.test("the field context reaches every Luna read and the final request", async () => {
@@ -1118,7 +1159,7 @@ test("local cleanup routing", async (t) => {
         // The filler line comes after the JSON rules (before them, it cost lowercase starts).
         assert.ok(
           systemPrompt.endsWith(
-            `with "new_sentence" it starts with a capital letter.\n\n${FILLER_RULE}`
+            `Follow the cursor rules for its case and punctuation.\n\n${FILLER_RULE}`
           )
         );
         assert.ok(!options.budgetText.includes("Zorbleck"));
