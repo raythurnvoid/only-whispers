@@ -21,7 +21,7 @@ const fields = `
 // never the field text or the transcript.
 const outcomeFields = `
   atEpochMs fieldContext position beforeChars selectedChars afterChars route cleanup
-  localFallback backstop cleanupFailed
+  localFallback backstop cleanupFailed cleanupCancelled cancelledWaitMs
   rawMs qwenState qwenMs lunaMs early prefilled lunaRequestMs lunaSentEpochMs httpFallback
 `
   .trim()

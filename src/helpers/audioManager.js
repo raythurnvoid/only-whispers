@@ -2052,10 +2052,16 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     this.pendingAssistantConversation = null;
     this.pendingSelectionEdit = null;
     this.pendingCleanupFailure = null;
+    this._logCleanupOutcome(timing);
+    return extras;
+  }
+
+  _logCleanupOutcome(timing, cancelledWaitMs) {
     // Saved at every log level, so a real miss can be explained later.
     // Statuses and sizes only: never the field text or the transcript.
     const outcome = timing?.outcome;
     if (outcome) {
+      timing.outcome = null;
       const context = outcome.entry?.value;
       logTiming("logCleanupOutcome", {
         recordingId: timing.recordingId,
@@ -2071,10 +2077,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         cleanup: outcome.cleanup,
         localFallback: Boolean(outcome.localFallback),
         backstop: outcome.backstop ?? null,
-        cleanupFailed: Boolean(outcome.cleanupFailed),
+        ...(cancelledWaitMs == null
+          ? { cleanupFailed: Boolean(outcome.cleanupFailed) }
+          : { cleanupCancelled: true, cancelledWaitMs }),
       });
     }
-    return extras;
   }
 
   // Panel-first commands make no LLM call here: the panel resolves the Voice
@@ -2388,7 +2395,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (route === "local") {
       const recording = this._cleanupModePromise;
       outcome.cleanup = "local";
-      const start = performance.now();
+      outcome.startedAt = performance.now();
       metrics.qwenState = "unknown";
       try {
         const result = await this.processWithReasoningModel(text, LOCAL_CLEANUP_MODEL, agentName, {
@@ -2408,11 +2415,12 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         outcome.localFallback = true;
         this.onStateChange?.({ ...cleaningState, isCleaningUp: true, cleanupProvider: "openai" });
       } finally {
-        metrics.qwenMs = Math.round(performance.now() - start);
+        metrics.qwenMs = Math.round(performance.now() - outcome.startedAt);
+        outcome.startedAt = null;
       }
     }
     outcome.cleanup = "luna";
-    const start = performance.now();
+    outcome.startedAt = performance.now();
     try {
       return await this.processWithReasoningModel(
         text,
@@ -2425,7 +2433,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       outcome.cleanupFailed = true;
       throw error;
     } finally {
-      metrics.lunaMs = Math.round(performance.now() - start);
+      metrics.lunaMs = Math.round(performance.now() - outcome.startedAt);
+      outcome.startedAt = null;
     }
   }
 
@@ -3659,6 +3668,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     const local = this.liveLocalRecording ?? null;
     const stopPromise = this._finalizeStreamingRecording(sessionId, delivery, local);
     this._streamingStopPromise = stopPromise;
+    this._streamingStopTiming = delivery.timing;
     this._streamingStopMode = "finalize";
     try {
       return await stopPromise;
@@ -3673,6 +3683,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       if (spool) void Promise.resolve(delivery.resultHandled).finally(() => spool.finish());
       if (this._streamingStopPromise === stopPromise) {
         this._streamingStopPromise = null;
+        this._streamingStopTiming = null;
         this._streamingStopMode = null;
       }
       this._endStreamingSession(sessionId);
@@ -3690,6 +3701,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   _requestStreamingCancellation() {
+    // Both batch and streaming cleanup can reply long after cancellation.
+    const timing = this._activeProcessingPipeline?.timing ?? this._streamingStopTiming;
+    const startedAt = timing?.outcome?.startedAt;
+    if (startedAt != null)
+      this._logCleanupOutcome(timing, Math.round(performance.now() - startedAt));
     this._discardCleanupReads();
     this.cancelLiveLocalRecording();
     this._activeProcessingPipeline?.localRecording?.cancel();

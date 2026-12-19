@@ -82,6 +82,26 @@ test("saves the cleanup outcome with statuses and sizes only", async (t) => {
   assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), entry);
 });
 
+test("cancelled cleanup keeps the partial wait and drops private data", async (t) => {
+  const { userData } = await setup(t);
+  const row = {
+    recordingId: crypto.randomUUID(),
+    cleanup: "luna",
+    localFallback: true,
+    qwenMs: 210,
+    cleanupCancelled: true,
+    cancelledWaitMs: 125,
+  };
+  await writeCleanupOutcome(userData, {
+    ...row,
+    error: "private",
+    transcript: "private",
+    lunaMs: "private",
+  });
+  const file = path.join(userData, "logs", "cleanup-outcome.jsonl");
+  assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), row);
+});
+
 test("timing logs share only a UUID and allowlisted measurements, even after a write fails", async (t) => {
   const { userData, file } = await setup(t);
   const recordingId = crypto.randomUUID();

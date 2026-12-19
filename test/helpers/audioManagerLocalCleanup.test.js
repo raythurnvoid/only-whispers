@@ -164,6 +164,7 @@ test("local cleanup routing", async (t) => {
     settings = {},
     // The field context of a recording that starts while this one awaits.
     nextRecordingField,
+    prepareOnly = false,
   }) => {
     useSettingsStore.setState({ ...baseSettings, ...settings });
     installApi({ ready, signedIn, local, field, lunaText, socketFails });
@@ -241,6 +242,7 @@ test("local cleanup routing", async (t) => {
     // As useAudioRecording does: right after the mode, never for the assistant.
     if (field !== undefined) manager.beginFieldContextCapture();
     const mode = await modePromise;
+    if (prepareOnly) return manager;
     const routes = [];
     for (const live of speech) {
       manager.streamingPartialText = ` ${live}`;
@@ -1271,6 +1273,73 @@ test("local cleanup routing", async (t) => {
     }
   });
 
+  for (const [mode, active, final, local] of [
+    ["batch", "local", SHORT, "clean"],
+    ["batch", "luna", LONG, "clean"],
+    ["batch", "luna", SHORT, "reply"],
+    ["streaming", "local", SHORT, "clean"],
+    ["streaming", "luna", LONG, "clean"],
+    ["streaming", "luna", SHORT, "reply"],
+  ]) {
+    const fallback = local === "reply";
+    await t.test(`cancel ${mode} ${active} cleanup${fallback ? " after Qwen" : ""}`, async (t) => {
+      t.mock.method(performance, "now", () => now);
+      const manager = await dictate({ final, local, prepareOnly: true });
+      const { recordingId } = manager.startTiming;
+      const started = Promise.withResolvers();
+      const reply = Promise.withResolvers();
+      const api = window.electronAPI;
+      const method = active === "local" ? "localCleanupRequest" : "chatgptSocketResponse";
+      api[method] = () => {
+        started.resolve("started");
+        return reply.promise;
+      };
+      const completed = t.mock.fn();
+      manager.onTranscriptionComplete = completed;
+      manager._streamingCancellationGeneration = 0;
+      // Use the real batch pipeline with only the transcription IPC faked.
+      delete manager.processWithOpenAIAPI;
+      const batch = (text) => {
+        manager.isProcessing = true;
+        api.proxyMistralTranscription = async () => ({ text, source: "parakeet" });
+        return manager.processAudio(new Blob(["audio"]), { stopRequestedAt: now });
+      };
+      manager.isStreaming = mode === "streaming";
+      const work = manager.isStreaming ? manager.stopStreamingRecording() : batch(final);
+      assert.equal(await Promise.race([started.promise, work]), "started");
+      now += 125;
+      assert.equal(manager.cancelProcessing(), true);
+      const [row] = argsOf("logCleanupOutcome")[0] ?? [];
+      assert.equal(row?.cancelledWaitMs, 125, "save elapsed wait at cancel, before the reply");
+      assert.equal(row.recordingId, recordingId);
+      assert.equal(row.cleanupCancelled, true);
+      assert.equal(row.cleanupFailed, undefined);
+      assert.equal(row.cleanup, active);
+      assert.equal(row.localFallback, fallback);
+      assert.equal(row.qwenMs, fallback ? 210 : undefined);
+      assert.equal(row.lunaMs, undefined);
+      assert.equal(row.lunaRequestMs, undefined);
+      assert.equal(completed.mock.callCount(), 0);
+      const expected = [[recordingId, 125]];
+      if (mode === "batch") {
+        manager.startTiming = { recordingId: crypto.randomUUID() };
+        await batch("just two");
+        expected.push([manager.startTiming.recordingId, undefined]);
+      } else {
+        manager.cancelProcessing();
+      }
+      now += 900;
+      if (fallback) reply.reject(new Error("late failure"));
+      else reply.resolve({ success: true, ready: true, text: tidy(final), requestMs: 1025 });
+      await work;
+      assert.equal(completed.mock.callCount(), mode === "batch" ? 1 : 0);
+      assert.deepEqual(
+        argsOf("logCleanupOutcome").map(([entry]) => [entry.recordingId, entry.cancelledWaitMs]),
+        expected
+      );
+    });
+  }
+
   await t.test("each dictation saves what cleaned it, with sizes and timing only", async (t) => {
     t.mock.method(performance, "now", () => now);
     const ids = new Set();
@@ -1359,6 +1428,7 @@ test("local cleanup routing", async (t) => {
     assert.equal(skipped.rawMs, 75);
     assert.equal(skipped.qwenMs, undefined);
     assert.equal(skipped.lunaMs, undefined);
+    assert.equal(skipped.cancelledWaitMs, undefined);
   });
 
   await t.test(
