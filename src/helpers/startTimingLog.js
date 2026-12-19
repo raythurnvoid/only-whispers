@@ -22,13 +22,85 @@ const fields = `
 const outcomeFields = `
   atEpochMs fieldContext position beforeChars selectedChars afterChars route cleanup
   localFallback backstop cleanupFailed
+  rawMs qwenState qwenMs lunaMs early prefilled lunaRequestMs lunaSentEpochMs httpFallback
 `
   .trim()
   .split(/\s+/);
-const outcomeText = ["fieldContext", "position", "route", "cleanup", "backstop"];
+const statuses = {
+  fieldContext: [
+    "ok",
+    "off",
+    "pending",
+    "late",
+    "terminal",
+    "not_editable",
+    "changed",
+    "unknown",
+    "not_ready",
+    "other_language",
+  ],
+  position: ["empty", "line_start", "sentence_start", "mid_sentence"],
+  route: ["skip", "cleanup", "agent"],
+  cleanup: ["none", "local", "luna"],
+  backstop: ["copied_field", "dropped_text", "different_text"],
+  early: ["none", "hit", "miss", "failed"],
+  delivery: [
+    "paste",
+    "selection",
+    "clipboard",
+    "none",
+    "assistant",
+    "failed",
+    "cancelled",
+    "empty",
+  ],
+  speech: ["live", "batch"],
+  status: ["completed", "failed", "cancelled"],
+  retryReason: ["cyrillic", "greek"],
+  retryResult: ["accepted", "rejected", "failed"],
+  cpuState: ["cold", "warm", "unknown"],
+  gpuState: ["cold", "warm", "unknown"],
+  qwenState: ["warm", "unavailable", "unknown"],
+};
+
+const speechFields = `
+  speech status queuedEpochMs queueMs gpuState gpuMs gpuCalls gpuStartEpochMs lastGpuStartEpochMs lastGpuMs
+  gpuFailed draftMs draftCalls cpuState cpuLoadMs cpuLoadEndEpochMs cpuStartEpochMs cpuMs cpuCalls
+  retryReason retryCount retryResult
+`
+  .trim()
+  .split(/\s+/);
+const deliveryFields = `
+  delivery rawMs pasteMs clipboardMs pasted clipboardWritten stopEpochMs stopToDeliveryMs
+`
+  .trim()
+  .split(/\s+/);
+
+function recording(entry) {
+  const id = entry?.recordingId;
+  return typeof id === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)
+    ? { recordingId: id }
+    : {};
+}
+
+function select(entry, keys) {
+  const data = recording(entry);
+  for (const key of keys) {
+    const value = entry?.[key];
+    if (
+      value === null ||
+      (statuses[key]
+        ? statuses[key].includes(value)
+        : typeof value === "boolean" || Number.isFinite(value))
+    )
+      data[key] = value;
+  }
+  return data;
+}
 
 function writeStartTiming(userData, entry) {
-  const data = {};
+  const data = recording(entry);
   for (const key of fields) {
     const value = entry?.[key];
     if (value === null || typeof value === "boolean" || Number.isFinite(value)) data[key] = value;
@@ -42,13 +114,16 @@ function writeStartTiming(userData, entry) {
 }
 
 function writeCleanupOutcome(userData, entry) {
-  const data = {};
-  for (const key of outcomeFields) {
-    const value = entry?.[key];
-    if (value === null || typeof value === "boolean" || Number.isFinite(value)) data[key] = value;
-    if (typeof value === "string" && outcomeText.includes(key)) data[key] = value.slice(0, 32);
-  }
-  return append(path.join(userData, "logs", "cleanup-outcome.jsonl"), data);
+  return append(path.join(userData, "logs", "cleanup-outcome.jsonl"), select(entry, outcomeFields));
+}
+
+async function writeDictationTiming(userData, entry) {
+  const data = select(entry, entry?.speech ? speechFields : deliveryFields);
+  if (!data.recordingId || (!data.speech && !data.delivery)) return;
+  return append(path.join(userData, "logs", "dictation-timing.jsonl"), {
+    atEpochMs: Date.now(),
+    ...data,
+  });
 }
 
 function append(file, data) {
@@ -71,4 +146,10 @@ function append(file, data) {
   return pending;
 }
 
-module.exports = { writeStartTiming, writeCleanupOutcome, MAX_BYTES };
+module.exports = {
+  writeStartTiming,
+  writeCleanupOutcome,
+  writeDictationTiming,
+  recording,
+  MAX_BYTES,
+};

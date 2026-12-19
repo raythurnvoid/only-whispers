@@ -39,10 +39,10 @@ function setup() {
     finish: test.mock.fn(async () => result),
     cancel: test.mock.fn(),
   };
-  model.startLocalRecording = () => {
+  model.startLocalRecording = test.mock.fn(() => {
     startCount++;
     return session;
-  };
+  });
   IPCHandlers.prototype.setupHandlers.call({
     windowManager: { mainWindow: { webContents: sender } },
   });
@@ -63,6 +63,19 @@ function setup() {
     cancel,
   };
 }
+
+test("the first live chunk binds the speech job to one recording", async () => {
+  const { event, id, finish } = setup();
+  const recordingId = crypto.randomUUID();
+  const write = handlers.get("write-local-recording-chunk");
+  await write(event, id, Uint8Array.of(1), true, recordingId);
+  await write(event, id, Uint8Array.of(2), true, crypto.randomUUID());
+  await finish();
+  assert.deepEqual(
+    model.startLocalRecording.mock.calls.map((call) => call.arguments),
+    [[true, recordingId]]
+  );
+});
 
 test("the main dictation frame owns the chunks, result and cancellation", async () => {
   const { sender, event, result, chunks, session, starts, write, finish, cancel } = setup();

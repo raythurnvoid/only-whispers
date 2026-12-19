@@ -186,6 +186,38 @@ test("a refused live writer uses the complete saved audio", async (t) => {
   assert.equal(results[0].rawText, "batch words");
 });
 
+test("live speech and its batch fallback share the release ID even when a new capture starts", async (t) => {
+  const { manager, api, recorder, advance, add, results } = await setup(t);
+  const recordingId = crypto.randomUUID();
+  manager.cancelLiveLocalRecording();
+  manager.startTiming = { recordingId };
+  manager.warmLocalRecording();
+  await tick();
+  const ids = [];
+  api.writeLocalRecordingChunk = async (_id, _bytes, _early, id) => {
+    ids.push(id);
+    return false;
+  };
+  api.proxyMistralTranscription = async (payload) => {
+    ids.push(payload.recordingId);
+    manager.startTiming = { recordingId: crypto.randomUUID() };
+    return localResult;
+  };
+  delete manager.processTranscription;
+  manager.finalizeChineseScript = async (text) => text;
+  const outcomes = [];
+  api.logCleanupOutcome = (entry) => outcomes.push(entry);
+  advance(24000);
+  add("end");
+  manager.stopRequestedAt = performance.now() - 12;
+  await recorder.onstop();
+  assert.deepEqual(ids, [recordingId, recordingId], "live and batch use one recording ID");
+  assert.equal(outcomes[0].recordingId, recordingId);
+  assert.equal(outcomes[0].route, "skip");
+  assert.equal(outcomes[0].rawMs, results[0].stt.latencyMs);
+  assert.equal(results[0].timing.recordingId, recordingId);
+});
+
 test("a cancelled finish cannot deliver text or start another transcription", async (t) => {
   const { manager, api, recorder, advance, add, batches, results, cancels } = await setup(t);
   const started = Promise.withResolvers();

@@ -5,7 +5,7 @@ const MAX_QUEUED_BYTES = 4 * 1024 * 1024;
 // Main remembers the last ID for this renderer to reject late writes after cancel.
 let lastRecordingId = 0;
 
-export function createLiveLocalRecording(chunks, startedAt, api) {
+export function createLiveLocalRecording(chunks, startedAt, api, recordingId) {
   let nextChunk = 0;
   let queuedBytes = 0;
   let queuedWrites = 0;
@@ -49,7 +49,7 @@ export function createLiveLocalRecording(chunks, startedAt, api) {
             const bytes = await audio.slice(offset, offset + WRITE_BYTES).arrayBuffer();
             if (closed) return;
             id ??= ++lastRecordingId;
-            if (!(await api.writeLocalRecordingChunk(id, bytes, early))) cancel();
+            if (!(await api.writeLocalRecordingChunk(id, bytes, early, recordingId))) cancel();
           }
         } catch {
           cancel();

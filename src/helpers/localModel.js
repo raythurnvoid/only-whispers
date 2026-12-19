@@ -8,6 +8,7 @@ const { getSafeTempDir } = require("./safeTempDir");
 const { downloadSpeechFile } = require("./speechModelDownload");
 const { GpuSpeech, GPU_REVISION } = require("./gpuSpeech");
 const { LocalCleanup } = require("./localCleanup");
+const { writeDictationTiming } = require("./startTimingLog");
 
 // NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0), quantized by the sherpa-onnx project.
 // The revision identifies the files on disk across app updates.
@@ -33,6 +34,7 @@ const ENGINE = "sherpa-nemo-transducer-v1";
 
 class LocalSpeechModel {
   constructor(userDataPath, release = RELEASE) {
+    this.userDataPath = userDataPath;
     this.release = release;
     this.root = path.join(userDataPath, "speech-model");
     this.directory = path.join(this.root, release.revision);
@@ -218,9 +220,31 @@ class LocalSpeechModel {
     return result;
   }
 
-  transcribe(audio, { signal } = {}) {
+  transcribe(audio, { signal, recordingId } = {}) {
+    const queued = performance.now();
+    const timing = recordingId && {
+      recordingId,
+      queuedEpochMs: Date.now(),
+      speech: audio instanceof PassThrough ? "live" : "batch",
+    };
+    const gpuReady = !!this.gpu?.connection;
     this.gpu?.warm({ forRecording: true });
-    const result = this.queue.then(() => this.run(audio, signal));
+    const result = this.queue.then(async () => {
+      if (timing) {
+        timing.queueMs = Math.round(performance.now() - queued);
+        timing.status = "failed";
+      }
+      try {
+        const reply = await this.run(audio, signal, timing, gpuReady);
+        if (timing) timing.status = "completed";
+        return reply;
+      } finally {
+        if (timing) {
+          if (signal?.aborted) timing.status = "cancelled";
+          void writeDictationTiming(this.userDataPath, timing).catch(() => {});
+        }
+      }
+    });
     this.queue = result.catch(() => {});
     return result;
   }
@@ -231,13 +255,13 @@ class LocalSpeechModel {
     return result;
   }
 
-  startRecording(early = false) {
+  startRecording(early = false, recordingId) {
     const input = new PassThrough({ highWaterMark: 64 * 1024 });
     input.early = early;
     const controller = new AbortController();
     // Cancel immediately, even when a file transcription still owns the worker.
     const result = Promise.race([
-      this.transcribe(input, { signal: controller.signal }),
+      this.transcribe(input, { signal: controller.signal, recordingId }),
       new Promise((_resolve, reject) => input.once("error", reject)),
     ]);
     result.catch((error) => input.destroy(error));
@@ -277,7 +301,7 @@ class LocalSpeechModel {
     };
   }
 
-  async run(audio, signal) {
+  async run(audio, signal, timing, gpuReady) {
     signal?.throwIfAborted();
     const installed = await this.installedModel();
     if (!installed) throw new Error("Download the local speech model in Settings.");
@@ -292,11 +316,12 @@ class LocalSpeechModel {
       if (temp) await fs.promises.writeFile(temp, audio, { mode: 0o600 });
       const input = temp || audio;
       let gpu = this.gpu?.connection;
+      if (timing && gpu) timing.gpuState = gpuReady ? "warm" : "cold";
       // The runner can exit between warm-up and the first queued write.
       if (live && input.early && !gpu) throw new Error("GPU speech is no longer ready.");
       let reply;
       try {
-        reply = await this.decode(input, ffmpeg, live, signal, installed.directory, gpu);
+        reply = await this.decode(input, ffmpeg, live, signal, installed.directory, gpu, timing);
       } catch (error) {
         if (!gpu) throw error;
         if (signal?.aborted) {
@@ -304,11 +329,12 @@ class LocalSpeechModel {
           throw error;
         }
         if (!error.gpuFailure) throw error;
+        if (timing) timing.gpuFailed = true;
         this.gpu.retryLater("GPU speech request failed");
         await this.gpu.stop();
         if (live) throw error; // The renderer still has the complete recording.
         gpu = null;
-        reply = await this.decode(input, ffmpeg, false, signal, installed.directory, gpu);
+        reply = await this.decode(input, ffmpeg, false, signal, installed.directory, gpu, timing);
       }
       return {
         text: reply.text,
@@ -322,10 +348,11 @@ class LocalSpeechModel {
     }
   }
 
-  async decode(input, ffmpeg, live, signal, directory, gpu) {
+  async decode(input, ffmpeg, live, signal, directory, gpu, timing) {
     const usesGpu = !!gpu;
     await this.retireWorker(directory, usesGpu);
     signal?.throwIfAborted();
+    if (timing && !usesGpu) timing.cpuState = "unknown";
     const worker = this.getWorker(directory, usesGpu);
     return new Promise((resolve, reject) => {
       worker.ref();
@@ -351,6 +378,8 @@ class LocalSpeechModel {
         };
       }
       const onMessage = (reply) => {
+        if (timing && reply.timing) Object.assign(timing, reply.timing);
+        if (reply.progress) return;
         if (reply.draftId) {
           if (pending?.draftId === reply.draftId) {
             pending.resolve(reply.draft);
@@ -408,7 +437,16 @@ class LocalSpeechModel {
       const onSend = (error) => {
         if (error) onWorkerError(error);
       };
-      worker.send({ input: live ? undefined : input, ffmpeg, live, gpu }, onSend);
+      worker.send(
+        {
+          input: live ? undefined : input,
+          ffmpeg,
+          live,
+          gpu,
+          queuedEpochMs: timing?.queuedEpochMs,
+        },
+        onSend
+      );
       if (live) {
         const sendAudio = async () => {
           for await (const chunk of input) {
@@ -438,7 +476,7 @@ module.exports = {
   getLocalModelStatus: () => getModel().getStatus(),
   canTranscribeLocalAudio: async () => !!(await getModel().installedModel()),
   warmLocalModel: (details) => getModel().warm(details),
-  startLocalRecording: (early) => getModel().startRecording(early),
+  startLocalRecording: (early, recordingId) => getModel().startRecording(early, recordingId),
   downloadLocalModel: () => getModel().install(),
   getGpuSpeechStatus: () => getModel().gpu?.getStatus() ?? null,
   downloadGpuSpeech: () => getModel().gpu?.install() ?? null,

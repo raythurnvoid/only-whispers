@@ -110,14 +110,14 @@ test("paste-text reports pasted only after the clipboard paste completes", async
 test("paste-text preserves a clipboard-only fallback as not pasted", async () => {
   target.windowManager = {};
   target.clipboardManager = {
-    pasteText: async () => ({ pasted: false }),
+    pasteText: async () => ({ pasted: false, clipboardCopied: true }),
   };
 
   const result = await handlers.get("paste-text")({ sender: { id: 1 } }, "manual transcript", {
     allowClipboardFallback: true,
   });
 
-  assert.deepEqual(result, { success: true, pasted: false });
+  assert.deepEqual(result, { success: true, pasted: false, clipboardCopied: true });
 });
 
 test("paste-text on Linux hands back the keyboard the assistant panel took before pasting", async () => {

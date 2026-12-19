@@ -105,6 +105,7 @@ export const localProvider: InferenceProvider = {
       // The answer's length limit counts the transcript, not the field text.
       {
         budgetText: wrapCleanupTranscript(input) + note,
+        recordingId: config.cleanupTiming?.recordingId,
         json: !!field,
         examples: field
           ? fieldExamples.flatMap(
@@ -126,6 +127,9 @@ export const localProvider: InferenceProvider = {
           : [],
       }
     );
+    if (config.cleanupTiming && result?.ready != null) {
+      config.cleanupTiming.qwenState = result.ready ? "warm" : "unavailable";
+    }
     let answer = result?.success ? result.text : "";
     if (field && answer) {
       try {

@@ -362,6 +362,7 @@ declare global {
       pasteText: (
         text: string,
         options?: {
+          recordingId?: string;
           fromStreaming?: boolean;
           restoreClipboard?: boolean;
           allowClipboardFallback?: boolean;
@@ -372,6 +373,7 @@ declare global {
         | {
             success: true;
             pasted: boolean;
+            clipboardCopied?: true;
             reason?: "modifiers-held" | "wl-copy-missing" | "wl-copy-failed" | "no-text-field";
           }
         | {
@@ -749,6 +751,8 @@ declare global {
             prefillSends: number;
             skip?: string;
             guessedAt?: number;
+            sentAt?: number;
+            requestMs?: number;
             early: "none" | "hit" | "miss" | "failed";
             // How many cleanup guesses were sent for this dictation.
             guesses: number;
@@ -773,6 +777,7 @@ declare global {
         callback: (requestId: string, provider: "mistral" | "parakeet") => void
       ) => () => void;
       proxyMistralTranscription: (data: {
+        recordingId?: string;
         requestId?: string;
         audioBuffer: ArrayBuffer;
         model?: string;
@@ -798,6 +803,7 @@ declare global {
       getLogLevel?: () => Promise<string>;
       logStartTiming?: (entry: Record<string, number | boolean | string | null>) => void;
       logCleanupOutcome?: (entry: Record<string, number | boolean | string | null>) => void;
+      logDictationTiming?: (entry: Record<string, number | boolean | string | null>) => void;
       log?: (entry: {
         level: string;
         message: string;
@@ -879,10 +885,11 @@ declare global {
         text: string,
         options?: {
           budgetText?: string;
+          recordingId?: string;
           examples?: { role: "user" | "assistant"; content: string }[];
           json?: boolean;
         }
-      ) => Promise<{ success: boolean; text?: string; error?: string }>;
+      ) => Promise<{ success: boolean; ready?: boolean; text?: string; error?: string }>;
       warmLocalModel: {
         (): Promise<boolean>;
         (details: "waitForGpu"): Promise<boolean>;
@@ -894,7 +901,8 @@ declare global {
       writeLocalRecordingChunk: (
         id: number,
         bytes: ArrayBuffer | Uint8Array,
-        early?: boolean
+        early?: boolean,
+        recordingId?: string
       ) => Promise<boolean>;
       finishLocalRecording: (id: number) => Promise<{
         text: string;

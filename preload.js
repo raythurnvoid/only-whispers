@@ -289,8 +289,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   localCleanupWarmup: (systemPrompt) => ipcRenderer.invoke("local-cleanup-warmup", systemPrompt),
   localCleanupRequest: (systemPrompt, text, options) =>
     ipcRenderer.invoke("local-cleanup-request", systemPrompt, text, options),
-  writeLocalRecordingChunk: (id, bytes, early) =>
-    ipcRenderer.invoke("write-local-recording-chunk", id, bytes, early),
+  writeLocalRecordingChunk: (id, bytes, early, recordingId) =>
+    ipcRenderer.invoke("write-local-recording-chunk", id, bytes, early, recordingId),
   finishLocalRecording: (id) => ipcRenderer.invoke("finish-local-recording", id),
   cancelLocalRecording: (id) => ipcRenderer.invoke("cancel-local-recording", id),
   transcribeLiveText: (id) => ipcRenderer.invoke("transcribe-live-text", id),
@@ -319,6 +319,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   log: (entry) => ipcRenderer.invoke("app-log", entry),
   logStartTiming: (entry) => ipcRenderer.send("log-start-timing", entry),
   logCleanupOutcome: (entry) => ipcRenderer.send("log-cleanup-outcome", entry),
+  logDictationTiming: (entry) => ipcRenderer.send("log-dictation-timing", entry),
 
   // ydotool status check
   getYdotoolStatus: () => ipcRenderer.invoke("get-ydotool-status"),

@@ -120,7 +120,9 @@ test("mic timing logs the first nonempty chunk once, including prepared audio", 
     assert.equal(timing.lookupDoneMs, prepare ? -90 : 10);
     assert.equal(timing.micOpenMs, prepare ? -70 : 30);
     assert.equal(timing.firstChunkMs, prepare ? -20 : 90, "first chunk uses the start clock");
-    const textFields = ["cueStateBefore", "levelCtxState", "outputDevice"];
+    assert.equal(entry.recordingId, manager.startTiming.recordingId);
+    assert.match(entry.recordingId, /^[0-9a-f-]{36}$/);
+    const textFields = ["cueStateBefore", "levelCtxState", "outputDevice", "recordingId"];
     assert.ok(
       Object.entries(timing).every(
         ([key, v]) =>
@@ -138,6 +140,8 @@ test("mic timing logs the first nonempty chunk once, including prepared audio", 
 
 test("cancel before any audio logs a start with no first chunk", async (t) => {
   const { createManager, PreparedMicCapture, logs } = await setup(t);
+  const deliveries = [];
+  globalThis.window.electronAPI.logDictationTiming = (entry) => deliveries.push(entry);
   const manager = createManager({
     preparedMicCapture: new PreparedMicCapture(),
     getAudioConstraints: async () => ({}),
@@ -157,6 +161,9 @@ test("cancel before any audio logs a start with no first chunk", async (t) => {
     this.onstop();
   };
   assert.equal(manager.cancelRecording(), true);
+  assert.equal(deliveries[0].recordingId, manager.startTiming.recordingId);
+  assert.equal(deliveries[0].delivery, "cancelled");
+  assert.equal(deliveries[0].pasteMs, undefined);
   await new Promise(setImmediate);
   assert.equal(logs.length, 1, "cancel still logs one start");
   assert.equal(logs[0].firstChunkMs, null);
@@ -279,6 +286,10 @@ for (const streaming of [false, true]) {
   test(`cancel during ${streaming ? "streaming" : "prepared"} device lookup skips mic open`, async (t) => {
     const { manager } = await streamingManager(t, async () => {});
     const lookup = Promise.withResolvers();
+    const previous = crypto.randomUUID();
+    manager.startTiming = { recordingId: previous };
+    const deliveries = [];
+    globalThis.window.electronAPI.logDictationTiming = (event) => deliveries.push(event);
     const looking = Promise.withResolvers();
     manager.getAudioConstraints = () => {
       looking.resolve();
@@ -293,6 +304,15 @@ for (const streaming of [false, true]) {
     await cancelling;
     await starting;
     assert.equal(acquire.mock.callCount(), 0, "cancel during lookup must skip mic open");
+    if (streaming) {
+      assert.equal(deliveries.length, 1);
+      assert.notEqual(
+        deliveries[0].recordingId,
+        previous,
+        "a cancelled lookup never uses the prior ID"
+      );
+      assert.equal(deliveries[0].delivery, "cancelled");
+    }
   });
 
   test(`cancel while preparing never reopens the ${streaming ? "streaming" : "batch"} mic`, async (t) => {

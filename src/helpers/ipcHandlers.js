@@ -4,7 +4,12 @@ const fs = require("fs");
 const os = require("os");
 const crypto = require("crypto");
 const debugLogger = require("./debugLogger");
-const { writeStartTiming, writeCleanupOutcome } = require("./startTimingLog");
+const {
+  writeStartTiming,
+  writeCleanupOutcome,
+  writeDictationTiming,
+  recording,
+} = require("./startTimingLog");
 const { broadcastToWindows } = require("./windowBroadcast");
 const { openExternalUrl } = require("./externalUrlOpener");
 const { BYOK_API_KEYS } = require("../config/secretKeys");
@@ -101,11 +106,15 @@ async function transcribeRecording(
   contextBias = [],
   preferLocal = false,
   signal,
-  onProvider
+  onProvider,
+  recordingId
 ) {
   const local = async () => {
     onProvider?.("parakeet");
-    return { ...(await localModel.transcribeLocalAudio(audio, { signal })), source: "parakeet" };
+    return {
+      ...(await localModel.transcribeLocalAudio(audio, { signal, recordingId })),
+      source: "parakeet",
+    };
   };
   const { hasMistralKey, resolveMistralModel, MISTRAL_FILE_SIZE_LIMIT } =
     await import("./transcriptionRoute.ts");
@@ -1004,7 +1013,11 @@ class IPCHandlers {
         // The split of the renderer's "Paste timing".
         debugLogger.info(
           "Paste steps timing",
-          { focusCheckMs: pasteStart - focusCheckStart, pasteHelperMs: Date.now() - pasteStart },
+          {
+            ...recording(options),
+            focusCheckMs: pasteStart - focusCheckStart,
+            pasteHelperMs: Date.now() - pasteStart,
+          },
           "performance"
         );
       } catch (error) {
@@ -1057,6 +1070,7 @@ class IPCHandlers {
       return {
         success: true,
         pasted,
+        ...(pasteResult?.clipboardCopied && { clipboardCopied: true }),
         ...(pasteResult?.reason ? { reason: pasteResult.reason } : {}),
       };
     });
@@ -1425,17 +1439,20 @@ class IPCHandlers {
       ) {
         return { success: false, error: "Local cleanup request refused." };
       }
+      const ready = localModel.isLocalCleanupReady();
       try {
         return {
           success: true,
+          ready,
           text: await localModel.cleanLocally(systemPrompt, text, {
+            ...recording(options),
             budgetText,
             examples: examples.map(({ role, content }) => ({ role, content })),
             json: options?.json === true,
           }),
         };
       } catch (error) {
-        return { success: false, error: error.message };
+        return { success: false, ready, error: error.message };
       }
     });
 
@@ -1476,7 +1493,7 @@ class IPCHandlers {
         job.session.cancel();
       }
     };
-    ipcMain.handle("write-local-recording-chunk", async (event, id, bytes, early) => {
+    ipcMain.handle("write-local-recording-chunk", async (event, id, bytes, early, recordingId) => {
       const owner = recordingOwner(event, id);
       if (!owner) return false;
       let job = owner.active;
@@ -1495,7 +1512,7 @@ class IPCHandlers {
           owner.lastId = id;
           job = {
             id,
-            session: localModel.startLocalRecording(early),
+            session: localModel.startLocalRecording(early, recordingId),
             pending: null,
             finishing: false,
           };
@@ -1552,7 +1569,7 @@ class IPCHandlers {
     ipcMain.handle(
       "proxy-mistral-transcription",
       serializeIpcError(
-        async (event, { audioBuffer, model, contextBias, preferLocal, requestId }) => {
+        async (event, { audioBuffer, model, contextBias, preferLocal, requestId, recordingId }) => {
           const controller = new AbortController();
           if (requestId) pendingDictations.set(requestId, { controller, sender: event.sender });
           try {
@@ -1567,7 +1584,8 @@ class IPCHandlers {
                 if (requestId && !controller.signal.aborted && !event.sender.isDestroyed()) {
                   event.sender.send("batch-dictation-provider", requestId, provider);
                 }
-              }
+              },
+              recordingId
             );
           } finally {
             if (requestId) pendingDictations.delete(requestId);
@@ -1654,6 +1672,11 @@ class IPCHandlers {
       void writeCleanupOutcome(app.getPath("userData"), entry).catch((error) => {
         debugLogger.warn("Could not save cleanup outcome", { code: error.code });
       });
+    });
+
+    ipcMain.on("log-dictation-timing", (event, entry) => {
+      if (event.sender !== this.windowManager.mainWindow?.webContents) return;
+      void writeDictationTiming(app.getPath("userData"), entry).catch(() => {});
     });
 
     ipcMain.handle("app-log", async (event, entry) => {

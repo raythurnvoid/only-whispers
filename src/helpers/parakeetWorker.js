@@ -29,7 +29,12 @@ function cpuModel() {
   });
   return recognizer;
 }
-if (isWorker && process.argv[3] !== "--gpu") cpuModel();
+let initialLoad;
+if (isWorker && process.argv[3] !== "--gpu") {
+  const start = performance.now();
+  cpuModel();
+  initialLoad = { cpuLoadMs: Math.round(performance.now() - start), cpuLoadEndEpochMs: Date.now() };
+}
 
 const BYTES_PER_SECOND = 16000 * 4;
 // Dictation is English only, but the GPU model sometimes writes a short clip in
@@ -97,21 +102,60 @@ async function decodeWithGpu(samples, gpu, signal = AbortSignal.timeout(30000)) 
   }
 }
 
-function decode(pcm, isStart, isEnd, gpu) {
+function decode(pcm, isStart, isEnd, gpu, timing, isDraft = false) {
   if (!pcm.length) return "";
   const samples = new Float32Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.length / 4));
   removeRecordedDictationCues(samples, isStart, isEnd);
-  if (gpu) return decodeWithGpu(samples, gpu);
-  const stream = cpuModel().createStream();
-  stream.acceptWaveform({ samples, sampleRate: 16000 });
-  recognizer.decode(stream);
-  return recognizer.getResult(stream).text.trim();
+  if (gpu) {
+    const start = performance.now();
+    if (!isDraft) {
+      timing.lastGpuStartEpochMs = Date.now();
+      timing.gpuStartEpochMs ??= timing.lastGpuStartEpochMs;
+    }
+    return decodeWithGpu(samples, gpu).finally(() => {
+      const ms = Math.round(performance.now() - start);
+      if (isDraft) {
+        timing.draftMs = (timing.draftMs ?? 0) + ms;
+        timing.draftCalls = (timing.draftCalls ?? 0) + 1;
+      } else {
+        timing.gpuMs = (timing.gpuMs ?? 0) + ms;
+        timing.lastGpuMs = ms;
+        timing.gpuCalls = (timing.gpuCalls ?? 0) + 1;
+      }
+    });
+  }
+  if (initialLoad) {
+    Object.assign(timing, initialLoad);
+    timing.cpuState = initialLoad.cpuLoadEndEpochMs >= timing.queuedEpochMs ? "cold" : "warm";
+    initialLoad = null;
+  }
+  timing.cpuState ??= recognizer ? "warm" : "cold";
+  if (!recognizer) {
+    const start = performance.now();
+    try {
+      cpuModel();
+    } finally {
+      timing.cpuLoadMs = Math.round(performance.now() - start);
+      timing.cpuLoadEndEpochMs = Date.now();
+    }
+  }
+  timing.cpuStartEpochMs ??= Date.now();
+  const start = performance.now();
+  try {
+    const stream = recognizer.createStream();
+    stream.acceptWaveform({ samples, sampleRate: 16000 });
+    recognizer.decode(stream);
+    return recognizer.getResult(stream).text.trim();
+  } finally {
+    timing.cpuMs = (timing.cpuMs ?? 0) + Math.round(performance.now() - start);
+    timing.cpuCalls = (timing.cpuCalls ?? 0) + 1;
+  }
 }
 
 let liveInput;
 let draft;
 
-async function transcribe(input, ffmpeg, live, gpu) {
+async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
   const child = spawn(
     ffmpeg,
     [
@@ -160,7 +204,7 @@ async function transcribe(input, ffmpeg, live, gpu) {
       const copy = Buffer.from(pcm.subarray(0, used));
       const samples = (start + copy.length) / 4;
       try {
-        const tail = await decode(copy, !start, true, gpu);
+        const tail = await decode(copy, !start, true, gpu, timing, true);
         if (input !== liveInput || input.writableEnded || cutting || start !== base) return null;
         const finished = words.filter(Boolean).join(" ");
         return {
@@ -185,7 +229,9 @@ async function transcribe(input, ffmpeg, live, gpu) {
         if (used === pcm.length) {
           const cut = pauseCut(pcm);
           cutting = true;
-          words.push(await decode(pcm.subarray(0, cut), words.length === 0, false, gpu));
+          words.push(await decode(pcm.subarray(0, cut), words.length === 0, false, gpu, timing));
+          // A cancelled live job may never send its final reply.
+          if (live && timing.queuedEpochMs != null) process.send({ progress: true, timing });
           base += cut;
           cutting = false;
           used = pcm.copy(pcm, 0, cut);
@@ -195,27 +241,36 @@ async function transcribe(input, ffmpeg, live, gpu) {
     const error = await closed;
     if (error) throw new Error(error);
     if (live && !liveInput.writableEnded) throw new Error("The live audio stream ended early.");
-    let text = await decode(pcm.subarray(0, used), words.length === 0, true, gpu);
+    let text = await decode(pcm.subarray(0, used), words.length === 0, true, gpu, timing);
     let cpuRetry = false;
     if (gpu && !words.length && used <= SECOND_TRY_BYTES && OTHER_SCRIPT.test(text)) {
       // Main keeps this text if the CPU model takes the worker down.
-      if (isWorker) process.send({ gpuText: text });
+      timing.retryReason = /\p{Script=Cyrillic}/u.test(text) ? "cyrillic" : "greek";
+      timing.retryCount = 1;
+      timing.cpuState = recognizer ? "warm" : "cold";
+      timing.retryResult = "failed";
+      if (isWorker) process.send({ gpuText: text, timing });
       try {
         // The cues are already gone from these samples.
-        let second = decode(pcm.subarray(0, used), false, false);
+        let second = decode(pcm.subarray(0, used), false, false, null, timing);
         // The CPU model can miss a short clip that ends right after the last word.
         // One second of silence after it helped there (FINDINGS, 2026-12-14).
         if (!second || OTHER_SCRIPT.test(second)) {
+          timing.retryCount++;
+          if (timing.queuedEpochMs != null) process.send({ progress: true, timing });
           second = decode(
             Buffer.concat([pcm.subarray(0, used), Buffer.alloc(BYTES_PER_SECOND)]),
             false,
-            false
+            false,
+            null,
+            timing
           );
         }
         if (second && !OTHER_SCRIPT.test(second)) {
           text = second;
           cpuRetry = true;
         }
+        timing.retryResult = cpuRetry ? "accepted" : "rejected";
       } catch {
         // The GPU text stays.
       }
@@ -233,25 +288,30 @@ module.exports = { transcribe, decodeWithGpu };
 
 if (isWorker) {
   process.on("disconnect", () => process.exit());
-  process.on("message", async ({ input, ffmpeg, live, chunk, finish, gpu, draftId }) => {
-    if (draftId) {
-      process.send({ draftId, draft: (await draft?.()) ?? null });
-      return;
+  process.on(
+    "message",
+    async ({ input, ffmpeg, live, chunk, finish, gpu, draftId, queuedEpochMs }) => {
+      if (draftId) {
+        process.send({ draftId, draft: (await draft?.()) ?? null });
+        return;
+      }
+      if (chunk) {
+        liveInput?.write(chunk, (error) => {
+          if (!error) process.send({ written: true });
+        });
+        return;
+      }
+      if (finish) {
+        liveInput?.end();
+        return;
+      }
+      const timing = queuedEpochMs == null ? undefined : { queuedEpochMs };
+      try {
+        const result = await transcribe(input, ffmpeg, live, gpu, timing);
+        process.send(timing ? { ...result, timing } : result);
+      } catch (error) {
+        process.send({ error: error.message, gpuFailure: error.gpuFailure, timing });
+      }
     }
-    if (chunk) {
-      liveInput?.write(chunk, (error) => {
-        if (!error) process.send({ written: true });
-      });
-      return;
-    }
-    if (finish) {
-      liveInput?.end();
-      return;
-    }
-    try {
-      process.send(await transcribe(input, ffmpeg, live, gpu));
-    } catch (error) {
-      process.send({ error: error.message, gpuFailure: error.gpuFailure });
-    }
-  });
+  );
 }

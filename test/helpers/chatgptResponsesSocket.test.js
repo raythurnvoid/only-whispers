@@ -186,6 +186,8 @@ test("full local guess wins and changed punctuation or instructions sends the fu
       assert.equal(result.early, "hit", "exact guess wins");
       assert.equal(main.sent.length, 0);
       assert.equal(typeof result.guessedAt, "number");
+      assert.equal(result.sentAt, result.guessedAt);
+      assert.ok(Number.isFinite(result.requestMs));
     } else {
       assert.equal(result.prefilled, false, "mismatch sends full input");
       assert.deepEqual(inputText(main.sent[0]), [text]);

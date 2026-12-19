@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import AudioManager from "../helpers/audioManager";
+import { logDelivery } from "../helpers/dictationTiming";
 import logger from "../utils/logger";
 import { playStartCue, playStopCue } from "../utils/dictationCues";
 import { getSettings } from "../stores/settingsStore";
@@ -446,6 +447,7 @@ export const useAudioRecording = (toast, options = {}) => {
           const transcribedText = result.text?.trim();
 
           if (!transcribedText) {
+            logDelivery(result.timing, "empty");
             window.electronAPI?.hideDictationPreview?.();
             reportDictationError({
               title: t("hooks.audioRecording.noAudio.title"),
@@ -545,20 +547,26 @@ export const useAudioRecording = (toast, options = {}) => {
               }
             );
 
+          const deliveryTiming = {};
           const keepInClipboard = async (delivery) => {
+            const start = performance.now();
             try {
               const clipboardResult = await window.electronAPI.writeClipboard(result.text);
               if (clipboardResult?.success === false) {
                 throw new Error("clipboard-write-failed");
               }
+              deliveryTiming.clipboardWritten = true;
               return true;
             } catch (error) {
+              deliveryTiming.clipboardWritten = false;
               logger.warn(
                 "Failed to keep transcription in clipboard",
                 { delivery, error: error?.message },
                 "clipboard"
               );
               return false;
+            } finally {
+              deliveryTiming.clipboardMs = Math.round(performance.now() - start);
             }
           };
 
@@ -570,9 +578,16 @@ export const useAudioRecording = (toast, options = {}) => {
           const whilePasting = async (attempt) => {
             pastesInFlightRef.current += 1;
             setIsPasting(true);
+            const start = performance.now();
             try {
               return await attempt();
+            } catch (error) {
+              logDelivery(result.timing, "failed", {
+                pasteMs: Math.round(performance.now() - start),
+              });
+              throw error;
             } finally {
+              deliveryTiming.pasteMs = Math.round(performance.now() - start);
               pastesInFlightRef.current -= 1;
               if (pastesInFlightRef.current === 0) setIsPasting(false);
             }
@@ -609,8 +624,10 @@ export const useAudioRecording = (toast, options = {}) => {
                 ...(isStreaming ? { fromStreaming: true } : {}),
                 ...pasteOptions,
                 fitToField: true,
+                ...(result.timing && { recordingId: result.timing.recordingId }),
               })
             );
+            if (pasteOutcome.clipboardCopied) deliveryTiming.clipboardWritten = true;
             if (pasteOutcome.reason === "modifiers-held") {
               await reportHeldBackPaste(
                 "modifiers-held",
@@ -697,6 +714,7 @@ export const useAudioRecording = (toast, options = {}) => {
             logger.info(
               "Paste timing",
               {
+                recordingId: result.timing?.recordingId,
                 pasteMs: Math.round(performance.now() - pasteStart),
                 source: result.source,
                 textLength: result.text.length,
@@ -713,9 +731,21 @@ export const useAudioRecording = (toast, options = {}) => {
               window.electronAPI?.hideDictationPreview?.();
             }
             pasted = pasteSucceeded;
+            deliveryTiming.pasted = pasted;
           } else if (keepTranscriptionInClipboard && !result.assistantConversation) {
             await keepInClipboard("clipboard-only");
           }
+
+          const delivery = result.assistantConversation
+            ? "assistant"
+            : deliveryTiming.clipboardWritten != null
+              ? "clipboard"
+              : deliveryTiming.pasteMs == null
+                ? "none"
+                : result.selectionEdit?.sessionId
+                  ? "selection"
+                  : "paste";
+          logDelivery(result.timing, delivery, deliveryTiming);
 
           // Cleanup can be missing or can fail whether or not the paste landed
           // (#2631, #1003), so the toast is told which. A paste held back

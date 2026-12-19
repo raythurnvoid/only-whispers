@@ -96,6 +96,7 @@ test("only the pill and the control panel main frames clean up locally", async (
     assert.equal(await call("local-cleanup-ready", event), true);
     assert.deepEqual(await call("local-cleanup-request", event, "prompt", "text"), {
       success: true,
+      ready: true,
       text: "Cleaned.",
     });
   }
@@ -124,6 +125,7 @@ test("a bad or failed local request returns an error, never throws", async (t) =
   });
   assert.deepEqual(await call("local-cleanup-request", frame(pill), "prompt", "text"), {
     success: false,
+    ready: true,
     error: "Local cleanup is not ready.",
   });
 });

@@ -135,7 +135,11 @@ test("a cancelled batch cannot clear reads while the next recording is live", as
 });
 
 test("a cancelled older pipeline cannot publish or clear a newer pipeline", async (t) => {
-  const { AudioManager } = await loadManagerClass(t);
+  const { AudioManager, window } = await loadManagerClass(t);
+  const first = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  const deliveries = [];
+  window.electronAPI.logDictationTiming = (entry) => deliveries.push(entry);
   const firstTranscription = deferred();
   const secondTranscription = deferred();
   const completed = [];
@@ -144,13 +148,17 @@ test("a cancelled older pipeline cannot publish or clear a newer pipeline", asyn
   const { manager } = createManager(AudioManager, firstTranscription);
   manager.processWithOpenAIAPI = (audioBlob) =>
     audioBlob === firstBlob ? firstTranscription.promise : secondTranscription.promise;
-  manager.onTranscriptionComplete = (result) => completed.push(result.text);
+  manager.onTranscriptionComplete = (result) =>
+    completed.push([result.text, result.timing.recordingId]);
 
+  manager.startTiming = { recordingId: first };
   const firstRun = manager.processAudio(firstBlob);
   assert.equal(manager.cancelProcessing(), true);
 
   manager.isProcessing = true;
+  manager.startTiming = { recordingId: second };
   const secondRun = manager.processAudio(secondBlob);
+  manager.startTiming = { recordingId: crypto.randomUUID() };
   firstTranscription.resolve({ success: true, text: "old", source: "local", timings: {} });
   await firstRun;
 
@@ -161,7 +169,11 @@ test("a cancelled older pipeline cannot publish or clear a newer pipeline", asyn
   await secondRun;
 
   assert.equal(manager.isProcessing, false);
-  assert.deepEqual(completed, ["new"]);
+  assert.deepEqual(completed, [["new", second]]);
+  assert.deepEqual(
+    deliveries.map(({ recordingId, delivery }) => [recordingId, delivery]),
+    [[first, "cancelled"]]
+  );
 });
 
 test("batch processing carries its occurrence time into completion", async (t) => {
@@ -416,6 +428,25 @@ function createStreamingLeakManager(AudioManager) {
   });
   return { manager, completions };
 }
+
+test("a failed batch after an empty stream stays quiet but logs failure", async (t) => {
+  const { AudioManager, window } = await loadCancelGuardManagerClass(t);
+  const { manager, completions } = createStreamingLeakManager(AudioManager);
+  manager.startTiming = { recordingId: crypto.randomUUID() };
+  const fallback = t.mock.fn(async () => {
+    throw new Error("private");
+  });
+  manager.processWithOpenAIAPI = fallback;
+  const logs = [];
+  window.electronAPI.logDictationTiming = (entry) => logs.push(entry);
+  await manager.stopStreamingRecording();
+  assert.equal(fallback.mock.callCount(), 1);
+  assert.deepEqual(completions, [{ success: true, text: "" }]);
+  assert.deepEqual(
+    logs.map((row) => row.delivery),
+    ["failed"]
+  );
+});
 
 for (const source of ["parakeet", "mistral"]) {
   test(`a missing Voxtral final keeps its label until batch selects ${source}`, async (t) => {

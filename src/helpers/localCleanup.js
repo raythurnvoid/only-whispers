@@ -550,7 +550,11 @@ class LocalCleanup {
 
   // budgetText: the text the answer's length is measured against (the user
   // text without the field context); defaults to the whole user text.
-  async clean(systemPrompt, userText, { budgetText = userText, examples = [], json = false } = {}) {
+  async clean(
+    systemPrompt,
+    userText,
+    { budgetText = userText, examples = [], json = false, recordingId } = {}
+  ) {
     const connection = this.isReady() && this.connection;
     if (!connection) throw new Error("Local cleanup is not ready.");
     // Words as the routing counts them, so Chinese or Japanese text without
@@ -573,7 +577,7 @@ class LocalCleanup {
         json
       );
     } catch (error) {
-      const failed = { error: error.message, ms: Date.now() - startedAt };
+      const failed = { recordingId, error: error.message, ms: Date.now() - startedAt };
       this.logger.warn("Local cleanup request failed", failed, "local-cleanup");
       // A runner that does not answer is not used again until it is restarted.
       if (error.runnerFailure !== false && this.connection === connection) {
@@ -587,6 +591,7 @@ class LocalCleanup {
     this.logger.info(
       "Local cleanup done",
       {
+        recordingId,
         ms: Date.now() - startedAt,
         inputChars: userText.length,
         outputChars: text?.length ?? 0,

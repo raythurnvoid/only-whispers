@@ -95,6 +95,12 @@ async function streamPlanResponse({
     Math.min(timeoutSeconds * 1000, SOCKET_TIMEOUT_MS)
   );
   const socketMs = Date.now() - socketStart;
+  if (config.cleanupTiming && viaSocket?.success) {
+    config.cleanupTiming.early = viaSocket.early;
+    config.cleanupTiming.prefilled = viaSocket.prefilled;
+    config.cleanupTiming.lunaSentEpochMs = viaSocket.sentAt;
+    config.cleanupTiming.lunaRequestMs = viaSocket.requestMs;
+  }
   if (viaSocket?.success === false && viaSocket.error === "Luna cleanup disabled") {
     throw new Error(viaSocket.error);
   }
@@ -121,6 +127,7 @@ async function streamPlanResponse({
       logger.info(
         "Luna cleanup timing",
         {
+          recordingId: config.cleanupTiming?.recordingId,
           ...counts,
           ...(releasedAt && {
             skip: viaSocket.skip ?? counts.draftSkip,
@@ -144,6 +151,7 @@ async function streamPlanResponse({
     logger.warn(
       "ChatGPT socket failed, using HTTP",
       {
+        recordingId: config.cleanupTiming?.recordingId,
         model,
         error: "error" in viaSocket ? viaSocket.error : dropped ? "dropped_text" : "no text",
         ...(dropped && {
@@ -159,6 +167,7 @@ async function streamPlanResponse({
   }
 
   // The user may have signed out or refreshed the token while the socket waited.
+  if (config.cleanupTiming) config.cleanupTiming.httpFallback = true;
   const token = await window.electronAPI.getChatGPTAccessToken();
   if (!token) throw new Error("Not signed in with ChatGPT");
   const controller = new AbortController();

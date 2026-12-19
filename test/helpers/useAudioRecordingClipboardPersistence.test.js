@@ -194,6 +194,80 @@ async function mountCompletionHarness(
   };
 }
 
+test("delivery ends at paste or clipboard fallback, before saving history", async (t) => {
+  let now = 100;
+  const saved = Promise.withResolvers();
+  const delivered = Promise.withResolvers();
+  const harness = await mountCompletionHarness(t, {
+    settings: { autoPasteEnabled: true },
+    safePaste: async () => {
+      now += 37;
+      return { pasted: false, reason: "no-text-field" };
+    },
+    writeClipboard: async () => {
+      now += 13;
+      return { success: true };
+    },
+    saveTranscription: () => saved.promise,
+  });
+  t.mock.method(performance, "now", () => now);
+  globalThis.window.electronAPI.logDictationTiming = delivered.resolve;
+  const timing = { recordingId: crypto.randomUUID(), rawMs: 70, stopRequestedAt: 10 };
+  const completion = harness.complete({ success: true, text: "private", timing });
+  const entry = await delivered.promise;
+  saved.resolve(true);
+  await completion;
+  assert.deepEqual(
+    entry,
+    {
+      recordingId: timing.recordingId,
+      rawMs: 70,
+      delivery: "clipboard",
+      stopEpochMs: Math.round(performance.timeOrigin + 10),
+      pasted: false,
+      pasteMs: 37,
+      clipboardWritten: true,
+      clipboardMs: 13,
+      stopToDeliveryMs: 140,
+    },
+    "paste time excludes the clipboard fallback and total excludes history"
+  );
+});
+
+test("a confirmed clipboard copy during paste needs no second clipboard write", async (t) => {
+  const harness = await mountCompletionHarness(t, {
+    settings: { autoPasteEnabled: true },
+    safePaste: async () => ({ pasted: false, clipboardCopied: true }),
+  });
+  const log = t.mock.fn();
+  globalThis.window.electronAPI.logDictationTiming = log;
+  const timing = { recordingId: crypto.randomUUID(), stopRequestedAt: performance.now() };
+  await harness.complete({ success: true, text: "private", timing });
+  const entry = log.mock.calls[0].arguments[0];
+  assert.equal(entry.delivery, "clipboard");
+  assert.equal(entry.clipboardWritten, true);
+  assert.equal(entry.pasted, false);
+  assert.equal(entry.clipboardMs, undefined);
+  assert.ok(Number.isFinite(entry.pasteMs));
+  assert.equal(harness.pastes[0][1].recordingId, timing.recordingId);
+});
+
+test("a broken timing bridge cannot fail a successful paste", async (t) => {
+  const harness = await mountCompletionHarness(t, { settings: { autoPasteEnabled: true } });
+  const log = t.mock.fn(() => {
+    throw new Error("closed");
+  });
+  globalThis.window.electronAPI.logDictationTiming = log;
+  await harness.complete({
+    success: true,
+    text: "private",
+    timing: { recordingId: crypto.randomUUID(), stopRequestedAt: performance.now() },
+  });
+  assert.equal(harness.pastes.length, 1);
+  assert.equal(log.mock.calls[0].arguments[0].delivery, "paste");
+  assert.equal(log.mock.calls[0].arguments[0].pasted, true);
+});
+
 test("clipboard-only rejection cannot cancel non-preview transcription persistence", async (t) => {
   const harness = await mountCompletionHarness(t, {
     writeClipboard: async () => {

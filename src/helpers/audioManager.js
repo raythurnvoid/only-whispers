@@ -72,6 +72,7 @@ import { evaluateFinishedRecording, withSalvageWarning } from "./recordingValida
 import { isEmptyRecording } from "./recordingGuard";
 import { startRecordingSpool, takeInterruptedRecordings } from "./recordingSpool";
 import { createLiveLocalRecording } from "./liveLocalRecording";
+import { logTiming, logDelivery } from "./dictationTiming";
 import {
   dictionaryEchoError,
   matchesDictionaryPrompt,
@@ -320,6 +321,7 @@ function logMicStart(
     ]);
     clearTimeout(timer);
     const data = {
+      recordingId: timing.recordingId,
       startRequestMs: Math.round(start),
       hotkeyMs: offset(
         events.hotkeyAt == null ? timing.hotkeyAt : events.hotkeyAt - performance.timeOrigin
@@ -357,7 +359,7 @@ function logMicStart(
       outputDevice: timing.outputDevice ?? null,
       ...details,
     };
-    window.electronAPI?.logStartTiming?.({
+    logTiming("logStartTiming", {
       startEpochMs: Math.round(performance.timeOrigin + start),
       streaming,
       ...data,
@@ -1169,6 +1171,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   async startRecording(forceDefaultMic = false, wasCancelled = () => false, events = {}) {
     let prepared = null;
     let preparedAdopted = false;
+    const recordingId = crypto.randomUUID();
     this._startInProgress = true;
     try {
       if (
@@ -1187,18 +1190,24 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       // Cancelling a pending capture returns null. Do not reopen the mic.
       if (wasCancelled()) {
         this._disposePrepared(prepared);
+        logDelivery({ recordingId }, "cancelled");
         return false;
       }
       const micRequestAt = prepared?.micRequestAt ?? performance.now();
       const constraints =
         prepared?.constraints ?? (await this.getAudioConstraints(forceDefaultMic));
-      if (wasCancelled()) return false;
+      if (wasCancelled()) {
+        logDelivery({ recordingId }, "cancelled");
+        return false;
+      }
       const lookupDoneAt = prepared?.lookupDoneAt ?? performance.now();
       const timing = prepared?.timing ?? {};
+      timing.recordingId = recordingId;
       this.startTiming = timing;
       const micStream = prepared?.stream ?? (await this._acquireCaptureStream(constraints, timing));
       if (wasCancelled()) {
         this._disposePrepared({ stream: micStream });
+        logDelivery({ recordingId }, "cancelled");
         return false;
       }
       const micReadyAt = performance.now();
@@ -1315,7 +1324,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       // (and possibly a pre-roll recorder); release it before any retry.
       if (prepared && !preparedAdopted) this._disposePrepared(prepared);
       this.cancelLiveLocalRecording();
-      if (wasCancelled()) return false;
+      if (wasCancelled()) {
+        logDelivery({ recordingId }, "cancelled");
+        return false;
+      }
       if (isStaleDeviceError(error) && !forceDefaultMic) {
         // Pinned mic is gone (Chromium rotates IDs / device unplugged). Retry once on the default mic. See #900.
         logger.warn("Pinned microphone unavailable, retrying on default mic", {}, "audio");
@@ -1323,6 +1335,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         return this.startRecording(true, wasCancelled, events);
       }
 
+      logDelivery({ recordingId }, "failed");
       let errorTitle = "Recording Error";
       let errorDescription = `Failed to access microphone: ${error.message}`;
 
@@ -1438,7 +1451,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   async _finalizeBatchRecording(finalSegment, local) {
     const stopRequestedAt = this.stopRequestedAt ?? performance.now();
     this._stopMicTiming?.(stopRequestedAt);
-    const processingPipeline = this._startProcessingPipeline();
+    const processingPipeline = this._startProcessingPipeline(stopRequestedAt);
     processingPipeline.localRecording = local;
     const wasCancelled = () => this._shouldAbandonProcessingPipeline(processingPipeline);
     this.micRecovery.stop();
@@ -1516,6 +1529,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       );
       if (!this._settleProcessingPipeline(processingPipeline)) return;
       this._localSpeechGateState = null;
+      logDelivery(processingPipeline.timing, "empty");
       this.onTranscriptionComplete?.({ success: true, text: "" });
       return;
     }
@@ -1699,6 +1713,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   resetDiscardedBatchRecordingState() {
+    logDelivery(this.startTiming, "cancelled");
     this._discardCleanupReads();
     this.cancelLiveLocalRecording();
     this._takeRecordingSpool()?.finish();
@@ -1760,8 +1775,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
   }
 
-  _startProcessingPipeline() {
+  _startProcessingPipeline(stopRequestedAt) {
     const pipeline = {
+      timing: { recordingId: this.startTiming?.recordingId, stopRequestedAt },
       cancellationGeneration: this._processingCancellationGeneration ?? 0,
     };
     this._activeProcessingPipeline = pipeline;
@@ -1796,6 +1812,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       // stop promise still blocks a new recording makes hotkeys appear broken.
       if (this._streamingStopPromise) return true;
 
+      logDelivery(this._activeProcessingPipeline?.timing, "cancelled");
       this._activeProcessingPipeline = null;
       this.isProcessing = false;
       this.onStateChange?.({ isRecording: false, isProcessing: false });
@@ -1815,7 +1832,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   async processAudio(audioBlob, metadata = {}, processingPipeline = null) {
-    const pipeline = processingPipeline ?? this._startProcessingPipeline();
+    const pipeline = processingPipeline ?? this._startProcessingPipeline(metadata.stopRequestedAt);
     if (processingPipeline && this._activeProcessingPipeline !== processingPipeline) return;
     const wasCancelled = () => this._shouldAbandonProcessingPipeline(pipeline);
     const pipelineStart = performance.now();
@@ -1836,6 +1853,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         "audio"
       );
       if (!this._settleProcessingPipeline(pipeline)) return;
+      logDelivery(pipeline.timing, "empty");
       this.onTranscriptionComplete?.({ success: true, text: "" });
       return;
     }
@@ -1843,7 +1861,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     try {
       let result = await this.processWithOpenAIAPI(
         audioBlob,
-        metadata,
+        { ...metadata, timing: pipeline.timing },
         wasCancelled,
         pipeline.localRecording
       );
@@ -1868,7 +1886,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         ...(metadata.analyticsOccurredAt
           ? { analyticsOccurredAt: metadata.analyticsOccurredAt }
           : {}),
-        ...this._takePendingResultExtras(),
+        ...this._takePendingResultExtras(pipeline.timing),
       };
       // The recording's spool waits for resultHandled, so a main process that
       // hangs on the paste or the save can't take the audio with it.
@@ -1877,6 +1895,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       const roundTripDurationMs = Math.round(performance.now() - pipelineStart);
 
       const timingData = {
+        recordingId: pipeline.timing.recordingId,
         mode: result.source,
         model: activeModel,
         audioDurationMs: metadata.durationSeconds
@@ -1913,6 +1932,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       );
 
       const outcome = transcriptionFailureOutcome(error);
+      logDelivery(pipeline.timing, outcome.noAudio ? "empty" : "failed");
       noAudioDetected = outcome.noAudio;
       if (outcome.report) this.onError?.(outcome.report);
       if (outcome.keepAudio && this.lastAudioBlob) {
@@ -2014,8 +2034,15 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
   // Consume the directives banked during reasoning so that exactly one
   // transcription result — batch or streaming — carries them.
-  _takePendingResultExtras() {
+  _takePendingResultExtras(timing) {
     const extras = {
+      ...(timing?.recordingId && {
+        timing: {
+          recordingId: timing.recordingId,
+          stopRequestedAt: timing.stopRequestedAt,
+          rawMs: timing.rawMs,
+        },
+      }),
       ...(this.pendingAssistantConversation
         ? { assistantConversation: this.pendingAssistantConversation }
         : {}),
@@ -2027,11 +2054,13 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     this.pendingCleanupFailure = null;
     // Saved at every log level, so a real miss can be explained later.
     // Statuses and sizes only: never the field text or the transcript.
-    const outcome = this._cleanupOutcome;
-    this._cleanupOutcome = null;
+    const outcome = timing?.outcome;
     if (outcome) {
       const context = outcome.entry?.value;
-      window.electronAPI?.logCleanupOutcome?.({
+      logTiming("logCleanupOutcome", {
+        recordingId: timing.recordingId,
+        rawMs: timing.rawMs,
+        ...outcome.metrics,
         atEpochMs: Date.now(),
         fieldContext: outcome.entry?.status ?? "off",
         position: context ? cursorPosition(context) : null,
@@ -2352,11 +2381,15 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   // Luna once in local-and-luna; otherwise the caller keeps the raw text.
   // `route` is the one the caller resolved: the shared field can be reset by
   // the next recording while this one awaits.
-  async _cleanUp(route, text, agentName, config, wasCancelled, cleaningState) {
-    const outcome = this._cleanupOutcome ?? {};
+  async _cleanUp(route, text, agentName, config, wasCancelled, cleaningState, timing) {
+    const { outcome, recordingId } = timing;
+    const metrics = (outcome.metrics = { recordingId });
+    config.cleanupTiming = metrics;
     if (route === "local") {
       const recording = this._cleanupModePromise;
       outcome.cleanup = "local";
+      const start = performance.now();
+      metrics.qwenState = "unknown";
       try {
         const result = await this.processWithReasoningModel(text, LOCAL_CLEANUP_MODEL, agentName, {
           ...config,
@@ -2374,9 +2407,12 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         this.cleanupRoute = "luna";
         outcome.localFallback = true;
         this.onStateChange?.({ ...cleaningState, isCleaningUp: true, cleanupProvider: "openai" });
+      } finally {
+        metrics.qwenMs = Math.round(performance.now() - start);
       }
     }
     outcome.cleanup = "luna";
+    const start = performance.now();
     try {
       return await this.processWithReasoningModel(
         text,
@@ -2388,12 +2424,20 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       outcome.backstop = error.fieldContextRejection ?? outcome.backstop ?? null;
       outcome.cleanupFailed = true;
       throw error;
+    } finally {
+      metrics.lunaMs = Math.round(performance.now() - start);
     }
   }
 
-  async processTranscription(text, source, wasCancelled = neverCancelled, onReasoned) {
+  async processTranscription(text, source, wasCancelled = neverCancelled, onReasoned, timing) {
     try {
-      const result = await this.processTranscriptionCore(text, source, wasCancelled, onReasoned);
+      const result = await this.processTranscriptionCore(
+        text,
+        source,
+        wasCancelled,
+        onReasoned,
+        timing
+      );
       if (wasCancelled()) return result;
       return this.finalizeChineseScript(result);
     } catch (error) {
@@ -2402,7 +2446,13 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
   }
 
-  async processTranscriptionCore(text, source, wasCancelled = neverCancelled, onReasoned) {
+  async processTranscriptionCore(
+    text,
+    source,
+    wasCancelled = neverCancelled,
+    onReasoned,
+    timing = {}
+  ) {
     const normalizedText = typeof text === "string" ? text.trim() : "";
 
     if (!normalizedText) {
@@ -2430,7 +2480,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     // Before any await: the next recording may replace the field.
     const fieldContext = this._fieldContextNow();
     const fieldContextStatus = this._fieldContext?.status ?? "off";
-    const outcome = (this._cleanupOutcome = { entry: this._fieldContext, cleanup: "none" });
+    const outcome = (timing.outcome = { entry: this._fieldContext, cleanup: "none" });
     try {
       const screenContext = this.voiceAgentRequested ? await this.consumeScreenContext() : null;
       if (wasCancelled()) return normalizedText;
@@ -2505,7 +2555,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
               agentName,
               reasoningConfig,
               wasCancelled,
-              cleaningState
+              cleaningState,
+              timing
             );
 
       logger.logReasoning("REASONING_SUCCESS", {
@@ -2602,6 +2653,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       dictionaryPrompt: proxyDictionaryPrompt,
     });
     if (metadata.preferLocal) proxyPayload.preferLocal = true;
+    if (metadata.timing?.recordingId) proxyPayload.recordingId = metadata.timing.recordingId;
     let result = metadata.preferLocal ? await local?.finish() : null;
     if (wasCancelled()) throw new DOMException("Dictation cancelled", "AbortError");
     result ??= await this.requestBatchTranscription(audioBlob, proxyPayload, wasCancelled);
@@ -2615,6 +2667,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       model: result.modelRevision ? `${result.model}@${result.modelRevision}` : result.model,
       latencyMs: Math.round(rawTextReadyAt - (metadata.stopRequestedAt ?? apiCallStart)),
     };
+    if (metadata.timing) metadata.timing.rawMs = stt.latencyMs;
     const sendsDictionaryBias = provider === "mistral" && payloadSendsDictionaryBias(proxyPayload);
     const proxyText = this.stripTrailingDictionaryEcho(
       result?.text,
@@ -2632,9 +2685,15 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     timings.transcriptionProcessingDurationMs = Math.round(rawTextReadyAt - apiCallStart);
     const reasoningStart = performance.now();
     let source = provider;
-    const text = await this.processTranscription(proxyText, provider, wasCancelled, () => {
-      source = `${provider}-reasoned`;
-    });
+    const text = await this.processTranscription(
+      proxyText,
+      provider,
+      wasCancelled,
+      () => {
+        source = `${provider}-reasoned`;
+      },
+      metadata.timing
+    );
     timings.reasoningProcessingDurationMs = Math.round(performance.now() - reasoningStart);
 
     return {
@@ -2668,10 +2727,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           clipboardCopied: true,
           transcript: text,
         });
-        return { pasted: false };
+        return { pasted: false, clipboardCopied: true };
       }
       return {
         pasted: result?.pasted === true,
+        ...(result?.clipboardCopied && { clipboardCopied: true }),
         ...(result?.reason ? { reason: result.reason } : {}),
       };
     } catch (error) {
@@ -2919,6 +2979,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
   warmLocalRecording() {
     const startedAt = this.recordingStartTime;
+    const recordingId = this.startTiming?.recordingId;
     const chunks = this.isStreaming ? this.streamingFallbackChunks : this.audioChunks;
     const recorder = this.isStreaming ? this.streamingFallbackRecorder : this.mediaRecorder;
     // The recording has already taken the local route, even while the model loads.
@@ -2942,7 +3003,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
             this.liveLocalRecording = createLiveLocalRecording(
               chunks,
               startedAt,
-              window.electronAPI
+              window.electronAPI,
+              recordingId
             );
             this.liveLocalRecording.update(chunks);
             const local = this.liveLocalRecording;
@@ -3163,6 +3225,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   async startStreamingRecording(forceDefaultMic = false, events = {}) {
+    const recordingId = crypto.randomUUID();
     let acquiredStream = null;
     let usedPreparedCapture = false;
     let sessionId = null;
@@ -3182,6 +3245,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
       this.stopRequestedDuringStreamingStart = false;
       this.stopRequestedAt = null;
+      // Cancellation can arrive before the first mic lookup resolves.
+      this.startTiming = { recordingId };
       sessionId = (this._streamingSessionGeneration || 0) + 1;
       this._streamingSessionGeneration = sessionId;
       this.streamingFallbackReason = null;
@@ -3218,6 +3283,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       // 1. Get mic stream (can take 10-15s on a cold driver — unless a prepared
       //    capture already opened the device).
       const timing = prepared?.timing ?? {};
+      timing.recordingId = recordingId;
       this.startTiming = timing;
       const stream = prepared?.stream ?? (await this._acquireCaptureStream(constraints, timing));
       acquiredStream = stream;
@@ -3508,6 +3574,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         "streaming"
       );
 
+      logDelivery({ recordingId }, "failed");
       let errorTitle = "Streaming Error";
       let errorDescription = `Failed to start streaming: ${error.message}`;
 
@@ -3585,7 +3652,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     this._stopMicTiming?.(this.stopRequestedAt);
     const sessionId = this._activeStreamingSessionId;
     const spool = this._takeRecordingSpool();
-    const delivery = {};
+    const delivery = {
+      timing: { recordingId: this.startTiming?.recordingId, stopRequestedAt: this.stopRequestedAt },
+    };
+    const generation = this._streamingCancellationGeneration;
     const local = this.liveLocalRecording ?? null;
     const stopPromise = this._finalizeStreamingRecording(sessionId, delivery, local);
     this._streamingStopPromise = stopPromise;
@@ -3594,6 +3664,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       return await stopPromise;
     } finally {
       // The stop settles at delivery; the spool waits until the result is saved.
+      if (!delivery.sent)
+        logDelivery(
+          delivery.timing,
+          generation !== this._streamingCancellationGeneration ? "cancelled" : "failed"
+        );
       this.cancelLiveLocalRecording(local);
       if (spool) void Promise.resolve(delivery.resultHandled).finally(() => spool.finish());
       if (this._streamingStopPromise === stopPromise) {
@@ -3644,6 +3719,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
 
     this._stopMicTiming?.(performance.now());
+    logDelivery(this.startTiming, "cancelled");
     const sessionId = this._activeStreamingSessionId;
     const spool = this._takeRecordingSpool();
     const providerName = this.getActiveStreamingProviderName();
@@ -3958,6 +4034,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
   async _finalizeStreamingRecording(sessionId, delivery = {}, local = null) {
     const stopRequestedAt = this.stopRequestedAt ?? performance.now();
+    const timing = delivery.timing ?? {
+      recordingId: this.startTiming?.recordingId,
+      stopRequestedAt,
+    };
     if (
       sessionId !== null &&
       sessionId !== undefined &&
@@ -4160,6 +4240,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     logger.info(
       "Streaming stop timing",
       {
+        recordingId: timing.recordingId,
         durationSeconds,
         audioCleanupMs: Math.round(tAudioCleanup - t0),
         flushWaitMs: Math.round(tForceEndpoint - tAudioCleanup),
@@ -4180,6 +4261,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     // snapshot the pre-reasoning transcript now to report as `rawText` — matching
     // the batch path, which already keeps raw and processed text separate.
     const rawStreamingText = finalText;
+    if (finalText) timing.rawMs = Math.round(tTerminate - stopRequestedAt);
     // Only a full recording can be paired with the final live model result.
     const liveStt = savedAudioIsPartial
       ? undefined
@@ -4211,7 +4293,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       this._noteCleanupRoute(stSettings, route);
       const fieldContext = route.kind === "cleanup" ? this._fieldContextNow() : null;
       const fieldContextStatus = this._fieldContext?.status ?? "off";
-      this._cleanupOutcome = { entry: this._fieldContext, route: route.kind, cleanup: "none" };
+      timing.outcome = { entry: this._fieldContext, route: route.kind, cleanup: "none" };
       const toneStyle = route.kind === "cleanup" ? await this.consumeToneStyle() : null;
 
       try {
@@ -4256,7 +4338,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
                 fieldContext,
               },
               wasCancelled,
-              cleaningState
+              cleaningState,
+              timing
             );
             if (hasTextContent(reasoned)) {
               finalText = reasoned;
@@ -4311,8 +4394,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     // transcribe it ends as a batch recording's would. A stream that produced
     // no text still ends quietly on a real failure, but keeps a recording that
     // reads as silence for a retry, as batch does.
+    let fallbackFailed = false;
     const failBatchFallback = (error) => {
       const outcome = transcriptionFailureOutcome(error);
+      fallbackFailed = !outcome.noAudio;
       // A transcript the fallback produced before a later step failed is
       // reported and kept like the batch pipeline's.
       if (!failoverReason && outcome.report && !error.transcript) return;
@@ -4343,7 +4428,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       try {
         const batchResult = await this.processWithOpenAIAPI(
           fallbackBlob,
-          { durationSeconds, preferLocal: Boolean(failoverReason), stopRequestedAt },
+          { durationSeconds, preferLocal: Boolean(failoverReason), stopRequestedAt, timing },
           wasCancelled,
           local
         );
@@ -4391,6 +4476,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         model: batchFallbackResult ? batchFallbackResult.model : streamingSttModel || null,
       };
       if (wasCancelled()) return true;
+      delivery.sent = true;
       delivery.resultHandled = this.onTranscriptionComplete?.({
         success: true,
         text: finalText,
@@ -4402,13 +4488,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           : cleanupApplied,
         clientTranscriptionId,
         analyticsOccurredAt: resultAnalyticsOccurredAt,
-        ...this._takePendingResultExtras(),
+        ...this._takePendingResultExtras(timing),
         ...(batchWarning ? { warning: batchWarning } : {}),
       });
 
       logger.info(
         "Streaming total processing",
         {
+          recordingId: timing.recordingId,
           totalProcessingMs: Math.round(tBeforePaste - t0),
         },
         "streaming"
@@ -4423,6 +4510,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (failureReport) {
       this.onError?.(failureReport);
     } else if (!finalText) {
+      delivery.sent = true;
+      logDelivery(timing, fallbackFailed ? "failed" : "empty");
       // Match the batch pipeline: settle processing first, then publish the
       // empty outcome so the warning cannot interrupt the thinking transition.
       this.onTranscriptionComplete?.({ success: true, text: "" });

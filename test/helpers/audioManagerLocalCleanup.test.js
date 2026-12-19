@@ -55,6 +55,7 @@ test("local cleanup routing", async (t) => {
   };
   // Any Luna request over HTTP is recorded and fails.
   let calls = [];
+  let now = 100;
   t.mock.method(globalThis, "fetch", async (_url, init) => {
     calls.push({ name: "fetch", args: [init?.body] });
     throw new Error("no network in tests");
@@ -82,22 +83,29 @@ test("local cleanup routing", async (t) => {
       chatgptSocketPrefill: record("chatgptSocketPrefill", () => ({ success: true })),
       chatgptSocketEarly: record("chatgptSocketEarly", () => ({ success: true })),
       captureFieldContext: async () => (typeof field === "function" ? field() : field),
-      chatgptSocketResponse: record("chatgptSocketResponse", () => ({
-        success: !socketFails,
-        text: lunaText,
-        prefilled: true,
-        prefillSends: 7,
-        early: false,
-        prefillWaitMs: 12,
-        firstTokenMs: 340,
-      })),
+      chatgptSocketResponse: record("chatgptSocketResponse", () => {
+        now += 45;
+        return {
+          success: !socketFails,
+          text: lunaText,
+          prefilled: true,
+          prefillSends: 7,
+          early: "hit",
+          sentAt: 123,
+          requestMs: 900,
+          prefillWaitMs: 12,
+          firstTokenMs: 340,
+        };
+      }),
       localCleanupRequest: async (systemPrompt, text, options) => {
+        now += 210;
         calls.push({ name: "localCleanupRequest", args: [systemPrompt, text, options] });
         // A real request takes time, so a Luna request at the same time would show.
         await new Promise((resolve) => setTimeout(resolve, 20));
         calls.push({ name: "localCleanupSettled" });
         if (local === "fail") return { success: false, error: "Local cleanup is not ready." };
-        if (local === "reply") return { success: true, text: "Sure, I can help you with that." };
+        if (local === "reply")
+          return { success: true, ready: true, text: "Sure, I can help you with that." };
         const transcript = text.match(/<transcript>\n?([\s\S]*?)\n?<\/transcript>/)?.[1] ?? text;
         // "spaces": a Markdown line break (spaces before the newline).
         const reply =
@@ -107,6 +115,7 @@ test("local cleanup routing", async (t) => {
         // With a field context the runner answers in JSON.
         return {
           success: true,
+          ready: true,
           text: options?.json ? JSON.stringify({ position: "new_sentence", text: reply }) : reply,
         };
       },
@@ -163,6 +172,7 @@ test("local cleanup routing", async (t) => {
     // The cleanup model the pill names, in order.
     const providers = [];
     const manager = Object.assign(Object.create(AudioManager.prototype), {
+      startTiming: { recordingId: crypto.randomUUID() },
       voiceAgentRequested: false,
       pendingCleanupFailure: null,
       getEffectiveSttLanguage: () => "en",
@@ -185,6 +195,7 @@ test("local cleanup routing", async (t) => {
       finishStreamingFallbackSegment: async () => {},
       mergeRecordedSegments: async () => ({ size: 10 }),
       awaitStreamingTextSettled: async () => {
+        now += 75;
         manager.streamingFinalText = final;
       },
       getStreamingProvider: () => ({
@@ -306,6 +317,7 @@ test("local cleanup routing", async (t) => {
     const { cleanupMs, ...fields } = timing[1];
     assert.equal(typeof cleanupMs, "number");
     assert.deepEqual(fields, {
+      recordingId: run.result.timing.recordingId,
       liveDecodes: 0,
       rollingPrefills: prefills.filter((call) => call.args[1]?.rolling).length,
       // All but the last of the 52 words.
@@ -314,7 +326,7 @@ test("local cleanup routing", async (t) => {
       fieldContext: "off",
       prefillSends: 7,
       prefilled: true,
-      early: false,
+      early: "hit",
       prefillWaitMs: 12,
       firstTokenMs: 340,
     });
@@ -1259,15 +1271,30 @@ test("local cleanup routing", async (t) => {
     }
   });
 
-  await t.test("each dictation saves what cleaned it, with sizes only", async () => {
+  await t.test("each dictation saves what cleaned it, with sizes and timing only", async (t) => {
+    t.mock.method(performance, "now", () => now);
+    const ids = new Set();
     const outcome = () => {
       const lines = argsOf("logCleanupOutcome");
       assert.equal(lines.length, 1, "one line per dictation");
       assert.ok(Number.isFinite(lines[0][0].atEpochMs));
       assert.ok(!JSON.stringify(lines).includes("Zorbleck"), "no field text in the line");
-      return { ...lines[0][0], atEpochMs: 0 };
+      const { recordingId, ...entry } = lines[0][0];
+      assert.match(recordingId, /^[0-9a-f-]{36}$/);
+      assert.ok(!ids.has(recordingId));
+      ids.add(recordingId);
+      return { ...entry, atEpochMs: 0 };
     };
+    const luna = {
+      lunaMs: 45,
+      early: "hit",
+      prefilled: true,
+      lunaSentEpochMs: 123,
+      lunaRequestMs: 900,
+    };
+    const qwen = { qwenState: "warm", qwenMs: 210 };
     const sizes = {
+      rawMs: 75,
       atEpochMs: 0,
       fieldContext: "ok",
       position: "mid_sentence",
@@ -1283,8 +1310,10 @@ test("local cleanup routing", async (t) => {
       lunaText: TRANSLATED,
     });
     assert.equal(rejected.result.text, LONG);
+    assert.equal(rejected.result.timing.recordingId, argsOf("logCleanupOutcome")[0][0].recordingId);
     assert.deepEqual(outcome(), {
       ...sizes,
+      ...luna,
       cleanup: "luna",
       localFallback: false,
       backstop: "different_text",
@@ -1292,8 +1321,13 @@ test("local cleanup routing", async (t) => {
     });
 
     await dictate({ speech: [SHORT], final: SHORT, field: FIELD });
+    assert.equal(
+      argsOf("localCleanupRequest")[0][2].recordingId,
+      argsOf("logCleanupOutcome")[0][0].recordingId
+    );
     assert.deepEqual(outcome(), {
       ...sizes,
+      ...qwen,
       cleanup: "local",
       localFallback: false,
       backstop: null,
@@ -1302,6 +1336,9 @@ test("local cleanup routing", async (t) => {
 
     await dictate({ local: "reply", speech: [SHORT], final: SHORT });
     assert.deepEqual(outcome(), {
+      rawMs: 75,
+      ...qwen,
+      ...luna,
       atEpochMs: 0,
       fieldContext: "off",
       position: null,
@@ -1314,6 +1351,14 @@ test("local cleanup routing", async (t) => {
       backstop: null,
       cleanupFailed: false,
     });
+
+    await dictate({ final: "just two" });
+    const skipped = outcome();
+    assert.equal(skipped.route, "skip");
+    assert.equal(skipped.cleanup, "none");
+    assert.equal(skipped.rawMs, 75);
+    assert.equal(skipped.qwenMs, undefined);
+    assert.equal(skipped.lunaMs, undefined);
   });
 
   await t.test(

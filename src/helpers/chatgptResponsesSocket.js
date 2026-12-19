@@ -161,6 +161,8 @@ function send(lane, body, timeoutMs, { key, userText, speculative, current: reco
         if (event.type === "response.completed") {
           finish(null, {
             id: event.response?.id,
+            sentAt,
+            requestMs: Math.round(performance.now() - started),
             text,
             firstTokenMs,
             ws,
@@ -181,6 +183,7 @@ function send(lane, body, timeoutMs, { key, userText, speculative, current: reco
       ws.on("message", onMessage);
       ws.on("close", onClose);
       const sentAt = Date.now();
+      const started = performance.now();
       ws.send(JSON.stringify({ type: "response.create", ...request }));
       if (speculative && request.generate !== false) recording.guessedAt = sentAt;
       if (request.generate === false) dictation.prefillSends++;
@@ -451,6 +454,8 @@ async function createResponse(body, timeoutMs, standalone = false) {
           ...timing(),
           prefilled: result.prefilled,
           early: "hit",
+          sentAt: result.sentAt,
+          requestMs: result.requestMs,
           guesses: sent.length,
           firstTokenMs: result.firstTokenMs,
         };
@@ -488,6 +493,8 @@ async function createResponse(body, timeoutMs, standalone = false) {
     prefilled: result.prefilled,
     ...timing(),
     early: earlyResult,
+    sentAt: result.sentAt,
+    requestMs: result.requestMs,
     guesses: sent.length,
     prefillWaitMs,
     prefillMs: result.prefillMs,

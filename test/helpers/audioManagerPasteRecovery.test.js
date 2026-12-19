@@ -24,7 +24,10 @@ test("safePaste preserves exact final text only for confirmed permission recover
       clipboardCopied: true,
     };
   };
-  assert.deepEqual(await manager.safePaste(text, options), { pasted: false });
+  assert.deepEqual(await manager.safePaste(text, options), {
+    pasted: false,
+    clipboardCopied: true,
+  });
   assert.deepEqual(calls, [[text, options]]);
   assert.deepEqual(errors, [
     {
@@ -35,6 +38,12 @@ test("safePaste preserves exact final text only for confirmed permission recover
     },
   ]);
 
+  window.electronAPI.pasteText = async () => ({
+    success: true,
+    pasted: false,
+    clipboardCopied: true,
+  });
+  assert.deepEqual(await manager.safePaste(text), { pasted: false, clipboardCopied: true });
   for (const pasted of [true, false]) {
     errors.length = 0;
     window.electronAPI.pasteText = async () => ({ success: true, pasted });

@@ -7,6 +7,84 @@ const { createHash } = require("node:crypto");
 const { EventEmitter } = require("node:events");
 const { LocalSpeechModel } = require("../../src/helpers/localModel");
 const { GpuSpeech, GPU_REVISION } = require("../../src/helpers/gpuSpeech");
+const { writeDictationTiming } = require("../../src/helpers/startTimingLog");
+
+test("queued speech jobs keep their own timing across GPU failure, cancellation and CPU fallback", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "speech-timing-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const model = new LocalSpeechModel(dir);
+  let now = 100;
+  t.mock.method(performance, "now", () => now);
+  const blocked = Promise.withResolvers();
+  model.queue = blocked.promise;
+  model.gpu = {
+    connection: {},
+    warm() {},
+    retryLater() {},
+    async stop() {
+      this.connection = null;
+    },
+  };
+  t.mock.method(model, "installedModel", async () => ({
+    model: "test",
+    directory: model.directory,
+  }));
+  const worker = new EventEmitter();
+  worker.ref = worker.unref = worker.kill = () => {};
+  worker.channel = { ref() {}, unref() {} };
+  worker.send = ({ gpu }) => {
+    now += 10;
+    worker.emit(
+      "message",
+      gpu
+        ? { error: "private", gpuFailure: true, timing: { gpuMs: 10 } }
+        : { text: "private", timing: { cpuMs: 10, cpuState: "cold", cpuLoadMs: 20 } }
+    );
+  };
+  t.mock.method(model, "getWorker", () => worker);
+  const first = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  const batch = model.transcribe("clip.wav", { recordingId: first });
+  now += 3;
+  const live = model.startRecording(true, second);
+  live.cancel();
+  now += 29;
+  blocked.resolve();
+  assert.equal((await batch).text, "private");
+  await model.queue;
+  const started = Promise.withResolvers();
+  worker.send = () => {
+    worker.emit("message", { progress: true, timing: { cpuMs: 50, cpuState: "warm" } });
+    started.resolve();
+  };
+  const third = crypto.randomUUID();
+  const active = model.startRecording(false, third);
+  await started.promise;
+  active.cancel();
+  await model.queue;
+  // A final append drains the writer without making speech wait for disk.
+  await writeDictationTiming(dir, { recordingId: first, delivery: "paste" });
+  const [a, b, c] = (await fs.readFile(path.join(dir, "logs", "dictation-timing.jsonl"), "utf8"))
+    .trim()
+    .split("\n")
+    .map(JSON.parse);
+  assert.equal(a.queueMs, 32, "queue wait ends before GPU work starts");
+  assert.equal(a.recordingId, first);
+  assert.equal(a.gpuState, "warm");
+  assert.equal(a.gpuFailed, true);
+  assert.equal(a.gpuMs, 10);
+  assert.equal(a.cpuMs, 10);
+  assert.equal(a.cpuLoadMs, 20);
+  assert.equal(a.status, "completed");
+  assert.equal(b.recordingId, second);
+  assert.equal(b.status, "cancelled");
+  assert.equal(b.speech, "live");
+  assert.equal(b.gpuMs, undefined);
+  assert.equal(b.cpuMs, undefined);
+  assert.equal(c.recordingId, third);
+  assert.equal(c.status, "cancelled");
+  assert.equal(c.cpuMs, 50, "cancellation preserves the last completed window");
+});
 
 test("warm starts the installed recognizer before the first clip and skips a missing model", async (t) => {
   const model = new LocalSpeechModel(os.tmpdir());
@@ -73,7 +151,10 @@ test("a GPU worker that dies in its CPU second try still returns the GPU text", 
   worker.channel = { ref() {}, unref() {} };
   let notice = true;
   worker.send = () => {
-    if (notice) worker.emit("message", { gpuText: "GPU text" });
+    if (notice) {
+      worker.emit("message", { gpuText: "GPU text" });
+      worker.emit("message", { progress: true, timing: { retryCount: 2, retryResult: "failed" } });
+    }
     worker.emit("exit");
   };
   t.mock.method(model, "getWorker", () => worker);

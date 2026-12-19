@@ -6,6 +6,7 @@ const test = require("node:test");
 const {
   MAX_BYTES,
   writeCleanupOutcome,
+  writeDictationTiming,
   writeStartTiming,
 } = require("../../src/helpers/startTimingLog");
 
@@ -79,4 +80,62 @@ test("saves the cleanup outcome with statuses and sizes only", async (t) => {
   });
   const file = path.join(userData, "logs", "cleanup-outcome.jsonl");
   assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), entry);
+});
+
+test("timing logs share only a UUID and allowlisted measurements, even after a write fails", async (t) => {
+  const { userData, file } = await setup(t);
+  const recordingId = crypto.randomUUID();
+  const privateData = {
+    recordingId,
+    transcript: "private",
+    prompt: "private",
+    error: "private",
+    app: "private",
+    key: "private",
+  };
+  await fs.writeFile(path.join(userData, "logs"), "");
+  await assert.rejects(writeDictationTiming(userData, { recordingId, delivery: "paste" }));
+  await fs.unlink(path.join(userData, "logs"));
+  await writeStartTiming(userData, privateData);
+  await writeCleanupOutcome(userData, {
+    ...privateData,
+    cleanup: "private",
+    fieldContext: "private",
+    route: "skip",
+  });
+  await writeDictationTiming(userData, {
+    ...privateData,
+    recordingId: "private",
+    delivery: "paste",
+  });
+  await writeDictationTiming(userData, {
+    ...privateData,
+    speech: "batch",
+    cpuState: "private",
+    gpuMs: "private",
+    cpuMs: 43,
+  });
+  await writeDictationTiming(userData, {
+    ...privateData,
+    delivery: "clipboard",
+    clipboardWritten: false,
+  });
+  assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), { recordingId });
+  const read = async (name) =>
+    (await fs.readFile(path.join(userData, "logs", name), "utf8"))
+      .trim()
+      .split("\n")
+      .map(JSON.parse);
+  assert.deepEqual(await read("cleanup-outcome.jsonl"), [{ recordingId, route: "skip" }]);
+  const rows = await read("dictation-timing.jsonl");
+  assert.deepEqual(
+    rows.map(({ atEpochMs, ...row }) => {
+      assert.ok(Number.isFinite(atEpochMs));
+      return row;
+    }),
+    [
+      { recordingId, speech: "batch", cpuMs: 43 },
+      { recordingId, delivery: "clipboard", clipboardWritten: false },
+    ]
+  );
 });

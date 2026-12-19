@@ -8,10 +8,13 @@ const { runInNewContext } = require("node:vm");
 test("the live worker decodes a full segment before release and keeps the batch cut points", async () => {
   const worker = new EventEmitter();
   const decoded = [];
+  let now = 0;
   const replies = new EventEmitter();
   const samples = Buffer.alloc(32 * 16000 * 4);
   worker.argv = ["node", "worker", "/model"];
-  worker.send = (reply) => replies.emit("reply", reply);
+  const progress = [];
+  worker.send = (reply) =>
+    reply.progress ? progress.push({ ...reply.timing }) : replies.emit("reply", reply);
   const modules = {
     os: require("node:os"),
     path: require("node:path"),
@@ -29,6 +32,9 @@ test("the live worker decodes a full segment before release and keeps the batch 
     },
     "sherpa-onnx-node": {
       OfflineRecognizer: class {
+        constructor() {
+          now += 300;
+        }
         createStream() {
           return {
             acceptWaveform({ samples }) {
@@ -37,6 +43,7 @@ test("the live worker decodes a full segment before release and keeps the batch 
           };
         }
         decode(stream) {
+          now += 50;
           decoded.push(stream.length);
         }
         getResult(stream) {
@@ -52,23 +59,33 @@ test("the live worker decodes a full segment before release and keeps the batch 
     require: Object.assign((name) => modules[name], { main: workerModule }),
     module: workerModule,
     process: worker,
+    performance: { now: () => now },
     Buffer,
   });
 
   const batch = once(replies, "reply");
-  worker.emit("message", { input: "recording.webm", ffmpeg: "ffmpeg" });
+  worker.emit("message", { input: "recording.webm", ffmpeg: "ffmpeg", queuedEpochMs: 1 });
   const [expected] = await batch;
+  assert.equal(expected.timing.cpuLoadMs, 300);
+  assert.equal(expected.timing.cpuState, "cold");
+  assert.equal(expected.timing.cpuMs, 100);
+  assert.equal(expected.timing.gpuMs, undefined);
   assert.deepEqual(decoded, [416800, 95200]);
   decoded.length = 0;
-  worker.emit("message", { live: true, ffmpeg: "ffmpeg" });
+  worker.emit("message", { live: true, ffmpeg: "ffmpeg", queuedEpochMs: Date.now() });
   const written = once(replies, "reply");
   worker.emit("message", { chunk: samples });
   assert.equal((await written)[0].written, true);
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(decoded, [416800], "the first window must decode while the mic is open");
+  assert.equal(progress[0]?.cpuMs, 50, "main has the first window before cancellation");
   const finished = once(replies, "reply");
   worker.emit("message", { finish: true });
   const [result] = await finished;
+  assert.equal(result.timing.cpuState, "warm");
+  assert.equal(result.timing.cpuLoadMs, undefined);
+  assert.equal(result.timing.cpuMs, 100, "includes the live segment before release");
+  assert.equal(result.timing.cpuCalls, 2);
   assert.equal(result.text, expected.text);
   assert.deepEqual(decoded, [416800, 95200]);
 });
@@ -77,8 +94,11 @@ test("drafts decode only a copy of the tail and never change either quiet cut", 
   const worker = new EventEmitter();
   const replies = new EventEmitter();
   worker.argv = ["node", "worker", "model", "--gpu"];
-  worker.send = (reply) => replies.emit("reply", reply);
+  const progress = [];
+  worker.send = (reply) =>
+    reply.progress ? progress.push({ ...reply.timing }) : replies.emit("reply", reply);
   const samples = Buffer.alloc(60 * 16000 * 4);
+  let now = 0;
   const calls = [];
   let hold;
   let fail = false;
@@ -107,6 +127,8 @@ test("drafts decode only a copy of the tail and never change either quiet cut", 
   runInNewContext(readFileSync(require.resolve("../../src/helpers/parakeetWorker"), "utf8"), {
     module: mod,
     process: worker,
+    performance: { now: () => now },
+    Date: { now: () => now + 1000 },
     require: Object.assign((name) => modules[name], { main: mod }),
     Buffer,
     FormData,
@@ -116,6 +138,7 @@ test("drafts decode only a copy of the tail and never change either quiet cut", 
       const wav = Buffer.from(await opts.body.get("file").arrayBuffer());
       const length = (wav.length - 44) / 2;
       calls.push([length, wav.readInt16LE(44)]);
+      now += 17;
       if (hold) await hold.promise;
       return {
         ok: !fail,
@@ -132,7 +155,7 @@ test("drafts decode only a copy of the tail and never change either quiet cut", 
   const batch = await ask({ input: "batch", ffmpeg: "fake", gpu });
   const expected = calls.splice(0);
   assert.equal(batch.text, "Again, again. Again, again. Tail!");
-  worker.emit("message", { live: true, ffmpeg: "fake", gpu });
+  worker.emit("message", { live: true, ffmpeg: "fake", gpu, queuedEpochMs: 1 });
   const more = async (start, end) => {
     assert.ok((await ask({ chunk: samples.subarray(start * 64000, end * 64000) })).written);
     await new Promise(setImmediate);
@@ -144,6 +167,7 @@ test("drafts decode only a copy of the tail and never change either quiet cut", 
   calls.length = 0;
   await more(3, 31);
   assert.deepEqual(calls, expected.slice(0, 1), "cue filter changed only the copy");
+  assert.equal(progress[0]?.gpuMs, 17, "main has the first GPU window before cancellation");
   const { draft } = await ask({ draftId: 2 });
   assert.equal(draft.text, "Again, again. Tail!");
   assert.equal(draft.finished, "Again, again.".length);
@@ -158,7 +182,13 @@ test("drafts decode only a copy of the tail and never change either quiet cut", 
   hold.resolve();
   assert.equal((await stale)[0].draft, null, "drop a draft across a cut");
   hold = null;
+  const stop = now + 1000;
   const final = await ask({ finish: true });
+  assert.ok(final.timing.gpuStartEpochMs < stop);
+  assert.equal(final.timing.lastGpuStartEpochMs, stop);
+  assert.equal(final.timing.lastGpuMs, 17);
+  assert.equal(final.timing.gpuMs, 51, "only the three final windows, including two before stop");
+  assert.equal(final.timing.draftCalls, 3, "draft work is separate, including failed guesses");
   assert.equal(final.text, batch.text, "drafts cannot change the final");
   calls.splice(1, 1);
   assert.deepEqual(calls, expected, "same cuts and samples");
@@ -170,6 +200,7 @@ test("the worker uses half the logical cores, from 4 up to 8 threads", () => {
     const workerModule = { exports: {} };
     runInNewContext(readFileSync(require.resolve("../../src/helpers/parakeetWorker"), "utf8"), {
       module: workerModule,
+      performance,
       require: Object.assign(
         (name) =>
           ({
@@ -234,9 +265,13 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
     const worker = new EventEmitter();
     const replies = new EventEmitter();
     worker.argv = ["node", "worker", "model", "--gpu"];
-    worker.send = (reply) =>
-      reply.gpuText ? state.notices.push(reply.gpuText) : replies.emit("reply", reply);
+    worker.send = (reply) => {
+      if (reply.progress) state.progress.push({ ...reply.timing });
+      else if (reply.gpuText) state.notices.push(reply.gpuText);
+      else replies.emit("reply", reply);
+    };
     const state = {
+      now: 0,
       seconds: 2,
       gpuText: "",
       cpuText: "",
@@ -245,6 +280,7 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
       loads: 0,
       loadFails: false,
       notices: [],
+      progress: [],
       gpu: [],
       cpu: [],
     };
@@ -266,6 +302,7 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
       "sherpa-onnx-node": {
         OfflineRecognizer: class {
           constructor() {
+            state.now += 6000;
             state.loads++;
             state.noticedBeforeLoad = state.notices.length === 1;
             if (state.loadFails) throw new Error("The CPU model did not load.");
@@ -277,7 +314,9 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
               },
             };
           }
-          decode() {}
+          decode() {
+            state.now += 230;
+          }
           getResult() {
             return { text: state.cpuTexts.shift() ?? state.cpuText };
           }
@@ -295,6 +334,7 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
     runInNewContext(readFileSync(require.resolve("../../src/helpers/parakeetWorker"), "utf8"), {
       module: mod,
       process: worker,
+      performance: { now: () => state.now },
       require: Object.assign((name) => modules[name], { main: mod }),
       Buffer,
       FormData,
@@ -303,6 +343,7 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
       fetch: async (_url, opts) => {
         const wav = Buffer.from(await opts.body.get("file").arrayBuffer());
         state.gpu.push([(wav.length - 44) / 2, wav.readInt16LE(44)]);
+        state.now += 90;
         return { ok: true, json: async () => ({ text: state.gpuText }) };
       },
     });
@@ -411,4 +452,51 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
     "a CPU model that cannot load keeps the GPU text"
   );
   assert.equal(broken.state.loads, 1);
+
+  const measured = gpuWorker();
+  const measure = async (target) =>
+    (
+      await target.ask({
+        input: "clip",
+        ffmpeg: "fake",
+        gpu,
+        queuedEpochMs: 100,
+      })
+    ).timing;
+  measured.state.gpuText = CYRILLIC;
+  measured.state.cpuText = "Hello.";
+  const cold = await measure(measured);
+  assert.equal(cold.cpuLoadMs, 6000, "cold retry separates CPU load from decode");
+  assert.equal(cold.cpuState, "cold");
+  assert.equal(cold.cpuMs, 230);
+  assert.equal(cold.gpuMs, 90);
+  assert.equal(cold.retryReason, "cyrillic");
+  assert.equal(cold.retryResult, "accepted");
+  assert.equal(cold.retryCount, 1);
+  measured.state.gpuText = GREEK;
+  measured.state.cpuText = "";
+  const warm = await measure(measured);
+  assert.equal(warm.cpuState, "warm");
+  assert.equal(warm.cpuLoadMs, undefined);
+  assert.equal(warm.retryReason, "greek");
+  assert.equal(warm.retryCount, 2);
+  assert.equal(
+    measured.state.progress[0]?.retryCount,
+    2,
+    "main knows about the padded retry before it can crash"
+  );
+  assert.equal(measured.state.progress[0].retryResult, "failed");
+  assert.equal(measured.state.progress[0].cpuMs, 230);
+  assert.equal(warm.cpuMs, 460);
+  assert.equal(warm.retryResult, "rejected", "a rejected retry stays visible");
+  const failed = await measure(broken);
+  assert.equal(failed.retryResult, "failed");
+  assert.equal(failed.cpuMs, undefined);
+  assert.equal(failed.cpuLoadMs, 6000);
+  measured.state.gpuText = "Hello.";
+  measured.state.seconds = 32;
+  const long = await measure(measured);
+  assert.equal(long.gpuMs, 180);
+  assert.equal(long.lastGpuMs, 90);
+  assert.equal(long.cpuState, undefined);
 });

@@ -19,6 +19,16 @@ export interface ReasoningConfig {
   toneStyle?: DictationToneStyle | null;
   /** Dictation cleanup only: the text around the cursor, frozen per dictation. */
   fieldContext?: FieldContext | null;
+  // Filled by the provider for this request only. Never sent to a model.
+  cleanupTiming?: {
+    recordingId?: string;
+    qwenState?: "warm" | "unavailable" | "unknown";
+    early?: "none" | "hit" | "miss" | "failed";
+    prefilled?: boolean;
+    lunaSentEpochMs?: number;
+    lunaRequestMs?: number;
+    httpFallback?: boolean;
+  };
   /** Dictation cleanup only: what Luna read ahead (counts, no text), for the timing log. */
   readAhead?: {
     liveDecodes: number;
