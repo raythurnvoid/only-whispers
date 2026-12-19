@@ -195,7 +195,7 @@ export const VoicePill = forwardRef<HTMLDivElement, VoicePillProps>(function Voi
           {dictationStatus.phase === "listening" ? (
             <PillWaveform
               getLevel={getAudioLevel}
-              active={isRecording}
+              active={isRecording || isProcessing}
               barCount={DICTATION_LISTENING_BAR_COUNT}
               maxBarPx={DICTATION_WAVE_MAX_PX}
               className="relative h-4 min-w-0 flex-1 gap-0.5 text-primary"

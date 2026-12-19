@@ -86,6 +86,75 @@ const inputText = (body) => body.input.map((item) => item.content[0].text);
 const local = { parakeet: true };
 const rolling = { ...local, rolling: true };
 
+async function heldCleanup(t) {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  const [main] = FakeSocket.instances;
+  main.hold = true;
+  const result = socket.createResponse(cleanupBody("one two"), 30000, false, 6000).catch((e) => e);
+  await new Promise(setImmediate);
+  const delta = () =>
+    main.emit("message", JSON.stringify({ type: "response.output_text.delta", delta: "one " }));
+  return { main, result, delta };
+}
+
+test("no text for six seconds drops the socket even after a status event", async (t) => {
+  const { main, result } = await heldCleanup(t);
+  t.mock.timers.tick(1000);
+  main.emit("message", JSON.stringify({ type: "response.created" }));
+  t.mock.timers.tick(4999);
+  assert.equal(main.readyState, FakeSocket.OPEN);
+  t.mock.timers.tick(1);
+  assert.equal(main.readyState, 3, "silent cleanup drops the socket at six seconds");
+  const error = await result;
+  assert.match(error.message, /response timeout/);
+  assert.equal(error.socketTiming.firstEventMs, 1000);
+  assert.equal(error.socketTiming.firstTokenMs, undefined);
+  assert.equal(main.listenerCount("message"), 0);
+});
+
+test("a stalled partial reply is discarded six seconds after the last text", async (t) => {
+  const { main, result, delta } = await heldCleanup(t);
+  t.mock.timers.tick(1100);
+  delta();
+  t.mock.timers.tick(2000);
+  delta();
+  t.mock.timers.tick(5999);
+  assert.equal(main.readyState, FakeSocket.OPEN, "new text extends the idle deadline");
+  t.mock.timers.tick(1);
+  assert.equal(main.readyState, 3, "partial reply cannot hang until the overall deadline");
+  const error = await result;
+  assert.equal(error.socketTiming.firstTokenMs, 1100);
+  assert.equal(error.socketTiming.lastTokenMs, 3100);
+  assert.equal(error.socketTiming.requestMs, 9100);
+  assert.ok(!JSON.stringify(error).includes("one"));
+});
+
+test("an active cleanup can finish after fifteen seconds without retrying", async (t) => {
+  const { main, result, delta } = await heldCleanup(t);
+  for (let i = 0; i < 4; i++) {
+    t.mock.timers.tick(4000);
+    delta();
+  }
+  t.mock.timers.tick(2547);
+  main.release();
+  assert.equal((await result).text, "one one one one Hi from socket 0.");
+  t.mock.timers.tick(30000);
+  assert.equal(main.readyState, FakeSocket.OPEN, "completion clears both deadlines");
+});
+
+test("continuous text still stops at the overall deadline", async (t) => {
+  const { main, result, delta } = await heldCleanup(t);
+  for (let i = 0; i < 5; i++) {
+    t.mock.timers.tick(5000);
+    delta();
+  }
+  t.mock.timers.tick(5000);
+  assert.equal(main.readyState, 3, "progress cannot extend the overall deadline");
+  assert.equal((await result).socketTiming.requestMs, 30000);
+});
+
 test("release preserves the only matching read until its replacement finishes", async () => {
   const socket = loadSocket();
   await socket.warmup(prompt);

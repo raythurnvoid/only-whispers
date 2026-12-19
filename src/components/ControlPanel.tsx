@@ -23,8 +23,12 @@ import { useControlPanelNavItems, type ControlPanelView } from "./controlPanelNa
 import { getCachedPlatform } from "../utils/platform";
 import { isAccessibilitySkipped } from "../utils/permissions";
 import { hasTextContent } from "../helpers/textContent";
-import { shouldSkipDictationCleanup } from "../utils/cleanupOutput";
-import { LOCAL_CLEANUP_MODEL, cleanupRouteFor, resolveCleanupMode } from "../utils/cleanupRoute";
+import {
+  LOCAL_CLEANUP_MODEL,
+  cleanupRouteFor,
+  resolveCleanupMode,
+  shouldSkipDictationCleanup,
+} from "../utils/cleanupRoute";
 import { applyChineseScript, resolveChineseScriptTarget } from "../utils/chineseScript";
 import { getAgentName } from "../utils/agentName";
 import HistoryView from "./HistoryView";
@@ -287,10 +291,10 @@ export default function ControlPanel() {
                 import("../stores/settingsStore"),
               ]);
             const model = getEffectiveCleanupModel();
-            if (model && !shouldSkipDictationCleanup(model, rawText)) {
+            const mode = await resolveCleanupMode();
+            if (model && !shouldSkipDictationCleanup(model, rawText, mode)) {
               const agentName = getAgentName();
               // The same models and fallback as dictation (src/utils/cleanupRoute.ts).
-              const mode = await resolveCleanupMode();
               const route = cleanupRouteFor(mode, rawText);
               const clean = (local: boolean) =>
                 ReasoningService.processText(

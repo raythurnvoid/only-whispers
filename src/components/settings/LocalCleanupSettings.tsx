@@ -164,7 +164,7 @@ export default function LocalCleanupSettings({
             disabled={pending === "remove"}
             onClick={() => void change("remove")}
           >
-            {ready ? t("localCleanup.remove", { size: size.format(4.2) }) : t("common.remove")}
+            {ready ? t("localCleanup.remove", { size: size.format(3.9) }) : t("common.remove")}
           </Button>
         )}
       </div>

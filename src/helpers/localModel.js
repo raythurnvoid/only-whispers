@@ -44,7 +44,7 @@ class LocalSpeechModel {
     if (process.platform === "win32" && process.arch === "x64") {
       // The app's logger needs Electron; scripts and tests run this in plain Node.
       const logger = process.versions.electron ? require("./debugLogger") : undefined;
-      this.gpu = new GpuSpeech(userDataPath, logger);
+      this.gpu = new GpuSpeech(userDataPath, logger, () => this.preloadGpuWorker());
       this.cleanup = new LocalCleanup(userDataPath, logger);
     }
   }
@@ -201,6 +201,19 @@ class LocalSpeechModel {
     return worker;
   }
 
+  preloadGpuWorker() {
+    // Let an active recording finish. Never put the preload in the speech queue.
+    const idle = this.queue;
+    void idle
+      .then(async () => {
+        const installed = await this.installedModel();
+        if (!installed || !this.gpu?.connection || idle !== this.queue) return;
+        await this.retireWorker(installed.directory, true);
+        if (idle === this.queue && this.gpu.connection) this.getWorker(installed.directory, true);
+      })
+      .catch(() => {});
+  }
+
   warm(details = false) {
     if (details === "waitForGpu") {
       return Promise.resolve(this.gpu?.starting).then(() => !!this.gpu?.connection);
@@ -250,7 +263,10 @@ class LocalSpeechModel {
   }
 
   removeGpuSpeech() {
-    const result = this.queue.then(() => this.gpu?.remove() ?? null);
+    const result = this.queue.then(async () => {
+      await this.retireWorker(this.directory);
+      return this.gpu?.remove() ?? null;
+    });
     this.queue = result.catch(() => {});
     return result;
   }
@@ -323,12 +339,8 @@ class LocalSpeechModel {
       try {
         reply = await this.decode(input, ffmpeg, live, signal, installed.directory, gpu, timing);
       } catch (error) {
-        if (!gpu) throw error;
-        if (signal?.aborted) {
-          await this.gpu.stop();
-          throw error;
-        }
-        if (!error.gpuFailure) throw error;
+        // Cancelling kills the input worker, but the GPU server is still healthy.
+        if (!gpu || signal?.aborted || !error.gpuFailure) throw error;
         if (timing) timing.gpuFailed = true;
         this.gpu.retryLater("GPU speech request failed");
         await this.gpu.stop();
@@ -427,6 +439,7 @@ class LocalSpeechModel {
         if (this.worker === worker) {
           this.worker = null;
           worker.kill();
+          if (usesGpu && signal?.aborted) this.preloadGpuWorker();
         }
         reject(error);
       };

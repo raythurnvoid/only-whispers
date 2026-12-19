@@ -45,6 +45,21 @@ function removeNotePair(samples, notes) {
     }
     return;
   }
+
+  // The mic can open between the start notes. Only accept a lone second
+  // note at the very start, with three pure frames and the cue's fast fade.
+  if (notes !== cues.startNotes) return;
+  const energy = (i) =>
+    samples.subarray(i * FRAME, (i + 1) * FRAME).reduce((sum, x) => sum + x * x, 0);
+  for (let i = 0; i <= 6 && i + 2 < second.length; i++) {
+    if (Math.min(second[i], second[i + 1], second[i + 2]) < 0.8) continue;
+    const middle = energy(i + 1);
+    if (energy(i) < 2 * middle || middle < 2 * energy(i + 2)) continue;
+    for (let k = 0; k < Math.min(second.length, i + NOTE_LENGTH); k++) {
+      if (second[k] > 0.5) samples.fill(0, k * FRAME, (k + 1) * FRAME);
+    }
+    return;
+  }
 }
 
 function removeRecordedDictationCues(samples, isStart, isEnd) {

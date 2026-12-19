@@ -5,7 +5,7 @@ const { createRoot } = require("react-dom/client");
 const {
   createRendererServer,
   installBrowserGlobals,
-  installHookDom,
+  installHostDom,
 } = require("../lib/rendererTestHarness");
 
 // A minimal AudioManager stand-in whose startRecording() fails without ever
@@ -22,7 +22,9 @@ export default class FakeAudioManager {
   getState() {
     return {};
   }
-  setCallbacks() {}
+  setCallbacks({ onStateChange }) {
+    this.onStateChange = onStateChange;
+  }
   setVoiceAgentRequested(value) {
     this.voiceAgentRequested = value;
   }
@@ -49,7 +51,7 @@ export default class FakeAudioManager {
 }
 `;
 
-async function mount(t) {
+async function mount(t, withPill = false) {
   // t.after hooks run in registration order, so this unmount must be
   // registered before installBrowserGlobals/installHookDom's own cleanup —
   // otherwise window/document are already torn down when unmount runs.
@@ -81,19 +83,27 @@ async function mount(t) {
       },
     },
   });
-  const container = installHookDom(t);
-  // The start path awaits two animation frames before opening the mic;
-  // resolve them synchronously instead of riding out the 250ms/frame
-  // fallback timeout twice in this test.
-  globalThis.requestAnimationFrame = (callback) => {
-    callback();
-    return 1;
-  };
-
+  const container = installHostDom(t);
+  const cues = [];
+  globalThis.window.playStartCue = t.mock.fn(async (timing) => cues.push(timing));
+  globalThis.window.playStopCue = () => cues.push("stop");
   const vite = await createRendererServer(t, {
     cachePrefix: "only-whispers-audio-recording-preparing-reset-",
     mockModules: {
       "/helpers/audioManager": FAKE_AUDIO_MANAGER_SOURCE,
+      "/components/ui/useToast": "export const useToast = () => ({ toastCount: 0 });",
+      "/hooks/useAssistantPanel": `const openRef = { current: false };
+        export const useAssistantPanel = () => ({ openRef });
+        export function useAssistantFollowUpThinking() {}`,
+      "/hooks/useLiveTranscriptPanel":
+        "export const useLiveTranscriptPanel = () => ({ openRef: { current: false } });",
+      "/hooks/usePalazzoTheme": "export function usePalazzoTheme() {}",
+      "/hooks/useWindowResizeCompensation": "export function useWindowResizeCompensation() {}",
+      "/components/dictation/PillTooltip": "export const PillTooltip = ({ children }) => children;",
+      "/components/dictation/VoiceModePanelCore": "export const VoiceModePanelCore = () => null;",
+      "/components/dictation/AssistantPanel": "export const AssistantPanel = () => null;",
+      "/components/dictation/LiveTranscriptPanel": "export const LiveTranscriptPanel = () => null;",
+      "/utils/dictationCues": "export const { playStartCue, playStopCue } = window;",
     },
   });
   const { useAudioRecording } = await vite.ssrLoadModule("/hooks/useAudioRecording.js");
@@ -104,19 +114,94 @@ async function mount(t) {
     return null;
   }
 
+  const Component = withPill ? (await vite.ssrLoadModule("/App.jsx")).default : Harness;
   root = createRoot(container);
   await React.act(async () => {
-    root.render(React.createElement(Harness));
+    root.render(React.createElement(Component));
   });
 
   // The mount effect reports its own "idle" reset; isolate the assertion to
   // what performStartRecording itself reports.
   reported.length = 0;
-  return { api, reported, events, manager: globalThis.__preparingManager };
+  return { api, reported, events, cues, container, manager: globalThis.__preparingManager };
 }
 
+test("the listening pill shows its wave before the mic opens and reads the first live frame", async (t) => {
+  const { events, container, manager } = await mount(t, true);
+  const frames = [];
+  globalThis.requestAnimationFrame = (callback) => frames.push(callback);
+  manager.getRecordingAudioLevel = () => null;
+  await React.act(async () => events.prepare());
+  const pill = container.firstChild.firstChild;
+  assert.match(pill.getAttribute("class"), /opacity-100/);
+  assert.doesNotMatch(pill.getAttribute("class"), /transition-opacity/, "no fade on key down");
+  const bars = pill.firstChild.firstChild.lastChild.childNodes[3].childNodes;
+  const heights = () => bars.map((bar) => bar.style.height);
+  assert.ok(new Set(heights()).size > 1, "resting wave on key down");
+  const paint = (now) => frames.splice(0).forEach((frame) => frame(now));
+  paint(100);
+  assert.ok(new Set(heights()).size > 1, "keep the wave while the mic opens");
+  manager.startTiming = {};
+  manager.getRecordingAudioLevel = () => 0;
+  paint(116);
+  assert.equal(manager.startTiming.waveformSignalAt, undefined);
+  manager.getRecordingAudioLevel = () => 1;
+  paint(132);
+  assert.equal(heights().at(-1), "14px", "show the first live level on the next frame");
+  assert.ok(Number.isFinite(manager.startTiming.waveformSignalAt));
+});
+
+test("the press starts the cue and mic before any frame, hold check or target lookup", async (t) => {
+  const { events, manager, cues } = await mount(t);
+  const prepare = t.mock.method(manager, "prepareMicCapture");
+  const target = Promise.withResolvers();
+  globalThis.window.electronAPI.captureDictationTarget = () => target.promise;
+  await React.act(async () => {
+    events.prepare({ hotkeyAt: 100 });
+    assert.equal(cues.length, 1, "cue on key down");
+    assert.equal(prepare.mock.callCount(), 1, "mic on key down");
+  });
+  assert.ok(Number.isFinite(cues[0].prepareReceivedAt));
+  const start = t.mock.method(manager, "startRecording", async () => {
+    manager.getState = () => ({ isRecording: true });
+    return true;
+  });
+  await React.act(async () => events.start());
+  assert.equal(start.mock.callCount(), 0);
+  await React.act(async () => target.resolve());
+  assert.equal(start.mock.calls[0].arguments[2], cues[0]);
+  assert.equal(cues.length, 1, "hold confirmation does not beep again");
+  const wasCancelled = globalThis.window.playStartCue.mock.calls[0].arguments[1];
+  assert.equal(wasCancelled(), false, "confirmation keeps the pending cue");
+  await React.act(async () => events.cancelPreparation());
+  assert.equal(wasCancelled(), true, "shortcut cancellation invalidates the pending cue");
+  assert.equal(prepare.mock.callCount(), 1);
+});
+
+test("a direct start also beeps before target capture", async (t) => {
+  const { api, manager, cues } = await mount(t);
+  manager.startRecording = async () => {
+    manager.getState = () => ({ isRecording: true });
+    manager.onStateChange({ isRecording: true });
+    return true;
+  };
+  const target = Promise.withResolvers();
+  globalThis.window.electronAPI.captureDictationTarget = () => target.promise;
+  await React.act(async () => {
+    const start = api.startRecording();
+    assert.equal(cues.length, 1, "direct start cue");
+    target.resolve();
+    assert.equal(await start, true);
+    assert.equal(cues.length, 1, "direct start does not beep again");
+  });
+  const wasCancelled = globalThis.window.playStartCue.mock.calls[0].arguments[1];
+  assert.equal(wasCancelled(), false, "the cue can play while recording");
+  await React.act(async () => manager.onStateChange({ isRecording: false, isProcessing: true }));
+  assert.equal(wasCancelled(), true, "no delayed start cue after recording ends");
+});
+
 test("a failed dictation start reports the lifecycle back to idle instead of sticking on preparing", async (t) => {
-  const { api, reported } = await mount(t);
+  const { api, reported, cues } = await mount(t);
 
   let started;
   await React.act(async () => {
@@ -124,6 +209,9 @@ test("a failed dictation start reports the lifecycle back to idle instead of sti
   });
 
   assert.equal(started, false);
+  assert.equal(cues.length, 1, "failed mic open has no stop cue");
+  const wasCancelled = globalThis.window.playStartCue.mock.calls[0].arguments[1];
+  assert.equal(wasCancelled(), true, "no delayed start cue after a failed start");
   assert.deepEqual(reported, ["preparing:dictation", "idle:dictation"]);
 });
 
@@ -150,7 +238,7 @@ test("the start waits for target capture while cleanup runs in parallel", async 
 });
 
 test("the X cancels a hold before its delayed start and the next hold still works", async (t) => {
-  const { api, events, manager } = await mount(t);
+  const { api, events, manager, cues } = await mount(t);
   manager.cancelRecording = () => true;
   const start = t.mock.method(manager, "startRecording");
   await React.act(async () => events.prepare());
@@ -159,13 +247,32 @@ test("the X cancels a hold before its delayed start and the next hold still work
   });
   await React.act(async () => events.start());
   assert.equal(start.mock.callCount(), 0, "ignore a cancelled hold");
+  assert.equal(cues.length, 1, "early cancel has no stop cue");
   await React.act(async () => events.prepare());
   await React.act(async () => events.start());
   assert.equal(start.mock.callCount(), 1);
 });
 
+test("a Windows shortcut cancels an active recording silently without history", async (t) => {
+  const { events, manager, cues } = await mount(t);
+  await React.act(async () => events.prepare());
+  manager.getState = () => ({ isRecording: true });
+  manager.cancelRecording = t.mock.fn(() => true);
+  await React.act(async () => {
+    events.cancelPreparation();
+    events.cancel({ skipHistory: true });
+  });
+  assert.deepEqual(
+    manager.cancelRecording.mock.calls[0].arguments,
+    [{ skipHistory: true }],
+    "skip shortcut history"
+  );
+  assert.equal(cues.length, 1, "no stop sound after the start cue");
+});
+
 test("the two Windows tap cancel events stop a pending streaming start", async (t) => {
-  const { events, manager } = await mount(t);
+  const { events, manager, cues } = await mount(t);
+  await React.act(async () => events.prepare());
   manager.getState = () => ({ isStreamingStartInProgress: true });
   manager.cancelStreamingRecording = t.mock.fn(async () => true);
   await React.act(async () => {
@@ -173,6 +280,7 @@ test("the two Windows tap cancel events stop a pending streaming start", async (
     events.cancel?.();
   });
   assert.equal(manager.cancelStreamingRecording.mock.callCount(), 1, "cancel pending stream");
+  assert.equal(cues.length, 1, "lone tap has no stop cue");
 });
 
 test("a dictation reads the field around the cursor; the voice assistant never does", async (t) => {

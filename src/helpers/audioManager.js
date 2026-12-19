@@ -5,9 +5,13 @@ import {
   assertValidCleanupOutput,
   isLongDictation,
   isShortDictation,
-  shouldSkipDictationCleanup,
 } from "../utils/cleanupOutput";
-import { LOCAL_CLEANUP_MODEL, cleanupRouteFor, resolveCleanupMode } from "../utils/cleanupRoute";
+import {
+  LOCAL_CLEANUP_MODEL,
+  cleanupRouteFor,
+  resolveCleanupMode,
+  shouldSkipDictationCleanup,
+} from "../utils/cleanupRoute";
 import { getBaseLanguageCode } from "../utils/languageSupport";
 import {
   applyChineseScript,
@@ -23,7 +27,7 @@ import {
   recordPcm16SpeechWindow,
 } from "./localSpeechGate";
 import { reacquireIfDead } from "./micTrackHealth";
-import { isMicWarm, WARMUP_ACQUIRE_TIMEOUT_MS } from "./micWarmState";
+import { isMicWarm } from "./micWarmState";
 import {
   PreparedMicCapture,
   disposePreparedCapture,
@@ -152,6 +156,7 @@ function resolveReasoningRoute(
   agentName,
   voiceAgentRequested,
   screenContext,
+  cleanupMode,
   detectedLanguage
 ) {
   const wakeWordLanguage = resolveWakeWordLanguage(settings, detectedLanguage, text);
@@ -160,7 +165,8 @@ function resolveReasoningRoute(
   const agent = resolveDictationAgentInference(settings);
 
   const kind = resolveDictationRouteKind({
-    cleanupReachable: cleanupReachable && !shouldSkipDictationCleanup(cleanup.model, text),
+    cleanupReachable:
+      cleanupReachable && !shouldSkipDictationCleanup(cleanup.model, text, cleanupMode),
     agentReachable: agent.reachable,
     // The assistant is hidden in this release, so "Hey <AgentName>" never routes
     // a dictation to it, even with an agent model saved by an older build.
@@ -309,12 +315,13 @@ function logMicStart(
 ) {
   const stopped = Promise.withResolvers();
   const offset = (at) => (at == null ? null : Math.round(at - start));
+  const clockOrigin = events.clockOrigin ?? performance.timeOrigin;
   Promise.all([firstChunk, stopped.promise]).then(async ([at, stop]) => {
     if (timing.restarted) return;
     // Only the log waits for slow audio output. A suspended device may never resume.
     let timer;
     await Promise.race([
-      Promise.all([timing.cueDone, timing.outputLookup, events.cleanupDone]),
+      Promise.all([events.cueDone, timing.outputLookup, events.cleanupDone]),
       new Promise((resolve) => {
         timer = setTimeout(resolve, 2000);
       }),
@@ -323,11 +330,9 @@ function logMicStart(
     const data = {
       recordingId: timing.recordingId,
       startRequestMs: Math.round(start),
-      hotkeyMs: offset(
-        events.hotkeyAt == null ? timing.hotkeyAt : events.hotkeyAt - performance.timeOrigin
-      ),
-      pillShownMs:
-        events.pillShownAt == null ? null : offset(events.pillShownAt - performance.timeOrigin),
+      hotkeyMs: offset(events.hotkeyAt == null ? timing.hotkeyAt : events.hotkeyAt - clockOrigin),
+      pillShownMs: events.pillShownAt == null ? null : offset(events.pillShownAt - clockOrigin),
+      prepareReceivedMs: offset(events.prepareReceivedAt),
       listeningPaintMs: offset(events.listeningPaintAt),
       prepareMs: offset(timing.prepareAt),
       micRequestMs: offset(request),
@@ -347,20 +352,21 @@ function logMicStart(
       cleanupModeStartMs: offset(events.cleanupModeAt),
       cleanupModeReadyMs: offset(events.cleanupModeReadyAt),
       awaitedCleanupMode: events.awaitedCleanupMode ?? null,
-      cueCalledMs: offset(timing.cueCalledAt),
-      cueStateBefore: timing.cueStateBefore ?? null,
-      cueResumeMs: timing.cueResumeMs ?? null,
-      cueRunningMs: offset(timing.cueRunningAt),
-      cueScheduledMs: offset(timing.cueScheduledAt),
-      cueOutputLatencyMs: timing.cueOutputLatencyMs ?? null,
+      cueCalledMs: offset(events.cueCalledAt),
+      cueStateBefore: events.cueStateBefore ?? null,
+      cueResumeMs: events.cueResumeMs ?? null,
+      cueRunningMs: offset(events.cueRunningAt),
+      cueScheduledMs: offset(events.cueScheduledAt),
+      cueOutputLatencyMs: events.cueOutputLatencyMs ?? null,
       levelCtxState: timing.levelCtxState ?? null,
       levelCtxRunningMs: offset(timing.levelCtxRunningAt),
       firstLevelMs: offset(timing.firstLevelAt),
+      waveformSignalMs: offset(timing.waveformSignalAt),
       outputDevice: timing.outputDevice ?? null,
       ...details,
     };
     logTiming("logStartTiming", {
-      startEpochMs: Math.round(performance.timeOrigin + start),
+      startEpochMs: Math.round(clockOrigin + start),
       streaming,
       ...data,
     });
@@ -456,7 +462,7 @@ class AudioManager {
       // Replace a socket warmed with the previous key now rather than at the next
       // start. A key save in Settings is no reason to open the mic.
       if (!this.isRecording && !this.isProcessing && this.shouldUseStreaming()) {
-        this.warmupStreamingConnection({ warmMic: false });
+        this.warmupStreamingConnection();
       }
     };
     window.addEventListener("api-key-changed", this._onApiKeyChanged);
@@ -464,13 +470,14 @@ class AudioManager {
     // Invalidate the pinned mic device when the OS adds/removes/suspends inputs.
     // Otherwise wake-after-idle keeps requesting a stale deviceId that yields silence.
     this._onDeviceChange = () => {
-      this.cachedMicDeviceId = null;
+      this._clearMicDeviceCache();
       this._micWarmedAt = 0;
       this.rejectedMicDeviceId = null;
       this.cancelPreparedMicCapture();
       // The main process keeps the OS default mic until told it changed, so
       // re-resolve now rather than on the next hotkey press (~2s on Windows).
       window.electronAPI?.getSystemDefaultMicrophone?.({ refresh: true })?.catch(() => {});
+      void this.cacheMicrophoneDeviceId();
     };
     navigator.mediaDevices?.addEventListener?.("devicechange", this._onDeviceChange);
     this.recordingStartTime = null;
@@ -717,6 +724,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (!this.isRecording) return;
     await this.micRecovery.start(stream, {
       followDefault: followsSystemDefaultMic(getSettings()),
+      devices: this._audioDevices,
     });
   }
 
@@ -932,6 +940,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     try {
       const resolution = await resolvePreferredMicrophone({
         settings,
+        devices: forceDefaultMic || refreshSystemDefault ? null : this._audioDevices,
         forceSystemDefault: forceDefaultMic,
         refreshSystemDefault: forceDefaultMic || refreshSystemDefault,
       });
@@ -969,19 +978,24 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     return { audio: noProcessing };
   }
 
-  async cacheMicrophoneDeviceId() {
-    if (this.cachedMicDeviceId) return; // Already cached
+  _clearMicDeviceCache() {
+    this.cachedMicDeviceId = null;
+    this._audioDevices = null;
+    this._deviceRequest = null;
+  }
 
+  async cacheMicrophoneDeviceId() {
+    if (this._audioDevices) return;
     try {
-      const resolution = await resolvePreferredMicrophone({ settings: getSettings() });
-      if (isCacheableMicrophoneResolution(resolution)) {
-        this.cachedMicDeviceId = resolution.device.deviceId;
-        logger.debug(
-          "Microphone device ID pre-cached",
-          { mode: resolution.mode, status: resolution.status },
-          "audio"
-        );
-      }
+      const request = navigator.mediaDevices.enumerateDevices();
+      this._deviceRequest = request;
+      const devices = await request;
+      if (request !== this._deviceRequest) return;
+      // Cache the list, never the system choice. Main can learn a new default
+      // between presses. Before permission, Chromium can hide the device IDs.
+      if (!devices.some((device) => device.kind === "audioinput" && device.deviceId)) return;
+      this._audioDevices = devices;
+      await this.getAudioConstraints();
     } catch (error) {
       logger.debug("Failed to pre-cache microphone device ID", { error: error.message }, "audio");
     }
@@ -1029,7 +1043,20 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           chunks: [],
           startedAt: Date.now(),
         };
-        if (!this.shouldUseStreaming()) this._startPreRollRecorder(value);
+        this._startPreRollRecorder(value);
+        if (this.shouldUseStreaming()) {
+          // The port queues PCM locally until a confirmed start sets onmessage.
+          const ready = this._openStreamingInput(stream, timing).catch(() => null);
+          value.pcmTap = {
+            ready,
+            close: async () => {
+              const input = await ready;
+              input?.source.disconnect();
+              input?.processor.port.postMessage("stop");
+              input?.processor.disconnect();
+            },
+          };
+        }
         return value;
       });
       if (prepared) {
@@ -1079,55 +1106,28 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   async _acquireCaptureStream(constraints, timing = {}) {
     timing.micWarm = isMicWarm(this._micWarmedAt, Date.now());
     timing.callAt = performance.now();
-    const raw = await navigator.mediaDevices.getUserMedia(constraints);
-    timing.returnAt = performance.now();
-    const stream = await this.acquireHealthyMicStream(raw, constraints);
+    let stream;
+    try {
+      const raw = await navigator.mediaDevices.getUserMedia(constraints);
+      timing.returnAt = performance.now();
+      stream = await this.acquireHealthyMicStream(raw, constraints);
+    } catch (error) {
+      // Chromium can rotate device IDs without a devicechange event.
+      if (isStaleDeviceError(error)) this._clearMicDeviceCache();
+      throw error;
+    }
     const track = stream.getAudioTracks()[0];
     if (track?.readyState === "live" && !track.muted) timing.trackReadyAt = performance.now();
     void observeFirstFrame(track, timing);
-    timing.outputLookup = navigator.mediaDevices
-      .enumerateDevices()
-      .then((devices) => {
-        const output = devices.find((d) => d.kind === "audiooutput" && d.deviceId === "default");
-        timing.outputDevice = output?.label || null;
-      })
-      .catch(() => {});
+    // Permission may have hidden the device list at app startup.
+    timing.outputLookup = this.cacheMicrophoneDeviceId().then(() => {
+      const output = this._audioDevices?.find(
+        (d) => d.kind === "audiooutput" && d.deviceId === "default"
+      );
+      timing.outputDevice = output?.label || null;
+    });
     this._stampMicWarm();
     return stream;
-  }
-
-  // TTL-gated warm-up used only by the streaming-connection warm-up. The
-  // recording paths never warm-then-discard — they open once via
-  // prepareMicCapture and keep the stream. A stream resolving past the deadline
-  // still stamps warmth: the driver did come up, which is exactly what the
-  // slowest machines need recorded (#845).
-  async _warmMicDriverIfCold(logCategory) {
-    if (isMicWarm(this._micWarmedAt, Date.now())) return;
-    try {
-      const constraints = await this.getAudioConstraints();
-      const streamPromise = navigator.mediaDevices.getUserMedia(constraints);
-      streamPromise
-        .then((stream) => {
-          stream.getTracks().forEach((track) => track.stop());
-          this._stampMicWarm();
-        })
-        .catch(() => {});
-      let timer = null;
-      const deadline = new Promise((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error("mic warmup timed out")),
-          WARMUP_ACQUIRE_TIMEOUT_MS
-        );
-      });
-      try {
-        await Promise.race([streamPromise, deadline]);
-      } finally {
-        if (timer !== null) clearTimeout(timer);
-      }
-      logger.debug("Microphone driver pre-warmed", {}, logCategory);
-    } catch (e) {
-      logger.debug("Mic driver warmup failed (non-critical)", { error: e.message }, logCategory);
-    }
   }
 
   // Recovers a dead/muted capture: retries the same device, then hops to the OS default,
@@ -1141,7 +1141,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     const stream = await reacquireIfDead(
       rawStream,
       () => {
-        this.cachedMicDeviceId = null;
+        this._clearMicDeviceCache();
         return this.getAudioConstraints();
       },
       logger,
@@ -1275,6 +1275,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         prepared?.recorder?.state === "recording" &&
         Date.now() - prepared.startedAt <= PRE_ROLL_MAX_AGE_MS;
       if (!preRollUsable) discardPreRoll(prepared);
+      else prepared.pcmTap?.close();
       const preRoll = preRollUsable
         ? {
             recorder: prepared.recorder,
@@ -1331,7 +1332,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       if (isStaleDeviceError(error) && !forceDefaultMic) {
         // Pinned mic is gone (Chromium rotates IDs / device unplugged). Retry once on the default mic. See #900.
         logger.warn("Pinned microphone unavailable, retrying on default mic", {}, "audio");
-        this.cachedMicDeviceId = null;
         return this.startRecording(true, wasCancelled, events);
       }
 
@@ -1584,7 +1584,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       const stopRequested = this._stopRequestedDuringMicRecovery;
       this._cancelRequestedDuringMicRecovery = false;
       this._stopRequestedDuringMicRecovery = false;
-      if (cancelRequested) this.cancelRecording();
+      if (cancelRequested) this.cancelRecording(cancelRequested);
       else if (stopRequested) this.stopRecording();
     }
   }
@@ -1656,11 +1656,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     return Math.sqrt(sum / this._levelData.length);
   }
 
-  cancelRecording() {
+  cancelRecording({ skipHistory = false } = {}) {
     this._stopMicTiming?.(performance.now());
     this.micRecovery.stop();
     if (this._rotatingBatchRecorder) {
-      this._cancelRequestedDuringMicRecovery = true;
+      this._cancelRequestedDuringMicRecovery = { skipHistory };
       return true;
     }
     if (this.mediaRecorder && this.mediaRecorder.state === "recording") {
@@ -1668,7 +1668,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       const discarded = this.takeDiscardedBatchSnapshot();
       this.mediaRecorder.onstop = () => {
         recorder.stream?.getTracks().forEach((track) => track.stop());
-        this.persistDiscardedBatchRecording(discarded);
+        if (!skipHistory) this.persistDiscardedBatchRecording(discarded);
       };
 
       // Detach from manager state before recorder.stop(): its final
@@ -1688,7 +1688,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (this.isRecording && !this.isStreaming) {
       // The mic died mid-recovery, so no live recorder exists; discard what was
       // captured instead of leaving the recording uncancelable.
-      this.discardBatchRecording();
+      if (skipHistory) this.resetDiscardedBatchRecordingState();
+      else this.discardBatchRecording();
       return true;
     }
     return false;
@@ -2498,7 +2499,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         settings,
         agentName,
         this.voiceAgentRequested,
-        screenContext
+        screenContext,
+        this.cleanupMode ?? (await this._cleanupModePromise)
       );
       outcome.route = route.kind;
       this._noteCleanupRoute(settings, route);
@@ -3044,7 +3046,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (this.liveLocalRecording === local) this.liveLocalRecording = null;
   }
 
-  async warmupStreamingConnection({ warmMic = true } = {}) {
+  async warmupStreamingConnection() {
     if (!this.shouldUseStreaming()) {
       logger.debug("Streaming warmup skipped - not in streaming mode", {}, "streaming");
       return false;
@@ -3083,11 +3085,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
             "streaming"
           );
         }
-
-        // Warm up the OS audio driver by briefly acquiring the mic, then
-        // releasing. TTL-gated: drivers go cold again after idle, so this must
-        // re-fire once the warm window lapses (#845).
-        if (warmMic) await this._warmMicDriverIfCold("streaming");
 
         this.warmupFailureStreak = 0;
         logger.info(
@@ -3135,11 +3132,24 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     return this.persistentAudioContext;
   }
 
-  startStreamingFallbackRecorder(stream) {
+  async _openStreamingInput(stream, timing) {
+    const audioContext = await this.getOrCreateAudioContext(timing);
+    if (!this.workletModuleLoaded) {
+      await audioContext.audioWorklet.addModule(this.getWorkletBlobUrl());
+      this.workletModuleLoaded = true;
+    }
+    const source = audioContext.createMediaStreamSource(stream);
+    const processor = new AudioWorkletNode(audioContext, "pcm-streaming-processor");
+    source.connect(processor);
+    return { audioContext, source, processor };
+  }
+
+  startStreamingFallbackRecorder(stream, prepared) {
     try {
-      const chunks = [];
-      const recorder = new MediaRecorder(stream);
+      const recorder = prepared?.recorder ?? new MediaRecorder(stream);
+      const chunks = prepared?.recorder ? prepared.chunks : [];
       const spoolChunk = this._recordingSpool?.addSegment(recorder.mimeType || "audio/webm");
+      chunks.forEach((chunk) => spoolChunk?.(chunk));
       recorder.ondataavailable = (event) => {
         if (event.data?.size > 0) {
           chunks.push(event.data);
@@ -3147,7 +3157,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           this.liveLocalRecording?.update(chunks);
         }
       };
-      recorder.start(RECORDING_TIMESLICE_MS);
+      if (!prepared?.recorder) recorder.start(RECORDING_TIMESLICE_MS);
       this.streamingFallbackRecorder = recorder;
       this.streamingFallbackChunks = chunks;
       return recorder;
@@ -3235,7 +3245,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
   async startStreamingRecording(forceDefaultMic = false, events = {}) {
     const recordingId = crypto.randomUUID();
-    let acquiredStream = null;
     let usedPreparedCapture = false;
     let sessionId = null;
     let providerName = null;
@@ -3276,9 +3285,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         this._settleStreamingStart();
         return false;
       }
-      // Prepared while batch mode was expected; keep the stream, drop the pre-roll
-      // (the streaming transcript comes from the PCM worklet, not these chunks).
-      discardPreRoll(prepared);
+      if (prepared && Date.now() - prepared.startedAt > PRE_ROLL_MAX_AGE_MS)
+        discardPreRoll(prepared);
       usedPreparedCapture = !!prepared;
       const micRequestAt = prepared?.micRequestAt ?? performance.now();
       const constraints =
@@ -3295,7 +3303,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       timing.recordingId = recordingId;
       this.startTiming = timing;
       const stream = prepared?.stream ?? (await this._acquireCaptureStream(constraints, timing));
-      acquiredStream = stream;
+      // Cancellation must be able to stop the mic while the worklet loads.
+      this.streamingStream = stream;
       const tMedia = performance.now();
 
       const audioTrack = stream.getAudioTracks()[0];
@@ -3319,16 +3328,23 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       // Start fallback recorder in case streaming produces no results.
       this._streamingFallbackSegments = [];
       this._recordingSpool = this._startRecordingSpool();
-      this.startStreamingFallbackRecorder(stream);
+      this.startStreamingFallbackRecorder(stream, prepared);
+
+      if (startWasCancelled()) {
+        await this.cleanupStreaming();
+        this._settleStreamingStart();
+        return false;
+      }
 
       // 2. Set up audio pipeline so frames flow the instant WebSocket is ready.
       //    Frames sent before the connection is open are buffered (bounded) by
       //    sendAudio(), not dropped.
-      const audioContext = await this.getOrCreateAudioContext(timing);
+      const { audioContext, source, processor } =
+        (await prepared?.pcmTap?.ready) ?? (await this._openStreamingInput(stream, timing));
       this.streamingAudioContext = audioContext;
       watchLevelContext(audioContext, timing);
-      this.streamingSource = audioContext.createMediaStreamSource(stream);
-      this.streamingStream = stream;
+      this.streamingSource = source;
+      this.streamingProcessor = processor;
 
       // Level source for the live waveform: the batch path reads the
       // speech-gate analyser, which never attaches to streaming recordings.
@@ -3336,12 +3352,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       this.streamingAnalyser.fftSize = 2048;
       this.streamingSource.connect(this.streamingAnalyser);
 
-      if (!this.workletModuleLoaded) {
-        await audioContext.audioWorklet.addModule(this.getWorkletBlobUrl());
-        this.workletModuleLoaded = true;
-      }
-
-      this.streamingProcessor = new AudioWorkletNode(audioContext, "pcm-streaming-processor");
       const provider = this.getStreamingProvider(providerName);
       // Decided once, with the provider, so a config refresh mid-recording
       // cannot change how this session's stream errors are handled. Only a
@@ -3383,7 +3393,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       };
 
       this.isStreaming = true;
-      this.streamingSource.connect(this.streamingProcessor);
 
       const tPipeline = performance.now();
 
@@ -3471,7 +3480,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         return false;
       }
       this.isRecording = true;
-      this.recordingStartTime = Date.now();
+      this.recordingStartTime = prepared?.recorder ? prepared.startedAt : Date.now();
       const details = {
         constraintsMs: Math.round(tConstraints - t0),
         getUserMediaMs: Math.round(tMedia - tConstraints),
@@ -3492,15 +3501,17 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       const stopTiming = this._stopMicTiming;
       this.streamingCleanupFns.push(() => stopTiming(performance.now()));
       this.onStateChange?.({ isRecording: true, isProcessing: false, isStreaming: true });
-      await this.beginMicRecovery(stream);
 
-      // 4. Connect WebSocket.
+      // Start the provider before queued mic messages can reach main.
       const sessionOptions = buildStreamingSessionOptions({
         language: this.getEffectiveSttLanguage(getSettings()),
         keyterms: this.getKeyterms(),
       });
       const mistralKey = getSettings().mistralApiKey;
-      const startResult = await provider.start(sessionOptions);
+      const [startResult] = await Promise.all([
+        provider.start(sessionOptions),
+        this.beginMicRecovery(stream),
+      ]);
       if (startResult.retryAt && mistralKey === getSettings().mistralApiKey) {
         this.mistralRetryAt = startResult.retryAt;
       }
@@ -3548,13 +3559,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       this._settleStreamingStart();
       this.stopRequestedDuringStreamingStart = false;
 
-      // A stream the pipeline never took ownership of would leak the device
-      // (and, when prepared, keep the mic indicator lit) — release it here.
-      if (acquiredStream && this.streamingStream !== acquiredStream) {
-        acquiredStream.getTracks().forEach((track) => track.stop());
-        this._stampMicWarm();
-      }
-
       if (startWasCancelled()) {
         // The cancel ran before this start created its spool, and this path
         // skips cleanupStreaming.
@@ -3569,7 +3573,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           {},
           "streaming"
         );
-        this.cachedMicDeviceId = null;
         await this.cleanupStreaming();
         this.isRecording = false;
         this.recordingStartTime = null;
@@ -4304,6 +4307,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         agentName,
         this.voiceAgentRequested,
         screenContext,
+        this.cleanupMode ?? (await this._cleanupModePromise),
         streamingSttLanguage
       );
       this._noteCleanupRoute(stSettings, route);

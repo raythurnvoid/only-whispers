@@ -68,3 +68,16 @@ test("local cleanup takes up to 49 words; Luna takes 50 and more", () => {
   assert.equal(route.cleanupRouteFor("none", wordsText(10)), null);
   assert.equal(route.cleanupRouteFor(null, wordsText(10)), null);
 });
+
+test("only Cyrillic or Greek letters change the signed-in route", () => {
+  for (const word of ["δοκιμή", "тест"]) {
+    const mixed = `please check the word ${word} today`;
+    assert.equal(route.cleanupRouteFor("local-and-luna", mixed), "luna");
+    assert.equal(route.cleanupRouteFor("local-only", mixed), "local");
+    assert.equal(route.cleanupRouteFor("none", mixed), null);
+  }
+  for (const word of ["Größe", "中文", "҂"]) {
+    assert.equal(route.cleanupRouteFor("local-and-luna", word), "local");
+    assert.equal(route.shouldSkipDictationCleanup("gpt-6-luna", word, "local-and-luna"), true);
+  }
+});

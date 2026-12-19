@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const { EventEmitter } = require("node:events");
 const { GpuSpeech } = require("../../src/helpers/gpuSpeech");
 const { LocalSpeechModel } = require("../../src/helpers/localModel");
 
@@ -38,7 +39,7 @@ test("GPU speech runs when installed and stops on removal", async (t) => {
 
 function fakeSpeech(t) {
   const model = new LocalSpeechModel(os.tmpdir());
-  const gpu = new GpuSpeech(os.tmpdir());
+  const gpu = new GpuSpeech(os.tmpdir(), undefined, () => model.preloadGpuWorker());
   model.gpu = gpu;
   const connection = { device: "Test GPU", key: "fake", url: "http://127.0.0.1:1234" };
   t.mock.method(model, "installFiles", async () => {});
@@ -50,11 +51,16 @@ function fakeSpeech(t) {
   return { model, gpu, start, worker, fetch, connection };
 }
 
-test("launch sends silence once without loading the CPU model or restarting on idle", async (t) => {
+test("launch starts a GPU worker for CPU preload and sends silence once", async (t) => {
   const { model, gpu, start, worker, fetch, connection } = fakeSpeech(t);
   await model.install();
   await gpu.starting;
-  assert.equal(worker.mock.callCount(), 0, "launch must not start a CPU worker");
+  await new Promise(setImmediate);
+  assert.deepEqual(
+    worker.mock.calls.map((call) => call.arguments),
+    [[model.directory, true]],
+    "GPU readiness starts the retry worker before the first recording"
+  );
   assert.equal(fetch.mock.callCount(), 1, "prime the verified server once");
   const [url, options] = fetch.mock.calls[0].arguments;
   assert.equal(url, connection.url + "/v1/audio/transcriptions");
@@ -68,6 +74,35 @@ test("launch sends silence once without loading the CPU model or restarting on i
   assert.equal(start.mock.callCount(), 1);
   assert.equal(fetch.mock.callCount(), 1);
   assert.deepEqual(worker.mock.calls[0].arguments, [model.directory, true]);
+});
+
+test("GPU recovery replaces the idle CPU worker and removal frees the preload", async (t) => {
+  const { model, gpu, connection, worker } = fakeSpeech(t);
+  const makeWorker = (usesGpu) => {
+    const child = new EventEmitter();
+    child.ref = () => {};
+    child.kill = t.mock.fn(() => child.emit("exit"));
+    model.worker = child;
+    model.workerDirectory = model.directory;
+    model.workerUsesGpu = usesGpu;
+    return child;
+  };
+  const cpu = makeWorker(false);
+  worker.mock.mockImplementation((_directory, usesGpu) => makeWorker(usesGpu));
+  const busy = Promise.withResolvers();
+  model.queue = busy.promise;
+  gpu.warm();
+  await gpu.starting;
+  assert.equal(gpu.connection, connection);
+  assert.equal(cpu.kill.mock.callCount(), 0, "finish the active CPU job first");
+  busy.resolve();
+  await new Promise(setImmediate);
+  assert.equal(model.workerUsesGpu, true, "GPU recovery starts preload after CPU work");
+  assert.equal(cpu.kill.mock.callCount(), 1);
+  const preloaded = model.worker;
+  t.mock.method(gpu, "remove", async () => gpu.stop());
+  await model.removeGpuSpeech();
+  assert.equal(preloaded.kill.mock.callCount(), 1, "removal frees the preloaded worker");
 });
 
 test("a first press during startup takes priority over warming", async (t) => {

@@ -448,7 +448,7 @@ test("a cancelled streaming recording ends its spool", async (t) => {
   assert.equal(spool.finished, true);
 });
 
-test("a streaming start cancelled while the mic opens, then failing, ends its spool", async (t) => {
+test("a streaming start cancelled while the mic opens ends its spool before loading audio", async (t) => {
   const { createManager } = await load(t);
   const spool = fakeSpool("streaming");
   globalThis.__interruptedSpools = { start: () => spool };
@@ -495,12 +495,14 @@ test("a streaming start cancelled while the mic opens, then failing, ends its sp
     onStateChange() {},
   });
 
+  const loadInput = t.mock.method(manager, "_openStreamingInput");
   const start = manager.startStreamingRecording();
   while (!micOpenStarted) await tick();
   const cancel = manager.cancelStreamingRecording();
   micOpen.resolve(stream);
 
   assert.deepEqual(await Promise.all([start, cancel]), [false, true]);
+  assert.equal(loadInput.mock.callCount(), 0, "skip the processor after a cancelled mic open");
   assert.equal(spool.finished, true);
   assert.equal(manager._recordingSpool, null);
 });

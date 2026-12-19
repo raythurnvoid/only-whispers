@@ -1,19 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const {
-  isMicWarm,
-  MIC_WARM_TTL_MS,
-  WARMUP_ACQUIRE_TIMEOUT_MS,
-} = require("../../src/helpers/micWarmState");
+const { isMicWarm, MIC_WARM_TTL_MS } = require("../../src/helpers/micWarmState");
 
 test("MIC_WARM_TTL_MS is 5000", () => {
   assert.equal(MIC_WARM_TTL_MS, 5000);
-});
-
-test("acquire timeout is decoupled from the warm TTL", () => {
-  assert.equal(WARMUP_ACQUIRE_TIMEOUT_MS, 15000);
-  assert.notEqual(WARMUP_ACQUIRE_TIMEOUT_MS, MIC_WARM_TTL_MS);
 });
 
 test("is not warm for a zero timestamp", () => {

@@ -24,10 +24,6 @@ export function isLongDictation(text: string): boolean {
   return false;
 }
 
-export function shouldSkipDictationCleanup(model: string, text: string): boolean {
-  return model === "gpt-6-luna" && isShortDictation(text);
-}
-
 function comparisonTokens(text: string): string[] {
   // Keep contractions as one word when punctuation is discarded.
   const normalized = text

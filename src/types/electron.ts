@@ -741,7 +741,8 @@ declare global {
       ) => Promise<{ success: boolean; error?: string }>;
       chatgptSocketResponse?: (
         body: Record<string, unknown>,
-        timeoutMs: number
+        timeoutMs: number,
+        idleMs?: number
       ) => Promise<
         | {
             success: true;
@@ -760,9 +761,19 @@ declare global {
             prefillWaitMs?: number;
             prefillMs?: number;
             restChars?: number;
+            firstEventMs?: number;
             firstTokenMs?: number;
           }
-        | { success: false; error: string }
+        | {
+            success: false;
+            error: string;
+            sentAt?: number;
+            requestMs?: number;
+            prefilled?: boolean;
+            firstEventMs?: number;
+            firstTokenMs?: number;
+            lastTokenMs?: number;
+          }
       >;
 
       // xAI API key management

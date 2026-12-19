@@ -102,7 +102,12 @@ function touchIdleTimer(lane) {
 
 // Sends one response.create and collects its text deltas. Requests run one at
 // a time, so every event on the socket belongs to the current request.
-function send(lane, body, timeoutMs, { key, userText, speculative, current: recording, version }) {
+function send(
+  lane,
+  body,
+  timeoutMs,
+  { key, userText, speculative, current: recording, version, idleMs }
+) {
   const run = async () => {
     const check = () => {
       if (version !== privacyVersion) throw new Error("Luna cleanup disabled");
@@ -131,19 +136,34 @@ function send(lane, body, timeoutMs, { key, userText, speculative, current: reco
     );
     return new Promise((resolve, reject) => {
       let text = "";
+      let firstEventMs;
       let firstTokenMs;
+      let lastTokenMs;
+      let idleTimer;
       const finish = (error, result) => {
         clearTimeout(timer);
+        clearTimeout(idleTimer);
         ws.off("message", onMessage);
         ws.off("close", onClose);
         if (error) reject(error);
         else resolve(result);
       };
-      const timer = setTimeout(() => {
+      const onTimeout = () => {
+        const error = new Error("ChatGPT socket response timeout");
+        error.socketTiming = {
+          sentAt,
+          requestMs: Date.now() - sentAt,
+          prefilled,
+          firstEventMs,
+          firstTokenMs,
+          lastTokenMs,
+        };
+        finish(error);
         // A late reply would mix into the next request, so drop the socket.
         if (lane.socket?.ws === ws) closeSocket(lane);
-        finish(new Error("ChatGPT socket response timeout"));
-      }, timeoutMs);
+      };
+      const timer = setTimeout(onTimeout, timeoutMs);
+      if (idleMs) idleTimer = setTimeout(onTimeout, idleMs);
       const onClose = () => finish(new Error("ChatGPT socket closed"));
       const onMessage = (data) => {
         let event;
@@ -152,10 +172,16 @@ function send(lane, body, timeoutMs, { key, userText, speculative, current: reco
         } catch {
           return;
         }
-        if (event.type === "response.output_text.delta") {
-          // Logged: the time before the first token is Luna reading, the rest is writing.
-          firstTokenMs ??= Date.now() - sentAt;
-          text += event.delta || "";
+        firstEventMs ??= Date.now() - sentAt;
+        if (event.type === "response.output_text.delta" && event.delta) {
+          lastTokenMs = Date.now() - sentAt;
+          firstTokenMs ??= lastTokenMs;
+          text += event.delta;
+          // Only new text counts as progress. Keep the overall deadline too.
+          if (idleMs) {
+            clearTimeout(idleTimer);
+            idleTimer = setTimeout(onTimeout, idleMs);
+          }
         }
         // With store:false the completed event has no text, so the deltas are the reply.
         if (event.type === "response.completed") {
@@ -164,6 +190,7 @@ function send(lane, body, timeoutMs, { key, userText, speculative, current: reco
             sentAt,
             requestMs: Math.round(performance.now() - started),
             text,
+            firstEventMs,
             firstTokenMs,
             ws,
             prefilled,
@@ -419,7 +446,7 @@ function sendEarly(userText, { parakeet = false } = {}) {
 }
 
 // body is the HTTP request body without `stream`.
-async function createResponse(body, timeoutMs, standalone = false) {
+async function createResponse(body, timeoutMs, standalone = false, idleMs) {
   const current = standalone ? newDictation() : dictation;
   const version = privacyVersion;
   const timing = () => ({
@@ -457,6 +484,7 @@ async function createResponse(body, timeoutMs, standalone = false) {
           sentAt: result.sentAt,
           requestMs: result.requestMs,
           guesses: sent.length,
+          firstEventMs: result.firstEventMs,
           firstTokenMs: result.firstTokenMs,
         };
       }
@@ -480,6 +508,7 @@ async function createResponse(body, timeoutMs, standalone = false) {
   current.finished = true;
   // The prefilled response is reused only when the prompt is the same.
   const result = await send(lane, body, timeoutMs, {
+    idleMs,
     current,
     version,
     key,
@@ -500,6 +529,7 @@ async function createResponse(body, timeoutMs, standalone = false) {
     prefillMs: result.prefillMs,
     // How much of the transcript Luna still had to read.
     restChars: result.restChars,
+    firstEventMs: result.firstEventMs,
     firstTokenMs: result.firstTokenMs,
   };
 }

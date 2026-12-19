@@ -4,10 +4,16 @@ const { loadAudioManager } = require("./harness/audioManager");
 const { installMicCaptureGlobals } = require("../lib/rendererTestHarness");
 
 async function setup(t) {
-  const { createManager, vite } = await loadAudioManager(t, {
+  const { AudioManager, createManager, vite } = await loadAudioManager(t, {
     cachePrefix: "only-whispers-mic-start-",
     settingsKey: "__micStartSettings",
     mockModules: {
+      "/stores/settingsStore": `
+        export const getSettings = () => globalThis.__micStartSettings;
+        export const useSettingsStore = { subscribe: () => () => {} };
+        export const getEffectiveCleanupModel = () => null;
+        export const selectResolvedLLMConfig = () => ({ model: null, provider: null });
+      `,
       "/utils/logger":
         "export default { debug() {}, warn() {}, error() {}, info(...args) { globalThis.__micInfo(...args); } };",
     },
@@ -31,8 +37,130 @@ async function setup(t) {
     else delete globalThis.MediaRecorder;
   });
 
-  return { createManager, PreparedMicCapture, logs, vite };
+  return { AudioManager, createManager, PreparedMicCapture, logs, vite };
 }
+
+test("a cached system mic opens without listing devices at press or recovery", async (t) => {
+  const { AudioManager } = await setup(t);
+  const manager = new AudioManager();
+  const devices = [
+    { kind: "audioinput", deviceId: "desk", label: "Desk" },
+    { kind: "audioinput", deviceId: "usb", label: "Headset" },
+    { kind: "audiooutput", deviceId: "default", label: "Speakers" },
+  ];
+  let name = "Desk";
+  globalThis.window.electronAPI.getSystemDefaultMicrophone = async () => ({ name });
+  const list = t.mock.method(navigator.mediaDevices, "enumerateDevices", async () => devices);
+  const open = t.mock.method(navigator.mediaDevices, "getUserMedia");
+  await manager.cacheMicrophoneDeviceId();
+  assert.equal(open.mock.callCount(), 0, "preparing the list never opens the mic");
+  assert.equal((await manager.getAudioConstraints()).audio.deviceId.exact, "desk");
+  name = "Headset";
+  list.mock.resetCalls();
+  const prepared = await manager.prepareMicCapture();
+  assert.equal(
+    open.mock.calls[0].arguments[0].audio.deviceId.exact,
+    "usb",
+    "use the latest system default"
+  );
+  assert.equal(list.mock.callCount(), 0, "skip device lists for mic selection and output logging");
+  assert.equal(prepared.timing.outputDevice, "Speakers");
+  manager.isRecording = true;
+  await manager.beginMicRecovery(prepared.stream);
+  assert.equal(list.mock.callCount(), 0, "recovery uses the same device list");
+  assert.ok(manager.micRecovery.inputs.deviceIds.has("usb"));
+  manager.isRecording = false;
+  manager.micRecovery.stop();
+  manager.cancelPreparedMicCapture();
+  manager.cleanup();
+});
+
+test("device changes refresh the mic list without opening it or accepting stale replies", async (t) => {
+  const { AudioManager } = await setup(t);
+  const manager = new AudioManager();
+  const old = Promise.withResolvers();
+  const list = t.mock.method(navigator.mediaDevices, "enumerateDevices", async () => [
+    { kind: "audioinput", deviceId: "new", label: "Desk" },
+  ]);
+  list.mock.mockImplementationOnce(() => old.promise);
+  const open = t.mock.method(navigator.mediaDevices, "getUserMedia");
+  globalThis.window.electronAPI.getSystemDefaultMicrophone = async () => ({ name: "Desk" });
+  const initial = manager.cacheMicrophoneDeviceId();
+  manager._onDeviceChange();
+  await new Promise(setImmediate);
+  assert.equal(list.mock.callCount(), 2, "refresh immediately on devicechange");
+  old.resolve([{ kind: "audioinput", deviceId: "stale", label: "Desk" }]);
+  await initial;
+  assert.equal(
+    (await manager.getAudioConstraints()).audio.deviceId.exact,
+    "new",
+    "ignore stale device replies"
+  );
+  list.mock.mockImplementationOnce(async () => [
+    { kind: "audioinput", deviceId: "replacement", label: "Desk" },
+  ]);
+  manager._onDeviceChange();
+  await new Promise(setImmediate);
+  assert.equal(
+    (await manager.getAudioConstraints()).audio.deviceId.exact,
+    "replacement",
+    "replace a populated list after devicechange"
+  );
+  assert.equal(open.mock.callCount(), 0);
+  manager.cleanup();
+});
+
+test("a rotated mic ID is resolved again even without a device change event", async (t) => {
+  const { AudioManager } = await setup(t);
+  globalThis.__micStartSettings = {
+    microphoneSelectionMode: "specific",
+    selectedMicDeviceId: "old",
+    selectedMicDeviceLabel: "Desk",
+  };
+  const manager = new AudioManager();
+  let deviceId = "old";
+  t.mock.method(navigator.mediaDevices, "enumerateDevices", async () => [
+    { kind: "audioinput", deviceId, label: "Desk" },
+  ]);
+  await manager.cacheMicrophoneDeviceId();
+  deviceId = "new";
+  const open = t.mock.method(navigator.mediaDevices, "getUserMedia");
+  open.mock.mockImplementationOnce(async () => {
+    throw Object.assign(new Error(), { name: "OverconstrainedError", constraint: "deviceId" });
+  });
+  assert.equal(await manager.prepareMicCapture(), null);
+  assert.equal(open.mock.calls[0].arguments[0].audio.deviceId.exact, "old");
+  assert.equal(
+    (await manager.getAudioConstraints()).audio.deviceId.exact,
+    "new",
+    "discard the stale list after a failed open"
+  );
+  manager.cleanup();
+});
+
+test("a hidden mic ID and a late list cannot pin the wrong mic", async (t) => {
+  const { AudioManager } = await setup(t);
+  const manager = new AudioManager();
+  const pending = Promise.withResolvers();
+  const list = t.mock.method(navigator.mediaDevices, "enumerateDevices", async () => [
+    { kind: "audioinput", deviceId: "new", label: "Desk" },
+  ]);
+  list.mock.mockImplementationOnce(async () => [{ kind: "audioinput", deviceId: "" }]);
+  globalThis.window.electronAPI.getSystemDefaultMicrophone = async () => ({ name: "Desk" });
+  await manager.cacheMicrophoneDeviceId();
+  list.mock.mockImplementationOnce(() => pending.promise);
+  const lookup = manager.cacheMicrophoneDeviceId();
+  assert.equal(list.mock.callCount(), 2, "retry a list hidden before permission");
+  manager._clearMicDeviceCache();
+  pending.resolve([{ kind: "audioinput", deviceId: "old", label: "Desk" }]);
+  await lookup;
+  assert.equal(
+    (await manager.getAudioConstraints()).audio.deviceId.exact,
+    "new",
+    "ignore a pending list after clearing the cache"
+  );
+  manager.cleanup();
+});
 
 test("mic timing logs the first nonempty chunk once, including prepared audio", async (t) => {
   const { createManager, PreparedMicCapture, logs } = await setup(t);
@@ -78,7 +206,10 @@ test("mic timing logs the first nonempty chunk once, including prepared audio", 
     }
     const start = now;
     const events = {
-      pillShownAt: performance.timeOrigin + start - 118,
+      clockOrigin: performance.timeOrigin + 1200,
+      hotkeyAt: prepare ? performance.timeOrigin + 1200 + start - 120 : null,
+      pillShownAt: performance.timeOrigin + 1200 + start - 118,
+      prepareReceivedAt: start - 115,
       listeningPaintAt: start - 110,
       targetCaptureAt: start - 10,
       targetCaptureMs: 8,
@@ -98,9 +229,14 @@ test("mic timing logs the first nonempty chunk once, including prepared audio", 
     const timing = logs.pop();
     assert.equal(saved.length, 1, "one disk entry per dictation");
     const entry = saved.pop();
-    assert.equal(entry.startEpochMs, Math.round(performance.timeOrigin + start));
+    assert.equal(
+      entry.startEpochMs,
+      Math.round(events.clockOrigin + start),
+      "use the clock at key-down"
+    );
     assert.equal(entry.streaming, false);
     assert.equal(entry.pillShownMs, -118);
+    assert.equal(entry.prepareReceivedMs, -115);
     assert.equal(entry.listeningPaintMs, -110);
     assert.equal(entry.targetCaptureStartMs, -10);
     assert.equal(entry.targetCaptureMs, 8);
@@ -136,6 +272,44 @@ test("mic timing logs the first nonempty chunk once, including prepared audio", 
     manager.teardownSpeechGate();
   }
   assert.equal(close.mock.callCount(), 2);
+});
+
+test("shortcut cancellation drops audio even during a mic change", async (t) => {
+  const { createManager } = await setup(t);
+  for (const state of ["recording", "inactive", "rotating"]) {
+    const recorder = {
+      state: state === "inactive" ? "inactive" : "recording",
+      stop() {
+        this.onstop?.();
+      },
+    };
+    const persist = t.mock.fn();
+    const finish = t.mock.fn();
+    const manager = createManager({
+      isRecording: true,
+      recordingStartTime: Date.now() - 1500,
+      mediaRecorder: recorder,
+      audioChunks: [new Blob(["audio"])],
+      _batchSegments: [new Blob(["segment"])],
+      _recordingSpool: { finish },
+      micRecovery: { stop() {} },
+      cleanupPreview() {},
+      createBatchRecorder() {},
+      persistDiscardedBatchRecording: persist,
+    });
+    const swap = state === "rotating" && manager.replaceBatchMic({});
+    assert.equal(manager.cancelRecording({ skipHistory: true }), true);
+    if (swap) {
+      manager._rotatingBatchRecorder = null;
+      manager._rotationResolve();
+      await swap;
+    }
+    assert.equal(persist.mock.callCount(), 0, `drop shortcut audio while ${state}`);
+    assert.equal(finish.mock.callCount(), 1);
+    assert.equal(manager.isRecording, false);
+    assert.deepEqual(manager.audioChunks, []);
+    assert.deepEqual(manager._batchSegments, []);
+  }
 });
 
 test("cancel before any audio logs a start with no first chunk", async (t) => {
@@ -203,6 +377,112 @@ async function streamingManager(t, start) {
   return { manager, logs, vite };
 }
 
+test("streaming warmup refreshes the connection without opening the mic", async (t) => {
+  const { manager } = await streamingManager(t);
+  manager.shouldUseStreaming = () => true;
+  manager.getStreamingProviderName = () => "mistral-realtime";
+  globalThis.window.electronAPI.dictationRealtimeWarmup = async () => ({ success: true });
+  const open = t.mock.method(navigator.mediaDevices, "getUserMedia");
+  assert.equal(await manager.warmupStreamingConnection(), true);
+  assert.equal(open.mock.callCount(), 0, "keep the mic closed between presses");
+});
+
+test("a shortcut stops the mic while the streaming processor is still loading", async (t) => {
+  const { manager } = await streamingManager(t);
+  const stop = t.mock.fn();
+  const ready = Promise.withResolvers();
+  manager._acquireCaptureStream = async () => ({
+    getAudioTracks: () => [],
+    getTracks: () => [{ stop }],
+  });
+  const loading = Promise.withResolvers();
+  manager._openStreamingInput = () => {
+    loading.resolve();
+    return ready.promise;
+  };
+  const start = manager.startStreamingRecording();
+  await loading.promise;
+  const cancel = manager.cancelStreamingRecording();
+  assert.equal(stop.mock.callCount(), 1, "stop the mic before the processor loads");
+  ready.reject(new Error("processor failed"));
+  assert.deepEqual(await Promise.all([start, cancel]), [false, true]);
+  assert.equal(stop.mock.callCount(), 1);
+});
+
+test("streaming keeps mic audio local until the press is confirmed", async (t) => {
+  const start = t.mock.fn(async () => ({ success: true }));
+  const { manager } = await streamingManager(t, start);
+  const recovery = Promise.withResolvers();
+  manager.beginMicRecovery = () => recovery.promise;
+  manager.shouldUseStreaming = () => true;
+  const provider = manager.getStreamingProvider();
+  const sent = Promise.withResolvers();
+  provider.send = t.mock.fn(sent.resolve);
+  manager.getStreamingProvider = () => provider;
+  const { port1, port2 } = new MessageChannel();
+  t.after(() => {
+    port1.close();
+    port2.close();
+  });
+  globalThis.AudioWorkletNode = class {
+    port = port1;
+    disconnect() {}
+  };
+  const prepared = await manager.prepareMicCapture();
+  const input = await prepared.pcmTap?.ready;
+  assert.ok(input, "capture streaming audio at mic open");
+  const pcm = new Int16Array(800).fill(1000).buffer;
+  port2.postMessage(pcm);
+  const chunk = new Blob(["audio"]);
+  prepared.recorder.ondataavailable({ data: chunk });
+  await new Promise(setImmediate);
+  assert.equal(provider.send.mock.callCount(), 0, "no audio sent during preparation");
+  const starting = manager.startStreamingRecording();
+  assert.deepEqual(await sent.promise, pcm, "the first buffered audio reaches the provider");
+  assert.equal(start.mock.callCount(), 1, "start the provider before sending buffered audio");
+  recovery.resolve();
+  assert.equal(await starting, true);
+  assert.equal(manager.streamingProcessor, input.processor);
+  assert.deepEqual(manager.streamingFallbackChunks, [chunk], "saved audio also keeps the opening");
+  manager._finalizeStreamingRecording = async () => {};
+  await manager.stopStreamingRecording();
+});
+
+test("cancelling preparation discards streaming audio without sending it", async (t) => {
+  const { manager } = await streamingManager(t, async () => ({ success: true }));
+  manager.shouldUseStreaming = () => true;
+  const prepared = await manager.prepareMicCapture();
+  const { source, processor } = await prepared.pcmTap.ready;
+  const stop = t.mock.method(processor.port, "postMessage");
+  const disconnect = t.mock.method(source, "disconnect");
+  manager.cancelPreparedMicCapture();
+  await new Promise(setImmediate);
+  assert.equal(processor.port.onmessage, null);
+  assert.equal(stop.mock.calls[0].arguments[0], "stop");
+  assert.equal(disconnect.mock.callCount(), 1, "release the prepared streaming input");
+});
+
+test("a cancelled cue stays silent when the output device wakes", async (t) => {
+  const { vite } = await setup(t);
+  const { playStartCue } = await vite.ssrLoadModule("/utils/dictationCues.js");
+  globalThis.__micStartSettings.audioCuesEnabled = true;
+  const resume = Promise.withResolvers();
+  globalThis.window.AudioContext = class {
+    state = "suspended";
+    async resume() {
+      await resume.promise;
+      this.state = "running";
+    }
+  };
+  const events = {};
+  let cancelled = false;
+  const cue = playStartCue(events, () => cancelled);
+  cancelled = true;
+  resume.resolve();
+  await cue;
+  assert.equal(events.cueScheduledAt, undefined, "do not schedule a cancelled cue");
+});
+
 test("a slow cue can finish after stop without delaying the recording", async (t) => {
   const { manager, vite } = await streamingManager(t, async () => ({ success: true }));
   const { playStartCue } = await vite.ssrLoadModule("/utils/dictationCues.js");
@@ -235,9 +515,10 @@ test("a slow cue can finish after stop without delaying the recording", async (t
   };
   let now = 100;
   t.mock.method(performance, "now", () => now);
-  assert.equal(await manager.startStreamingRecording(), true);
+  const events = {};
+  events.cueDone = playStartCue(events);
   now += 20;
-  manager.startTiming.cueDone = playStartCue(manager.startTiming);
+  assert.equal(await manager.startStreamingRecording(false, events), true);
   manager.streamingProcessor.port.onmessage({ data: new ArrayBuffer(1600) });
   manager._finalizeStreamingRecording = async () => {};
   await manager.stopStreamingRecording();
@@ -249,10 +530,10 @@ test("a slow cue can finish after stop without delaying the recording", async (t
   assert.equal(saved.length, 1);
   assert.equal(saved[0].streaming, true);
   assert.equal(saved[0].cueStateBefore, "new");
-  assert.equal(saved[0].cueCalledMs, 20);
-  assert.equal(saved[0].cueResumeMs, 400);
-  assert.equal(saved[0].cueRunningMs, 420);
-  assert.equal(saved[0].cueScheduledMs, 420);
+  assert.equal(saved[0].cueCalledMs, -20);
+  assert.equal(saved[0].cueResumeMs, 420);
+  assert.equal(saved[0].cueRunningMs, 400);
+  assert.equal(saved[0].cueScheduledMs, 400);
   assert.equal(saved[0].cueOutputLatencyMs, 40);
 });
 

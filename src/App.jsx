@@ -536,7 +536,9 @@ export default function App() {
     <div className="dictation-window">
       {/* The panel footer can hide this pill, but never unmounts it. */}
       <div
-        className={`voice-pill-position voice-pill-position-${voicePillDock} fixed z-50 transition-opacity duration-150 ease-out ${
+        className={`voice-pill-position voice-pill-position-${voicePillDock} fixed z-50 ${
+          activeDictationPhase === "listening" ? "" : "transition-opacity duration-150 ease-out"
+        } ${
           pillVisuallySuppressed ? "pointer-events-none" : ""
         } ${pillVisuallySuppressed ? "opacity-0" : "opacity-100"}`}
         style={{

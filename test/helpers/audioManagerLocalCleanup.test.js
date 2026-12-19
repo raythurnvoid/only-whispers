@@ -94,6 +94,7 @@ test("local cleanup routing", async (t) => {
           sentAt: 123,
           requestMs: 900,
           prefillWaitMs: 12,
+          firstEventMs: 120,
           firstTokenMs: 340,
         };
       }),
@@ -796,6 +797,44 @@ test("local cleanup routing", async (t) => {
     }
   });
 
+  await t.test("a mixed six-word final goes straight to Luna", async () => {
+    const final = "please сенд the file to me";
+    const lunaText = "Please send the file to me.";
+    const run = await dictate({ final, lunaText });
+    assert.equal(count("localCleanupRequest"), 0, "Cyrillic bypasses Qwen");
+    assert.equal(count("chatgptSocketResponse"), 1);
+    assert.equal(run.result.text, lunaText);
+
+    const revised = await dictate({ speech: [final], final: "please send the file to me" });
+    assert.equal(count("localCleanupRequest"), 1, "a Cyrillic draft alone does not force Luna");
+    assert.equal(lunaCleanups().length, 0);
+    assert.equal(revised.result.text, lunaText);
+
+    await dictate({ signedIn: false, final });
+    assert.deepEqual(lunaCalls(), []);
+    assert.equal(count("localCleanupRequest"), 1);
+
+    const failed = await dictate({ final, socketFails: true });
+    assert.equal(failed.result.text, final, "Luna failure keeps the raw transcript");
+    assert.ok(failed.result.cleanupFailure);
+  });
+
+  await t.test("a Greek word skips the five-word limit only when signed in", async () => {
+    const final = "τέστ";
+    for (const ready of [true, false]) {
+      const run = await dictate({ ready, final, lunaText: "Test." });
+      assert.equal(count("chatgptSocketResponse"), 1, "one Greek word reaches Luna");
+      assert.equal(run.result.text, "Test.");
+      const signedOut = await dictate({ signedIn: false, ready, final });
+      assert.deepEqual(lunaCalls(), []);
+      assert.equal(count("localCleanupRequest"), 0);
+      assert.equal(signedOut.result.text, final);
+    }
+
+    const batch = await dictate({ final: "", batch: final, lunaText: "Test." });
+    assert.equal(batch.result.text, "Test.", "batch fallback uses the same exception");
+  });
+
   await t.test("the start warms only the models the mode may use", async () => {
     for (const [options, warms] of [
       [{}, ["chatgptSocketWarmup", "localCleanupWarmup"]],
@@ -914,8 +953,7 @@ test("local cleanup routing", async (t) => {
       },
       window,
       getSettings: settingsModule.getSettings,
-      shouldSkipDictationCleanup: (await vite.ssrLoadModule("/utils/cleanupOutput.ts"))
-        .shouldSkipDictationCleanup,
+      shouldSkipDictationCleanup: cleanupRoute.shouldSkipDictationCleanup,
       resolveCleanupMode: cleanupRoute.resolveCleanupMode,
       cleanupRouteFor: cleanupRoute.cleanupRouteFor,
       LOCAL_CLEANUP_MODEL: cleanupRoute.LOCAL_CLEANUP_MODEL,
@@ -983,6 +1021,14 @@ test("local cleanup routing", async (t) => {
 
     await retryRow("Please send me the report.", { ready: true, signedIn: true, local: "clean" });
     assert.equal(count("localCleanupRequest"), 0, "short retries skip local cleanup too");
+
+    await retryRow("сенд it", { ready: true, signedIn: true, lunaText: "Send it." });
+    assert.equal(saved, "Send it.", "short Retry and Upload save Luna's answer");
+    assert.equal(count("localCleanupRequest"), 0);
+    await retryRow("сенд it", { ready: true, signedIn: false });
+    assert.deepEqual(lunaCalls(), []);
+    assert.equal(count("localCleanupRequest"), 0);
+    assert.equal(saved, undefined);
   });
 
   // The field context: text around the cursor, captured at recording start.
@@ -1226,7 +1272,8 @@ test("local cleanup routing", async (t) => {
       "fetch",
       async () =>
         new Response(
-          `data: ${JSON.stringify({ type: "response.output_text.delta", delta: reply })}\n\n`
+          `data: ${JSON.stringify({ type: "response.output_text.delta", delta: reply })}\n\n` +
+            'data: {"type":"response.completed"}\n\n'
         )
     );
     const recovered = await dictate(input);
@@ -1360,6 +1407,8 @@ test("local cleanup routing", async (t) => {
       prefilled: true,
       lunaSentEpochMs: 123,
       lunaRequestMs: 900,
+      lunaFirstEventMs: 120,
+      lunaFirstTokenMs: 340,
     };
     const qwen = { qwenState: "warm", qwenMs: 210 };
     const sizes = {
@@ -1380,6 +1429,11 @@ test("local cleanup routing", async (t) => {
     });
     assert.equal(rejected.result.text, LONG);
     assert.equal(rejected.result.timing.recordingId, argsOf("logCleanupOutcome")[0][0].recordingId);
+    assert.deepEqual(
+      argsOf("chatgptSocketResponse")[0].slice(1),
+      [30000, 6000],
+      "cleanup allows 30 seconds with a six-second idle limit"
+    );
     assert.deepEqual(outcome(), {
       ...sizes,
       ...luna,

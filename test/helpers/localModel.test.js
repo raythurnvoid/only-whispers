@@ -140,6 +140,46 @@ test("GPU results use the GPU revision, and a failed file decode retries with th
   );
 });
 
+test("cancelling live speech replaces the input worker and keeps the GPU ready", async (t) => {
+  const model = new LocalSpeechModel(os.tmpdir());
+  const connection = { key: "fake" };
+  model.gpu = {
+    connection,
+    warm() {},
+    stop() {
+      this.connection = null;
+    },
+  };
+  t.mock.method(model, "installedModel", async () => ({ directory: model.directory }));
+  const started = Promise.withResolvers();
+  const worker = new EventEmitter();
+  worker.ref = worker.unref = worker.kill = () => {};
+  worker.channel = { ref() {}, unref() {} };
+  worker.send = () => started.resolve();
+  model.worker = worker;
+  model.workerDirectory = model.directory;
+  model.workerUsesGpu = true;
+  const get = t.mock.method(model, "getWorker", () => worker);
+  const live = model.startRecording();
+  await started.promise;
+  live.cancel();
+  await model.queue;
+  assert.equal(model.gpu.connection, connection, "cancel keeps the verified GPU connection");
+  await new Promise(setImmediate);
+  assert.deepEqual(
+    get.mock.calls.map((call) => call.arguments),
+    [
+      [model.directory, true],
+      [model.directory, true],
+    ],
+    "cancel starts a replacement GPU worker for preload"
+  );
+  const next = t.mock.method(model, "decode", async () => ({ text: "Next." }));
+  const reply = await model.transcribe("clip.wav");
+  assert.equal(next.mock.calls[0].arguments[5], connection);
+  assert.equal(reply.modelRevision, GPU_REVISION);
+});
+
 test("a GPU worker that dies in its CPU second try still returns the GPU text", async (t) => {
   const model = new LocalSpeechModel(os.tmpdir());
   t.mock.method(model, "installedModel", async () => ({

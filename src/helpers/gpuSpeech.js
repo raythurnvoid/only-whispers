@@ -69,8 +69,9 @@ async function localPort() {
 }
 
 class GpuSpeech {
-  constructor(userData, logger) {
+  constructor(userData, logger, onReady) {
     this.logger = logger;
+    this.onReady = onReady;
     this.root = path.join(userData, "gpu-speech");
     this.directory = path.join(this.root, `${RUNNER_VERSION}-${GPU_REVISION}`);
     this.executable = path.join(this.directory, EXECUTABLE);
@@ -210,6 +211,7 @@ class GpuSpeech {
         const connection = await this.start(controller.signal);
         if (controller.signal.aborted) return;
         this.connection = connection;
+        this.onReady?.();
         // The first decode is slow. Send 200 ms of silence in the background
         // only if a real recording has not already asked for the server.
         if (prime && !prime.signal.aborted) {

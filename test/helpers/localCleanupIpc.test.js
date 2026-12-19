@@ -60,6 +60,17 @@ test("only the dictation window can use live guesses for its Luna final", async 
   );
 });
 
+test("the cleanup socket receives both limits and returns timeout timings", async (t) => {
+  const { pill, call } = setup(t);
+  const socket = require("../../src/helpers/chatgptResponsesSocket");
+  const respond = t.mock.method(socket, "createResponse", async () => {
+    throw Object.assign(new Error("timeout"), { socketTiming: { firstEventMs: 200 } });
+  });
+  const result = await call("chatgpt-socket-response", frame(pill), {}, 30000, 6000);
+  assert.deepEqual(respond.mock.calls[0].arguments, [{}, 30000, false, 6000]);
+  assert.deepEqual(result, { success: false, error: "timeout", firstEventMs: 200 });
+});
+
 test("only the Settings page downloads or removes local cleanup", async (t) => {
   const { pill, panel, other, call } = setup(t);
   for (const event of [frame(pill), frame(other), frame(panel, {})]) {

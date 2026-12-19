@@ -252,7 +252,7 @@ async function replay(file, copy, mode, local) {
   }
   if (route !== "local" && route !== "none") {
     result = await luna(() =>
-      copy.createResponse(body(wrap(final.text, block), instructions), 15000)
+      copy.createResponse(body(wrap(final.text, block), instructions), 30000, false, 6000)
     );
   }
   return {
@@ -316,7 +316,7 @@ let local = null;
   }
   local = modes.includes("route") ? await loadLocal() : null;
   // One cleanup, so later dictations have a prompt to warm, prefill and send early with.
-  await luna(() => copy.createResponse(body(wrap("hello this is a test")), 15000));
+  await luna(() => copy.createResponse(body(wrap("hello this is a test")), 30000, false, 6000));
   const files = fs
     .readdirSync(folder)
     .filter((f) => f.endsWith(".wav"))

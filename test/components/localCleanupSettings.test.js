@@ -44,7 +44,7 @@ test("local cleanup shows progress, recovery actions and the right fallback", as
   const container = installInteractiveDom(t);
   root = createRoot(container);
   const show = async (state, extra = {}) => {
-    status = { state, totalBytes: 3_500_000_000, downloadedBytes: 805_000_000, ...extra };
+    status = { state, totalBytes: 3_246_098_293, downloadedBytes: 750_000_000, ...extra };
     await React.act(async () =>
       root.render(React.createElement(LocalCleanupSettings, { key: JSON.stringify(status) }))
     );
@@ -58,7 +58,7 @@ test("local cleanup shows progress, recovery actions and the right fallback", as
 
   await show("ready", { runtimeError: true });
   assert.match(container.textContent, /localCleanup\.fallback(?!NoLuna)/);
-  assert.deepEqual(buttons(), ["common.retry", "localCleanup.remove 4.2 GB"]);
+  assert.deepEqual(buttons(), ["common.retry", "localCleanup.remove 3.9 GB"]);
   await React.act(async () => sendStatus({ signedIn: false }));
   assert.match(container.textContent, /localCleanup\.fallbackNoLuna/);
   await click();
@@ -72,11 +72,11 @@ test("local cleanup shows progress, recovery actions and the right fallback", as
   assert.match(container.textContent, /localCleanup\.starting/);
   await show("ready", { device: "Test NVIDIA" });
   assert.match(container.textContent, /localCleanup\.ready Test NVIDIA/);
-  assert.deepEqual(buttons(), ["localCleanup.remove 4.2 GB"]);
+  assert.deepEqual(buttons(), ["localCleanup.remove 3.9 GB"]);
   await click();
   assert.equal(remove.mock.callCount(), 1);
   assert.match(container.textContent, /localCleanup\.missing/);
-  assert.deepEqual(buttons(), ["localCleanup.download 3.5 GB"]);
+  assert.deepEqual(buttons(), ["localCleanup.download 3.2 GB"]);
   await click();
   assert.match(container.textContent, /localSpeech\.downloading 23/);
   assert.equal(container.querySelectorAll("progress").length, 1);
@@ -106,7 +106,7 @@ test("a failed download shows a short message and logs the technical error", asy
     state: "missing",
     starting: false,
     runtimeError: false,
-    totalBytes: 3_500_000_000,
+    totalBytes: 3_246_098_293,
     downloadedBytes: 0,
   };
   installBrowserGlobals(t, {

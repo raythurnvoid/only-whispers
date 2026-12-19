@@ -921,7 +921,7 @@ async function startApp() {
         if (windowManager.getActivationMode() === "push") {
           windowManager.startWindowsPushToTalk(key);
         } else {
-          windowManager.sendToggleDictation();
+          windowManager.sendToggleDictation(key);
         }
         return;
       }
@@ -936,18 +936,14 @@ async function startApp() {
     // Only dictation drives push-to-talk, so only its key-up matters.
     const dispatchNativeKeyUp = (key) => {
       if (!hotkeyManager.slotHasHotkey("dictation", key)) return;
-      if (windowManager.winPushState?.active) {
-        windowManager.handleWindowsPushKeyUp(key);
-      } else if (
-        isLiveWindow(windowManager.mainWindow) &&
-        windowManager.getActivationMode() === "push"
-      ) {
-        windowManager.handleWindowsPushKeyUp(key);
-      }
+      windowManager.handleWindowsPushKeyUp(key);
     };
 
     nativeKeyManager.on("key-down", dispatchNativeKeyDown);
     nativeKeyManager.on("key-up", dispatchNativeKeyUp);
+    nativeKeyManager.on("key-cancel", (key) => {
+      if (hotkeyManager.slotHasHotkey("dictation", key)) windowManager.cancelWindowsShortcut(key);
+    });
 
     nativeKeyManager.on("error", (error) => {
       debugLogger.warn("[Push-to-Talk] Native key listener error", { error: error.message });

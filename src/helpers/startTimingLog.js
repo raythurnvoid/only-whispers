@@ -6,12 +6,12 @@ let pending = Promise.resolve();
 
 // Never persist arbitrary renderer text, even when a new field is added to the debug log.
 const fields = `
-  startEpochMs streaming startRequestMs hotkeyMs pillShownMs listeningPaintMs prepareMs
+  startEpochMs streaming startRequestMs hotkeyMs pillShownMs prepareReceivedMs listeningPaintMs prepareMs
   micRequestMs lookupDoneMs getUserMediaCallMs getUserMediaReturnMs trackReadyMs micOpenMs
   micWarm micWaitMs firstFrameMs firstChunkMs stopMs targetCaptureStartMs targetCaptureMs
   awaitedTargetCapture cleanupModeStartMs cleanupModeReadyMs awaitedCleanupMode
   cueCalledMs cueStateBefore cueResumeMs cueRunningMs cueScheduledMs cueOutputLatencyMs
-  levelCtxState levelCtxRunningMs firstLevelMs outputDevice micReadyMs totalMs usedPreparedCapture
+  levelCtxState levelCtxRunningMs firstLevelMs waveformSignalMs outputDevice micReadyMs totalMs usedPreparedCapture
   preparedAgeMs constraintsMs getUserMediaMs pipelineMs wsConnectMs usedWarmConnection
 `
   .trim()
@@ -23,6 +23,7 @@ const outcomeFields = `
   atEpochMs fieldContext position beforeChars selectedChars afterChars route cleanup
   localFallback backstop cleanupFailed cleanupCancelled cancelledWaitMs
   rawMs qwenState qwenMs lunaMs early prefilled lunaRequestMs lunaSentEpochMs httpFallback
+  lunaFirstEventMs lunaFirstTokenMs lunaLastTokenMs httpHeadersMs httpFirstTokenMs httpMs
 `
   .trim()
   .split(/\s+/);

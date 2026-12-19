@@ -20,7 +20,15 @@ test("saves one line per dictation without debug logging or private text", async
   const { userData, file } = await setup(t);
   const entries = [
     { startEpochMs: 100, streaming: false, cueStateBefore: "new", outputDevice: "Speaker\nUSB" },
-    { startEpochMs: 200, streaming: true, cueCalledMs: 60, hotkeyMs: -25, micWarm: true },
+    {
+      startEpochMs: 200,
+      streaming: true,
+      cueCalledMs: -20,
+      hotkeyMs: -25,
+      prepareReceivedMs: -21,
+      waveformSignalMs: 60,
+      micWarm: true,
+    },
   ];
   await Promise.all(
     entries.map((entry) =>
@@ -71,6 +79,12 @@ test("saves the cleanup outcome with statuses and sizes only", async (t) => {
     localFallback: false,
     backstop: "copied_field",
     cleanupFailed: true,
+    lunaFirstEventMs: 200,
+    lunaFirstTokenMs: 900,
+    lunaLastTokenMs: 1200,
+    httpHeadersMs: 260,
+    httpFirstTokenMs: 800,
+    httpMs: 2000,
   };
   await writeCleanupOutcome(userData, {
     ...entry,

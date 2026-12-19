@@ -70,14 +70,15 @@ export class ActiveMicRecoveryController {
     this.onStatusChange?.(status);
   }
 
-  async start(stream, { followDefault = true } = {}) {
+  async start(stream, { followDefault = true, devices } = {}) {
     this.stop();
     this.started = true;
     this.generation += 1;
     this.followDefault = followDefault;
     this.mediaDevices?.addEventListener?.("devicechange", this.onDeviceChange);
     this.attachStream(stream);
-    await this.refreshInputs();
+    if (devices) this.inputs = describeAudioInputs(devices);
+    else await this.refreshInputs();
     if (!this.started) return;
     // The track may have died (or come up muted) before our listeners attached;
     // those events won't replay, so evaluate the track's state directly.

@@ -3,7 +3,7 @@
  *
  * Uses Windows Low-Level Keyboard Hook to detect key up/down events.
  * Accepts a virtual key code as command line argument.
- * Outputs "KEY_DOWN" and "KEY_UP" to stdout.
+ * Outputs KEY_DOWN, optional KEY_CANCEL, then KEY_UP to stdout.
  *
  * Compile with: cl /O2 windows-key-listener.c /Fe:windows-key-listener.exe user32.lib
  * Or with MinGW: gcc -O2 windows-key-listener.c -o windows-key-listener.exe -luser32
@@ -18,6 +18,8 @@
 static HHOOK g_hook = NULL;
 static DWORD g_targetVk = 0;
 static BOOL g_isKeyDown = FALSE;
+static DWORD g_downTime = 0;
+static BOOL g_cancelled = FALSE;
 
 // Modifier key requirements
 static BOOL g_requireCtrl = FALSE;
@@ -222,7 +224,16 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam) {
             if (isKeyDown) {
                 if (!g_isKeyDown && AreRequiredModifiersPressed()) {
                     g_isKeyDown = TRUE;
+                    g_downTime = kbd->time;
+                    g_cancelled = FALSE;
                     printf("KEY_DOWN\n");
+                    fflush(stdout);
+                } else if (g_isKeyDown && !g_cancelled && g_requireCtrl && g_requireWin &&
+                           !g_requireAlt && !g_requireShift && !IsRequiredModifierEvent(kbd->vkCode) &&
+                           kbd->time - g_downTime < 1000) {
+                    // Keep the chord down until release. Let Windows handle the shortcut.
+                    g_cancelled = TRUE;
+                    printf("KEY_CANCEL\n");
                     fflush(stdout);
                 }
             } else if (isKeyUp) {

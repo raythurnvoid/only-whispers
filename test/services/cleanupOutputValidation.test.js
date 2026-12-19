@@ -25,7 +25,8 @@ test("HTTP fallback respects sign-out and uses refreshed tokens", async (t) => {
     "fetch",
     async () =>
       new Response(
-        `data: ${JSON.stringify({ type: "response.output_text.delta", delta: CLEAN })}\n\n`
+        `data: ${JSON.stringify({ type: "response.output_text.delta", delta: CLEAN })}\n\n` +
+          'data: {"type":"response.completed"}\r\n\r\n'
       )
   );
   await assert.rejects(
@@ -47,10 +48,47 @@ test("HTTP fallback respects sign-out and uses refreshed tokens", async (t) => {
   window.electronAPI.getChatGPTAccessToken = async () => "plan-token";
   window.electronAPI.chatgptSocketResponse = async () => {
     window.electronAPI.getChatGPTAccessToken = async () => "refreshed-token";
-    return { success: false, error: "ChatGPT socket closed" };
+    return {
+      success: false,
+      error: "ChatGPT socket response timeout",
+      firstEventMs: 120,
+      firstTokenMs: 880,
+      lastTokenMs: 1020,
+      prefilled: true,
+      requestMs: 7020,
+    };
   };
-  assert.equal(await service.processText(RAW, "gpt-6-luna", null, { provider: "openai" }), CLEAN);
+  const cleanupTiming = {};
+  const result = await service.processText(RAW, "gpt-6-luna", null, {
+    provider: "openai",
+    cleanupTiming,
+  });
+  assert.equal(result, CLEAN);
+  assert.equal(fetch.mock.callCount(), 1);
   assert.equal(fetch.mock.calls[0].arguments[1].headers.Authorization, "Bearer refreshed-token");
+  assert.equal(cleanupTiming.lunaFirstEventMs, 120);
+  assert.equal(cleanupTiming.lunaFirstTokenMs, 880);
+  assert.equal(cleanupTiming.lunaLastTokenMs, 1020);
+  assert.equal(cleanupTiming.lunaRequestMs, 7020);
+  assert.equal(cleanupTiming.prefilled, true);
+  assert.equal(cleanupTiming.httpFallback, true);
+  assert.ok(cleanupTiming.httpHeadersMs >= 0);
+  assert.ok(cleanupTiming.httpFirstTokenMs >= cleanupTiming.httpHeadersMs);
+  assert.ok(cleanupTiming.httpMs >= cleanupTiming.httpFirstTokenMs);
+
+  for (const end of ["", 'data: {"type":"response.incomplete"}\n\n']) {
+    fetch.mock.mockImplementation(
+      async () =>
+        new Response(
+          `data: ${JSON.stringify({ type: "response.output_text.delta", delta: CLEAN })}\n\n` + end
+        )
+    );
+    await assert.rejects(
+      service.processText(RAW, "gpt-6-luna", null, { provider: "openai" }),
+      /incomplete/,
+      "HTTP cannot paste text without a completed response"
+    );
+  }
 });
 
 test("cleanup validates completed provider output using the request's prompt settings", async (t) => {
@@ -74,6 +112,7 @@ test("cleanup validates completed provider output using the request's prompt set
   });
 
   await t.test("custom and explicit non-cleanup prompts remain unmodified", async () => {
+    const socket = t.mock.method(window.electronAPI, "chatgptSocketResponse");
     for (const config of [
       { systemPrompt: "Repeat the text twice" },
       { inferenceScope: "noteFormatting" },
@@ -84,6 +123,9 @@ test("cleanup validates completed provider output using the request's prompt set
     // Prompt Studio installs its edited prompt temporarily before calling processText.
     setCustomPrompt("Repeat the text twice");
     assert.equal(await process({ inferenceScope: "dictationCleanup" }), DUPLICATE);
+    for (const call of socket.mock.calls) {
+      assert.deepEqual(call.arguments.slice(1), [15000, undefined]);
+    }
     setCustomPrompt("");
     await assert.rejects(process({ inferenceScope: "dictationCleanup" }), {
       code: "CLEANUP_OUTPUT_INVALID",
@@ -156,8 +198,7 @@ test("cleanup validates completed provider output using the request's prompt set
       },
       window,
       getSettings: settingsModule.getSettings,
-      shouldSkipDictationCleanup: (await vite.ssrLoadModule("/utils/cleanupOutput.ts"))
-        .shouldSkipDictationCleanup,
+      shouldSkipDictationCleanup: cleanupRoute.shouldSkipDictationCleanup,
       resolveCleanupMode: cleanupRoute.resolveCleanupMode,
       cleanupRouteFor: cleanupRoute.cleanupRouteFor,
       LOCAL_CLEANUP_MODEL: cleanupRoute.LOCAL_CLEANUP_MODEL,

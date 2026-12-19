@@ -47,7 +47,7 @@ test("setup waits for the local cleanup download only on a PC that can run it", 
   const base = {
     starting: false,
     runtimeError: false,
-    totalBytes: 3_500_000_000,
+    totalBytes: 3_246_098_293,
     downloadedBytes: 0,
   };
 

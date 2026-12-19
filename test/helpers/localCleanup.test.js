@@ -8,7 +8,8 @@ const util = require("node:util");
 const Module = require("node:module");
 const AdmZip = require("adm-zip");
 
-const MODEL = "Qwen3.5-4B-Q4_K_M.gguf";
+const MODEL = "Qwen3.5-4B-IQ4_XS.gguf";
+const REVISION = "e87f176479d0855a907a41277aca2f8ee7a09523";
 const NVIDIA = "  CUDA0: NVIDIA GeForce RTX 4060 Laptop GPU (8187 MiB, 7179 MiB free)";
 
 // The runner's child processes, downloads and port are fakes: no process
@@ -260,8 +261,12 @@ test("downloads are checked and staged in .partial before they are used", async 
         391443627,
         "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
       ],
-      [MODEL, 2740937888, "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"],
+      [MODEL, 2477053088, "658a9e7e406deb06d0179755e3c14f6a82915a4be4962a2f92a64d948d2e572f"],
     ]
+  );
+  assert.equal(
+    downloads.at(-1).url,
+    `https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/${REVISION}/${MODEL}`
   );
   for (const { target } of downloads) {
     assert.equal(path.dirname(target), `${runner.directory}.partial`);
@@ -333,6 +338,7 @@ test("the runner is ready only when a request without its key gets 401", async (
   await runner.starting;
   assert.equal(runner.isReady(), true);
   const { args, options } = spawned.at(-1);
+  assert.deepEqual(args.slice(0, 2), ["-m", MODEL]);
   const key = options.env.LLAMA_API_KEY;
   assert.match(key, /^[0-9a-f-]{36}$/);
   assert.ok(!args.join(" ").includes(key), "the key is not on the command line");
@@ -409,6 +415,40 @@ test("a failed request stops the runner until Retry; a request too big for it do
     assert.equal((await runner.getStatus()).runtimeError, stops);
     globalThis.fetch.mock.restore();
   }
+});
+
+test("startup keeps Q4_K_M until IQ4_XS is installed at the same revision", async (t) => {
+  const runner = new LocalCleanup(setup(t));
+  const old = path.join(runner.root, `b13146-${REVISION}`, "Qwen3.5-4B-Q4_K_M.gguf");
+  fs.mkdirSync(path.dirname(old), { recursive: true });
+  fs.writeFileSync(old, "old model");
+  downloadOverride = () => {
+    throw new Error("checksum mismatch");
+  };
+  assert.equal((await runner.install({ automatic: true })).state, "error");
+  assert.ok(fs.existsSync(old), "a failed download keeps the old model");
+
+  downloadOverride = null;
+  // The fake model has the right size without writing gigabytes in the test.
+  const stat = fs.promises.stat;
+  t.mock.method(fs.promises, "stat", async (file, ...args) => {
+    const info = await stat(file, ...args);
+    if (file === path.join(runner.directory, MODEL)) info.size = 2477053088;
+    return info;
+  });
+  const clear = runner.removeOldVersions.bind(runner);
+  let oldPresent;
+  t.mock.method(runner, "removeOldVersions", async () => {
+    oldPresent = fs.existsSync(old);
+    await clear();
+  });
+  t.mock.method(runner, "start", async () => ({ device: "Test GPU" }));
+  const status = await runner.install({ automatic: true });
+  assert.equal(oldPresent, true, "keep Q4_K_M until the new install is in place");
+  assert.equal(status.state, "ready");
+  assert.equal(status.totalBytes, 3246098293);
+  assert.equal(fs.existsSync(old), false);
+  assert.ok(fs.existsSync(path.join(runner.directory, MODEL)));
 });
 
 test("startup resumes the existing partial zip and clears older versions", async (t) => {

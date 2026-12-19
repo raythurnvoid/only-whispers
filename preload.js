@@ -206,8 +206,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   chatgptSocketPrefill: (text, options) =>
     ipcRenderer.invoke("chatgpt-socket-prefill", text, options),
   chatgptSocketEarly: (text, options) => ipcRenderer.invoke("chatgpt-socket-early", text, options),
-  chatgptSocketResponse: (body, timeoutMs) =>
-    ipcRenderer.invoke("chatgpt-socket-response", body, timeoutMs),
+  chatgptSocketResponse: (body, timeoutMs, idleMs) =>
+    ipcRenderer.invoke("chatgpt-socket-response", body, timeoutMs, idleMs),
 
   // Clipboard functions
   checkAccessibilityPermission: (silent) =>
@@ -266,7 +266,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
   ),
 
   // Audio event listeners
-  onCancelHotkeyPressed: registerListener("cancel-hotkey-pressed", (cb) => () => cb()),
+  onCancelHotkeyPressed: registerListener(
+    "cancel-hotkey-pressed",
+    (cb) => (_event, options) => cb(options)
+  ),
   registerCancelHotkey: (key) => ipcRenderer.invoke("register-cancel-hotkey", key),
   unregisterCancelHotkey: () => ipcRenderer.invoke("unregister-cancel-hotkey"),
 

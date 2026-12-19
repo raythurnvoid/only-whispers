@@ -2,6 +2,91 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## Luna socket timeouts (2026-12-19)
+
+From Dec 17 18:23 to Dec 19 18:45 UTC the installed app logged 70 Luna cleanups and two socket timeouts. Only the last 25 had full cleanup times. Both timeouts were in those 25. The 23 socket successes took 2,265 / 4,847 ms median / p90. Sixteen used a prefill and 12 had an empty field. Both failures also had empty fields. The old timeout lost all socket progress data.
+
+- 167 input words, 104 output. The socket took 15,018 ms. From the warning to the end of cleanup took 17,017 ms. Four successful inputs of 125–210 words took 3,192–3,582 ms. Five outputs of 78–130 words took 3,582 / 4,847 ms median / p90. The old HTTP log cannot separate connection, first text and writing.
+- 1,371 input words, 1,097 output. The socket took 15,005 ms. From the warning to the end took 18,504 ms. No similar length in this sample. The 15 s deadline could cut off a reply that was still growing. Neither timeout proves a dead connection.
+
+Subtracting socket time from all of Luna gives 17,021 and 18,547 ms. These include work before the socket call and logging. The warning times above come from matching the recording ID in `errors.log` to the end of cleanup.
+
+The first text took 1,352 / 2,162 ms median / p90, max 4,537 ms, in 100 saved samples from Oct 31, Nov 18 and Dec 1. Only 67 were regular requests. The other 33 were early hits. For the 67, median / p90 was 1,246 / 2,595 ms. These are mostly short inputs.
+
+Offline replay through `cleanup-replay.cjs` and the real socket code used 67 saved first-text and end times plus 22 recent socket times without early hits. For the 22, we put all text at the end. All 89 finished before and after the change at 1,906 / 3,846 ms median / p90. Three simulated cases used to fail at 15 s. Now silence fails at 6 s, one text event at 1.1 s then silence fails at 7.1 s, and a growing reply finishes at 18.547 s. No live calls. This tests deadlines only. We cannot tell which case happened in the app.
+
+## Hotkey to start beep and pill (2026-12-19)
+
+Before the change, the installed Windows log had 304 batch starts from Dec 17 10:52 to Dec 19 15:27 UTC. All used Realtek speakers. Dev had no start rows. Median / p90 in ms from main handling the hotkey, using each row's own offset:
+
+- Window show returned 9 / 17, listening frame requested for paint 21 / 38, mic lookup began 35 / 51, mic opened 110 / 311. First raw frame 146 / 373 (303), first level read 147.5 / 370 (304). A level can be zero or come from the companion poll. These times do not show when the bars moved.
+- Beep scheduled 180.5 / 433 (302). The app waited for the hold check, mic and recovery setup. After reporting recording it still took 38 / 80 to call the cue. Target capture took 2 / 4 and audio resume 0 / 0. Estimated first note 240.5 / 490 including the 5 ms lead and reported output latency. The log cannot measure the physical key, sound at the ear or screen pixels.
+
+The cue and mic now start on preparation. Check live again before claiming a speed gain. No headset or streaming samples here.
+
+The log later rotated. Of the original 304 rows, 145 remained. With a first note at +62 ms, 30 of those rows put mic open more than 150 ms later, and 7 more than 300 ms later. On 25 rows the renderer clock put mic open before the hotkey. Excluding them leaves the same counts out of 120. The original table above includes the clock errors. Compare times on the same clock when possible.
+
+Replayed 145 sets of logged device delays through the renderer with a fake mic. From a shared cue and mic request, median / p90 mic open changed from 86 / 252 ms with a cold list to 54 / 141 with a cached list. The replay assumes zero native cache read time and unchanged hardware delay. Scripts in the personal late-beep-2026-12-19 folder.
+
+With the first note estimated at +62 ms, the first raw frame followed it by 58 / 257 ms median / p90 with a cold list. Of 145 starts, 39 were over 150 ms late and 8 over 300 ms. With a cached list the gap was 33 / 160 ms, max 401 ms. Of 145 starts, 91 had a frame after the note, 18 (12.4%) over 150 ms later and 1 (0.7%) over 300 ms later. Only 3 mic opens were over 150 ms late. These are estimated gaps, not measured missed words. No live check yet.
+
+## Background CPU load and cancelled recordings (2026-12-19)
+
+The app reopened at 17:56:21 UTC after a model test. The GPU runner started at 17:56:25. The speech worker started at 18:35:15, on the first recording after launch. It was a normal first start. The earlier code only started the worker when needed. The first CPU retry in that worker paid a 4,391 ms load.
+
+The 27,691 ms CPU-only case had a different cause. An empty recording stopped at 15:53:24.016. Its live job had a warm GPU. Cancellation killed the input worker and stopped the GPU server. The job finally ended at 15:53:32.370, during the next recording. At 15:53:35.600 the next batch ran with no GPU connection. The CPU model loaded from 15:53:33.446 to 15:54:00.439, overlapping the recording by about 2 s. Decoding took 1,542 ms. The logs do not explain why loading itself was so slow. Cancellation now leaves the GPU server up and starts a replacement worker.
+
+Retried the 4 affected recordings in 2 worker sessions, in the same order as the logs. Used the original WebM, FFmpeg and real Sherpa CPU model. Replaced the GPU reply with a Cyrillic trigger and delayed it by each logged GPU time. Measured from the finish message to the worker reply. Median / max fell from 2,607.5 / 4,493 ms to 680 / 858 ms. Warm CPU decode alone was 429 / 611 ms. All 4 results matched history before and after. Background loading added 709 and 710 MiB to worker memory. Two simulated Latin GPU replies returned during the load. A retry during loading still waits for the remaining load time. See warm-replay.cjs and mock-preload.json in the personal russian-words-prompt-2026-12-19 folder.
+
+### Live GPU check (2026-12-19)
+
+Ran the same four clips and 15 other short Cyrillic cases through a separate NeMo 0.3.1 Vulkan runner on the RTX 4060. Used installed v3 Q8 weights and real CPU retries. Compared the 0.1.47 worker with the new worker after preload. Each ran the four recent cases in the same two sessions as above, then the other 15 in a third session. One pass per clip per version. Measured from the finish message to text, without cleanup or paste.
+
+| Clips | Count | Before median / p90 / max ms | After median / p90 / max ms |
+| --- | ---: | ---: | ---: |
+| Recent retries | 4 | 1,679 / 3,109 / 3,109 | 463 / 628 / 628 |
+| Other short clips | 15 | 436 / 658 / 2,445 | 284 / 622 / 624 |
+| All | 19 | 467 / 2,750 / 3,109 | 307 / 624 / 628 |
+
+All 19 texts matched exactly before and after. All triggered the Cyrillic retry. The first retry per session fell from 2,750 to 573 ms at the median (3 sessions). Background loads took 2,253–2,498 ms and added 697–698 MiB. Six already-warm cases were slower by 12–78 ms. Timing varied across runs. The clearest gain came from moving the initial load before release. See live-preload.json in the same personal folder.
+
+## Slow CPU retries and Luna timeouts (2026-12-19)
+
+Through 18:45 UTC the installed app saved 176 completed and 7 failed dictations today. Of 94 completed clips up to 10 s, 8 saved the CPU revision. Of 11 with no cleanup, 5 saved the CPU revision. Older versions do not log the first engine. GPU replay gave Cyrillic on 2 of those 3 older CPU clips.
+
+Version 0.1.47 logged 90 completed dictations. Of 51 short clips, 46 ran only on GPU (median / p90 from stop to text 230.5 / 370 ms), 4 retried on CPU for Cyrillic (3,157.5 / 5,140 ms) and 1 used only CPU (27,691 ms, including a 26,993 ms load). The 39 longer clips took 440 / 807 ms. Two retries loaded the CPU model (3,870 and 4,391 ms). Two reused it. Of 89 GPU starts, 5 had Cyrillic, including 4 of 50 short clips. In the older Flow set it was 7 of 520, all in the 291 short clips. The samples differ.
+
+The reported 79 s dictation took 33,067 ms from release to paste. The warm GPU spent 1,538 ms on 3 speech windows, mostly before release. It took 415 ms from release to text. Luna took 32,039 ms. The socket timed out after 15,018 ms. HTTP fallback and the rest of cleanup took about 17 s. Paste took 608 ms. The app did not log the first token or the cause of the timeout. Two of 25 timed Luna requests used HTTP after a socket timeout. Median / p90 over all 25 was 3,137 / 4,959 ms.
+
+Replayed 19 short clips that gave Cyrillic on the installed NeMo 0.3.1 Vulkan runner and v3 Q8 weights, in a separate process on the RTX 4060. There were 11 installed clips, one dev clip without a reference and 7 Flow clips. Compare installed answers with past CPU text, ignoring punctuation, spaces and case. This checks consistency. There are no independent human transcripts. Count word differences against the 19 Flow words after removing fillers.
+
+- The first GPU pass took 100 / 127 ms median / p90. The CPU retry added 373 / 1,477 ms (19 runs, one cold). Warm only it added 369 / 638 ms (18). It matched all 11 installed answers and had 1 Flow word difference.
+- A GPU retry with 1 s of silence at the end added 135 / 233 ms. It matched 4 of 11 and had 5 Flow differences. Seven padding choices all missed words. A short synthetic English lead-in added 97 / 122 ms. It matched 8 of 11 and had 2 Flow differences. It dropped a word in one short clip.
+- Accepting two or more words only when 0.5 and 1 s of leading silence gave the same Latin answer matched CPU on 7 clips. The other 12 still needed CPU. Adding those GPU calls to the measured CPU times when needed raised the estimated median to 534 ms (p90 857 ms). Going straight to Luna also lost quality. With the base prompt it kept Cyrillic on all 5 older short installed clips (2,344 / 2,724 ms).
+- In a scratch copy we lowered the output scores of 1,720 Cyrillic and Greek tokens. All 40 Flow controls were unchanged and both runs kept 3 of 6 German spans. But 4 of 19 problem clips came back empty. Flow word differences went from 18 to 11, still above 1 with CPU. We kept the original model and retry.
+
+Scripts and counts are in the personal russian-words-prompt-2026-12-19 folder. These are local decode times. They exclude loading the GPU runner, cleanup and paste.
+
+## English speech written in Cyrillic (2026-12-19)
+
+Of 1,289 installed and 240 dev history rows, 8 had Cyrillic in speech or final text. None had Greek. Six had up to five words and skipped cleanup. One long clip was already fixed in history. The reported 44-word clip went to Qwen with an empty field. No guard rejected its answer.
+
+Replayed each raw text once per prompt, even for skipped clips. With a general rule to recover English by sound, Qwen 3.5 4B Q4_K_M on CPU kept Cyrillic on 5 of 8, down from 6. Luna kept it on 0, down from 6. Several short answers in Latin letters were still wrong. Without field context, Qwen missed the reported phrase with both prompts. Luna got it with both. Luna used the base prompt without the app's extra language instructions. The rule gave no confirmed new fix. We dropped the prompt, guard and skip changes.
+
+With a blank field and one newline after the cursor, the old Qwen prompt reproduced the saved 44-word result exactly. The new prompt removed the Cyrillic but guessed the wrong words. Both answers passed the guards. The field log stores the length of the suffix, so the newline is an assumption.
+
+All 20 paired Qwen controls and all 7 paired Luna controls gave the same text before and after. Both sets included 4 English sentences with a German word. Qwen kept the German word in 2 of 4 with either prompt. The login reached one hour after 31 Luna calls, leaving one control unpaired. Scripts and counts are in the personal russian-words-prompt-2026-12-19 folder.
+
+Replayed all 7 installed clips through `transcribe` with the CPU model (ed5d74) and again with saved GPU text in place of a live GPU. Today's short retry matched earlier CPU results on all 5 short clips. One needed the extra second of silence. There are no independent human transcripts for those clips. The 2 long clips kept their GPU text. On CPU alone, the 30 s clip still had the wrong phrase, in Latin letters. The 60 s clip fell from 91 to 67 words. We did not extend the CPU retry.
+
+In a later snapshot through installed row 1472, 2 of 479 completed Parakeet dictations since 0.1.34 had Cyrillic. Only 1 would move to Luna under the usual signed-in route. The longer one was already above 49 words. For the 44-word case, the earlier Luna request with the old base prompt took 1,905 ms and the logged Qwen cleanup took 1,639 ms. The 266 ms difference is a rough estimate from different runs and prompts.
+
+Signed in to ChatGPT, dictation, Retry and Upload now use Luna when the final speech text has Cyrillic or Greek letters, even for 5 words or fewer. A draft alone does not trigger this rule. Signed out, the usual skip and local cleanup rules still apply. If Luna fails, the raw text stays. Luna can still miss a word, especially in a short clip.
+
+The same NVIDIA v3 Q8 file on the CPU-only build of NeMo-Speech.cpp 0.3.1 wrote Cyrillic on all 7 affected app clips and all 7 affected Flow clips. This includes the reported phrase. It wrote none on 40 other Flow clips sampled across four lengths. With fillers removed, it differed from Flow on 18 of 19 words in the 7 clips and 75 of 1,454 in the other 40. The saved Vulkan run had 18 and 82 differences on those sets. Both kept 3 of 6 synthetic German phrases. We measured the first answer before the CPU retry. This points to the model export or the decoder. It does not tell us which one.
+
+On the same CPU-only runner, Parakeet v2 Q8 and Nemotron 3.5 Q8 with English selected wrote no Cyrillic in the 7 app clips or the 47 Flow clips. V2 recovered the reported phrase with an extra article. Nemotron missed it. On the 7 affected Flow clips, v2 had 2 word differences and Nemotron had 12. On the other 40 clips they had 130 and 334. Neither kept any of the 6 German spans. The median and p90 for 47 clips were 760 / 3,214 ms for v2, 975 / 6,223 ms for Nemotron and 964 / 4,065 ms for v3. These are CPU results. Neither candidate has earned a full switch.
+
 ## Ask Luna for both parts of a split transcript (2026-12-18)
 
 Follow-up to the two replays below. On Windows, the live GPU Parakeet v3 worker returned all 50 finished words in every draft after the cut. In four fake socket replays, the final message sent the last 10 words with the ID of the 50-word prefill. The two inputs together matched the complete request.

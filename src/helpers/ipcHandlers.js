@@ -582,15 +582,16 @@ class IPCHandlers {
     ipcMain.handle("chatgpt-socket-early", (_event, text, options) =>
       chatgptResponsesSocket.sendEarly(text, options)
     );
-    ipcMain.handle("chatgpt-socket-response", (event, body, timeoutMs) =>
+    ipcMain.handle("chatgpt-socket-response", (event, body, timeoutMs, idleMs) =>
       chatgptResponsesSocket
         .createResponse(
           body,
           timeoutMs,
-          event.sender !== this.windowManager.mainWindow?.webContents
+          event.sender !== this.windowManager.mainWindow?.webContents,
+          idleMs
         )
         .then((result) => ({ success: true, ...result }))
-        .catch((error) => ({ success: false, error: error.message }))
+        .catch((error) => ({ success: false, error: error.message, ...error.socketTiming }))
     );
 
     ipcMain.handle("db-save-transcription", async (event, text, rawText, options) => {

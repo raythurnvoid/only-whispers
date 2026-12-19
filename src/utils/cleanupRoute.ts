@@ -1,4 +1,4 @@
-import { isLongDictation } from "./cleanupOutput";
+import { isLongDictation, isShortDictation } from "./cleanupOutput";
 
 // Which cleanup models a dictation may use. It is fixed at the start, before
 // any warm-up, so a dictation never sends text to a model it may not use.
@@ -6,7 +6,7 @@ export type CleanupMode = "local-and-luna" | "local-only" | "luna-only" | "none"
 export type CleanupRoute = "local" | "luna";
 
 // The local model id the runner serves (localCleanup.js).
-export const LOCAL_CLEANUP_MODEL = "Qwen3.5-4B-Q4_K_M.gguf";
+export const LOCAL_CLEANUP_MODEL = "Qwen3.5-4B-IQ4_XS.gguf";
 
 export async function resolveCleanupMode(voiceAgentRequested = false): Promise<CleanupMode> {
   if (voiceAgentRequested) return "none";
@@ -17,10 +17,19 @@ export async function resolveCleanupMode(voiceAgentRequested = false): Promise<C
   return localReady ? "local-and-luna" : "luna-only";
 }
 
-// Local cleanup takes short dictations; Luna was clearly better from 50 words.
+// Parakeet can write English in Cyrillic or Greek. Luna recovered words Qwen missed.
+const otherScript = /(?=\p{L})[\p{Script=Cyrillic}\p{Script=Greek}]/u;
+
+export function shouldSkipDictationCleanup(model: string, text: string, mode: CleanupMode | null) {
+  if (model !== "gpt-6-luna" || !isShortDictation(text)) return false;
+  return !((mode === "local-and-luna" || mode === "luna-only") && otherScript.test(text));
+}
+
 export function cleanupRouteFor(mode: CleanupMode | null, text: string): CleanupRoute | null {
   if (mode === "luna-only") return "luna";
   if (mode === "local-only") return "local";
-  if (mode === "local-and-luna") return isLongDictation(text) ? "luna" : "local";
+  if (mode === "local-and-luna") {
+    return isLongDictation(text) || otherScript.test(text) ? "luna" : "local";
+  }
   return null;
 }

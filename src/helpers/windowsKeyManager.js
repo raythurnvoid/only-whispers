@@ -141,6 +141,11 @@ class WindowsKeyManager extends EventEmitter {
       return;
     }
 
+    if (line === "KEY_CANCEL") {
+      this.emit("key-cancel", key);
+      return;
+    }
+
     if (line === "KEY_UP") {
       debugLogger.debug("[WindowsKeyManager] KEY_UP detected", { key });
       this.emit("key-up", key);

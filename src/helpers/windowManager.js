@@ -84,6 +84,7 @@ class WindowManager {
     this.loadErrorShown = false;
     this.macCompoundPushState = null;
     this.winPushState = null;
+    this._windowsStartKey = null;
     this._cachedActivationMode = "tap";
     this._panelStartPosition = "bottom-right";
     this._activeHorizontalDirection = null;
@@ -847,14 +848,13 @@ class WindowManager {
       return;
     }
 
-    // Short enough that the start cue feels instant, long enough to ignore a
-    // brushed key. The mic already records pre-roll from key-down.
+    // The cue and mic start on key-down. Only the hold check waits.
     const MIN_HOLD_DURATION_MS = 60;
     const MAX_PUSH_DURATION_MS = 900000; // 15 minutes max recording
     const downTime = Date.now();
 
     this.showDictationPanel({ reposition: true });
-    this.sendPrepareDictation({ hotkeyAt: downTime });
+    this.sendPrepareDictation({ hotkeyAt: downTime, key });
 
     const safetyTimeoutId = setTimeout(() => {
       if (!this.winPushState || this.winPushState.downTime !== downTime) return;
@@ -882,11 +882,24 @@ class WindowManager {
     }, MIN_HOLD_DURATION_MS);
   }
 
+  cancelWindowsShortcut(key) {
+    // Only the original press owns the start. A lock or toggle-off does not.
+    if (this._windowsStartKey !== key) return;
+    this._windowsStartKey = null;
+    if (this.winPushState) {
+      clearTimeout(this.winPushState.safetyTimeoutId);
+      this.winPushState = null;
+    }
+    this.sendCancelDictation({ skipHistory: true });
+    this.hideDictationPanel();
+  }
+
   // With several dictation hotkeys bound, only the key that started the push may
   // stop it; called without a key to force-stop. "release" is the user letting
   // go; every other reason ends a push whose trigger keys are still physically
   // down, which the renderer must know before it pastes.
   handleWindowsPushKeyUp(key, { reason = "release" } = {}) {
+    if (!key || this._windowsStartKey === key) this._windowsStartKey = null;
     if (!this.winPushState?.active) {
       return;
     }
@@ -987,7 +1000,7 @@ class WindowManager {
     return blocked;
   }
 
-  _sendDictationToggle(channel, inputKind) {
+  _sendDictationToggle(channel, inputKind, key) {
     if (!this._isOnboardingInputAllowed()) return;
     if (this._shouldBlockDictationInput(inputKind)) {
       return;
@@ -1026,7 +1039,7 @@ class WindowManager {
       // max-age expiry, and the renderer dedups its own prepare call. Pass the
       // toggle's own kind, which the panel-open check reads.
       if (isStarting) {
-        this.sendPrepareDictation({ inputKind, hotkeyAt });
+        this.sendPrepareDictation({ inputKind, hotkeyAt, key });
       }
       this.mainWindow.webContents.send(channel);
     }
@@ -1084,8 +1097,8 @@ class WindowManager {
     return shouldIgnoreDictationHotkey(this._dictationLifecycleState);
   }
 
-  sendToggleDictation() {
-    this._sendDictationToggle("toggle-dictation", "dictation");
+  sendToggleDictation(key) {
+    this._sendDictationToggle("toggle-dictation", "dictation", key);
   }
 
   sendToggleVoiceAgent() {
@@ -1137,7 +1150,7 @@ class WindowManager {
     }
   }
 
-  sendPrepareDictation({ inputKind = "dictation", hotkeyAt = Date.now() } = {}) {
+  sendPrepareDictation({ inputKind = "dictation", hotkeyAt = Date.now(), key } = {}) {
     // Each prepare follows the first show call, before any push-to-talk hold delay.
     const pillShownAt = Date.now();
     if (!this._isOnboardingInputAllowed()) return;
@@ -1151,6 +1164,7 @@ class WindowManager {
       return;
     }
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+      if (this._dictationLifecycleState === DICTATION_LIFECYCLE.IDLE) this._windowsStartKey = key;
       this.mainWindow.webContents.send("prepare-dictation", { inputKind, hotkeyAt, pillShownAt });
     }
   }
@@ -1161,13 +1175,13 @@ class WindowManager {
     }
   }
 
-  sendCancelDictation() {
+  sendCancelDictation(options) {
     if (this.hotkeyManager.isInListeningMode()) {
       return;
     }
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
       this.mainWindow.webContents.send("cancel-dictation-preparation");
-      this.mainWindow.webContents.send("cancel-hotkey-pressed");
+      this.mainWindow.webContents.send("cancel-hotkey-pressed", options);
     }
   }
 

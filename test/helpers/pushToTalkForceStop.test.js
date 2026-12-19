@@ -56,6 +56,7 @@ Module._load = function loadWindowManagerWithStubs(request, parent, isMain) {
   return originalLoad.call(this, request, parent, isMain);
 };
 const WindowManager = require("../../src/helpers/windowManager");
+const WindowsKeyManager = require("../../src/helpers/windowsKeyManager");
 Module._load = originalLoad;
 
 // Returns the manager plus the channels it pushed to the renderer, in order.
@@ -90,6 +91,56 @@ function startPush(t) {
   assert.equal(harness.sent[0].payload.hotkeyAt, harness.manager.winPushState.downTime);
   return harness;
 }
+
+test("Ctrl+Win shortcut cancels before or after hold confirmation without a stop", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const key = "Control+Super";
+  for (const delay of [30, 850]) {
+    const { manager, channels, sent, hides } = makeManager();
+    const keys = new WindowsKeyManager();
+    keys.on("key-down", (key) => manager.startWindowsPushToTalk(key));
+    keys.on("key-cancel", (key) => manager.cancelWindowsShortcut(key));
+    keys.on("key-up", (key) => manager.handleWindowsPushKeyUp(key));
+    keys.handleOutputLine("KEY_DOWN", key);
+    t.mock.timers.tick(delay);
+    manager.cancelWindowsShortcut("RightControl");
+    assert.equal(hides.length, 0);
+    keys.handleOutputLine("KEY_CANCEL", key);
+    assert.equal(hides.length, 1, "hide immediately on a third key");
+    assert.equal(sent.at(-1).payload.skipHistory, true, "never save a Windows shortcut");
+    keys.handleOutputLine("KEY_UP", key);
+    t.mock.timers.tick(900_001);
+    assert.deepEqual(channels(), [
+      "prepare-dictation",
+      ...(delay >= 60 ? ["start-dictation"] : []),
+      "cancel-dictation-preparation",
+      "cancel-hotkey-pressed",
+    ]);
+  }
+});
+
+test("a shortcut can cancel a Tap start but never a stop or a double-tap lock", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const key = "Control+Super";
+  const { manager, channels, hides } = makeManager();
+  manager.sendToggleDictation(key);
+  manager.cancelWindowsShortcut(key);
+  manager.handleWindowsPushKeyUp(key);
+  assert.equal(hides.length, 1, "cancel a Tap start");
+  assert.equal(channels().at(-1), "cancel-hotkey-pressed");
+  manager.setDictationLifecycleState("recording");
+  manager.sendToggleDictation(key);
+  manager.cancelWindowsShortcut(key);
+  assert.equal(channels().at(-1), "toggle-dictation");
+  manager.setDictationLifecycleState("idle");
+  manager.startWindowsPushToTalk(key);
+  t.mock.timers.tick(100);
+  manager.handleWindowsPushKeyUp(key);
+  manager.startWindowsPushToTalk(key);
+  manager.cancelWindowsShortcut(key);
+  assert.equal(channels().at(-1), "dictation-push-locked", "keep a double-tap lock");
+  assert.equal(hides.length, 1);
+});
 
 test("a physical release stops dictation without reporting a forced stop", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });

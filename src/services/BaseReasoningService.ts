@@ -27,7 +27,13 @@ export interface ReasoningConfig {
     prefilled?: boolean;
     lunaSentEpochMs?: number;
     lunaRequestMs?: number;
+    lunaFirstEventMs?: number;
+    lunaFirstTokenMs?: number;
+    lunaLastTokenMs?: number;
     httpFallback?: boolean;
+    httpHeadersMs?: number;
+    httpFirstTokenMs?: number;
+    httpMs?: number;
   };
   /** Dictation cleanup only: what Luna read ahead (counts, no text), for the timing log. */
   readAhead?: {

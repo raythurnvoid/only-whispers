@@ -12,6 +12,7 @@ import {
 import { redactProviderBody } from "../../helpers/providerHttpErrors.js";
 
 const SOCKET_TIMEOUT_MS = 15000;
+const CLEANUP_IDLE_MS = 6000;
 
 export function cleanupPlanPrompt(model: string, instructions: string, reasoningEffort?: string) {
   // Auto defaults to medium on the server. Keep cleanup fast unless a level was chosen.
@@ -87,19 +88,26 @@ async function streamPlanResponse({
   const timeoutSeconds = getLlmRequestTimeoutSeconds();
 
   // The WebSocket was opened while the user spoke, so it skips the connect.
-  // HTTP below is the fallback. The socket wait is capped so a hung socket
-  // does not use up the whole timeout before HTTP starts.
+  // A long cleanup can still be writing after 15 s. Retry on silence instead.
+  // Reasoning and custom prompts can take longer before the first text.
+  const idleMs = validateCleanup && body.reasoning.effort === "none" ? CLEANUP_IDLE_MS : undefined;
   const socketStart = Date.now();
   const viaSocket = await window.electronAPI.chatgptSocketResponse?.(
     body,
-    Math.min(timeoutSeconds * 1000, SOCKET_TIMEOUT_MS)
+    idleMs ? timeoutSeconds * 1000 : Math.min(timeoutSeconds * 1000, SOCKET_TIMEOUT_MS),
+    idleMs
   );
   const socketMs = Date.now() - socketStart;
-  if (config.cleanupTiming && viaSocket?.success) {
-    config.cleanupTiming.early = viaSocket.early;
-    config.cleanupTiming.prefilled = viaSocket.prefilled;
-    config.cleanupTiming.lunaSentEpochMs = viaSocket.sentAt;
-    config.cleanupTiming.lunaRequestMs = viaSocket.requestMs;
+  const timing = config.cleanupTiming;
+  if (timing && viaSocket) {
+    if (viaSocket.success) timing.early = viaSocket.early;
+    if (viaSocket.prefilled != null) timing.prefilled = viaSocket.prefilled;
+    if (viaSocket.sentAt != null) timing.lunaSentEpochMs = viaSocket.sentAt;
+    if (viaSocket.requestMs != null) timing.lunaRequestMs = viaSocket.requestMs;
+    if (viaSocket.firstEventMs != null) timing.lunaFirstEventMs = viaSocket.firstEventMs;
+    if (viaSocket.firstTokenMs != null) timing.lunaFirstTokenMs = viaSocket.firstTokenMs;
+    if (viaSocket.success === false && viaSocket.lastTokenMs != null)
+      timing.lunaLastTokenMs = viaSocket.lastTokenMs;
   }
   if (viaSocket?.success === false && viaSocket.error === "Luna cleanup disabled") {
     throw new Error(viaSocket.error);
@@ -167,7 +175,8 @@ async function streamPlanResponse({
   }
 
   // The user may have signed out or refreshed the token while the socket waited.
-  if (config.cleanupTiming) config.cleanupTiming.httpFallback = true;
+  const httpStart = Date.now();
+  if (timing) timing.httpFallback = true;
   const token = await window.electronAPI.getChatGPTAccessToken();
   if (!token) throw new Error("Not signed in with ChatGPT");
   const controller = new AbortController();
@@ -180,6 +189,7 @@ async function streamPlanResponse({
       body: JSON.stringify({ ...body, stream: true }),
       signal: controller.signal,
     });
+    if (timing) timing.httpHeadersMs = Date.now() - httpStart;
     if (!res.ok || !res.body) {
       const errorText = await res.text();
       throw new Error(`ChatGPT plan error ${res.status}: ${redactProviderBody(errorText)}`);
@@ -191,9 +201,9 @@ async function streamPlanResponse({
     let output = "";
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) throw new Error("ChatGPT plan returned an incomplete response");
       buffer += value;
-      const events = buffer.split("\n\n");
+      const events = buffer.split(/\r?\n\r?\n/);
       buffer = events.pop() ?? "";
       for (const event of events) {
         const data = event
@@ -203,15 +213,24 @@ async function streamPlanResponse({
           .join("");
         if (!data || data === "[DONE]") continue;
         const parsed = JSON.parse(data);
-        if (parsed.type === "response.output_text.delta") output += parsed.delta;
+        if (parsed.type === "response.output_text.delta" && parsed.delta) {
+          if (timing) timing.httpFirstTokenMs ??= Date.now() - httpStart;
+          output += parsed.delta;
+        }
+        if (parsed.type === "response.completed") {
+          void reader.cancel().catch(() => {});
+          if (!output.trim()) throw new Error("ChatGPT plan returned no text");
+          return output.trim();
+        }
+        if (parsed.type === "response.incomplete") {
+          throw new Error("ChatGPT plan returned an incomplete response");
+        }
         if (parsed.type === "response.failed" || parsed.type === "error") {
           const error = parsed.response?.error ?? parsed.error ?? parsed;
           throw new Error(`ChatGPT plan error: ${error.code ?? ""} ${error.message ?? ""}`.trim());
         }
       }
     }
-    if (!output.trim()) throw new Error("ChatGPT plan returned no text");
-    return output.trim();
   } catch (error) {
     if ((error as Error).name === "AbortError") {
       if (isRequestCancelled(config.requestId)) throw requestCancelledError();
@@ -219,6 +238,7 @@ async function streamPlanResponse({
     }
     throw error;
   } finally {
+    if (timing) timing.httpMs = Date.now() - httpStart;
     clearTimeout(timeoutId);
     unlinkCancel();
   }

@@ -99,6 +99,7 @@ export function isCacheableMicrophoneResolution(resolution) {
 export async function resolvePreferredMicrophone({
   settings,
   mediaDevices = navigator.mediaDevices,
+  devices,
   forceSystemDefault = false,
   refreshSystemDefault = false,
   getSystemDefault = (options) => window.electronAPI?.getSystemDefaultMicrophone?.(options),
@@ -107,7 +108,7 @@ export async function resolvePreferredMicrophone({
     ? { ...settings, microphoneSelectionMode: "system" }
     : settings;
   const mode = getMicrophoneSelectionMode(effectiveSettings);
-  const devices = await mediaDevices.enumerateDevices();
+  devices ??= await mediaDevices.enumerateDevices();
   let systemDefault = null;
 
   // After an open failure the cached endpoint may still be listed.

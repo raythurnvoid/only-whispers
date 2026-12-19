@@ -8,9 +8,8 @@ const { removeRecordedDictationCues } = require("./recordedDictationCue");
 const isWorker = require.main === module;
 const directory = process.argv[2];
 let recognizer;
-// The CPU model. A GPU worker loads it only when a clip needs a second try (see transcribe).
-function cpuModel() {
-  recognizer ??= new (require("sherpa-onnx-node").OfflineRecognizer)({
+function cpuConfig() {
+  return {
     featConfig: { sampleRate: 16000, featureDim: 80 },
     modelConfig: {
       transducer: {
@@ -26,11 +25,31 @@ function cpuModel() {
       numThreads: Math.min(8, Math.max(4, Math.floor(os.availableParallelism() / 2))),
     },
     decodingMethod: "greedy_search",
-  });
-  return recognizer;
+  };
 }
+
+function cpuModel() {
+  recognizer ??= new (require("sherpa-onnx-node").OfflineRecognizer)(cpuConfig());
+}
+
+// Native loading runs off the event loop. Only a CPU retry waits for it.
+async function preloadCpu() {
+  const start = performance.now();
+  try {
+    if (process.platform === "win32") os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
+    recognizer = await require("sherpa-onnx-node").OfflineRecognizer.createAsync(cpuConfig());
+  } finally {
+    if (process.platform === "win32") os.setPriority(os.constants.priority.PRIORITY_NORMAL);
+  }
+  return { cpuLoadMs: Math.round(performance.now() - start), cpuLoadEndEpochMs: Date.now() };
+}
+
+let preload;
 let initialLoad;
-if (isWorker && process.argv[3] !== "--gpu") {
+if (isWorker && process.argv[3] === "--gpu") {
+  // If preload fails, keep GPU speech and try loading on demand as before.
+  preload = preloadCpu().catch(() => {});
+} else if (isWorker) {
   const start = performance.now();
   cpuModel();
   initialLoad = { cpuLoadMs: Math.round(performance.now() - start), cpuLoadEndEpochMs: Date.now() };
@@ -251,6 +270,7 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
       timing.retryResult = "failed";
       if (isWorker) process.send({ gpuText: text, timing });
       try {
+        if (!recognizer && preload) Object.assign(timing, await preload);
         // The cues are already gone from these samples.
         let second = decode(pcm.subarray(0, used), false, false, null, timing);
         // The CPU model can miss a short clip that ends right after the last word.

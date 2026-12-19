@@ -23,7 +23,15 @@ Read `FINDINGS.md` first. It has every result measured so far and the ideas alre
 
 ## Local Parakeet replay
 
+From 0.1.47, match history to the nearest start time, then join the speech, cleanup and delivery logs by recording ID. Check the raw latency against history. A saved CPU revision alone cannot tell you if the GPU ran first. Use `retryReason`, `cpuState` and `cpuLoadMs`. For a slow Luna reply, match the ID in `errors.log`. Older socket timeouts lost first-token timing. Do not label the full fallback time as server time.
+
+Check cancelled speech jobs too. An empty recording can close before its job finishes. Compare the worker start time to the first clip since launch. Replay cold and warm clips in the same order and keep the same worker between them. Measure background load memory before the first retry.
+
+For the live retry check, run `warm-replay.cjs live` from the personal russian-words-prompt-2026-12-19 folder. It compares the 0.1.47 worker to the working tree and waits for preload in the second run. Report the first retry in each worker separately. The share of first retries affects the overall median.
+
 For language errors, group history by the revision in `stt_model`. CPU and GPU v3 can give different languages for the same clip. Check the saved file with ffprobe. Older files can be stereo. Test names and deliberate German phrases as well as ordinary English. Count dictionary misses separately from confirmed language errors.
+
+For Cyrillic or Greek errors, check both `stt_raw_text` and `text` in both profiles. Match the save time and speech latency to `logs/cleanup-outcome.jsonl` for the actual route. Replay the saved audio through `transcribe` on CPU and with the saved GPU text as the runner reply. Check which errors still reach cleanup today. Score the intended words separately from the alphabet. Use the full app prompt and test the field path when the log shows a context.
 
 To test GPU recovery, fail the first `GpuSpeech.start` in a separate process, advance the retry timer and wait for `gpu.starting`. Check the revision returned by `LocalSpeechModel.transcribe` on each pass. Give the test runner its own PID file so it cannot change the app's record of its running process.
 
@@ -72,7 +80,13 @@ For a slow start, use the info row `Recording start timing` for batch or `Stream
 
 `startRequestMs` is the renderer's monotonic clock at the start request. The other new fields are offsets from that request. Compare `micRequestMs`, `lookupDoneMs`, `micOpenMs` and `firstChunkMs`. A negative offset means prepared audio started earlier. A null first chunk means no audio arrived. Lookup time includes browser device selection and the cache read. It does not include the native refresh running in the background. The first chunk is a MediaRecorder event on batch and a PCM message on streaming. None of these measures the physical key press or pill paint. Keep the two paths separate.
 
-For a late start beep or waveform (2026-12-13), the same row also has: `targetCaptureMs` (the paste-target check the beep waits for), `cueCalledMs`, `cueStateBefore` (the beep's AudioContext state: `new`, `suspended` or `running`), `cueResumeMs` (how long waking it took), `cueScheduledMs` and `cueOutputLatencyMs`, then `levelCtxState` and `levelCtxRunningMs` (the waveform's AudioContext) and `firstLevelMs` (first level the waveform got), and `outputDevice` (the default output's name). Both AudioContexts run on the output device's clock; the recording does not. A long `cueResumeMs` or a late `levelCtxRunningMs` points at the output device. Late `cueCalledMs` with fast resume points at the app's own start steps.
+For a late beep or pill, read `logs/start-timing.jsonl` in each profile. Rows are saved at stop at every log level. Subtract `hotkeyMs` from each event offset, including negative values. Skip missing fields. Main handles the key, returns from showing the window (`pillShownMs`), then the renderer gets the message (`prepareReceivedMs`). Check `listeningPaintMs` for the first listening animation frame, `levelCtxRunningMs` for the analyser, `firstLevelMs` for the first read and `waveformSignalMs` for the first nonzero sample drawn. The last two can differ. None measures screen pixels.
+
+The cue now starts at preparation, before target capture and mic open. Compare `cueCalledMs` and `cueScheduledMs`. Estimate the first note with `cueScheduledMs - hotkeyMs + 5 + cueOutputLatencyMs`. Group by `outputDevice` and `cueStateBefore`. A long `cueResumeMs` can mean a slow output device. This is a duration like `targetCaptureMs`, so do not subtract the hotkey. Only a separate recording can confirm when the beep was heard. Check that the first spoken word survives and that no cue reaches transcription.
+
+Keep the timing fields you need before the 256 KiB log rolls over. Check for clock errors such as a mic request before the window show. New builds use the wall clock at preparation to align the clocks. For first-word risk compare `firstFrameMs - cueScheduledMs - 5 - cueOutputLatencyMs` on each row. This avoids mixing the main and renderer clocks. An open mic alone does not prove a frame has arrived.
+
+Report the median, p90 and counts over 150 and 300 ms. The 145 cached-list replays on Dec 19 gave 33 / 160 ms and 18 / 1 starts. Compare real starts separately. For Ctrl+Win, check a third key before and after one second in Hold mode. An early shortcut should hide the pill with no stop tone, paste or history row. A start cancelled before the recorder begins can have no timing row.
 
 The app logs each stage. Info lines reach the log file only in debug mode:
 
@@ -125,6 +139,10 @@ vp env exec node $S/analyze-live.cjs results-1.jsonl results-2.jsonl
 - To try a new early-send rule, add it to `analyze-live.cjs` and replay the saved results. It costs no API calls.
 
 ## 3. Luna
+
+For a timeout, check `cleanup-outcome.jsonl`. From socket send, compare `lunaFirstEventMs`, `lunaFirstTokenMs`, `lunaLastTokenMs` (timeout only) and `lunaRequestMs`. A status event can come before any text. Check `prefilled` before blaming a continuation. From the start of fallback, compare `httpHeadersMs` (includes token lookup), `httpFirstTokenMs` and `httpMs` (through completion or failure). HTTP must get `response.completed` before using the text. An absent time on an older build proves nothing.
+
+Default cleanup without reasoning allows 6 s to the first text and between text chunks, up to 30 s from send. Keep these limits in the replay. A guess has its own 10 s limit. For an offline test, use saved first-token and end times with a fake clock and socket. Exclude early hits when subtracting speech time from cleanup time. Test silence, a reply that stops and a long reply that keeps growing. Report simulated waits separately.
 
 - For a missing start, match `cleanup-outcome.jsonl` to the history save time (`created_at`, UTC). Check `errors.log` for `dropped_text`, prefill use and guess status. Replay the saved transcript both whole and split at the audio cut. Parakeet drafts already include finished words. A fresh replay cannot prove which request ran earlier.
 - Test split wording with the real socket and `previous_response_id`. Check the first reply before HTTP can retry. Count missing starts separately and compare latency on pairs where both replies were complete. A reply with only the ending looks fast. Two successful replays missed a failure that happened 8 times in 15 runs.

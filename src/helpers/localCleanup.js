@@ -29,7 +29,7 @@ const ZIPS = [
     "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
   ],
 ];
-const MODEL = "Qwen3.5-4B-Q4_K_M.gguf";
+const MODEL = "Qwen3.5-4B-IQ4_XS.gguf";
 const DOWNLOADS = [
   ...ZIPS.map(([zip, size, checksum]) => [
     zip,
@@ -40,8 +40,8 @@ const DOWNLOADS = [
   [
     MODEL,
     `https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/${MODEL_REVISION}/${MODEL}`,
-    2740937888,
-    "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+    2477053088,
+    "658a9e7e406deb06d0179755e3c14f6a82915a4be4962a2f92a64d948d2e572f",
   ],
 ];
 const TOTAL_BYTES = DOWNLOADS.reduce((total, [, , bytes]) => total + bytes, 0);
@@ -63,7 +63,7 @@ const RUNTIME_FILES = [
 ];
 const KEEP = (file) =>
   RUNTIME_FILES.includes(file) || /^ggml-cpu-[\w-]+\.dll$/.test(file) || /^LICENSE/.test(file);
-// The 4B needs about 2.9 GB of GPU memory (measured).
+// IQ4_XS used 2727 MiB on an RTX 4060. Leave room for other GPU work.
 const MIN_FREE_MIB = 3200;
 // The CUDA 12.4 build has ready code for RTX 30 and 40 cards only. Other cards
 // compile it on first use, which needs a driver for CUDA 12.4 or newer.
@@ -114,7 +114,8 @@ class LocalCleanup {
   constructor(userData, logger = SILENT) {
     this.logger = logger;
     this.root = path.join(userData, "local-cleanup");
-    this.directory = path.join(this.root, `${BUILD}-${MODEL_REVISION}`);
+    // One revision can contain several models. Keep the old one until install succeeds.
+    this.directory = path.join(this.root, `${BUILD}-${MODEL_REVISION}-${path.parse(MODEL).name}`);
     this.executable = path.join(this.directory, "llama-server.exe");
     this.preference = path.join(this.root, "disabled");
     // The old switch wrote an empty file. Only Remove writes a marker with content.

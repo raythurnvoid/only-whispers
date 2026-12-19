@@ -126,7 +126,7 @@ export const useAudioRecording = (toast, options = {}) => {
           ? (getAssistantSelectionContextRef.current?.() ?? null)
           : null;
 
-        const preparationGeneration = ++preparationGenerationRef.current;
+        const preparationGeneration = preparationGenerationRef.current;
         const wasCancelled = () => preparationGeneration !== preparationGenerationRef.current;
         const events = (startEventsRef.current ??= {});
         setIsStopping(false);
@@ -135,13 +135,11 @@ export const useAudioRecording = (toast, options = {}) => {
         // Preserve the requested identity while Windows is still opening the
         // microphone; AudioManager confirms the same value once recording.
         setIsAssistantVoice(voiceAgentRequested);
-        await waitForVisualFrames();
-        if (wasCancelled()) return false;
-
-        // Start acquisition only after the listening chip has reached
-        // the compositor. startRecording() joins this prepared capture, so the
-        // device still opens exactly once.
-        void audioManagerRef.current.prepareMicCapture?.(events.hotkeyAt);
+        // A direct start has no hotkey preparation.
+        if (!events.cueDone) {
+          events.cueDone = playStartCue(events, wasCancelled);
+          void audioManagerRef.current.prepareMicCapture?.(events.hotkeyAt);
+        }
 
         // The floating dictation panel only takes focus while the assistant panel
         // is open, so the foreground app is otherwise still the user's actual
@@ -233,9 +231,6 @@ export const useAudioRecording = (toast, options = {}) => {
             window.electronAPI?.muteOtherApps?.();
           }
           window.electronAPI?.registerCancelHotkey?.("Escape");
-          // Timing for the start log, which is written at stop.
-          const startTiming = audioManagerRef.current.startTiming ?? {};
-          startTiming.cueDone = playStartCue(startTiming);
         }
 
         return didStart;
@@ -248,6 +243,7 @@ export const useAudioRecording = (toast, options = {}) => {
         if (stopRequestedDuringStartRef.current !== null && !recordingStarted) setIsStopping(false);
         stopRequestedDuringStartRef.current = null;
         if (!recordingStarted) {
+          preparationGenerationRef.current += 1;
           setIsPreparing(false);
           setIsAssistantVoice(false);
           // Covers every exit above that never started a recording — the
@@ -339,6 +335,8 @@ export const useAudioRecording = (toast, options = {}) => {
       }) => {
         reportLifecycle(isRecording ? "recording" : isProcessing ? "processing" : "idle");
         if (!isRecording) {
+          // Audio output may still be resuming for the start cue.
+          if (wasRecordingRef.current) preparationGenerationRef.current += 1;
           window.electronAPI?.unregisterCancelHotkey?.();
           // Resume media the instant recording ends, not after transcription.
           if (wasRecordingRef.current && getSettings().pauseMediaOnDictation) {
@@ -821,11 +819,21 @@ export const useAudioRecording = (toast, options = {}) => {
       onToggle?.();
     });
 
-    const disposePrepare = window.electronAPI.onPrepareDictation?.(async (options) => {
+    const disposePrepare = window.electronAPI.onPrepareDictation?.((options) => {
       if (!audioManagerRef.current || startLockRef.current) return;
       if (!canStartDictation(audioManagerRef.current.getState())) return;
       const generation = ++preparationGenerationRef.current;
-      startEventsRef.current = { hotkeyAt: options?.hotkeyAt, pillShownAt: options?.pillShownAt };
+      const prepareReceivedAt = performance.now();
+      const events = {
+        hotkeyAt: options?.hotkeyAt,
+        pillShownAt: options?.pillShownAt,
+        prepareReceivedAt,
+        // The wall clock and performance.timeOrigin can drift after sleep.
+        clockOrigin: Date.now() - prepareReceivedAt,
+      };
+      startEventsRef.current = events;
+      // Acknowledge the press while the mic opens, before the hold check.
+      events.cueDone = playStartCue(events, () => generation !== preparationGenerationRef.current);
       setIsAssistantVoice(false);
       setIsPreparing(true);
       setSpeechProvider(audioManagerRef.current.shouldUseStreaming() ? "mistral" : "parakeet");
@@ -833,8 +841,6 @@ export const useAudioRecording = (toast, options = {}) => {
       // from the payload — the audioManager flags still describe the PREVIOUS
       // recording at this point.
       reportLifecycle("preparing", options?.inputKind);
-      await waitForVisualFrames();
-      if (generation !== preparationGenerationRef.current || startLockRef.current) return;
       void audioManagerRef.current.prepareMicCapture?.(options?.hotkeyAt);
     });
 
@@ -884,44 +890,47 @@ export const useAudioRecording = (toast, options = {}) => {
     t,
   ]);
 
-  const cancelRecording = useCallback(async () => {
-    if (audioManagerRef.current) {
-      startEventsRef.current = null;
-      preparationGenerationRef.current += 1;
-      setIsPreparing(false);
-      setIsStopping(false);
-      audioManagerRef.current.cancelPreparedMicCapture?.();
-      if (reportedLifecycleRef.current?.startsWith("preparing:")) reportLifecycle("idle");
-      window.electronAPI?.unregisterCancelHotkey?.();
-      const state = audioManagerRef.current.getState();
-      if (getSettings().pauseMediaOnDictation) {
-        window.electronAPI?.resumeMediaPlayback?.();
-      }
-      window.electronAPI?.unmuteOtherApps?.();
-      // A streaming start in its mic-open phase is not yet `isStreaming`;
-      // only the streaming cancel knows how to abandon it.
-      if (state.isStreaming || state.isStreamingStartInProgress) {
-        // The streaming cancel reports processing while it tears the stream
-        // down; flagged first so the follow-up thinking effect doesn't read
-        // that as a command. A ref, so clearing it can't re-run that effect
-        // while a pending paste still reports processing.
-        cancellingRef.current = true;
-        try {
-          return await audioManagerRef.current.cancelStreamingRecording();
-        } finally {
-          cancellingRef.current = false;
+  const cancelRecording = useCallback(
+    async (options) => {
+      if (audioManagerRef.current) {
+        startEventsRef.current = null;
+        preparationGenerationRef.current += 1;
+        setIsPreparing(false);
+        setIsStopping(false);
+        audioManagerRef.current.cancelPreparedMicCapture?.();
+        if (reportedLifecycleRef.current?.startsWith("preparing:")) reportLifecycle("idle");
+        window.electronAPI?.unregisterCancelHotkey?.();
+        const state = audioManagerRef.current.getState();
+        if (getSettings().pauseMediaOnDictation) {
+          window.electronAPI?.resumeMediaPlayback?.();
         }
+        window.electronAPI?.unmuteOtherApps?.();
+        // A streaming start in its mic-open phase is not yet `isStreaming`;
+        // only the streaming cancel knows how to abandon it.
+        if (state.isStreaming || state.isStreamingStartInProgress) {
+          // The streaming cancel reports processing while it tears the stream
+          // down; flagged first so the follow-up thinking effect doesn't read
+          // that as a command. A ref, so clearing it can't re-run that effect
+          // while a pending paste still reports processing.
+          cancellingRef.current = true;
+          try {
+            return await audioManagerRef.current.cancelStreamingRecording();
+          } finally {
+            cancellingRef.current = false;
+          }
+        }
+        return audioManagerRef.current.cancelRecording(options);
       }
-      return audioManagerRef.current.cancelRecording();
-    }
-    return false;
-  }, [reportLifecycle]);
+      return false;
+    },
+    [reportLifecycle]
+  );
 
   useEffect(() => {
     // A lone tap clears preparation before this event. Check the actual start.
-    return window.electronAPI?.onCancelHotkeyPressed?.(() => {
+    return window.electronAPI?.onCancelHotkeyPressed?.((options) => {
       const state = audioManagerRef.current?.getState();
-      if (state?.isRecording || state?.isStreamingStartInProgress) void cancelRecording();
+      if (state?.isRecording || state?.isStreamingStartInProgress) void cancelRecording(options);
     });
   }, [cancelRecording]);
 
@@ -932,29 +941,33 @@ export const useAudioRecording = (toast, options = {}) => {
     return false;
   }, []);
 
-  const getAudioLevel = useCallback(
-    () => audioManagerRef.current?.getRecordingAudioLevel() ?? null,
-    []
-  );
+  const getAudioLevel = useCallback(() => {
+    const manager = audioManagerRef.current;
+    const level = manager?.getRecordingAudioLevel() ?? null;
+    if (level > 0 && manager.startTiming && manager.startTiming.waveformSignalAt == null) {
+      manager.startTiming.waveformSignalAt = performance.now();
+    }
+    return level;
+  }, []);
 
   useEffect(() => {
     if (!isRecording) return undefined;
 
     const reportAudioLevel = () => {
-      const level = getAudioLevel();
-      if (level === null) return;
       // The companion pill only exists while the Agent panel is open — with
       // the panel closed there is nobody to mirror levels to, so skip the
       // IPC. Checked per tick, not once: the panel can open mid-recording and
       // a ref change never re-runs this effect.
       if (!isAssistantVoice && assistantOpenRef?.current) {
+        const level = audioManagerRef.current?.getRecordingAudioLevel() ?? null;
+        if (level === null) return;
         window.electronAPI?.dictationAudioLevelChanged?.(level);
       }
     };
     reportAudioLevel();
     const interval = setInterval(reportAudioLevel, COMPANION_AUDIO_LEVEL_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, [assistantOpenRef, getAudioLevel, isAssistantVoice, isRecording]);
+  }, [assistantOpenRef, isAssistantVoice, isRecording]);
 
   const toggleListening = async ({ voiceAgentRequested = false } = {}) => {
     if (!isRecording && !isProcessing && !isPasting) {

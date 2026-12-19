@@ -41,6 +41,12 @@ function loadPreloadApi() {
   return { api: exposedApi, invocations, listeners, sends };
 }
 
+test("the cleanup socket forwards the overall and idle limits", async () => {
+  const { api, invocations } = loadPreloadApi();
+  await api.chatgptSocketResponse({}, 30000, 6000);
+  assert.deepEqual(invocations, [["chatgpt-socket-response", {}, 30000, 6000]]);
+});
+
 test("assistant busy state is forwarded to the main-process hotkey guard", async () => {
   const { api, invocations } = loadPreloadApi();
 
@@ -87,6 +93,14 @@ test("prepare-dictation forwards the input kind without the Electron event", () 
   dispose();
   assert.deepEqual(received, [{ inputKind: "assistant" }]);
   assert.equal(listeners.has("prepare-dictation"), false);
+});
+
+test("shortcut cancellation forwards the history choice without the Electron event", () => {
+  const { api, listeners } = loadPreloadApi();
+  const received = [];
+  api.onCancelHotkeyPressed((options) => received.push(options));
+  listeners.get("cancel-hotkey-pressed")({ senderId: 1 }, { skipHistory: true });
+  assert.deepEqual(received, [{ skipHistory: true }], "forward the shortcut cancellation");
 });
 
 test("batch provider changes pass only the recording ID and provider to the pill", () => {

@@ -261,8 +261,9 @@ test("importing transcribe for a replay loads no CPU model or worker handlers", 
 
 test("a short GPU clip in Cyrillic or Greek letters gets one second try on the CPU model", async () => {
   // A GPU worker with a fake runner, a fake CPU model and a recording of `seconds`.
-  const gpuWorker = () => {
+  const gpuWorker = (preload) => {
     const worker = new EventEmitter();
+    worker.platform = "win32";
     const replies = new EventEmitter();
     worker.argv = ["node", "worker", "model", "--gpu"];
     worker.send = (reply) => {
@@ -277,6 +278,8 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
       cpuText: "",
       // Texts for the next CPU decodes, one each, before cpuText.
       cpuTexts: [],
+      preloads: 0,
+      priority: [],
       loads: 0,
       loadFails: false,
       notices: [],
@@ -285,7 +288,7 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
       cpu: [],
     };
     const modules = {
-      os: require("node:os"),
+      os: { ...require("node:os"), setPriority: (value) => state.priority.push(value) },
       path: require("node:path"),
       child_process: {
         spawn(_file, args) {
@@ -301,6 +304,12 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
       },
       "sherpa-onnx-node": {
         OfflineRecognizer: class {
+          static async createAsync() {
+            state.preloads++;
+            if (!preload) throw new Error("Preload failed");
+            await preload;
+            return new this();
+          }
           constructor() {
             state.now += 6000;
             state.loads++;
@@ -364,10 +373,33 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
   // German words on purpose are Latin letters.
   state.gpuText = "Sch\u00f6ne Gr\u00fc\u00dfe, okay.";
   assert.deepEqual(await clip(), { text: state.gpuText, cpuRetry: false });
-  assert.equal(state.loads, 0, "Latin text never loads the CPU model");
+  assert.equal(state.loads, 0, "Latin text never retries a failed preload");
+  const { PRIORITY_BELOW_NORMAL, PRIORITY_NORMAL } = require("node:os").constants.priority;
+  assert.deepEqual(
+    state.priority,
+    [PRIORITY_BELOW_NORMAL, PRIORITY_NORMAL],
+    "restore normal priority after a failed preload"
+  );
   assert.deepEqual(state.notices, []);
 
   state.gpuText = CYRILLIC;
+  const loading = Promise.withResolvers();
+  const background = gpuWorker(loading.promise);
+  assert.equal(background.state.preloads, 1, "GPU worker starts CPU preload before any clip");
+  background.state.gpuText = "Hello.";
+  assert.equal((await background.clip()).text, "Hello.", "GPU work does not wait for preload");
+  assert.deepEqual(background.state.priority, [PRIORITY_BELOW_NORMAL]);
+  background.state.gpuText = CYRILLIC;
+  background.state.cpuText = "Hello.";
+  const pending = background.clip();
+  await new Promise(setImmediate);
+  assert.equal(background.state.notices.length, 1, "main has the GPU text before waiting");
+  assert.equal(background.state.loads, 0, "retry shares the pending load");
+  loading.resolve();
+  assert.equal((await pending).cpuRetry, true);
+  assert.equal((await background.clip()).cpuRetry, true);
+  assert.equal(background.state.loads, 1, "the next retry reuses the loaded model");
+  assert.deepEqual(background.state.priority, [PRIORITY_BELOW_NORMAL, PRIORITY_NORMAL]);
   state.gpu.length = 0;
   assert.deepEqual(
     await clip(),
