@@ -64,6 +64,35 @@ test("spoken numbers can use digits without changing the value", () => {
   }
 });
 
+test("fillers inside spoken numbers do not change the value", () => {
+  for (const filler of ["uh", "um", "er", "erm", "hmm"]) {
+    const raw = `Set the speed uh one point ${filler} twenty-five here.`;
+    assert.equal(localCleanupRejection(raw, "Set the speed 1.25 here."), null, filler);
+    assert.equal(localCleanupRejection(raw, "Set the speed 1.35 here."), "number_changed");
+  }
+});
+
+test("a filler between separate numbers cannot turn them into one number", () => {
+  const raw = "we need two uh three items";
+  assert.equal(localCleanupRejection(raw, "We need 2, 3 items."), null);
+  assert.equal(localCleanupRejection(raw, "We need 23 items."), "number_changed");
+  assert.equal(
+    localCleanupRejection("we need two uh um three items", "We need 23 items."),
+    "number_changed"
+  );
+  assert.equal(
+    localCleanupRejection(
+      "send two uh three items to rooms four five",
+      "Send 23 items to rooms 4, 5."
+    ),
+    "number_changed"
+  );
+  assert.equal(
+    localCleanupRejection("uh please use code one two three for me", "Please use code 123 for me."),
+    null
+  );
+});
+
 test("a local cleanup answer is rejected for each reason", () => {
   for (const [reason, original, cleaned] of [
     ["empty", "send the report today", "   "],

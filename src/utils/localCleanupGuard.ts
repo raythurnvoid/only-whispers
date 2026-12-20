@@ -110,6 +110,8 @@ const NUMBER_WORDS = new Set([...SMALL, ...TENS, "hundred", "thousand", "million
 const COMPOUND = new RegExp(`\\b(${TENS.join("|")})[ -](${SMALL.slice(1, 10).join("|")})\\b`, "g");
 
 const DIGITS = /[-−+]?[$€£]?(?:\d+(?:\.\d+)*|\.\d+)%?/g;
+const NUMBER_FILLERS = /\b(?:uh|um|er|erm|hmm)\b[ \t]*/gi;
+const BETWEEN_DIGITS = new RegExp(`(?<=\\d) (?:${NUMBER_FILLERS.source})+(?=\\d)`, "g");
 
 const normalizeDigits = (text: string) =>
   text.replace(/(?<=\d),(?=\d{3}(?!\d))/g, "").replace(/(?<!\d)\.(?=\d)/g, "0.");
@@ -248,17 +250,25 @@ export function localCleanupRejection(original: string, cleaned: string): string
   if (cleaned.split("\n").length < original.split("\n").length) return "line_breaks_dropped";
   if ([...cleaned].length > ([...original].length * 3) / 2 + 16) return "much_longer";
   if (/\d/.test(cleaned)) {
-    const spoken = spokenDigits(original);
+    // Drop fillers before reading "one point uh twenty-five" as 1.25.
+    const withoutFillers = original.replace(NUMBER_FILLERS, "");
+    const spoken = spokenDigits(withoutFillers);
     // Change notation only when the rest of the words still match.
     const shape = (text: string) => words(text.replace(DIGITS, "0")).join(" ");
-    const withoutFillers = spoken.replace(/\b(?:um|uh)\b/g, "");
     // Never let spelling out an existing digit pass as a new spoken number.
     const formatted = /\d/.test(original) ? normalizeDigits(cleaned) : spokenDigits(cleaned);
-    if (spoken !== original.toLowerCase() && shape(withoutFillers) === shape(formatted)) {
+    const output = shape(formatted);
+    if (spoken !== original.toLowerCase() && shape(spoken) === output) {
       if (spoken.match(DIGITS)?.join(" ") !== formatted.match(DIGITS)?.join(" "))
         return "number_changed";
-      original = withoutFillers;
+      original = spoken;
       cleaned = formatted;
+    } else if (withoutFillers !== original) {
+      // Check for a merge across a filler ("two uh three" to 23).
+      const separate = spokenDigits(original);
+      const joined = separate.replace(BETWEEN_DIGITS, "");
+      if (joined !== separate && shape(joined.replace(NUMBER_FILLERS, "")) === output)
+        return "number_changed";
     }
   }
   // Match whole numbers so 50 cannot become 500. Ignore thousands commas.
