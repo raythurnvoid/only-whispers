@@ -1704,6 +1704,7 @@ test("record start keeps the context only for the captured window", async () => 
   assert.deepEqual(probes[0][2], {
     allowSelection: true,
     fieldContext: { before: 600, after: 300 },
+    details: { step: "read", processName: undefined },
   });
 
   manager.lastTarget = { kind: "win-hwnd", id: "0000BEEF", isTerminal: false };
@@ -1728,6 +1729,14 @@ test("record start keeps the context only for the captured window", async () => 
     read.manager.lastTarget = { kind: "hyprland-window", id: "0x1", windowClass: "gedit", pid: 42 };
     assert.deepEqual(await read.manager.readFieldContext(), expected);
   }
+});
+
+test("an unknown focus is not a confirmed non-editable field", async () => {
+  const { manager } = focusManager({ verdict: { verdict: "unknown", context: null } });
+  manager.lastTarget = { kind: "win-hwnd", id: "0000F00D", exeName: "editor.exe" };
+  const details = {};
+  assert.deepEqual(await manager.readFieldContext(details), { status: "unknown" });
+  assert.equal(details.processName, "editor.exe");
 });
 
 test("record start without a target or a text field reads nothing", async () => {

@@ -6,6 +6,7 @@ const crypto = require("crypto");
 const debugLogger = require("./debugLogger");
 const {
   writeStartTiming,
+  writeFieldRead,
   writeCleanupOutcome,
   writeDictationTiming,
   recording,
@@ -463,7 +464,7 @@ class IPCHandlers {
     // The text around the cursor for the cleanup prompt, read while the user
     // speaks. Only the dictation window's top frame may ask: this text may go
     // to Luna. The log has the status and sizes, never the text.
-    ipcMain.handle("capture-field-context", async (event) => {
+    ipcMain.handle("capture-field-context", async (event, recordingId) => {
       const { sender, senderFrame } = event;
       if (
         sender !== this.windowManager?.mainWindow?.webContents ||
@@ -473,22 +474,29 @@ class IPCHandlers {
         return { status: "refused" };
       }
       const startedAt = Date.now();
-      const raw = (await this.selectionManager?.readFieldContext?.()) ?? { status: "unknown" };
+      const details = {};
+      const raw = (await this.selectionManager?.readFieldContext?.(details)) ?? {
+        status: "unknown",
+      };
       const context = normalizeFieldContext(raw, {
         isEnglishWord: fieldWordChecks()?.isEnglishWord ?? null,
       });
-      debugLogger.debug(
-        "Field context",
-        {
-          status: context.status,
-          position: context.status === "ok" ? cursorPosition(context) : null,
-          beforeChars: context.before?.length ?? null,
-          selectedChars: context.selected?.length ?? null,
-          afterChars: context.after?.length ?? null,
-          ms: Date.now() - startedAt,
-        },
-        "clipboard"
-      );
+      const stats = {
+        fieldContext: context.status,
+        position: context.status === "ok" ? cursorPosition(context) : null,
+        beforeChars: context.before?.length ?? null,
+        selectedChars: context.selected?.length ?? null,
+        afterChars: context.after?.length ?? null,
+        ms: Date.now() - startedAt,
+      };
+      debugLogger.debug("Field context", stats, "clipboard");
+      void writeFieldRead(app.getPath("userData"), {
+        ...details,
+        ...stats,
+        recordingId,
+        atEpochMs: startedAt,
+        appVersion: app.getVersion(),
+      }).catch((error) => debugLogger.warn("Could not save field timing", { code: error.code }));
       return context;
     });
 

@@ -1171,7 +1171,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   async startRecording(forceDefaultMic = false, wasCancelled = () => false, events = {}) {
     let prepared = null;
     let preparedAdopted = false;
-    const recordingId = crypto.randomUUID();
+    const recordingId = events.recordingId ?? crypto.randomUUID();
     this._startInProgress = true;
     try {
       if (
@@ -2339,10 +2339,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
   // Reads the text around the cursor while the user speaks (dictation only,
   // after beginCleanupMode). Never waited for: see _fieldContextNow.
-  beginFieldContextCapture() {
+  beginFieldContextCapture(recordingId) {
     const entry = { value: null, status: "pending", frozen: false };
     this._fieldContext = entry;
-    Promise.resolve(window.electronAPI?.captureFieldContext?.()).then(
+    Promise.resolve(window.electronAPI?.captureFieldContext?.(recordingId)).then(
       (context) => {
         if (entry.frozen) return;
         entry.status = context?.status || "unknown";
@@ -3244,7 +3244,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   async startStreamingRecording(forceDefaultMic = false, events = {}) {
-    const recordingId = crypto.randomUUID();
+    const recordingId = events.recordingId ?? crypto.randomUUID();
     let usedPreparedCapture = false;
     let sessionId = null;
     let providerName = null;

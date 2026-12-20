@@ -76,6 +76,45 @@ test("UNKNOWN after the header is an unknown context", async () => {
   assert.deepEqual(result, { verdict: "editable", context: { status: "unknown" } });
 });
 
+test("field diagnostics keep the last failed step and range facts without text", async () => {
+  const details = {};
+  await printing([
+    ...CONTEXT_LINES,
+    "STEP selection",
+    "RANGES 1 0",
+    "BOUNDS 1 1",
+    "STEP end_caret",
+    "UNKNOWN",
+  ]).isFocusedEditable(target, 5000, { allowSelection: true, fieldContext, details });
+  assert.deepEqual(details, {
+    step: "end_caret",
+    reason: "unavailable",
+    rangeCount: 1,
+    usedCaret: false,
+    startCompare: 1,
+    endCompare: 1,
+  });
+});
+
+test("only an explicit non-editable verdict rules out a field", async () => {
+  for (const [lines, reason] of [
+    [["NO_ELEMENT"], "no_element"],
+    [["UNEXPECTED"], "malformed"],
+    [["UNKNOWN", "STEP properties"], "unknown"],
+    [[], "exit"],
+  ]) {
+    const details = {};
+    const { verdict } = await printing(lines).isFocusedEditable(target, 5000, {
+      allowSelection: true,
+      fieldContext,
+      details,
+    });
+    assert.equal(verdict, "unknown");
+    assert.equal(details.reason, reason);
+    if (lines[1]) assert.equal(details.step, "properties");
+  }
+});
+
 test("an older binary prints only its verdict: no context", async () => {
   const result = await printing(["EDITABLE"]).isFocusedEditable(target, 5000, {
     allowSelection: true,
@@ -126,14 +165,17 @@ test("the context flag always comes after the probe flags", async () => {
 });
 
 test("a context that never ends is unknown, and the verdict is kept", async () => {
+  const details = {};
   const monitor = monitorRunning(
-    `process.stdout.write("EDITABLE\\nFIELD_CONTEXT 1\\n"); setInterval(() => {}, 1000);`
+    `process.stdout.write("EDITABLE\\nFIELD_CONTEXT 1\\nSTEP before\\n"); setInterval(() => {}, 1000);`
   );
   const start = Date.now();
   const result = await monitor.isFocusedEditable(target, 1500, {
     allowSelection: true,
     fieldContext,
+    details,
   });
+  assert.deepEqual(details, { step: "before", reason: "timeout" });
   assert.deepEqual(result, { verdict: "editable", context: { status: "unknown" } });
   assert.ok(Date.now() - start < 4000);
 });

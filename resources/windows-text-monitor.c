@@ -130,7 +130,7 @@ static BSTR read_text_pattern_value(IUIAutomationTextPattern *tp) {
 
 static int text_pattern_is_writable(IUIAutomationTextPattern *tp) {
     IUIAutomationTextRange *range = NULL;
-    if (FAILED(IUIAutomationTextPattern_get_DocumentRange(tp, &range)) || !range) return 0;
+    if (FAILED(IUIAutomationTextPattern_get_DocumentRange(tp, &range)) || !range) return -1;
 
     VARIANT read_only;
     VariantInit(&read_only);
@@ -139,8 +139,8 @@ static int text_pattern_is_writable(IUIAutomationTextPattern *tp) {
         UIA_IsReadOnlyAttributeId,
         &read_only
     );
-    int writable = SUCCEEDED(hr) && read_only.vt == VT_BOOL &&
-        read_only.boolVal == VARIANT_FALSE;
+    int writable = SUCCEEDED(hr) && read_only.vt == VT_BOOL
+        ? read_only.boolVal == VARIANT_FALSE : -1;
     VariantClear(&read_only);
     IUIAutomationTextRange_Release(range);
     return writable;
@@ -258,6 +258,12 @@ done:
     return ok;
 }
 
+/* Flush each step so a timeout still tells us where the reader stopped. */
+static void field_step(const char *step) {
+    printf("STEP %s\n", step);
+    fflush(stdout);
+}
+
 /* The text around the caret through the Text pattern. Every range is clamped
  * to the field: in Chromium a range moved by characters runs out of the field
  * into the rest of the page. */
@@ -269,13 +275,17 @@ static int text_pattern_context(IUIAutomation *automation, IUIAutomationElement 
     IUIAutomationTextRangeArray *ranges = NULL;
     int ok = 0, length = 0, cmp_start = 0, cmp_end = 0, moved = 0;
 
+    field_step("document");
     if (FAILED(IUIAutomationTextPattern_get_DocumentRange(tp, &doc)) || !doc) return 0;
+    field_step("selection");
     if (SUCCEEDED(IUIAutomationTextPattern_GetSelection(tp, &ranges)) && ranges) {
         IUIAutomationTextRangeArray_get_Length(ranges, &length);
         if (length > 0) IUIAutomationTextRangeArray_GetElement(ranges, 0, &sel);
         IUIAutomationTextRangeArray_Release(ranges);
     }
+    printf("RANGES %d %d\n", length, !sel);
     if (!sel) {
+        fflush(stdout);
         IUIAutomationTextPattern2 *tp2 = NULL;
         BOOL active = FALSE;
         IUIAutomationElement_GetCurrentPatternAs(
@@ -291,13 +301,19 @@ static int text_pattern_context(IUIAutomation *automation, IUIAutomationElement 
     /* A selection outside this field (elsewhere on the page) is no caret. Any
        failed range call reads nothing, since an unclamped range can hold page
        text from outside the field. */
+    field_step("bounds");
     if (FAILED(IUIAutomationTextRange_CompareEndpoints(sel, TextPatternRangeEndpoint_Start, doc,
                                                        TextPatternRangeEndpoint_Start, &cmp_start)) ||
         FAILED(IUIAutomationTextRange_CompareEndpoints(sel, TextPatternRangeEndpoint_End, doc,
-                                                       TextPatternRangeEndpoint_End, &cmp_end)) ||
-        cmp_start < 0) goto done;
-    if (cmp_end > 0 && (length != 1 || !align_end_caret(automation, focused, sel, doc))) goto done;
+                                                       TextPatternRangeEndpoint_End, &cmp_end))) goto done;
+    printf("BOUNDS %d %d\n", cmp_start, cmp_end);
+    if (cmp_start < 0) goto done;
+    if (cmp_end > 0) {
+        field_step("end_caret");
+        if (length != 1 || !align_end_caret(automation, focused, sel, doc)) goto done;
+    }
 
+    field_step("before");
     if (FAILED(IUIAutomationTextRange_Clone(sel, &b)) || !b ||
         FAILED(IUIAutomationTextRange_MoveEndpointByRange(b, TextPatternRangeEndpoint_End, sel,
                                                           TextPatternRangeEndpoint_Start)) ||
@@ -313,6 +329,7 @@ static int text_pattern_context(IUIAutomation *automation, IUIAutomationElement 
         *at_start = 1;
     }
 
+    field_step("after");
     if (FAILED(IUIAutomationTextRange_Clone(sel, &a)) || !a ||
         FAILED(IUIAutomationTextRange_MoveEndpointByRange(a, TextPatternRangeEndpoint_Start, sel,
                                                           TextPatternRangeEndpoint_End)) ||
@@ -328,6 +345,7 @@ static int text_pattern_context(IUIAutomation *automation, IUIAutomationElement 
         *at_end = 1;
     }
 
+    field_step("text");
     *before = range_text(b);
     *after = range_text(a);
     /* GetText caps a long selection, so it is never copied whole. */
@@ -398,6 +416,7 @@ static void print_field_context(IUIAutomation *automation, IUIAutomationElement 
     /* The same handle windows-fast-paste --detect-only prints as TARGET, so the
        app can check the focus did not move to another window since then. */
     printf("WINDOW %p\n", (void *)window);
+    field_step("pattern");
     IUIAutomationElement_GetCurrentPatternAs(
         focused, UIA_TextPatternId, &IID_IUIAutomationTextPattern, (void **)&tp
     );
@@ -406,12 +425,16 @@ static void print_field_context(IUIAutomation *automation, IUIAutomationElement 
                                   &after, &at_start, &at_end);
         IUIAutomationTextPattern_Release(tp);
     } else if (vp) {
+        field_step("value");
         ok = value_pattern_context(focused, vp, max_before, max_after, &before, &selected,
                                    &after, &at_start, &at_end);
     }
     /* The focused element must belong to that window, and the window must not
        change during the read, or the text may come from another window. */
-    if (ok && (pid <= 0 || (DWORD)pid != window_pid || GetForegroundWindow() != window)) ok = 0;
+    if (ok && (pid <= 0 || (DWORD)pid != window_pid || GetForegroundWindow() != window)) {
+        field_step("focus_changed");
+        ok = 0;
+    }
     if (ok) {
         print_b64_part("BEFORE_B64", before, (int)SysStringLen(before));
         print_b64_part("SELECTED_B64", selected, (int)SysStringLen(selected));
@@ -486,10 +509,11 @@ int main(int argc, char **argv) {
     BOOL isEnabled = FALSE;
     BOOL isKeyboardFocusable = FALSE;
     BOOL isPassword = TRUE;
+    int properties_known = 0;
     if (probe_editable) {
-        IUIAutomationElement_get_CurrentIsEnabled(focused, &isEnabled);
-        IUIAutomationElement_get_CurrentIsKeyboardFocusable(focused, &isKeyboardFocusable);
-        IUIAutomationElement_get_CurrentIsPassword(focused, &isPassword);
+        properties_known = SUCCEEDED(IUIAutomationElement_get_CurrentIsEnabled(focused, &isEnabled)) &&
+            SUCCEEDED(IUIAutomationElement_get_CurrentIsKeyboardFocusable(focused, &isKeyboardFocusable)) &&
+            SUCCEEDED(IUIAutomationElement_get_CurrentIsPassword(focused, &isPassword));
     }
 
     /* Try to get the Value pattern, then fall back to Text pattern */
@@ -507,10 +531,11 @@ int main(int argc, char **argv) {
             valuePattern,
             &isReadOnly
         );
-        int editable = isEnabled && isKeyboardFocusable && !isPassword &&
-            SUCCEEDED(readOnlyResult) && !isReadOnly &&
+        int known = properties_known && SUCCEEDED(readOnlyResult);
+        int editable = known && isEnabled && isKeyboardFocusable && !isPassword && !isReadOnly &&
             (allow_selection || !focused_has_selection(focused));
-        printf("%s\n", editable ? "EDITABLE" : "NOT_EDITABLE");
+        printf("%s\n", !known && field_context ? "UNKNOWN\nSTEP properties" :
+               editable ? "EDITABLE" : "NOT_EDITABLE");
         fflush(stdout);
         if (editable && field_context) {
             print_field_context(automation, focused, valuePattern, context_before, context_after);
@@ -547,13 +572,16 @@ int main(int argc, char **argv) {
         if (SUCCEEDED(hr) && textPattern) {
             if (probe_editable) {
                 CONTROLTYPEID controlType = 0;
-                IUIAutomationElement_get_CurrentControlType(focused, &controlType);
-                int editable = isEnabled && isKeyboardFocusable && !isPassword &&
-                    text_pattern_is_writable(textPattern) &&
+                int known = properties_known &&
+                    SUCCEEDED(IUIAutomationElement_get_CurrentControlType(focused, &controlType));
+                int writable = known && isEnabled && isKeyboardFocusable && !isPassword
+                    ? text_pattern_is_writable(textPattern) : 0;
+                int editable = writable == 1 &&
                     (allow_selection || !text_pattern_has_selection(textPattern)) &&
                     (controlType == UIA_EditControlTypeId ||
                      controlType == UIA_DocumentControlTypeId);
-                printf("%s\n", editable ? "EDITABLE" : "NOT_EDITABLE");
+                printf("%s\n", (!known || writable < 0) && field_context ? "UNKNOWN\nSTEP properties" :
+                       editable ? "EDITABLE" : "NOT_EDITABLE");
                 fflush(stdout);
                 if (editable && field_context) {
                     print_field_context(automation, focused, NULL, context_before, context_after);
@@ -571,7 +599,8 @@ int main(int argc, char **argv) {
             }
         }
         if (!useTextPattern) {
-            printf("%s\n", probe_editable ? "NOT_EDITABLE" : "NO_VALUE");
+            printf("%s\n", field_context && FAILED(hr) ? "UNKNOWN\nSTEP pattern" :
+                   probe_editable ? "NOT_EDITABLE" : "NO_VALUE");
             fflush(stdout);
             if (textPattern) IUIAutomationTextPattern_Release(textPattern);
             IUIAutomationElement_Release(focused);

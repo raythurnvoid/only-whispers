@@ -731,7 +731,9 @@ declare global {
       ) => Promise<{ success: boolean; error?: string }>;
       chatgptSocketSetPrompt?: (prompt: Record<string, unknown>) => Promise<void>;
       cancelCleanupReads?: () => Promise<void>;
-      captureFieldContext?: () => Promise<(FieldContext & { status: "ok" }) | { status: string }>;
+      captureFieldContext?: (
+        recordingId: string
+      ) => Promise<(FieldContext & { status: "ok" }) | { status: string }>;
       chatgptSocketPrefill?: (
         text: string,
         options?: { rolling?: boolean; parakeet?: boolean; closed?: boolean }

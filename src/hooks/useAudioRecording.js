@@ -193,7 +193,10 @@ export const useAudioRecording = (toast, options = {}) => {
           () => {}
         );
         // The text around the cursor, so cleanup fits the dictation into it.
-        if (!voiceAgentRequested) audioManagerRef.current.beginFieldContextCapture();
+        if (!voiceAgentRequested) {
+          events.recordingId = crypto.randomUUID();
+          audioManagerRef.current.beginFieldContextCapture(events.recordingId);
+        }
 
         const didStart = audioManagerRef.current.shouldUseStreaming()
           ? await audioManagerRef.current.startStreamingRecording(false, events)

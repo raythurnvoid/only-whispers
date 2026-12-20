@@ -28,6 +28,36 @@ const outcomeFields = `
   .trim()
   .split(/\s+/);
 const statuses = {
+  step: [
+    "binary",
+    "target",
+    "probe",
+    "properties",
+    "missing_header",
+    "context",
+    "focus_changed",
+    "read",
+    "pattern",
+    "document",
+    "selection",
+    "bounds",
+    "end_caret",
+    "before",
+    "after",
+    "text",
+    "value",
+  ],
+  reason: [
+    "no_element",
+    "editable",
+    "unknown",
+    "not_editable",
+    "unavailable",
+    "timeout",
+    "spawn",
+    "exit",
+    "malformed",
+  ],
   fieldContext: [
     "ok",
     "off",
@@ -118,6 +148,28 @@ function writeCleanupOutcome(userData, entry) {
   return append(path.join(userData, "logs", "cleanup-outcome.jsonl"), select(entry, outcomeFields));
 }
 
+// Only the main process supplies the version and the target executable.
+function writeFieldRead(userData, entry) {
+  const data = select(entry, [
+    "atEpochMs",
+    "ms",
+    "fieldContext",
+    "position",
+    "step",
+    "reason",
+    "rangeCount",
+    "usedCaret",
+    "startCompare",
+    "endCompare",
+    "beforeChars",
+    "selectedChars",
+    "afterChars",
+  ]);
+  data.appVersion = entry.appVersion;
+  if (entry.processName) data.processName = path.basename(entry.processName);
+  return append(path.join(userData, "logs", "field-context.jsonl"), data);
+}
+
 async function writeDictationTiming(userData, entry) {
   const data = select(entry, entry?.speech ? speechFields : deliveryFields);
   if (!data.recordingId || (!data.speech && !data.delivery)) return;
@@ -149,6 +201,7 @@ function append(file, data) {
 
 module.exports = {
   writeStartTiming,
+  writeFieldRead,
   writeCleanupOutcome,
   writeDictationTiming,
   recording,

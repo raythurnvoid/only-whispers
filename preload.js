@@ -201,7 +201,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   ),
   chatgptSocketWarmup: (prompt) => ipcRenderer.invoke("chatgpt-socket-warmup", prompt),
   chatgptSocketSetPrompt: (prompt) => ipcRenderer.invoke("chatgpt-socket-set-prompt", prompt),
-  captureFieldContext: () => ipcRenderer.invoke("capture-field-context"),
+  captureFieldContext: (recordingId) => ipcRenderer.invoke("capture-field-context", recordingId),
   cancelCleanupReads: () => ipcRenderer.invoke("cancel-cleanup-reads"),
   chatgptSocketPrefill: (text, options) =>
     ipcRenderer.invoke("chatgpt-socket-prefill", text, options),

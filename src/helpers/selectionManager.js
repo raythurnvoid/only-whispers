@@ -257,8 +257,10 @@ class SelectionManager {
   // may go to Luna). A terminal is never read, so it is checked first, and a
   // focus that moved to another window since the target capture is not used.
   // Returns the context or { status } without text.
-  async readFieldContext() {
+  async readFieldContext(details = {}) {
+    details.step = "binary";
     if (!this.textEditMonitor?.resolveBinary?.()) return { status: "unknown" };
+    details.step = "target";
     let target = null;
     let pid = null;
     if (this.platform === "darwin") {
@@ -271,6 +273,7 @@ class SelectionManager {
       target = this.lastTarget;
       if (target && this.platform === "linux") pid = await this._linuxTargetPid(target);
     }
+    details.processName = target?.exeName;
     if (!target || (this.platform !== "win32" && !pid)) return { status: "unknown" };
     if (
       this._isTerminalTarget(target) ||
@@ -279,17 +282,20 @@ class SelectionManager {
     ) {
       return { status: "terminal" };
     }
+    details.step = "probe";
     const { verdict, context } = await this.textEditMonitor.isFocusedEditable(
       pid ? { ...target, pid } : target,
       undefined,
-      { allowSelection: true, fieldContext: RECORD_FIELD_CONTEXT }
+      { allowSelection: true, fieldContext: RECORD_FIELD_CONTEXT, details }
     );
-    if (verdict !== "editable") return { status: "not_editable" };
+    if (verdict !== "editable") return { status: verdict };
+    if (!context) details.step = "missing_header";
     if (!context || !("before" in context)) return { status: "unknown" };
     const sameFocus =
       this.platform === "win32"
         ? context.window === parseInt(target.id, 16)
         : Number(context.pid) === Number(pid);
+    details.step = sameFocus ? "read" : "focus_changed";
     return sameFocus ? context : { status: "changed" };
   }
 

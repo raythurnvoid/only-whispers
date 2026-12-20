@@ -6,6 +6,7 @@ const test = require("node:test");
 const {
   MAX_BYTES,
   writeCleanupOutcome,
+  writeFieldRead,
   writeDictationTiming,
   writeStartTiming,
 } = require("../../src/helpers/startTimingLog");
@@ -63,6 +64,35 @@ test("caps the timing file by bytes and keeps recent whole lines", async (t) => 
     .map((item) => JSON.parse(item));
   assert.deepEqual(rows.at(-2), row);
   assert.deepEqual(rows.at(-1), last);
+});
+
+test("the field read log keeps the executable and range facts without private text", async (t) => {
+  const { userData } = await setup(t);
+  const entry = {
+    recordingId: crypto.randomUUID(),
+    appVersion: "0.1.51",
+    processName: "editor.exe",
+    ms: 175,
+    fieldContext: "unknown",
+    step: "end_caret",
+    reason: "unavailable",
+    rangeCount: 1,
+    usedCaret: false,
+    startCompare: 1,
+    endCompare: 1,
+  };
+  await writeFieldRead(userData, {
+    ...entry,
+    processName: "/private/editor.exe",
+    title: "private",
+    before: "private",
+    transcript: "secret",
+    selected: "private",
+    after: "private",
+    beforeChars: "secret",
+  });
+  const file = path.join(userData, "logs", "field-context.jsonl");
+  assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), entry);
 });
 
 test("saves the cleanup outcome with statuses and sizes only", async (t) => {

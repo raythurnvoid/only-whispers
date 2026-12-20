@@ -344,7 +344,7 @@ class TextEditMonitor extends EventEmitter {
   async isFocusedEditable(
     target,
     timeoutMs = SELECTED_TEXT_TIMEOUT_MS,
-    { allowSelection = false, fieldContext = null } = {}
+    { allowSelection = false, fieldContext = null, details } = {}
   ) {
     const withContext = allowSelection && !!fieldContext;
     const result = (verdict, context = null) => (withContext ? { verdict, context } : verdict);
@@ -387,9 +387,24 @@ class TextEditMonitor extends EventEmitter {
       const child = spawn(resolved.command, args, { stdio: ["pipe", "pipe", "ignore"] });
       let buffered = "";
       let settled = false;
-      const settle = (verdict, context) => {
+      const settle = (verdict, context, reason) => {
         if (settled) return;
         settled = true;
+        if (details) {
+          const steps = buffered.matchAll(/^STEP ([a-z_]+)\r?$/gm);
+          details.step = Array.from(steps).at(-1)?.[1] ?? (context ? "context" : "probe");
+          details.reason = reason ?? (context?.status === "unknown" ? "unavailable" : verdict);
+          const ranges = buffered.match(/^RANGES (\d+) (\d)\r?$/m);
+          if (ranges) {
+            details.rangeCount = Number(ranges[1]);
+            details.usedCaret = ranges[2] === "1";
+          }
+          const bounds = buffered.match(/^BOUNDS (-?\d+) (-?\d+)\r?$/m);
+          if (bounds) {
+            details.startCompare = Number(bounds[1]);
+            details.endCompare = Number(bounds[2]);
+          }
+        }
         clearTimeout(timer);
         try {
           child.kill();
@@ -398,13 +413,14 @@ class TextEditMonitor extends EventEmitter {
       };
       const finish = () => {
         const lines = buffered.split(/\r?\n/).map((line) => line.trim());
+        if (details && !buffered.includes("\n")) return settle("unknown", null, "exit");
         settle(toVerdict(lines[0]), withContext ? parseFieldContext(lines.slice(1)) : null);
       };
       const timer = setTimeout(
         () =>
           /^EDITABLE\r?\n/.test(buffered)
-            ? settle("editable", { status: "unknown" })
-            : settle("not_editable"),
+            ? settle("editable", { status: "unknown" }, "timeout")
+            : settle(details ? "unknown" : "not_editable", null, "timeout"),
         timeoutMs
       );
       child.stdin.on("error", () => {});
@@ -414,10 +430,14 @@ class TextEditMonitor extends EventEmitter {
         const newline = buffered.indexOf("\n");
         if (newline === -1) return;
         const first = buffered.slice(0, newline).trim();
+        if (details && first !== "NOT_EDITABLE" && toVerdict(first) === "not_editable") {
+          return settle("unknown", null, first ? "malformed" : "exit");
+        }
         // The context lines follow an EDITABLE verdict only, so wait for exit.
-        if (!withContext || first !== "EDITABLE") settle(toVerdict(first), null);
+        if (!withContext || first !== "EDITABLE")
+          settle(toVerdict(first), null, first === "NO_ELEMENT" ? "no_element" : undefined);
       });
-      child.on("error", () => settle("not_editable"));
+      child.on("error", () => settle(details ? "unknown" : "not_editable", null, "spawn"));
       child.on("close", finish);
     });
   }
