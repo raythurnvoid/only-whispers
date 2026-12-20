@@ -1164,10 +1164,16 @@ test("local cleanup routing", async (t) => {
       assert.equal(run.result.cleanupApplied, true);
       assert.deepEqual(fieldTimings(), [field?.status ?? "off"]);
     }
-    // Local cleanup gets no example turns and no JSON either.
+    // Without a field, Qwen sees plain examples of numbers and fixed phrases.
     await dictate({ speech: [SHORT], final: SHORT });
     const [systemPrompt, text, options] = argsOf("localCleanupRequest")[0];
-    assert.deepEqual(options.examples, []);
+    assert.deepEqual(
+      options.examples.filter((turn) => turn.role === "assistant").map((turn) => turn.content),
+      [
+        "I need 3 boxes and 7 meters of tape by Friday.",
+        "Please send one of them over in 10 minutes.",
+      ]
+    );
     assert.equal(options.json, false);
     assert.ok(text.endsWith("Output only the cleaned transcript."));
     assert.ok(systemPrompt.endsWith(`.\n\n${LOCAL_RULES}`));
@@ -1233,6 +1239,7 @@ test("local cleanup routing", async (t) => {
         const FILLER = /\b(uh|um)\b/i;
         const asked = options.examples.filter((turn) => turn.role === "user");
         const answers = options.examples.filter((turn) => turn.role === "assistant");
+        assert.ok(answers.some((turn) => JSON.parse(turn.content).text.includes("2 failures")));
         const transcriptOf = (turn) => turn.content.split("<transcript>\n")[1];
         assert.ok(asked.filter((turn) => FILLER.test(transcriptOf(turn))).length >= 4);
         assert.ok(answers.every((turn) => !FILLER.test(JSON.parse(turn.content).text)));

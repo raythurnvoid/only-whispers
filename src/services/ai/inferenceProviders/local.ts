@@ -51,7 +51,7 @@ const fieldExamples = [
     before: "The tests passed on Linux, but ",
     after: " on Windows.",
     transcript: "I still see uh two failures",
-    answer: "I still see two failures",
+    answer: "I still see 2 failures",
     position: "mid_sentence",
   },
   {
@@ -125,7 +125,20 @@ export const localProvider: InferenceProvider = {
                 { role: "assistant" as const, content: JSON.stringify({ position, text: answer }) },
               ]
             )
-          : [],
+          : [
+              {
+                role: "user",
+                content: wrapCleanupTranscript(
+                  "um i need three boxes and seven meters of tape by friday"
+                ),
+              },
+              { role: "assistant", content: "I need 3 boxes and 7 meters of tape by Friday." },
+              {
+                role: "user",
+                content: wrapCleanupTranscript("please send one of them over in ten minutes"),
+              },
+              { role: "assistant", content: "Please send one of them over in 10 minutes." },
+            ],
       }
     );
     if (config.cleanupTiming && result?.ready != null) {

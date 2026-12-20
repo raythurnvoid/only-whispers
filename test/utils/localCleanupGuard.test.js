@@ -27,6 +27,43 @@ test("Luna may drop fillers and stutters or write a long number as digits", () =
   );
 });
 
+test("spoken numbers can use digits without changing the value", () => {
+  for (const [spoken, digits, wrong] of [
+    ["six", "6", "7"],
+    ["six", "6", "-6"],
+    ["six", "6", "6%"],
+    ["um six", "6", "7"],
+    ["it takes six hours", "It takes 6 hours.", "It takes .6 hours."],
+    ["it takes six hours", "It takes 6 hours.", "It takes 7 hours."],
+    ["one point ten", "1.10", "1.20"],
+    ["one point zero five", "1.05", "1.5"],
+    ["pay six dollars now", "Pay $6 now.", "Pay $7 now."],
+    ["three hundred dollars", "$300", "$400"],
+    ["the price is .50 dollars", "The price is $0.50.", "The price is $50."],
+    ["the price is 1,000 dollars", "The price is $1,000.", "The price is $1."],
+    [
+      "please check the version one point two point three for me",
+      "Please check the version 1.2.3 for me.",
+      "Please check the version 1.2.4 for me.",
+    ],
+    ["the one with three", "The one with 3.", "The one with 5."],
+    [
+      "this version is one point ten point three",
+      "This version is 1.10.3.",
+      "This version is 1.11.3.",
+    ],
+    [
+      "please make it 3 point five times faster",
+      "Please make it 3.5 times faster.",
+      "Please make it 3.6 times faster.",
+    ],
+    ["please make it twenty five percent", "Please make it 25%.", "Please make it 26%."],
+  ]) {
+    assert.equal(localCleanupRejection(spoken, digits), null, spoken);
+    assert.equal(localCleanupRejection(spoken, wrong), "number_changed", wrong);
+  }
+});
+
 test("a local cleanup answer is rejected for each reason", () => {
   for (const [reason, original, cleaned] of [
     ["empty", "send the report today", "   "],

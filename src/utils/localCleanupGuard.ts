@@ -100,14 +100,37 @@ const numbers = (text: string): string[] =>
     n.replaceAll(",", "").replace(/^\./, "0.")
   );
 
-// Several spoken words may become one number. All other words must stay.
-const NUMBER_WORDS = new Set(
-  (
-    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen " +
-    "fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy " +
-    "eighty ninety hundred thousand million billion"
-  ).split(" ")
-);
+// Match simple spoken numbers, decimals and version strings.
+const SMALL = (
+  "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen " +
+  "fifteen sixteen seventeen eighteen nineteen"
+).split(" ");
+const TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
+const NUMBER_WORDS = new Set([...SMALL, ...TENS, "hundred", "thousand", "million", "billion"]);
+const COMPOUND = new RegExp(`\\b(${TENS.join("|")})[ -](${SMALL.slice(1, 10).join("|")})\\b`, "g");
+
+const DIGITS = /[-−+]?[$€£]?(?:\d+(?:\.\d+)*|\.\d+)%?/g;
+
+const normalizeDigits = (text: string) =>
+  text.replace(/(?<=\d),(?=\d{3}(?!\d))/g, "").replace(/(?<!\d)\.(?=\d)/g, "0.");
+
+function spokenDigits(text: string) {
+  return normalizeDigits(text)
+    .toLowerCase()
+    .replace(COMPOUND, (_, tens, units) =>
+      String((TENS.indexOf(tens) + 2) * 10 + SMALL.indexOf(units))
+    )
+    .replace(/\b[a-z]+\b/g, (word) => {
+      const small = SMALL.indexOf(word);
+      if (small >= 0) return String(small);
+      const tens = TENS.indexOf(word);
+      return tens < 0 ? word : String((tens + 2) * 10);
+    })
+    .replace(/\b([1-9]) hundred\b/g, (_, hundreds) => hundreds + "00")
+    .replace(/(?<=\d) point (\d(?: \d\b)*)/g, (_, fraction) => "." + fraction.replaceAll(" ", ""))
+    .replace(/(\d+(?:\.\d+)?) dollars?\b/g, (_, amount) => "$" + amount)
+    .replace(/(\d) percent\b/g, "$1%");
+}
 
 function onlySpokenNumberChanged(original: string[], cleaned: string[]) {
   const at = cleaned.findIndex((word) => /^\d+$/.test(word));
@@ -224,6 +247,20 @@ export function localCleanupRejection(original: string, cleaned: string): string
   // Line breaks the speaker dictated ("new line") stay.
   if (cleaned.split("\n").length < original.split("\n").length) return "line_breaks_dropped";
   if ([...cleaned].length > ([...original].length * 3) / 2 + 16) return "much_longer";
+  if (/\d/.test(cleaned)) {
+    const spoken = spokenDigits(original);
+    // Change notation only when the rest of the words still match.
+    const shape = (text: string) => words(text.replace(DIGITS, "0")).join(" ");
+    const withoutFillers = spoken.replace(/\b(?:um|uh)\b/g, "");
+    // Never let spelling out an existing digit pass as a new spoken number.
+    const formatted = /\d/.test(original) ? normalizeDigits(cleaned) : spokenDigits(cleaned);
+    if (spoken !== original.toLowerCase() && shape(withoutFillers) === shape(formatted)) {
+      if (spoken.match(DIGITS)?.join(" ") !== formatted.match(DIGITS)?.join(" "))
+        return "number_changed";
+      original = withoutFillers;
+      cleaned = formatted;
+    }
+  }
   // Match whole numbers so 50 cannot become 500. Ignore thousands commas.
   const cleanedNumbers = numbers(cleaned);
   let next = 0;
