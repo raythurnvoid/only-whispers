@@ -8,11 +8,16 @@ const EXPECTED_BINARY_FRAGMENTS = {
   // older build is still stopped.
   llama: ["llama-server"],
   "gpu-speech": ["nemo-speech.exe"],
+  "gpu-speech-v2": ["nemo-speech.exe"],
   "local-cleanup": ["llama-server"],
 };
 // Sidecars whose executable must sit in this userData folder: a reused PID
 // could belong to another copy of the same program.
-const OWNED_FOLDERS = { "gpu-speech": "gpu-speech", "local-cleanup": "local-cleanup" };
+const OWNED_FOLDERS = {
+  "gpu-speech": "gpu-speech",
+  "gpu-speech-v2": "gpu-speech",
+  "local-cleanup": "local-cleanup",
+};
 
 // A wedged sidecar can ignore SIGTERM entirely, so reaping must verify death
 // and escalate rather than fire-and-forget.

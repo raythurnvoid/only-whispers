@@ -6,7 +6,7 @@ const { PassThrough } = require("stream");
 const { getFFmpegPath } = require("./ffmpegUtils");
 const { getSafeTempDir } = require("./safeTempDir");
 const { downloadSpeechFile } = require("./speechModelDownload");
-const { GpuSpeech, GPU_REVISION } = require("./gpuSpeech");
+const { GpuSpeech, GPU_REVISION, V2_REVISION } = require("./gpuSpeech");
 const { LocalCleanup } = require("./localCleanup");
 const { writeDictationTiming } = require("./startTimingLog");
 
@@ -45,7 +45,7 @@ class LocalSpeechModel {
       // The app's logger needs Electron; scripts and tests run this in plain Node.
       const logger = process.versions.electron ? require("./debugLogger") : undefined;
       this.gpu = new GpuSpeech(userDataPath, logger, () => this.preloadGpuWorker());
-      this.cleanup = new LocalCleanup(userDataPath, logger);
+      this.cleanup = new LocalCleanup(userDataPath, logger, this.gpu);
     }
   }
 
@@ -149,7 +149,13 @@ class LocalSpeechModel {
   }
 
   async retireWorker(directory, usesGpu = false) {
-    if (this.worker && (this.workerDirectory !== directory || this.workerUsesGpu !== usesGpu)) {
+    const gpuOnly = usesGpu && !!this.gpu?.english?.connection;
+    if (
+      this.worker &&
+      (this.workerDirectory !== directory ||
+        this.workerUsesGpu !== usesGpu ||
+        !!this.worker.gpuOnly !== gpuOnly)
+    ) {
       const worker = this.worker;
       this.worker = null;
       await new Promise((resolve) => {
@@ -177,7 +183,8 @@ class LocalSpeechModel {
       path.dirname(require.resolve(`sherpa-onnx-${platform}-${process.arch}/package.json`))
     );
     const libPath = process.platform === "darwin" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH";
-    const args = usesGpu ? [directory, "--gpu"] : [directory];
+    const gpuOnly = usesGpu && !!this.gpu?.english?.connection;
+    const args = usesGpu ? [directory, gpuOnly ? "--gpu-only" : "--gpu"] : [directory];
     const worker = fork(unpack(path.join(__dirname, "parakeetWorker.js")), args, {
       execArgv: [],
       serialization: "advanced",
@@ -197,6 +204,7 @@ class LocalSpeechModel {
     worker.channel?.unref();
     this.workerDirectory = directory;
     this.workerUsesGpu = usesGpu;
+    worker.gpuOnly = gpuOnly;
     this.worker = worker;
     return worker;
   }
@@ -250,6 +258,8 @@ class LocalSpeechModel {
       try {
         const reply = await this.run(audio, signal, timing, gpuReady);
         if (timing) timing.status = "completed";
+        // Check after speech, at most once a minute, only while the app is in use.
+        if (this.gpu?.english?.retryMemoryAt <= Date.now()) this.gpu.english.warm();
         return reply;
       } finally {
         if (timing) {
@@ -350,9 +360,12 @@ class LocalSpeechModel {
       }
       return {
         text: reply.text,
-        model: installed.model,
-        // The worker's CPU model wrote the text of a second try (parakeetWorker.js).
-        modelRevision: gpu && !reply.cpuRetry ? GPU_REVISION : path.basename(installed.directory),
+        model: reply.v2Retry ? "parakeet-tdt-0.6b-v2" : installed.model,
+        modelRevision: reply.v2Retry
+          ? V2_REVISION
+          : gpu && !reply.cpuRetry
+            ? GPU_REVISION
+            : path.basename(installed.directory),
       };
     } finally {
       // On Windows, FFmpeg can hold this file briefly after cancellation kills the worker.
@@ -366,6 +379,7 @@ class LocalSpeechModel {
     signal?.throwIfAborted();
     if (timing && !usesGpu) timing.cpuState = "unknown";
     const worker = this.getWorker(directory, usesGpu);
+    const english = gpu && this.gpu.english?.connection;
     return new Promise((resolve, reject) => {
       worker.ref();
       worker.channel.ref();
@@ -405,7 +419,17 @@ class LocalSpeechModel {
         }
         if (reply.gpuText) {
           gpuText = reply.gpuText;
+          // A rejected v2 answer loaded Sherpa on demand. Free it when idle.
+          if (worker.gpuOnly) {
+            worker.gpuOnly = false;
+            this.preloadGpuWorker();
+          }
           return;
+        }
+        if (reply.v2Failed && english && this.gpu.english.connection === english) {
+          this.gpu.english.retryLater("English GPU retry failed");
+          void this.gpu.english.stop();
+          this.preloadGpuWorker();
         }
         cleanup();
         if (reply.error)
@@ -455,7 +479,7 @@ class LocalSpeechModel {
           input: live ? undefined : input,
           ffmpeg,
           live,
-          gpu,
+          gpu: english ? { ...gpu, english } : gpu,
           queuedEpochMs: timing?.queuedEpochMs,
         },
         onSend
@@ -494,7 +518,9 @@ module.exports = {
   getGpuSpeechStatus: () => getModel().gpu?.getStatus() ?? null,
   downloadGpuSpeech: () => getModel().gpu?.install() ?? null,
   removeGpuSpeech: () => getModel().removeGpuSpeech(),
+  upgradeGpuSpeech: () => getModel().gpu?.upgrade(),
   stopGpuSpeech: () => getModel().gpu?.shutdown(),
+  stopEnglishGpuSpeech: () => getModel().gpu?.english.shutdown(),
   transcribeLocalAudio: (audio, options) => getModel().transcribe(audio, options),
   getLocalCleanupStatus: () => getModel().cleanup?.getStatus() ?? null,
   downloadLocalCleanup: () => getModel().cleanup?.install() ?? null,

@@ -67,7 +67,7 @@ const statuses = {
 const speechFields = `
   speech status queuedEpochMs queueMs gpuState gpuMs gpuCalls gpuStartEpochMs lastGpuStartEpochMs lastGpuMs
   gpuFailed draftMs draftCalls cpuState cpuLoadMs cpuLoadEndEpochMs cpuStartEpochMs cpuMs cpuCalls
-  retryReason retryCount retryResult
+  retryReason retryCount retryResult v2Ms
 `
   .trim()
   .split(/\s+/);

@@ -82,7 +82,7 @@ export default function GpuSpeechSettings() {
   return (
     <SettingsPanelRow className="space-y-2">
       <SettingsRow label={title} description={t("localSpeech.gpuDescription")}>
-        {ready ? (
+        {ready || status.installed ? (
           <Button
             type="button"
             variant="outline"
@@ -128,7 +128,7 @@ export default function GpuSpeechSettings() {
                 ? t("localSpeech.gpuFallback")
                 : null}
       </p>
-      {status.runtimeError && ready && (
+      {(status.runtimeError || status.error) && ready && (
         <Button
           type="button"
           variant="outline"

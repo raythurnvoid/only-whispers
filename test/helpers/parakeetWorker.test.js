@@ -261,11 +261,11 @@ test("importing transcribe for a replay loads no CPU model or worker handlers", 
 
 test("a short GPU clip in Cyrillic or Greek letters gets one second try on the CPU model", async () => {
   // A GPU worker with a fake runner, a fake CPU model and a recording of `seconds`.
-  const gpuWorker = (preload) => {
+  const gpuWorker = (preload, gpuOnly = false) => {
     const worker = new EventEmitter();
     worker.platform = "win32";
     const replies = new EventEmitter();
-    worker.argv = ["node", "worker", "model", "--gpu"];
+    worker.argv = ["node", "worker", "model", gpuOnly ? "--gpu-only" : "--gpu"];
     worker.send = (reply) => {
       if (reply.progress) state.progress.push({ ...reply.timing });
       else if (reply.gpuText) state.notices.push(reply.gpuText);
@@ -353,7 +353,11 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
         const wav = Buffer.from(await opts.body.get("file").arrayBuffer());
         state.gpu.push([(wav.length - 44) / 2, wav.readInt16LE(44)]);
         state.now += 90;
-        return { ok: true, json: async () => ({ text: state.gpuText }) };
+        if (_url.startsWith("english/")) {
+          if (state.v2Fails) throw new Error("v2 offline");
+          return { ok: true, json: async () => ({ text: state.v2Text }) };
+        }
+        return { ok: true, json: async () => ({ text: state.gpuTexts?.shift() ?? state.gpuText }) };
       },
     });
     const ask = async (message) => {
@@ -363,12 +367,59 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
       return { ...(await reply)[0] };
     };
     const gpu = { url: "fake", key: "test" };
+    if (gpuOnly) gpu.english = { url: "english", key: "other" };
     return { state, worker, ask, clip: () => ask({ input: "clip", ffmpeg: "fake", gpu }), gpu };
   };
   const CYRILLIC = "\u041f\u0440\u0438\u0432\u0435\u0442, \u043c\u0438\u0440.";
   const GREEK = "\u039a\u03b1\u03bb\u03b7\u03bc\u03ad\u03c1\u03b1.";
 
   const { state, worker, ask, clip, gpu } = gpuWorker();
+  const en = gpuWorker(null, true);
+  en.state.gpuText = CYRILLIC;
+  en.state.v2Text = "In English.";
+  en.state.cpuText = "From CPU.";
+  assert.equal((await en.clip()).text, "In English.", "v2 gets the first retry");
+  assert.deepEqual(
+    en.state.gpu,
+    [
+      [32000, 24576],
+      [32000, 24576],
+    ],
+    "both runners get the same samples"
+  );
+  assert.equal(en.state.preloads, 0, "a GPU-only worker skips Sherpa preload");
+  assert.equal(en.state.loads, 0);
+  en.state.gpuText = "Mein Büro.";
+  assert.equal((await en.clip()).text, "Mein Büro.");
+  assert.equal(en.state.gpu.length, 3, "v2 never sees Latin text");
+  en.state.seconds = 32;
+  en.state.gpuTexts = ["First window.", GREEK];
+  const mixed = await en.clip();
+  assert.equal(mixed.text, "First window. In English.", "v2 retries only the affected window");
+  assert.equal(mixed.v2Retry, true);
+  en.state.gpuTexts = [CYRILLIC, "Last window."];
+  assert.equal((await en.clip()).text, "In English. Last window.");
+  en.state.gpuText = GREEK;
+  en.worker.emit("message", { live: true, ffmpeg: "fake", gpu: en.gpu });
+  await en.ask({ chunk: Buffer.alloc(64000) });
+  await new Promise(setImmediate);
+  assert.equal((await en.ask({ draftId: 1 })).draft.text, GREEK, "drafts skip v2");
+  assert.equal((await en.ask({ finish: true })).text, "In English.");
+  en.state.seconds = 11;
+  en.state.v2Text = "";
+  assert.equal(
+    (await en.clip()).text,
+    GREEK,
+    "the CPU limit still applies without a usable v2 answer"
+  );
+  en.state.seconds = 2;
+  assert.equal((await en.clip()).text, "From CPU.", "empty v2 answers fall through to Sherpa");
+  en.state.v2Text = CYRILLIC;
+  assert.equal((await en.clip()).cpuRetry, true, "v2 must return a usable answer");
+  en.state.v2Fails = true;
+  const failedV2 = await en.clip();
+  assert.equal(failedV2.v2Failed, true);
+  assert.equal(failedV2.text, "From CPU.", "a failed v2 request keeps CPU fallback");
   state.cpuText = "Hello, world.";
   // German words on purpose are Latin letters.
   state.gpuText = "Sch\u00f6ne Gr\u00fc\u00dfe, okay.";

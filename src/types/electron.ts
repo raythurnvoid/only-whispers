@@ -34,6 +34,7 @@ export interface LocalModelStatus {
 }
 
 export interface GpuSpeechStatus extends Omit<LocalModelStatus, "name"> {
+  installed?: boolean;
   starting: boolean;
   device?: string;
   runtimeError: boolean;

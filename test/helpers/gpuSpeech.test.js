@@ -46,10 +46,97 @@ function fakeSpeech(t) {
   t.mock.method(model, "installedModel", async () => ({ directory: model.directory }));
   const worker = t.mock.method(model, "getWorker", () => ({}));
   t.mock.method(gpu, "isInstalled", async () => true);
+  t.mock.method(gpu.english, "isInstalled", async () => false);
   const start = t.mock.method(gpu, "start", async () => connection);
   const fetch = t.mock.method(globalThis, "fetch", async () => ({ ok: false }));
   return { model, gpu, start, worker, fetch, connection };
 }
+
+test("v3 stays available during the v2 upgrade and removal cancels the download", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "only-whispers-upgrade-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const gpu = new GpuSpeech(dir);
+  await fs.mkdir(gpu.directory, { recursive: true });
+  t.mock.method(gpu, "isInstalled", async () => require("node:fs").existsSync(gpu.directory));
+  t.mock.method(gpu, "start", async () => ({ device: "GPU" }));
+  const v2 = "parakeet-tdt-0.6b-v2.q8_0.gguf";
+  await fs.writeFile(path.join(gpu.directory, v2 + ".download"), "abc");
+  const requested = Promise.withResolvers();
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    if (!url.startsWith("https:")) return { ok: false };
+    requested.resolve({ url, opts });
+    await new Promise((resolve) => opts.signal.addEventListener("abort", resolve));
+    opts.signal.throwIfAborted();
+  });
+  const pending = assert.rejects(gpu.upgrade(), { name: "AbortError" });
+  const { url, opts } = await requested.promise;
+  assert.equal(
+    url,
+    "https://huggingface.co/opragmatico/parakeet-tdt-0.6b-v2-nemo-speech-gguf/resolve/da0de3b9ff0f0b219b71bee25e9ef296f0d9cf8c/" +
+      v2
+  );
+  assert.equal(opts.headers.Range, "bytes=3-", "the upgrade resumes just v2");
+  const status = await gpu.getStatus();
+  assert.equal(status.totalBytes, 1436536140);
+  assert.equal(status.downloadedBytes, 736402284);
+  assert.equal(status.device, "GPU", "v3 starts before the v2 download finishes");
+  assert.equal(status.state, "downloading");
+  assert.equal((await gpu.remove()).state, "missing");
+  await pending;
+  assert.equal(opts.signal.aborted, true);
+  await assert.rejects(fs.stat(gpu.root), { code: "ENOENT" });
+});
+
+test("manual Retry recovers v3 even when the v2 download fails", async (t) => {
+  const { gpu, connection, fetch } = fakeSpeech(t);
+  gpu.retryLater("v3 failed");
+  fetch.mock.mockImplementation(async (url) => {
+    if (url.startsWith("https:")) throw new Error("offline");
+    return { ok: false };
+  });
+  await assert.rejects(gpu.install(), /offline/);
+  await gpu.starting;
+  assert.equal(gpu.connection, connection, "v3 recovers even when v2 is offline");
+  await gpu.shutdown();
+});
+
+test("a missing v3 install never opts into a background download", async (t) => {
+  const gpu = new GpuSpeech(os.tmpdir());
+  t.mock.method(gpu.english, "isInstalled", async () => false);
+  t.mock.method(gpu, "isInstalled", async () => false);
+  const install = t.mock.method(gpu, "install", async () => {});
+  await gpu.upgrade();
+  assert.equal(install.mock.callCount(), 0);
+});
+
+test("v2 starts in the background and frees a preloaded CPU worker when idle", async (t) => {
+  const { model, gpu, connection, worker } = fakeSpeech(t);
+  gpu.english.isInstalled.mock.mockImplementation(async () => true);
+  const ready = Promise.withResolvers();
+  t.mock.method(gpu.english, "start", () => ready.promise);
+  const previous = new EventEmitter();
+  previous.ref = () => {};
+  previous.kill = t.mock.fn(() => previous.emit("exit"));
+  model.worker = previous;
+  model.workerDirectory = model.directory;
+  model.workerUsesGpu = true;
+  const busy = Promise.withResolvers();
+  model.queue = busy.promise;
+  gpu.warm();
+  await gpu.starting;
+  assert.equal(gpu.connection, connection, "v3 does not wait for v2");
+  assert.equal(gpu.english.connection, undefined);
+  ready.resolve({ url: "http://127.0.0.1:2345", key: "second" });
+  await gpu.english.starting;
+  assert.equal(previous.kill.mock.callCount(), 0, "finish the current job before releasing RAM");
+  busy.resolve();
+  await new Promise(setImmediate);
+  assert.equal(previous.kill.mock.callCount(), 1, "v2 releases the idle Sherpa worker");
+  assert.equal(worker.mock.callCount(), 1);
+  assert.notEqual(gpu.english.sidecar, gpu.sidecar);
+  await gpu.english.shutdown();
+  await gpu.shutdown();
+});
 
 test("launch starts a GPU worker for CPU preload and sends silence once", async (t) => {
   const { model, gpu, start, worker, fetch, connection } = fakeSpeech(t);

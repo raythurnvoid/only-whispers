@@ -423,7 +423,11 @@ async function startApp() {
   if (process.platform === "win32" && process.arch === "x64") {
     const localModel = require("./src/helpers/localModel");
     sidecarRegistry.register("gpu-speech", localModel.stopGpuSpeech);
+    sidecarRegistry.register("gpu-speech-v2", localModel.stopEnglishGpuSpeech);
     sidecarRegistry.register("local-cleanup", localModel.stopLocalCleanup);
+    localModel.upgradeGpuSpeech().catch((error) => {
+      debugLogger.warn("GPU speech upgrade failed", { error: error.message }, "gpu-speech");
+    });
     localModel.startLocalCleanup().catch((error) => {
       debugLogger.warn("Local cleanup startup failed", { error: error.message }, "local-cleanup");
     });

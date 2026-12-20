@@ -30,6 +30,100 @@ Replayed 145 sets of logged device delays through the renderer with a fake mic. 
 
 With the first note estimated at +62 ms, the first raw frame followed it by 58 / 257 ms median / p90 with a cold list. Of 145 starts, 39 were over 150 ms late and 8 over 300 ms. With a cached list the gap was 33 / 160 ms, max 401 ms. Of 145 starts, 91 had a frame after the note, 18 (12.4%) over 150 ms later and 1 (0.7%) over 300 ms later. Only 3 mic opens were over 150 ms late. These are estimated gaps, not measured missed words. No live check yet.
 
+## Qwen has priority over the English retry (2026-12-20)
+
+The old check ran a fresh `llama-server --list-devices` process. [llama.cpp b13146](https://github.com/ggml-org/llama.cpp/blob/b13146/ggml/src/ggml-cuda/ggml-cuda.cu#L3768-L3772) calls `cudaMemGetInfo` in that process. Its reading stayed at 7,106 MiB as other processes loaded their models. See the Dec 19 run below. We now use CUDA for device names and a fresh [nvidia-smi](https://docs.nvidia.com/deploy/nvidia-smi/) reading for free memory on NVIDIA GPUs.
+
+v3 never waits. Qwen needs 3,072 MiB free to start. Manual and automatic retries can release v2 and check again. v2 needs 1,536 MiB free after Qwen settles. Its highest sample across 65 clips was 1,099 MiB, leaving 437 MiB for changes in load. This is a startup check. Another program can still take memory later.
+
+We kept IQ4_XS and the same launch settings. Qwen used 2,721 MiB on the RTX 4060. We measured 2,352 MiB for weights, 128 for the attention cache, 50 for model state, 78 for temporary work and about 113 for other allocations. The new limit leaves 351 MiB free, or 345 MiB at the earlier peak of 2,727 MiB.
+
+- An 8-bit cache and smaller batches used 2,623 MiB. They saved only 98 MiB and one answer lost a qualifier.
+- IQ3 used 2,243 MiB. It missed some instructions that IQ4 kept.
+- Moving eight layers to the CPU used 2,251 MiB on the GPU. All 50 requests slowed down. Median time rose from 653 to 1,756 ms.
+
+We ran the new code twice on the 8 GB RTX 4060 with separate runners. Qwen started first both times. On the first run v2 waited at 1,524 MiB. A minute later it joined at 1,616 MiB after a recording used warm Sherpa. Manual Retry kept v2 at 3,916 MiB. See `priority-1797726287151.json`.
+
+On the second run v2 waited at 962 MiB and joined at 3,011 MiB. We verified v2 on clip 903. We stopped only our test Qwen and held 1,693 MiB of real CUDA memory to test Retry. The driver read 2,745 MiB free with v2 running and 3,642 MiB after releasing it. Qwen started. v2 stayed off at 969 MiB. Clip 903 used warm Sherpa. The CUDA list still said 7,106 MiB. See `priority-1797726445470.json`. These checks cover model selection under load. They do not measure typical speed.
+
+After a memory skip the app checks again after a later recording, at most once per minute. A v3 failure releases v2. Both cases have regression tests.
+
+## GPU second opinion (2026-12-19)
+
+The user chose v2 for speed after the model comparison below. Keep v3 for the first pass. Use the English v2 runner only on completed windows with Cyrillic or Greek letters. Keep the old 10 s limit for the CPU fallback.
+
+We replayed the same 19 affected clips once per route with warm models. We timed recording finish to text in the app's speech code. This excludes the mic, cleanup and paste. See `v2-live.cjs` and `v2-live.json` in the same scratch folder as the comparison below.
+
+| Retry      | Median |    p90 |    Max | Wrong script / empty | Word edits on 7 Flow clips |
+| ---------- | -----: | -----: | -----: | -------------------: | -------------------------: |
+| CPU Sherpa | 295 ms | 561 ms | 976 ms |                0 / 0 |                          1 |
+| GPU v2     |  81 ms | 114 ms | 141 ms |                0 / 0 |                          2 |
+
+Both missed word two on F507. v2 also missed word one. The clip was one 1.544 s window. Direct GPU v2 and the app retry gave the same three words. See `v2-f507.json`. We lack independent word references for the other 12 recordings.
+
+On two more long recordings, 1047 stayed on v3 in all three windows. On 1457 only the last 2.41 s needed v2. It recovered the phrase with one extra article in 63 ms. Retrying the whole recording gave 6 word edits against the saved reference. Retrying the last window gave 2. See `long-gpu.json`.
+
+One more run on 903 checked GPU memory with Qwen IQ4_XS generating. Qwen streamed 20 more chunks while we replayed the clip. v3 took 111 ms and v2 took 101 ms in sequence. Finish to text took 223 ms. Windows reported 726 MiB for v3, 712 MiB for v2 and 2,715 MiB for Qwen. That is 4,153 MiB of dedicated memory. On this 8 GB RTX 4060, `nvidia-smi` showed 986 MiB free. This is one sample. Longer clips can use more. See `v2-overlap.json`.
+
+We also tested the reverse start order. On the same RTX 4060, we started both speech runners and used them on 903 before starting Qwen IQ4_XS. The installed speech process stayed open. We stopped only the test Qwen process to trigger a manual Retry. Both starts passed the key check and generated a warm-up token. See `v2-start-order.json`.
+
+| Before Qwen starts | Driver free | Qwen device check | Driver free after |
+| ------------------ | ----------: | ----------------: | ----------------: |
+| Automatic          |   3,650 MiB |         7,106 MiB |           946 MiB |
+| Manual Retry       |   3,743 MiB |         7,106 MiB |         1,030 MiB |
+
+Before the two test speech runners, the driver had 5,107 MiB free. Qwen's `--list-devices` already said 7,106 MiB. Its old 3,200 MiB check did not see the change. The priority rule above replaces that check. We did not test a 6 GB card.
+
+## English models on Vulkan (2026-12-19)
+
+One warm pass per Q8 model with NeMo 0.3.1 on the RTX 4060. The 19 problem clips include 7 Flow clips with 19 reference words. The 40 other Flow controls have 1,454 words. Six synthetic clips end in German. Times are median / p90 in ms for local HTTP and decoding. Memory is dedicated MiB for the test process after the 19 cases / highest sample across all 65. The installed v3 and Qwen runners stayed open. Windows varied how much GPU memory they held.
+
+| Model                | Script / empty on 19 | Flow edits | Control edits | German kept | Case ms   | Control ms   | MiB          |
+| -------------------- | -------------------: | ---------: | ------------: | ----------: | --------- | ------------ | ------------ |
+| Parakeet TDT v3      |               19 / 0 |         18 |            82 |       3 / 6 | 24 / 73   | 101 / 279    | 742 / 1,113  |
+| Parakeet TDT v2      |                0 / 0 |          2 |           124 |       0 / 6 | 29 / 54   | 106 / 287    | 729 / 1,099  |
+| Parakeet CTC 1.1B    |                0 / 0 |          6 |           201 |       0 / 6 | 31 / 76   | 78 / 237     | 1,181 / 1,495 |
+| Parakeet TDT 1.1B    |                0 / 0 |          3 |           157 |       0 / 6 | 39 / 144  | 124.5 / 366  | 1,181 / 1,406 |
+| Nemotron English     |                0 / 2 |          4 |           162 |       0 / 6 | 255 / 674 | 961 / 3,379  | 941 / 1,056  |
+| Nemotron 3.5 en-US   |                0 / 5 |         16 |           371 |       0 / 6 | 235 / 424 | 1,060 / 3,600 | 1,029 / 1,222 |
+| v3 with 24 filters   |                1 / 1 |          2 |           130 |       3 / 6 | 29 / 55   | 94 / 327     | 742 / 952    |
+
+The first recommendation was v3 with a warm CPU retry. The GPU second opinion above replaces it. A v2 retry would keep v3 on all 46 controls and German clips. Both retries matched six of the seven Flow clips. Only F507 differed. It had 2 word errors on v2 and 1 on CPU. The earlier CPU retry had no empty or wrong-script answers. CPU work took 173 / 405 ms. These are separate runs and exclude the first GPU pass. With v2 loaded, the sampled free memory at clip 19 was 1,772 MiB. Qwen held 2,975 MiB and v3 held 1,046 MiB.
+
+Of the 42 extra control edits on v2, 24 came from word spacing and 4 matched the number spelling check. That check can ignore decimal points and percent signs. Two clips accounted for 35 of the 42 extra edits. The earlier 130 vs 75 comparison used NeMo on CPU. With en-US, Nemotron 3.5 dropped the German ending on four clips and kept a few German words on two. No clear translation. Canary needs a decoder this runner lacks.
+
+The filter test now changes only the 24 depthwise weight tensors. Each sits after the gate and before batch normalization in one encoder layer. Undoing the normalization scale before writing FP16 gave the same error counts as the earlier folded test. These weights affect the words available to the decoder. The test does not show a separate language switch in the encoder.
+
+## Blocking Cyrillic and Greek during GPU decoding (2026-12-19)
+
+The earlier test set 1,720 output biases to −10,000 in a copy of the model. This time we used the original Q8 file. We built a scratch NeMo 0.3.1 speech library and used NVIDIA's Vulkan runner. We added negative infinity to those token scores on the GPU just before each TDT token choice. Blank, Latin and duration scores stayed unchanged.
+
+One warm pass per setting on the same clips as below. On the 19 selected cases the mask cut script errors from 19 to 0 but left 4 empty answers. Word edits on the seven Flow cases fell from 18 to 11. The CPU retry had 1 edit and no empty answers. All 40 controls were identical with the mask off and on, with 82 edits. All six German results matched across settings and kept 3 of 6 phrases.
+
+Median / p90 in ms for local HTTP and decoding were 41 / 92 off and 36 / 64 on for the 19 cases. On the 40 controls they were 152 / 395 and 113 / 403. These are separate runs with changing GPU load.
+
+In a separate trace, a blocked token led on 39 of 280 steps. Blank then won 9 times, 7 on the empty clips. Its lead over the best allowed text token ranged from 0.20 to 4.59, median 1.61. None of the 9 were on the seven Flow cases. In another run, forcing text on 8 steps removed all four empty answers. The three with reference text still missed it. The fourth had no reference. Keep the CPU retry and preload.
+
+## Why Parakeet v3 switches scripts (2026-12-19)
+
+The biggest difference we found was how the two exports store 24 sound filters in the encoder. NeMo Q8 keeps these depthwise filters in FP16. Sherpa combines them with the next normalization step and rounds each layer to 8 bits. That turns 67,591 of 221,184 weights into zeros. The more precise filters still let this multilingual model pick the wrong language.
+
+- Kept the same NeMo Vulkan runner and combined the same steps in both files. With NeMo filter values, 19 of 19 clips had Cyrillic or Greek letters. With Sherpa values, one did and one came back empty. Control edits rose from 83 to 130.
+- Reversed the test in Sherpa on CPU. Both versions ran those filters with float math and kept the same input rounding. Restoring NeMo values raised the count from 0 to 11 of 19. This explains much of the gap. It does not explain every clip.
+- Using NeMo's CPU audio features in Sherpa changed the count from 0 to 1, with two empty results. Both use the same 8,192 text tokens and blank ID. Lowering NeMo's limit from 10 to 5 symbols per frame still gave 19 of 19.
+
+One warm pass per version on an RTX 4060. Used 11 installed clips, one dev clip and seven Flow clips selected for script errors. The 40 controls were other Flow clips. Count word edits against Flow after removing fillers. The two sets have 19 and 1,454 reference words. All rows kept 3 of 6 extra German phrases. Times are median / p90 in ms for the 19 cases and the 40 controls. NeMo includes local HTTP. Sherpa times only the decode call. Both exclude loading, warmup, retries, cleanup and paste. Other apps shared the GPU.
+
+| Model and runner      | Script errors / 19 | Flow edits / 19 words | Control edits / 1,454 words | Case ms     | Control ms    |
+| --------------------- | -----------------: | --------------------: | --------------------------: | ----------- | ------------- |
+| NeMo 0.3.1 Q8         |                 19 |                    18 |                          82 | 118 / 172   | 202 / 547     |
+| NeMo 0.3.1 FP16       |                 19 |                    18 |                          83 | 135 / 186   | 219 / 518     |
+| NeMo nightly Q8       |                 19 |                    18 |                          82 | 89 / 123    | 159 / 356     |
+| Sherpa 2.0.1 DirectML |                  0 |                     3 |                         158 | 429 / 692   | 633 / 1,651   |
+| Sherpa 2.0.1 CUDA     |                  0 |                     2 |                         151 | 710 / 1,131 | 1,929 / 5,531 |
+
+Keep the CPU retry and preload. Sherpa made fewer word errors on the seven selected Flow cases. It was slower and made more word errors on the 40 controls. The Dec 3 CUDA test also excluded setup. It used different clips. See the personal russian-words-prompt-2026-12-19 folder for counts, commands and the feature comparison patch.
+
 ## Background CPU load and cancelled recordings (2026-12-19)
 
 The app reopened at 17:56:21 UTC after a model test. The GPU runner started at 17:56:25. The speech worker started at 18:35:15, on the first recording after launch. It was a normal first start. The earlier code only started the worker when needed. The first CPU retry in that worker paid a 4,391 ms load.

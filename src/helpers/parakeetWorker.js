@@ -49,15 +49,14 @@ let initialLoad;
 if (isWorker && process.argv[3] === "--gpu") {
   // If preload fails, keep GPU speech and try loading on demand as before.
   preload = preloadCpu().catch(() => {});
-} else if (isWorker) {
+} else if (isWorker && process.argv[3] !== "--gpu-only") {
   const start = performance.now();
   cpuModel();
   initialLoad = { cpuLoadMs: Math.round(performance.now() - start), cpuLoadEndEpochMs: Date.now() };
 }
 
 const BYTES_PER_SECOND = 16000 * 4;
-// Dictation is English only, but the GPU model sometimes writes a short clip in
-// Cyrillic letters. The CPU model did not on the same clips (FINDINGS, 2026-12-12).
+// Multilingual v3 sometimes writes English speech in Cyrillic or Greek letters.
 // When a language picker comes back, skip this for languages that use these letters.
 const OTHER_SCRIPT = /[\p{Script=Cyrillic}\p{Script=Greek}]/u;
 const SECOND_TRY_BYTES = 10 * BYTES_PER_SECOND;
@@ -211,6 +210,32 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
   const pcm = Buffer.alloc(30 * BYTES_PER_SECOND);
   let used = 0;
   const words = [];
+  let v2Retry = false;
+  let v2Failed = false;
+  async function finalWindow(audio, isEnd) {
+    const text = await decode(audio, words.length === 0, isEnd, gpu, timing);
+    if (!gpu?.english || v2Failed || !OTHER_SCRIPT.test(text)) return text;
+    timing.retryReason = /\p{Script=Cyrillic}/u.test(text) ? "cyrillic" : "greek";
+    timing.retryCount = (timing.retryCount ?? 0) + 1;
+    const start = performance.now();
+    try {
+      // v3 already removed the cues. Retry just this window with the same samples.
+      const samples = new Float32Array(audio.buffer, audio.byteOffset, audio.length / 4);
+      const second = await decodeWithGpu(samples, gpu.english);
+      if (second && !OTHER_SCRIPT.test(second)) {
+        v2Retry = true;
+        timing.retryResult = "accepted";
+        return second;
+      }
+      timing.retryResult = "rejected";
+    } catch {
+      v2Failed = true;
+      timing.retryResult = "failed";
+    } finally {
+      timing.v2Ms = (timing.v2Ms ?? 0) + Math.round(performance.now() - start);
+    }
+    return text;
+  }
   let base = 0;
   let cutting = false;
   let drafting = false;
@@ -248,7 +273,7 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
         if (used === pcm.length) {
           const cut = pauseCut(pcm);
           cutting = true;
-          words.push(await decode(pcm.subarray(0, cut), words.length === 0, false, gpu, timing));
+          words.push(await finalWindow(pcm.subarray(0, cut), false));
           // A cancelled live job may never send its final reply.
           if (live && timing.queuedEpochMs != null) process.send({ progress: true, timing });
           base += cut;
@@ -260,12 +285,12 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
     const error = await closed;
     if (error) throw new Error(error);
     if (live && !liveInput.writableEnded) throw new Error("The live audio stream ended early.");
-    let text = await decode(pcm.subarray(0, used), words.length === 0, true, gpu, timing);
+    let text = await finalWindow(pcm.subarray(0, used), true);
     let cpuRetry = false;
     if (gpu && !words.length && used <= SECOND_TRY_BYTES && OTHER_SCRIPT.test(text)) {
       // Main keeps this text if the CPU model takes the worker down.
       timing.retryReason = /\p{Script=Cyrillic}/u.test(text) ? "cyrillic" : "greek";
-      timing.retryCount = 1;
+      timing.retryCount = (timing.retryCount ?? 0) + 1;
       timing.cpuState = recognizer ? "warm" : "cold";
       timing.retryResult = "failed";
       if (isWorker) process.send({ gpuText: text, timing });
@@ -296,7 +321,12 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
       }
     }
     words.push(text);
-    return { text: words.filter(Boolean).join(" "), cpuRetry };
+    return {
+      text: words.filter(Boolean).join(" "),
+      cpuRetry,
+      ...(v2Retry && { v2Retry }),
+      ...(v2Failed && { v2Failed }),
+    };
   } finally {
     draft = null;
     liveInput = null;

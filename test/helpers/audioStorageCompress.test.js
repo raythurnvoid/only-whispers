@@ -137,7 +137,7 @@ test(
     fs.copyFileSync(file, next);
     const original = fs.readFileSync(file);
     const timeout = AbortSignal.timeout;
-    t.mock.method(AbortSignal, "timeout", () => timeout(200));
+    t.mock.method(AbortSignal, "timeout", () => timeout(200), { times: 1 });
     const convert = ffmpegUtils.convertToWebm;
     let calls = 0;
     t.mock.method(ffmpegUtils, "convertToWebm", (input, output, options) => {

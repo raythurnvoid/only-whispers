@@ -34,7 +34,7 @@ For live transcription, you can add a paid Mistral API key in Settings. If Mistr
 
 The local model is [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Only Whispers downloads the [8-bit sherpa-onnx conversion](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8).
 
-On Windows x64, open **Settings → AI Models → GPU speech** for the optional [736 MB GPU download](https://github.com/NVIDIA/NeMo-Speech.cpp/releases/tag/v0.3.1). Local dictation uses the GPU by default once the download is ready. You can turn it off there. The CPU takes over when the GPU is unavailable.
+On Windows x64, open **Settings → AI Models → GPU speech** for the optional 1,437 MB download. It includes the [Vulkan runner](https://github.com/NVIDIA/NeMo-Speech.cpp/releases/tag/v0.3.1), Parakeet v3 and a [Q8 conversion](https://huggingface.co/opragmatico/parakeet-tdt-0.6b-v2-nemo-speech-gguf) of [NVIDIA Parakeet v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2). v3 handles dictation. If it writes Cyrillic or Greek letters, v2 retries that part in English. Existing GPU installs download the extra 700 MB in the background. Remove deletes both models. The CPU takes over when the GPU is unavailable.
 
 **macOS** (preview, Apple Silicon only): open the `.dmg` and drag the app to Applications. The app is not checked by Apple, so macOS blocks the first open: go to System Settings → Privacy & Security and click **Open Anyway**. You do this once; updates open normally.
 

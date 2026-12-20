@@ -7,6 +7,7 @@ const { setTimeout: delay } = require("timers/promises");
 const { promisify } = require("util");
 const { downloadSpeechFile } = require("./speechModelDownload");
 const { decodeWithGpu } = require("./parakeetWorker");
+const { nvidiaMemory } = require("./gpuMemory");
 
 const execFileAsync = promisify(execFile);
 const RUNNER_VERSION = "0.3.1";
@@ -15,6 +16,17 @@ const GPU_REVISION = "541d1f99c6b0c3cd0b11a95167540bb8edefd82b";
 const RUNTIME = `nemo-speech-${RUNNER_VERSION}-windows-x86_64-vulkan`;
 const ZIP = RUNTIME + ".zip";
 const MODEL = "parakeet-tdt-0.6b-v3.q8_0.gguf";
+// English-only second opinion. NVIDIA publishes v2 as a .nemo checkpoint.
+const V2_REVISION = "da0de3b9ff0f0b219b71bee25e9ef296f0d9cf8c";
+const V2_MODEL = "parakeet-tdt-0.6b-v2.q8_0.gguf";
+// v2 peaked at 1,099 MiB. Leave another 437 MiB for changes in GPU load.
+const V2_FREE_MIB = 1536;
+const V2_DOWNLOAD = [
+  V2_MODEL,
+  `https://huggingface.co/opragmatico/parakeet-tdt-0.6b-v2-nemo-speech-gguf/resolve/${V2_REVISION}/${V2_MODEL}`,
+  700133856,
+  "ad2c2e6ccd12c0f0a23ccd4f3a7d1145978d59a7172a10f3ba23db117909d0cd",
+];
 const DOWNLOADS = [
   [
     ZIP,
@@ -29,7 +41,8 @@ const DOWNLOADS = [
     "e3880d0aaaaf2c308ea2c35016b2b895c423eb3fda924c1b463d1c19b7f4d32e",
   ],
 ];
-const TOTAL_BYTES = DOWNLOADS.reduce((total, [, , bytes]) => total + bytes, 0);
+const PRIMARY_BYTES = DOWNLOADS.reduce((total, [, , bytes]) => total + bytes, 0);
+const TOTAL_BYTES = PRIMARY_BYTES + V2_DOWNLOAD[2];
 const EXECUTABLE = path.join(RUNTIME, "bin", "nemo-speech.exe");
 const RUNTIME_FILES = [
   "concrt140.dll",
@@ -55,7 +68,6 @@ const RUNTIME_FILES = [
   "vcruntime140.dll",
   "vcruntime140_1.dll",
 ];
-const SIDECAR = "gpu-speech";
 
 async function localPort() {
   const listener = net.createServer();
@@ -68,14 +80,15 @@ async function localPort() {
   return port;
 }
 
-class GpuSpeech {
-  constructor(userData, logger, onReady) {
+class GpuRunner {
+  constructor(userData, logger, onReady, download, sidecar) {
     this.logger = logger;
     this.onReady = onReady;
+    this.download = download;
+    this.sidecar = sidecar;
     this.root = path.join(userData, "gpu-speech");
     this.directory = path.join(this.root, `${RUNNER_VERSION}-${GPU_REVISION}`);
     this.executable = path.join(this.directory, EXECUTABLE);
-    this.downloadedBytes = 0;
     this.retries = 0;
   }
 
@@ -83,89 +96,12 @@ class GpuSpeech {
     try {
       const [files, model] = await Promise.all([
         fs.promises.readdir(path.dirname(this.executable)),
-        fs.promises.stat(path.join(this.directory, MODEL)),
+        fs.promises.stat(path.join(this.directory, this.download[0])),
       ]);
-      return model.size === DOWNLOADS[1][2] && RUNTIME_FILES.every((file) => files.includes(file));
+      return model.size === this.download[2] && RUNTIME_FILES.every((file) => files.includes(file));
     } catch (error) {
       if (error.code === "ENOENT") return false;
       throw error;
-    }
-  }
-
-  async getStatus() {
-    const state = this.installing
-      ? "downloading"
-      : this.installError
-        ? "error"
-        : (await this.isInstalled())
-          ? "ready"
-          : "missing";
-    return {
-      state,
-      starting: !!this.starting,
-      device: this.connection?.device,
-      runtimeError: !!this.runtimeError,
-      error: this.installError,
-      totalBytes: TOTAL_BYTES,
-      downloadedBytes: state === "ready" ? TOTAL_BYTES : this.downloadedBytes,
-    };
-  }
-
-  async install() {
-    if (!this.installing) {
-      this.installError = undefined;
-      this.downloadedBytes = 0;
-      this.installing = this.installFiles()
-        .catch((error) => {
-          this.installError = error.message;
-          throw error;
-        })
-        .finally(() => {
-          this.installing = null;
-        });
-    }
-    await this.installing;
-    // Let a check that started before the download finish.
-    await this.starting;
-    this.resetRetries();
-    if (this.runtimeError) await this.stop();
-    this.runtimeError = false;
-    this.warm();
-    return this.getStatus();
-  }
-
-  async installFiles() {
-    if (await this.isInstalled()) return;
-    const staging = this.directory + ".partial";
-    await fs.promises.mkdir(staging, { recursive: true });
-    for (const [file, url, size, checksum] of DOWNLOADS) {
-      await downloadSpeechFile(url, path.join(staging, file), file, size, checksum, (bytes) => {
-        this.downloadedBytes += bytes;
-      });
-    }
-    const archive = path.join(staging, ZIP);
-    const unzipper = require("unzipper");
-    await fs
-      .createReadStream(archive)
-      .pipe(unzipper.Extract({ path: staging }))
-      .promise();
-    await fs.promises.access(path.join(staging, EXECUTABLE));
-    await fs.promises.rm(this.directory, { recursive: true, force: true });
-    await fs.promises.rename(staging, this.directory);
-    await fs.promises.unlink(path.join(this.directory, ZIP)).catch(() => {});
-  }
-
-  async remove() {
-    this.removing = true;
-    this.resetRetries();
-    try {
-      await this.stop();
-      await fs.promises.rm(this.root, { recursive: true, force: true });
-      this.runtimeError = false;
-      this.downloadedBytes = 0;
-      return this.getStatus();
-    } finally {
-      this.removing = false;
     }
   }
 
@@ -182,7 +118,12 @@ class GpuSpeech {
     const minutes = RETRY_MINUTES[this.retries];
     this.logger?.warn(
       message,
-      { ...details, retryMinutes: minutes, uptimeMs: Math.round(process.uptime() * 1000) },
+      {
+        ...details,
+        model: this.download[0],
+        retryMinutes: minutes,
+        uptimeMs: Math.round(process.uptime() * 1000),
+      },
       "gpu-speech"
     );
     if (!minutes) return;
@@ -197,6 +138,7 @@ class GpuSpeech {
 
   warm({ forRecording = false } = {}) {
     if (forRecording) this.prime?.abort();
+    if (this.canStart && !this.canStart()) return;
     if (this.shuttingDown || this.removing || this.runtimeError || this.controller) {
       return;
     }
@@ -209,7 +151,7 @@ class GpuSpeech {
       .then(async (installed) => {
         if (!installed || controller.signal.aborted) return;
         const connection = await this.start(controller.signal);
-        if (controller.signal.aborted) return;
+        if (!connection || controller.signal.aborted) return;
         this.connection = connection;
         this.onReady?.();
         // The first decode is slow. Send 200 ms of silence in the background
@@ -254,6 +196,17 @@ class GpuSpeech {
     const devices = JSON.parse(stdout).devices.filter((device) => /^Vulkan\d+$/.test(device.name));
     const device = devices.find((candidate) => candidate.type === "gpu") ?? devices[0];
     if (!device) throw new Error("No Vulkan GPU is available.");
+    if (this.sidecar === "gpu-speech-v2") {
+      const freeMiB = /^NVIDIA /i.test(device.description)
+        ? (await nvidiaMemory(signal)).get(device.description)
+        : device.memory_free / 1048576;
+      if (!this.canStart()) return;
+      if (!(freeMiB >= V2_FREE_MIB)) {
+        this.retryMemoryAt = Date.now() + 60000;
+        return;
+      }
+      this.retryMemoryAt = undefined;
+    }
     const port = await localPort();
     signal.throwIfAborted();
     const url = `http://127.0.0.1:${port}`;
@@ -265,7 +218,7 @@ class GpuSpeech {
       [
         "serve",
         "--asr-model",
-        "./" + MODEL,
+        "./" + this.download[0],
         "--device",
         backend,
         "--host",
@@ -281,18 +234,19 @@ class GpuSpeech {
       { ...options, env: { ...env, NEMO_SPEECH_HTTP_API_KEY: key }, stdio: "ignore" }
     );
     const pidFile = require("./sidecarPidFile");
-    pidFile.write(SIDECAR, child.pid);
+    pidFile.write(this.sidecar, child.pid);
     let childError;
     child.on("error", (error) => {
       childError = error;
     });
     this.closed = new Promise((resolve) => {
       child.once("close", (code, exitSignal) => {
-        pidFile.clear(SIDECAR);
+        pidFile.clear(this.sidecar);
         if (this.connection === connection) {
           this.connection = null;
           if (!signal.aborted) {
             this.retryLater("GPU speech stopped unexpectedly", { code, signal: exitSignal });
+            this.onExit?.();
           }
         }
         resolve();
@@ -348,4 +302,175 @@ class GpuSpeech {
   }
 }
 
-module.exports = { GpuSpeech, GPU_REVISION, localPort };
+class GpuSpeech extends GpuRunner {
+  constructor(userData, logger, onReady) {
+    super(
+      userData,
+      logger,
+      () => {
+        this.english.warm();
+        // v3 is already available. Only start an idle CPU preload if v2 didn't start.
+        if (this.english.starting) {
+          void this.english.starting.then(() => {
+            if (!this.english.connection) onReady?.();
+          });
+        } else onReady?.();
+      },
+      DOWNLOADS[1],
+      "gpu-speech"
+    );
+    this.english = new GpuRunner(userData, logger, onReady, V2_DOWNLOAD, "gpu-speech-v2");
+    this.english.canStart = () => !!this.connection && !this.waitForCleanup;
+    this.english.onExit = onReady;
+    this.downloadedBytes = 0;
+  }
+
+  async releaseEnglish() {
+    await this.english.stop();
+    this.english.onExit?.();
+  }
+
+  retryLater(message, details) {
+    // Both a v3 crash and a failed request leave v2 with nothing to retry.
+    void this.english.stop();
+    super.retryLater(message, details);
+  }
+
+  async upgrade() {
+    if (await this.english.isInstalled()) return;
+    if (!(await this.isInstalled()) || this.shuttingDown || this.removing) return;
+    this.warm();
+    await this.install();
+  }
+
+  async getStatus() {
+    const installed = await this.isInstalled();
+    const state = this.installing
+      ? "downloading"
+      : installed
+        ? "ready"
+        : this.installError
+          ? "error"
+          : "missing";
+    return {
+      state,
+      starting: !!this.starting,
+      device: this.connection?.device,
+      runtimeError: !!this.runtimeError,
+      installed,
+      error: this.installError,
+      totalBytes: TOTAL_BYTES,
+      downloadedBytes: state === "ready" && !this.installError ? TOTAL_BYTES : this.downloadedBytes,
+    };
+  }
+
+  async install() {
+    if (!this.installing) {
+      this.installError = undefined;
+      this.downloadedBytes = 0;
+      this.downloadController = new AbortController();
+      this.installing = this.installFiles(this.downloadController.signal)
+        .catch((error) => {
+          this.installError = error.message;
+          throw error;
+        })
+        .finally(() => {
+          this.installing = null;
+        });
+    }
+    await this.installing;
+    if (this.shuttingDown || this.removing) return this.getStatus();
+    // Let a check that started before the download finish.
+    await this.starting;
+    this.english.resetRetries();
+    if (this.english.runtimeError) await this.english.stop();
+    this.english.runtimeError = false;
+    this.warm();
+    if (this.connection) this.english.warm();
+    return this.getStatus();
+  }
+
+  async installFiles(signal) {
+    if (!(await this.isInstalled())) {
+      await this.installPrimary(signal);
+      this.warm();
+    }
+    // Manual Retry must recover v3 even if the v2 download fails.
+    this.resetRetries();
+    if (this.runtimeError) {
+      await this.stop();
+      this.runtimeError = false;
+      this.warm();
+    }
+    signal.throwIfAborted();
+    this.downloadedBytes = PRIMARY_BYTES;
+    const [file, url, size, checksum] = V2_DOWNLOAD;
+    await downloadSpeechFile(
+      url,
+      path.join(this.directory, file),
+      file,
+      size,
+      checksum,
+      (bytes) => {
+        this.downloadedBytes += bytes;
+      },
+      signal
+    );
+  }
+
+  async installPrimary(signal) {
+    const staging = this.directory + ".partial";
+    await fs.promises.mkdir(staging, { recursive: true });
+    for (const [file, url, size, checksum] of DOWNLOADS) {
+      await downloadSpeechFile(
+        url,
+        path.join(staging, file),
+        file,
+        size,
+        checksum,
+        (bytes) => {
+          this.downloadedBytes += bytes;
+        },
+        signal
+      );
+    }
+    const archive = path.join(staging, ZIP);
+    const unzipper = require("unzipper");
+    await fs
+      .createReadStream(archive)
+      .pipe(unzipper.Extract({ path: staging }))
+      .promise();
+    await fs.promises.access(path.join(staging, EXECUTABLE));
+    await fs.promises.rm(this.directory, { recursive: true, force: true });
+    await fs.promises.rename(staging, this.directory);
+    await fs.promises.unlink(path.join(this.directory, ZIP)).catch(() => {});
+  }
+
+  async remove() {
+    this.removing = true;
+    this.english.removing = true;
+    this.resetRetries();
+    this.english.resetRetries();
+    try {
+      this.downloadController?.abort();
+      await this.installing?.catch(() => {});
+      await Promise.all([this.stop(), this.english.stop()]);
+      await fs.promises.rm(this.root, { recursive: true, force: true });
+      this.runtimeError = false;
+      this.english.runtimeError = false;
+      this.installError = undefined;
+      this.downloadedBytes = 0;
+      return this.getStatus();
+    } finally {
+      this.removing = false;
+      this.english.removing = false;
+    }
+  }
+
+  shutdown() {
+    this.downloadController?.abort();
+    return super.shutdown();
+  }
+}
+
+module.exports = { GpuSpeech, GPU_REVISION, V2_REVISION, localPort };

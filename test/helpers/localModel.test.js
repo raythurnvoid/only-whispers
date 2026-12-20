@@ -6,7 +6,7 @@ const os = require("node:os");
 const { createHash } = require("node:crypto");
 const { EventEmitter } = require("node:events");
 const { LocalSpeechModel } = require("../../src/helpers/localModel");
-const { GpuSpeech, GPU_REVISION } = require("../../src/helpers/gpuSpeech");
+const { GpuSpeech, GPU_REVISION, V2_REVISION } = require("../../src/helpers/gpuSpeech");
 const { writeDictationTiming } = require("../../src/helpers/startTimingLog");
 
 test("queued speech jobs keep their own timing across GPU failure, cancellation and CPU fallback", async (t) => {
@@ -129,7 +129,9 @@ test("GPU results use the GPU revision, and a failed file decode retries with th
     if (gpu) throw Object.assign(new Error("GPU stopped"), { gpuFailure: true });
     return { text: "cpu" };
   });
+  model.gpu.english.connection = { key: "v2" };
   const result = await model.transcribe("clip.wav");
+  assert.equal(model.gpu.english.connection, null, "v3 failure frees the v2 runner");
   assert.equal(result.text, "cpu");
   assert.equal(result.modelRevision, path.basename(directory));
   assert.equal(model.gpu.runtimeError, true);
@@ -138,6 +140,27 @@ test("GPU results use the GPU revision, and a failed file decode retries with th
     decode.mock.calls.slice(2).map(({ arguments: args }) => args[5]),
     [connection, null]
   );
+});
+
+test("the English retry uses its own connection and history revision", async (t) => {
+  const model = new LocalSpeechModel(os.tmpdir());
+  const gpu = new GpuSpeech(os.tmpdir());
+  model.gpu = gpu;
+  gpu.connection = { key: "v3" };
+  gpu.english.connection = { key: "v2" };
+  t.mock.method(gpu, "warm", () => {});
+  t.mock.method(model, "installedModel", async () => ({ directory: model.directory, model: "v3" }));
+  const worker = new EventEmitter();
+  worker.ref = worker.unref = () => {};
+  worker.channel = { ref() {}, unref() {} };
+  worker.send = ({ gpu }) => {
+    assert.equal(gpu.english.key, "v2");
+    worker.emit("message", { text: "English.", v2Retry: true });
+  };
+  t.mock.method(model, "getWorker", () => worker);
+  const result = await model.transcribe("clip.wav");
+  assert.equal(result.modelRevision, V2_REVISION, "history records the v2 revision");
+  assert.equal(result.model, "parakeet-tdt-0.6b-v2");
 });
 
 test("cancelling live speech replaces the input worker and keeps the GPU ready", async (t) => {

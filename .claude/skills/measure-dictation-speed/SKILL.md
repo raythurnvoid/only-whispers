@@ -23,6 +23,16 @@ Read `FINDINGS.md` first. It has every result measured so far and the ideas alre
 
 ## Local Parakeet replay
 
+For a model comparison, keep the same audio cuts and score the first answer before retries. Count empty answers, script errors and word edits separately. Check the actual GPU provider and process memory. A CUDA request can fall back to CPU. Time load, first decode and warm calls separately. Compare the same audio on both exports. The two v3 files round the encoder filters differently.
+
+For TDT token tests, check both decoder paths. The first call runs the predictor and joint together. Blank can reuse the predictor on the next call. Measure speed with score logging off. Trace the blank lead in a separate pass. See `tdt-mask.patch` and `neg-inf.cjs` in the personal russian-words-prompt-2026-12-19 folder.
+
+For the GPU second opinion, use `v2-live.cjs` in that folder. Compare both warm routes on the same recordings from finish to text. Check the returned revision and which windows used v2. For the memory check, verify that Qwen keeps generating during both speech calls.
+
+For Qwen startup and Retry, run `v2-live.cjs priority` with the staged models. Save the driver's free memory before each start and after releasing v2. Check both the Qwen warm-up and the speech worker mode. On this Windows machine the CUDA device list missed memory used by other processes.
+
+For English retries, measure the extra call alone. Check which clips would actually trigger it. Count changes in spacing and number spelling separately. Sample GPU memory by process. Idle runners can give memory back to Windows. See `english-gpu.cjs` and `english-report.cjs` in the same folder.
+
 From 0.1.47, match history to the nearest start time, then join the speech, cleanup and delivery logs by recording ID. Check the raw latency against history. A saved CPU revision alone cannot tell you if the GPU ran first. Use `retryReason`, `cpuState` and `cpuLoadMs`. For a slow Luna reply, match the ID in `errors.log`. Older socket timeouts lost first-token timing. Do not label the full fallback time as server time.
 
 Check cancelled speech jobs too. An empty recording can close before its job finishes. Compare the worker start time to the first clip since launch. Replay cold and warm clips in the same order and keep the same worker between them. Measure background load memory before the first retry.

@@ -6,6 +6,7 @@ const { setTimeout: delay } = require("timers/promises");
 const { promisify } = require("util");
 const { downloadSpeechFile } = require("./speechModelDownload");
 const { localPort } = require("./gpuSpeech");
+const { nvidiaMemory } = require("./gpuMemory");
 
 // Optional cleanup on this PC: llama.cpp's llama-server (MIT) runs Qwen3.5-4B
 // (Apache-2.0) on an NVIDIA GPU with CUDA. Its Vulkan build was slow (7 tokens/s
@@ -64,7 +65,7 @@ const RUNTIME_FILES = [
 const KEEP = (file) =>
   RUNTIME_FILES.includes(file) || /^ggml-cpu-[\w-]+\.dll$/.test(file) || /^LICENSE/.test(file);
 // IQ4_XS used 2727 MiB on an RTX 4060. Leave room for other GPU work.
-const MIN_FREE_MIB = 3200;
+const MIN_FREE_MIB = 3072;
 // The CUDA 12.4 build has ready code for RTX 30 and 40 cards only. Other cards
 // compile it on first use, which needs a driver for CUDA 12.4 or newer.
 const MIN_DRIVER = 551.61;
@@ -94,12 +95,14 @@ const WORDS = new Intl.Segmenter("und", { granularity: "word" });
 
 // "  CUDA0: NVIDIA GeForce RTX 4060 Laptop GPU (8187 MiB, 7179 MiB free)"
 // With two NVIDIA GPUs, the one with the most free memory.
-function pickDevice(listing) {
+function pickDevice(listing, memory) {
   let best = null;
   for (const line of listing.split(/\r?\n/)) {
     const match = line.match(/^\s*(CUDA\d+): (.+) \((\d+) MiB, (\d+) MiB free\)\s*$/);
-    if (match && (!best || Number(match[4]) > best.freeMiB)) {
-      best = { id: match[1], name: match[2], freeMiB: Number(match[4]) };
+    if (!match) continue;
+    const freeMiB = memory.get(match[2]);
+    if (freeMiB !== undefined && (!best || freeMiB > best.freeMiB)) {
+      best = { id: match[1], name: match[2], freeMiB };
     }
   }
   return best;
@@ -111,8 +114,10 @@ const SILENT = { info() {}, warn() {} };
 class LocalCleanup {
   // `logger` is the app's debugLogger; tests and scripts leave it out. Logs
   // never hold dictated text.
-  constructor(userData, logger = SILENT) {
+  constructor(userData, logger = SILENT, gpu) {
     this.logger = logger;
+    this.gpu = gpu;
+    if (gpu) gpu.waitForCleanup = true;
     this.root = path.join(userData, "local-cleanup");
     // One revision can contain several models. Keep the old one until install succeeds.
     this.directory = path.join(this.root, `${BUILD}-${MODEL_REVISION}-${path.parse(MODEL).name}`);
@@ -201,7 +206,24 @@ class LocalCleanup {
     this.retryTimer.unref();
   }
 
-  async install({ automatic = false } = {}) {
+  allowEnglish() {
+    if (!this.gpu || this.shuttingDown || this.removing || this.installing || this.starting) return;
+    if (this.runtimeError && this.problem === "memory") return;
+    this.gpu.waitForCleanup = false;
+    this.gpu.english.warm();
+  }
+
+  async install(options) {
+    if (this.gpu) this.gpu.waitForCleanup = true;
+    try {
+      return await this.prepare(options);
+    } finally {
+      // Unsupported, removed or failed downloads can still use English speech.
+      this.allowEnglish();
+    }
+  }
+
+  async prepare({ automatic = false } = {}) {
     if ((await this.checkGpu()).unsupported) {
       if (automatic) return;
       throw new Error(`Local cleanup needs an NVIDIA GPU with driver ${MIN_DRIVER} or newer.`);
@@ -331,6 +353,7 @@ class LocalCleanup {
     this.runtimeError = false;
     this.installError = undefined;
     this.downloadedBytes = 0;
+    this.allowEnglish();
     return this.getStatus();
   }
 
@@ -347,6 +370,7 @@ class LocalCleanup {
     const controller = new AbortController();
     this.controller = controller;
     this.problem = undefined;
+    if (this.gpu) this.gpu.waitForCleanup = true;
     const startedAt = Date.now();
     this.starting = this.isInstalled()
       .then(async (installed) => {
@@ -386,6 +410,7 @@ class LocalCleanup {
       .finally(() => {
         this.starting = null;
         if (!this.connection && !controller.signal.aborted) this.controller = null;
+        if (this.connection || this.runtimeError) this.allowEnglish();
       });
   }
 
@@ -401,7 +426,13 @@ class LocalCleanup {
       ...options,
       timeout: 30000,
     });
-    const device = pickDevice(stdout);
+    // A v2 start may already have passed its memory check when Retry was pressed.
+    if (this.gpu?.english.starting) await this.gpu.english.starting;
+    let device = pickDevice(stdout, await nvidiaMemory(signal));
+    if (device && device.freeMiB < MIN_FREE_MIB && this.gpu?.english.connection) {
+      await this.gpu.releaseEnglish();
+      device = pickDevice(stdout, await nvidiaMemory(signal));
+    }
     if (!device) {
       throw Object.assign(new Error("No NVIDIA GPU is available."), { problem: "gpu" });
     }

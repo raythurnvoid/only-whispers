@@ -18,19 +18,35 @@ let userDataDir;
 let deviceListing = "";
 // What nvidia-smi prints for the driver; null: nvidia-smi is missing (no NVIDIA driver).
 let driverVersion = "621.24";
+let freeMiB;
 let downloads = [];
 let downloadOverride;
 let spawned = [];
 const sourcePath = require.resolve("../../src/helpers/localCleanup");
+const speechPath = require.resolve("../../src/helpers/gpuSpeech");
+const memoryPath = require.resolve("../../src/helpers/gpuMemory");
 const pidFilePath = require.resolve("../../src/helpers/sidecarPidFile");
 const execFile = () => {
   throw new Error("only the promisified form is used");
 };
 execFile[util.promisify.custom] = async (file, args) => {
   if (file.endsWith("nvidia-smi.exe")) {
-    assert.deepEqual(args, ["--query-gpu=driver_version", "--format=csv,noheader"]);
     if (driverVersion === null) throw Object.assign(new Error("not found"), { code: "ENOENT" });
+    if (args[0] === "--query-gpu=name,memory.free") {
+      return { stdout: `NVIDIA GeForce RTX 4060 Laptop GPU, ${freeMiB}\r\n` };
+    }
+    assert.deepEqual(args, ["--query-gpu=driver_version", "--format=csv,noheader"]);
     return { stdout: `${driverVersion}\r\n`, stderr: "" };
+  }
+  if (args[0] === "doctor") {
+    const device = {
+      name: "Vulkan0",
+      description:
+        driverVersion === null ? "AMD Radeon RX 7600" : "NVIDIA GeForce RTX 4060 Laptop GPU",
+      memory_free: 8192 * 1048576,
+      type: "gpu",
+    };
+    return { stdout: JSON.stringify({ devices: [device] }) };
   }
   assert.deepEqual(args, ["--list-devices"]);
   if (deviceListing instanceof Error) throw deviceListing;
@@ -38,14 +54,19 @@ execFile[util.promisify.custom] = async (file, args) => {
 };
 const spawn = (file, args, options) => {
   const child = Object.assign(new EventEmitter(), { pid: 4242, exitCode: null });
+  if (args[0] === "serve") options.signal.addEventListener("abort", () => child.emit("close"));
   spawned.push({ file, args, options, child });
   return child;
 };
 const load = Module._load;
 let LocalCleanup;
+let GpuSpeech;
 let pickDevice;
 test.before(() => {
   Module._load = function (name, parent, isMain) {
+    if (name === "child_process" && [speechPath, memoryPath].includes(parent?.filename)) {
+      return { execFile, spawn };
+    }
     if (parent?.filename === sourcePath) {
       if (name === "child_process") return { execFile, spawn };
       if (name === "./gpuSpeech") return { localPort: async () => 41234 };
@@ -66,6 +87,7 @@ test.before(() => {
     return load.call(this, name, parent, isMain);
   };
   ({ LocalCleanup, pickDevice } = require(sourcePath));
+  ({ GpuSpeech } = require(speechPath));
 });
 test.after(() => {
   Module._load = load;
@@ -105,6 +127,7 @@ function setup(t) {
   spawned = [];
   deviceListing = `Available devices:\n${NVIDIA}\n`;
   driverVersion = "621.24";
+  freeMiB = 7179;
   return dir;
 }
 
@@ -115,9 +138,13 @@ function mockServer(t, { openRoute = 401, cleanStatus = 200 } = {}) {
   t.mock.method(globalThis, "fetch", async (url, init = {}) => {
     const auth = init.headers?.Authorization;
     requests.push({ url, auth, body: init.body });
-    const key = spawned.at(-1)?.options.env.LLAMA_API_KEY;
+    const env = spawned.at(-1)?.options.env;
+    const key = env?.LLAMA_API_KEY ?? env?.NEMO_SPEECH_HTTP_API_KEY;
     if (url.endsWith("/v1/models")) {
       if (auth !== `Bearer ${key}`) return new Response("", { status: openRoute });
+      if (env?.NEMO_SPEECH_HTTP_API_KEY) {
+        return Response.json({ data: [{ capability: "transcription", device: "vulkan:0" }] });
+      }
       return Response.json({ data: [{ id: MODEL }] });
     }
     if (auth !== `Bearer ${key}`) return new Response("", { status: 401 });
@@ -131,19 +158,23 @@ function mockServer(t, { openRoute = 401, cleanStatus = 200 } = {}) {
 }
 
 test("pickDevice takes the CUDA GPU with the most free memory", () => {
+  const memory = new Map([
+    ["NVIDIA RTX A4000", 4000],
+    ["NVIDIA GeForce RTX 4060 Laptop GPU", 5000],
+  ]);
   assert.equal(
-    pickDevice(`${NVIDIA}\n  CUDA1: NVIDIA RTX A4000 (16376 MiB, 16000 MiB free)\n`).id,
-    "CUDA1",
-    "the GPU with more free memory"
+    pickDevice(`${NVIDIA}\n  CUDA1: NVIDIA RTX A4000 (16376 MiB, 16000 MiB free)\n`, memory).id,
+    "CUDA0",
+    "the driver's free memory decides which GPU to use"
   );
-  assert.deepEqual(pickDevice(`Available devices:\r\n${NVIDIA}\r\n`), {
+  assert.deepEqual(pickDevice(`Available devices:\r\n${NVIDIA}\r\n`, memory), {
     id: "CUDA0",
     name: "NVIDIA GeForce RTX 4060 Laptop GPU",
-    freeMiB: 7179,
+    freeMiB: 5000,
   });
-  assert.equal(pickDevice("Available devices:\n"), null);
+  assert.equal(pickDevice("Available devices:\n", memory), null);
   assert.equal(
-    pickDevice("  Vulkan0: AMD Radeon RX 7600 (8176 MiB, 7900 MiB free)"),
+    pickDevice("  Vulkan0: AMD Radeon RX 7600 (8176 MiB, 7900 MiB free)", memory),
     null,
     "only CUDA GPUs run it"
   );
@@ -151,24 +182,169 @@ test("pickDevice takes the CUDA GPU with the most free memory", () => {
 
 test("a PC without a CUDA GPU, or without free memory, reports why", async (t) => {
   const dir = setup(t);
+  mockServer(t);
   for (const [listing, problem] of [
     ["Available devices:\n", "gpu"],
-    ["  CUDA0: NVIDIA GeForce RTX 3050 (4096 MiB, 3199 MiB free)", "memory"],
+    [NVIDIA, "memory"],
   ]) {
     deviceListing = listing;
+    freeMiB = 3071;
     const runner = new LocalCleanup(dir);
     t.mock.method(runner, "isInstalled", async () => true);
     await runner.install({ automatic: true });
     await runner.starting;
     const status = await runner.getStatus();
+    assert.equal(status.problem, problem, "Qwen checks real free memory, even when CUDA says 7179");
     assert.equal(status.runtimeError, true, listing);
-    assert.equal(status.problem, problem, listing);
     if (problem === "memory") assert.equal(status.retryMinutes, undefined);
     assert.equal(runner.isReady(), false);
     assert.equal(spawned.length, 0, "the server never starts");
     await runner.shutdown();
   }
 });
+
+function withSpeech(t) {
+  const dir = setup(t);
+  const onChange = t.mock.fn();
+  const gpu = new GpuSpeech(dir, undefined, onChange);
+  const runner = new LocalCleanup(dir, undefined, gpu);
+  t.mock.method(gpu, "isInstalled", async () => true);
+  t.mock.method(gpu, "start", async () => ({ device: "v3" }));
+  t.mock.method(gpu.english, "isInstalled", async () => true);
+  t.mock.method(runner, "isInstalled", async () => true);
+  mockServer(t);
+  t.after(() => gpu.english.shutdown());
+  return { gpu, runner, onChange };
+}
+
+test("v3 can dictate while v2 waits for the Qwen download and start", async (t) => {
+  const { gpu, runner } = withSpeech(t);
+  const download = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const ready = Promise.withResolvers();
+  runner.isInstalled.mock.mockImplementationOnce(async () => false);
+  t.mock.method(runner, "installFiles", () => download.promise);
+  t.mock.method(runner, "start", () => {
+    started.resolve();
+    return ready.promise;
+  });
+  const pending = runner.install({ automatic: true });
+  gpu.warm();
+  await gpu.starting;
+  assert.equal(gpu.connection?.device, "v3", "v3 does not wait for cleanup");
+  assert.equal(gpu.english.isInstalled.mock.callCount(), 0, "v2 waits during the Qwen download");
+  download.resolve();
+  await started.promise;
+  gpu.english.warm();
+  assert.equal(gpu.english.isInstalled.mock.callCount(), 0, "v2 waits through Qwen startup");
+  ready.resolve({ device: "Qwen" });
+  await pending;
+  await runner.starting;
+  await gpu.english.starting;
+  assert.ok(gpu.english.connection, "v2 joins after Qwen is ready");
+});
+
+test("v2 can start when Qwen is unsupported, removed or failed outside memory", async (t) => {
+  for (const reason of ["driver", "gpu", "removed", "failed"]) {
+    const { gpu, runner } = withSpeech(t);
+    if (reason === "driver") driverVersion = "537.58";
+    if (reason === "gpu") driverVersion = null;
+    if (reason === "removed") runner.removed = true;
+    if (reason === "failed") deviceListing = new Error("failed");
+    await runner.install({ automatic: true });
+    await runner.starting;
+    gpu.warm();
+    await gpu.starting;
+    await gpu.english.starting;
+    assert.ok(gpu.english.connection, "unused Qwen allows v2 for " + reason);
+    await runner.shutdown();
+    await gpu.english.shutdown();
+  }
+});
+
+test("v2 checks its margin again after Qwen is removed", async (t) => {
+  const { gpu, runner } = withSpeech(t);
+  t.mock.timers.enable({ apis: ["Date"], now: 1000 });
+  freeMiB = 1535;
+  gpu.warm();
+  await gpu.starting;
+  await runner.install({ automatic: true });
+  await runner.starting;
+  await gpu.english.starting;
+  assert.equal(gpu.english.isInstalled.mock.callCount(), 0, "a memory failure keeps v2 paused");
+  await runner.remove();
+  await gpu.english.starting;
+  assert.equal(spawned.length, 0, "1535 MiB is below the v2 margin");
+  freeMiB = 1536;
+  const { LocalSpeechModel } = require("../../src/helpers/localModel");
+  const model = new LocalSpeechModel(userDataDir);
+  model.gpu = gpu;
+  t.mock.method(model, "run", async () => ({ text: "ok" }));
+  await model.transcribe("clip.wav");
+  assert.equal(gpu.english.starting, null, "do not check memory on every clip");
+  t.mock.timers.tick(60000);
+  await model.transcribe("clip.wav");
+  assert.ok(gpu.english.starting, "recheck v2 memory after a later recording");
+  await gpu.english.starting;
+  assert.ok(gpu.english.connection, "1536 MiB is enough for v2");
+});
+
+test("Qwen keeps a running v2 when 3072 MiB is free", async (t) => {
+  const { gpu, runner } = withSpeech(t);
+  runner.removed = true;
+  await runner.install({ automatic: true });
+  gpu.warm();
+  await gpu.starting;
+  await gpu.english.starting;
+  const original = gpu.english.connection;
+  assert.ok(original);
+  runner.removed = false;
+  freeMiB = 3072;
+  await runner.install();
+  await runner.starting;
+  assert.equal(gpu.english.connection, original, "3072 MiB leaves v2 running");
+  assert.ok(runner.isReady(), "Qwen starts at 3072 MiB");
+});
+
+for (const automatic of [false, true]) {
+  const source = automatic ? "timer" : "manual";
+  test(source + " Retry releases v2 for Qwen, then checks memory again", async (t) => {
+    const { gpu, runner, onChange } = withSpeech(t);
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    deviceListing = new Error("device check failed");
+    await runner.install({ automatic: true });
+    await runner.starting;
+    gpu.warm();
+    await gpu.starting;
+    await gpu.english.starting;
+    assert.ok(gpu.english.connection);
+    deviceListing = NVIDIA;
+    freeMiB = 3071;
+    const changes = onChange.mock.callCount();
+    const stopEnglish = gpu.english.stop.bind(gpu.english);
+    const stop = t.mock.method(gpu.english, "stop", async () => {
+      await stopEnglish();
+      freeMiB = 3700;
+    });
+    const start = runner.start.bind(runner);
+    t.mock.method(runner, "start", async (signal) => {
+      const connection = await start(signal);
+      freeMiB = automatic ? 1100 : 1600;
+      return connection;
+    });
+    if (automatic) {
+      const install = t.mock.method(runner, "install");
+      t.mock.timers.tick(60000);
+      await install.mock.calls[0].result;
+    } else await runner.install();
+    await runner.starting;
+    assert.equal(stop.mock.callCount(), 1, source + " Retry releases v2 below 3072 MiB");
+    assert.ok(onChange.mock.callCount() > changes, "stopping v2 restarts Sherpa preload");
+    assert.ok(runner.isReady(), "Qwen rechecks free memory after releasing v2");
+    await gpu.english.starting;
+    assert.equal(!!gpu.english.connection, !automatic, "v2 returns only if it still fits");
+  });
+}
 
 test("a failed device check retries after one minute and starts the installed runner", async (t) => {
   const warn = t.mock.fn();
