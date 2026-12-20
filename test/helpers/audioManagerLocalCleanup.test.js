@@ -18,8 +18,9 @@ const LUNA_TEXT = tidy(LONG);
 const TRANSLATED =
   "Bitte schick mir den Bericht morgen früh vor dem Mittagessen. Danach können wir die nächste Besprechung für Montag planen und die Unterlagen für die Kunden vorbereiten.";
 const LOCAL_FAILED = "hooks.audioRecording.errorDescriptions.localCleanupFailed";
-const FILLER_RULE =
-  "Remove uh, um, er, erm and hmm when used as fillers, even at the start. Keep them when they carry meaning.";
+const LOCAL_RULES =
+  "Remove uh, um, er, erm and hmm when used as fillers, even at the start. Keep them when they carry meaning.\n\n" +
+  "Start by copying the transcript word for word. Then remove fillers and stutters, apply spoken punctuation and formatting, and replace clear self-corrections with the final version. Keep every other word, including short replies and uncertainty.";
 
 test("local cleanup routing", async (t) => {
   const { window } = installBrowserGlobals(t, { window: { dispatchEvent() {} } });
@@ -1076,7 +1077,7 @@ test("local cleanup routing", async (t) => {
           assert.match(system, /uncertain name/);
           assert.doesNotMatch(system, /exactly the cleaned transcript and nothing else/);
           if (field) assert.match(system, /take priority over standalone examples and tone/);
-          if (local) assert.ok(system.endsWith(FILLER_RULE));
+          assert.equal(system.endsWith(LOCAL_RULES), local, "only Qwen gets the wording rule");
           if (local && field) {
             assert.equal(options.json, true);
             assert.match(system, /Answer with a JSON object/);
@@ -1109,7 +1110,7 @@ test("local cleanup routing", async (t) => {
     assert.equal(finalBody().instructions, rules);
     const [system, , options] = argsOf("localCleanupRequest")[0];
     assert.ok(system.startsWith(`${rules}\n\nAnswer with a JSON object`));
-    assert.ok(system.endsWith(FILLER_RULE));
+    assert.ok(system.endsWith(LOCAL_RULES));
     assert.equal(options.examples.length, 16);
     assert.ok(!JSON.stringify(globalThis.__allLogs).includes("Keep project codes uppercase."));
   });
@@ -1169,8 +1170,7 @@ test("local cleanup routing", async (t) => {
     assert.deepEqual(options.examples, []);
     assert.equal(options.json, false);
     assert.ok(text.endsWith("Output only the cleaned transcript."));
-    // The filler line comes last in the system prompt.
-    assert.ok(systemPrompt.endsWith(`.\n\n${FILLER_RULE}`));
+    assert.ok(systemPrompt.endsWith(`.\n\n${LOCAL_RULES}`));
   });
 
   await t.test("a field context that comes after the first read is never used", async () => {
@@ -1219,7 +1219,7 @@ test("local cleanup routing", async (t) => {
         // The filler line comes after the JSON rules (before them, it cost lowercase starts).
         assert.ok(
           systemPrompt.endsWith(
-            `Follow the cursor rules for its case and punctuation.\n\n${FILLER_RULE}`
+            `Follow the cursor rules for its case and punctuation.\n\n${LOCAL_RULES}`
           )
         );
         assert.ok(!options.budgetText.includes("Zorbleck"));

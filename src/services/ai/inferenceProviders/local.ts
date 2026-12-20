@@ -20,8 +20,9 @@ const JSON_ASK = "\n</transcript>\n\nAnswer with the JSON object only.";
 // field context and 7 without; with this line and the fillers in the
 // examples, 3 and 3 (FINDINGS, 2026-12-17). Keep it after JSON_RULES: placed
 // before them, it cost mid-sentence lowercase starts.
-const FILLER_RULE =
-  "Remove uh, um, er, erm and hmm when used as fillers, even at the start. Keep them when they carry meaning.";
+const LOCAL_RULES =
+  "Remove uh, um, er, erm and hmm when used as fillers, even at the start. Keep them when they carry meaning.\n\n" +
+  "Start by copying the transcript word for word. Then remove fillers and stutters, apply spoken punctuation and formatting, and replace clear self-corrections with the final version. Keep every other word, including short replies and uncertainty.";
 
 // Example turns before the request, so the model sees the rules applied.
 const fieldExamples = [
@@ -97,8 +98,8 @@ export const localProvider: InferenceProvider = {
     const systemPrompt = ctx.getSystemPrompt(agentName, config.toneStyle, !!field);
     const result = await window.electronAPI?.localCleanupRequest?.(
       field
-        ? `${systemPrompt}\n\n${JSON_RULES}\n\n${FILLER_RULE}`
-        : `${systemPrompt}\n\n${FILLER_RULE}`,
+        ? `${systemPrompt}\n\n${JSON_RULES}\n\n${LOCAL_RULES}`
+        : `${systemPrompt}\n\n${LOCAL_RULES}`,
       field
         ? cleanupTranscriptStart(input, field) + JSON_ASK + note
         : wrapCleanupTranscript(input) + note,
