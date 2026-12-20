@@ -13,7 +13,7 @@ const nspell = require("nspell");
 // the prompt. Hunspell en_US knows everyday words with their endings, plus
 // days, places, brands and many names; the name lists add people's first
 // names and surnames.
-let isKnownWord = null;
+let knownNames = null;
 let spellCheck = null;
 
 // Hunspell en_US.
@@ -37,9 +37,8 @@ function fieldWordChecks() {
   return { isEnglishWord: (word) => spell.correct(word) };
 }
 
-function getKnownWordCheck() {
-  if (isKnownWord) return isKnownWord;
-  const { spell } = getSpellCheck();
+function getKnownNames() {
+  if (knownNames) return knownNames;
   const names = new Set();
   // First names in six languages. Each file exports a Map of lowercase name -> gender.
   for (const language of ["en", "it", "fr", "de", "es", "tr"]) {
@@ -62,16 +61,19 @@ function getKnownWordCheck() {
   for (const file of fs.readdirSync(surnamesDir)) {
     for (const name of require(path.join(surnamesDir, file))) names.add(name.toLowerCase());
   }
-  isKnownWord = (word) => {
-    const lower = word.toLowerCase();
-    // Hunspell rejects a proper noun typed in lowercase ("monday"), so also try it capitalized.
-    return (
-      names.has(lower) ||
-      spell.correct(word) ||
-      spell.correct(lower[0].toUpperCase() + lower.slice(1))
-    );
-  };
-  return isKnownWord;
+  knownNames = names;
+  return names;
+}
+
+function isKnownWord(word) {
+  const { spell } = getSpellCheck();
+  const lower = word.toLowerCase();
+  // Hunspell rejects a proper noun typed in lowercase ("monday"), so also try it capitalized.
+  return (
+    getKnownNames().has(lower) ||
+    spell.correct(word) ||
+    spell.correct(lower[0].toUpperCase() + lower.slice(1))
+  );
 }
 
 /** Levenshtein edit distance between two strings */
@@ -240,7 +242,7 @@ function extractCorrections(originalText, fieldValue, existingDictionary) {
     const maxLen = Math.max(origWord.length, correctedWord.length);
     if (dist / maxLen > 0.65) continue;
     // Checked last, so the dictionary loads only when a word gets this far.
-    if (getKnownWordCheck()(correctedWord)) continue;
+    if (isKnownWord(correctedWord)) continue;
 
     results.push(correctedWord);
     seenCorrections.add(normalizedCorrected);
@@ -249,4 +251,4 @@ function extractCorrections(originalText, fieldValue, existingDictionary) {
   return results;
 }
 
-module.exports = { extractCorrections, getSpellCheck, fieldWordChecks };
+module.exports = { extractCorrections, getSpellCheck, fieldWordChecks, getKnownNames };

@@ -1,5 +1,6 @@
 import type { InferenceProvider } from "./types";
 import { cleanupTranscriptStart, wrapCleanupTranscript } from "../../../config/prompts";
+import { fitLocalCase } from "../../../helpers/fieldContext";
 import { applySpokenFormatting } from "../../../utils/spokenFormatting";
 import { localCleanupRejection } from "../../../utils/localCleanupGuard";
 import logger from "../../../utils/logger";
@@ -12,7 +13,7 @@ const failure = (message: string, code: string) =>
 
 // With a field context, Qwen 3.5 4B answers in JSON and states the cursor
 // position before the text: lowercase starts after a mid-sentence cursor went
-// from 7 of 30 to 18 of 30 (FINDINGS, 2026-12-17). Only "text" is used.
+// from 7 of 30 to 18 of 30 (FINDINGS, 2026-12-17).
 const JSON_RULES =
   'Answer with a JSON object: {"position": ..., "text": ...}. First set "position" to "mid_sentence" if the text continues a sentence or "new_sentence" if it starts one. Then put only the cleaned transcript in "text". Follow the cursor rules for its case and punctuation.';
 const JSON_ASK = "\n</transcript>\n\nAnswer with the JSON object only.";
@@ -96,13 +97,14 @@ export const localProvider: InferenceProvider = {
       : "";
     const field = config.fieldContext;
     const systemPrompt = ctx.getSystemPrompt(agentName, config.toneStyle, !!field);
+    const userText = field
+      ? cleanupTranscriptStart(input, field) + JSON_ASK + note
+      : wrapCleanupTranscript(input) + note;
     const result = await window.electronAPI?.localCleanupRequest?.(
       field
         ? `${systemPrompt}\n\n${JSON_RULES}\n\n${LOCAL_RULES}`
         : `${systemPrompt}\n\n${LOCAL_RULES}`,
-      field
-        ? cleanupTranscriptStart(input, field) + JSON_ASK + note
-        : wrapCleanupTranscript(input) + note,
+      userText,
       // The answer's length limit counts the transcript, not the field text.
       {
         budgetText: wrapCleanupTranscript(input) + note,
@@ -143,11 +145,17 @@ export const localProvider: InferenceProvider = {
     );
     if (config.cleanupTiming && result?.ready != null) {
       config.cleanupTiming.qwenState = result.ready ? "warm" : "unavailable";
+      config.cleanupTiming.qwenFieldSent = result.ready && userText.startsWith("<field_context>");
     }
     let answer = result?.success ? result.text : "";
     if (field && answer) {
       try {
-        answer = String(JSON.parse(answer).text ?? "").trim();
+        const parsed = JSON.parse(answer);
+        const position = parsed.position;
+        if (config.cleanupTiming && (position === "mid_sentence" || position === "new_sentence")) {
+          config.cleanupTiming.qwenPosition = position;
+        }
+        answer = fitLocalCase(String(parsed.text ?? "").trim(), field.before, position);
       } catch {
         answer = "";
       }

@@ -22,7 +22,7 @@ const fields = `
 const outcomeFields = `
   atEpochMs fieldContext position beforeChars selectedChars afterChars route cleanup
   localFallback backstop cleanupFailed cleanupCancelled cancelledWaitMs
-  rawMs qwenState qwenMs lunaMs early prefilled lunaRequestMs lunaSentEpochMs httpFallback
+  rawMs qwenState qwenMs qwenPosition qwenFieldSent lunaMs early prefilled lunaRequestMs lunaSentEpochMs httpFallback
   lunaFirstEventMs lunaFirstTokenMs lunaLastTokenMs httpHeadersMs httpFirstTokenMs httpMs
 `
   .trim()
@@ -92,6 +92,7 @@ const statuses = {
   cpuState: ["cold", "warm", "unknown"],
   gpuState: ["cold", "warm", "unknown"],
   qwenState: ["warm", "unavailable", "unknown"],
+  qwenPosition: ["mid_sentence", "new_sentence"],
 };
 
 const speechFields = `

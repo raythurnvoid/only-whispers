@@ -23,6 +23,8 @@ export interface ReasoningConfig {
   cleanupTiming?: {
     recordingId?: string;
     qwenState?: "warm" | "unavailable" | "unknown";
+    qwenPosition?: "mid_sentence" | "new_sentence";
+    qwenFieldSent?: boolean;
     early?: "none" | "hit" | "miss" | "failed";
     prefilled?: boolean;
     lunaSentEpochMs?: number;

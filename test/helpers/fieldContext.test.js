@@ -1,7 +1,11 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { getSpellCheck, fieldWordChecks } = require("../../src/utils/correctionLearner");
+const {
+  getSpellCheck,
+  fieldWordChecks,
+  getKnownNames,
+} = require("../../src/utils/correctionLearner");
 
 const load = () => import("../../src/helpers/fieldContext.js");
 
@@ -187,6 +191,98 @@ test("fitToField keeps uncertain endings and other punctuation", async () => {
     await fit("// TODO: |", "Handle the empty list case first"),
     "Handle the empty list case first "
   );
+});
+
+test("every local joining word passes Hunspell in lowercase and is absent from the name lists", async () => {
+  const { LOCAL_JOIN_WORDS } = await load();
+  const names = getKnownNames();
+  for (const word of LOCAL_JOIN_WORDS) {
+    assert.equal(word, word.toLowerCase());
+    assert.ok(isEnglishWord(word), word);
+    assert.ok(!names.has(word), word);
+  }
+});
+
+test("fitLocalCase lowercases only the first letter of a clear continuation", async () => {
+  const { fitLocalCase } = await load();
+  assert.equal(
+    fitLocalCase("With extra time.", "We can finish ", "mid_sentence"),
+    "with extra time."
+  );
+  assert.equal(
+    fitLocalCase("And call Mei.", "Earlier.\nWe paused; now resume", "mid_sentence"),
+    "and call Mei."
+  );
+  assert.equal(fitLocalCase("But it failed!", "I tried, ", "mid_sentence"), "but it failed!");
+});
+
+test("fitLocalCase keeps uncertain sentence starts, names, quotes and code", async () => {
+  const { fitLocalCase } = await load();
+  const text = "And call the office.";
+  for (const position of ["new_sentence", undefined, "unknown"]) {
+    assert.equal(fitLocalCase(text, "We should go ", position), text);
+  }
+  for (const before of [
+    "",
+    "  ",
+    "Go. ",
+    "Go? ",
+    "Go!",
+    "Next: ",
+    "Go\n",
+    "Go\r\n  ",
+    "Go… ",
+    "- item ",
+    "– first item ",
+    "— first item ",
+    "• item ",
+    "1. item ",
+    "# title ",
+    "My Heading ",
+    "    an indent ",
+    'She said "go ',
+    'He said "first line\nmore words ',
+    "He said ‘go ",
+    "He said 'go ",
+    "const x = value ",
+    "if (ready) ",
+    "if user.active ",
+    "SELECT name FROM users WHERE active ",
+    "return value ",
+    "\x60\x60\x60js\nsome code ",
+    "See https://example.com ",
+  ])
+    assert.equal(fitLocalCase(text, before, "mid_sentence"), text, before);
+  for (const answer of [
+    "I agree.",
+    "I'm here.",
+    "I’ll go.",
+    "May went first.",
+    "Bill will call.",
+    "Windows works.",
+    "GitHub is ready.",
+    "iPhone updates.",
+    "NASA flies.",
+    "AND now.",
+    "AndThen try.",
+    "So we can go.",
+    "The cat.",
+    "And Then We Left",
+    "And",
+    "And's notes.",
+    '"And say hello."',
+    "‘And say hello.’",
+    "And foo(bar)",
+    "And user.active",
+    "And count is 3;",
+    "And use x = y",
+    "And \x60foo\x60",
+    "- And one.",
+    "# And now",
+    "And one\nmore",
+    "2. And so on.",
+  ])
+    assert.equal(fitLocalCase(answer, "We should go ", "mid_sentence"), answer, answer);
 });
 
 test("fitToField: spacing", async () => {

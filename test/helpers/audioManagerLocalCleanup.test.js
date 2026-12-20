@@ -120,7 +120,12 @@ test("local cleanup routing", async (t) => {
         return {
           success: true,
           ready: true,
-          text: options?.json ? JSON.stringify({ position: "new_sentence", text: reply }) : reply,
+          text: options?.json
+            ? JSON.stringify({
+                position: local === "mid" ? "mid_sentence" : "new_sentence",
+                text: reply,
+              })
+            : reply,
         };
       },
     };
@@ -1079,6 +1084,21 @@ test("local cleanup routing", async (t) => {
     argsOf(name).filter((args) => JSON.stringify(args).includes("Zorbleck"));
   const fieldTimings = () => timingLogs().map(([, fields]) => fields.fieldContext);
 
+  await t.test("only Qwen joins a word when the model and field agree", async () => {
+    const final = "and send the revised plan by Friday";
+    const field = { ...FIELD, before: "Please call the office ", after: "" };
+    const run = await dictate({ final, field, local: "mid" });
+    assert.equal(run.result.text, final + ".");
+    const [row] = argsOf("logCleanupOutcome")[0];
+    assert.equal(row.qwenPosition, "mid_sentence");
+    assert.equal(row.qwenFieldSent, true);
+    assert.equal((await dictate({ final, field })).result.text, tidy(final));
+    assert.equal((await dictate({ final, field: FIELD, local: "mid" })).result.text, tidy(final));
+    const luna = await dictate({ final, field, ready: false, lunaText: tidy(final) });
+    assert.equal(luna.result.text, tidy(final));
+    assert.equal(argsOf("logCleanupOutcome")[0][0].qwenPosition, undefined);
+  });
+
   for (const local of [false, true]) {
     for (const field of [undefined, FIELD]) {
       const name = `${local ? "Qwen" : "Luna"} ${field ? "with" : "without"} cursor context`;
@@ -1491,6 +1511,8 @@ test("local cleanup routing", async (t) => {
     assert.deepEqual(outcome(), {
       ...sizes,
       ...qwen,
+      qwenFieldSent: true,
+      qwenPosition: "new_sentence",
       cleanup: "local",
       localFallback: false,
       backstop: null,
@@ -1502,6 +1524,7 @@ test("local cleanup routing", async (t) => {
       rawMs: 75,
       ...qwen,
       ...luna,
+      qwenFieldSent: false,
       atEpochMs: 0,
       fieldContext: "off",
       position: null,

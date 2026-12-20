@@ -104,6 +104,52 @@ export function fieldContextBlock(ctx) {
   );
 }
 
+// Tests check every word against Hunspell and the name lists. Keep those
+// dictionaries out of the renderer and off the dictation path.
+export const LOCAL_JOIN_WORDS = [
+  "after",
+  "and",
+  "as",
+  "at",
+  "because",
+  "before",
+  "between",
+  "but",
+  "from",
+  "if",
+  "into",
+  "of",
+  "since",
+  "that",
+  "through",
+  "until",
+  "when",
+  "which",
+  "while",
+  "with",
+  "without",
+];
+
+export function fitLocalCase(text, before, position) {
+  if (position !== "mid_sentence") return text;
+  const word = /^([A-Z][a-z]+) [a-z]/.exec(text)?.[1];
+  if (!word || !LOCAL_JOIN_WORDS.includes(word.toLowerCase())) return text;
+
+  // Require ordinary prose on both sides. Leave lists, quotes and code alone.
+  const line = before.slice(before.lastIndexOf("\n") + 1);
+  const prose = line + " " + text;
+  if (
+    !/\b[a-z]+,? *$/.test(line) ||
+    /^(?: {4}|\s*(?:[-*•–—]|\d+[.)]|[A-Za-z][.)])\s)/.test(line) ||
+    /["“”‘\x60]|(?:^|\s)['’]/.test(before + " " + text) ||
+    /[^a-zA-Z0-9 ,.!?:;'’–—-]/.test(prose) ||
+    /\w\.\w|;$|^\s*return\b|\bselect\b.*\bfrom\b/i.test(prose)
+  ) {
+    return text;
+  }
+  return word.toLowerCase() + text.slice(word.length);
+}
+
 export function fitToField(text, ctx) {
   let out = text;
   // Only a plain word before a lowercase word on the same line. Keep short
