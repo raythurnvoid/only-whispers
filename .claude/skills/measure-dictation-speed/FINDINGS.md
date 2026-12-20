@@ -2,6 +2,13 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## Live socket replay (2026-12-19)
+
+Two saved inputs, three live replies including one early guess, and 14 reads without generation. We used the skill's socket loader and the local speech options for reads and guesses. The first run used estimated draft prefixes over 79 s. The second used only the last three rolling reads and the release read of the 619 s input. We kept the full transcript. Both had an empty field and a 35 s deadline for measurement. The old runs have no event logs.
+
+- 1,371 words. First event at 585 ms, first text at 928 ms. Longest gap between chunks 1,584 ms. At 15 s we had 5,165 of 5,924 characters. Text arrived at 14,878 and 15,020 ms. The reply finished at 17,521 ms. Replaying these event times and sizes through 0.1.47 reproduced the timeout and lost the reply. Both 30 s alone and 30 s with a 6 s idle limit kept the reply. The longer total limit fixed this case.
+- 167 words. The early guess overlapped the final request by 1,267 ms on a different socket. The final got text at 1,347 ms and finished at 4,339 ms. The old stall did not repeat. No request in either run went to a busy socket. There was no HTTP retry. The old HTTP timing cannot explain which part took 17 s.
+
 ## Luna socket timeouts (2026-12-19)
 
 From Dec 17 18:23 to Dec 19 18:45 UTC the installed app logged 70 Luna cleanups and two socket timeouts. Only the last 25 had full cleanup times. Both timeouts were in those 25. The 23 socket successes took 2,265 / 4,847 ms median / p90. Sixteen used a prefill and 12 had an empty field. Both failures also had empty fields. The old timeout lost all socket progress data.

@@ -150,6 +150,8 @@ vp env exec node $S/analyze-live.cjs results-1.jsonl results-2.jsonl
 
 ## 3. Luna
 
+For a local speech stall, use the socket loader in `cleanup-replay.cjs` with `parakeet: true` for reads and guesses. The default live replay uses Mistral and sends reads to more sockets. Count reads separately. Record socket number, request number, event types, relative times and sizes only. Replay final event times and chunk sizes through both socket versions with a fake clock. Test the overall and idle limits separately. Draft decodes are local GPU work. They do not count network requests.
+
 For a timeout, check `cleanup-outcome.jsonl`. From socket send, compare `lunaFirstEventMs`, `lunaFirstTokenMs`, `lunaLastTokenMs` (timeout only) and `lunaRequestMs`. A status event can come before any text. Check `prefilled` before blaming a continuation. From the start of fallback, compare `httpHeadersMs` (includes token lookup), `httpFirstTokenMs` and `httpMs` (through completion or failure). HTTP must get `response.completed` before using the text. An absent time on an older build proves nothing.
 
 Default cleanup without reasoning allows 6 s to the first text and between text chunks, up to 30 s from send. Keep these limits in the replay. A guess has its own 10 s limit. For an offline test, use saved first-token and end times with a fake clock and socket. Exclude early hits when subtracting speech time from cleanup time. Test silence, a reply that stops and a long reply that keeps growing. Report simulated waits separately.
