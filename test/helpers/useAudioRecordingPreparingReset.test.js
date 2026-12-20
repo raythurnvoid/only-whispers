@@ -126,7 +126,7 @@ async function mount(t, withPill = false) {
   return { api, reported, events, cues, container, manager: globalThis.__preparingManager };
 }
 
-test("the listening pill shows its wave before the mic opens and reads the first live frame", async (t) => {
+test("the listening pill starts flat before the mic opens and reads the first live frame", async (t) => {
   const { events, container, manager } = await mount(t, true);
   const frames = [];
   globalThis.requestAnimationFrame = (callback) => frames.push(callback);
@@ -137,10 +137,11 @@ test("the listening pill shows its wave before the mic opens and reads the first
   assert.doesNotMatch(pill.getAttribute("class"), /transition-opacity/, "no fade on key down");
   const bars = pill.firstChild.firstChild.lastChild.childNodes[3].childNodes;
   const heights = () => bars.map((bar) => bar.style.height);
-  assert.ok(new Set(heights()).size > 1, "resting wave on key down");
+  const flat = () => heights().every((height) => height === "4px");
+  assert.ok(flat(), "flat wave on key down");
   const paint = (now) => frames.splice(0).forEach((frame) => frame(now));
   paint(100);
-  assert.ok(new Set(heights()).size > 1, "keep the wave while the mic opens");
+  assert.ok(flat(), "stay flat while the mic opens");
   manager.startTiming = {};
   manager.getRecordingAudioLevel = () => 0;
   paint(116);
@@ -149,6 +150,31 @@ test("the listening pill shows its wave before the mic opens and reads the first
   paint(132);
   assert.equal(heights().at(-1), "14px", "show the first live level on the next frame");
   assert.ok(Number.isFinite(manager.startTiming.waveformSignalAt));
+
+  // A cancel keeps the old bars mounted. The next press must drop them to
+  // flat at once, not animate down from the old wave.
+  manager.cancelRecording = () => true;
+  await React.act(async () => {
+    events.cancelPreparation();
+    events.cancel();
+  });
+  const animatedDown = [];
+  for (const bar of bars) {
+    const style = bar.style;
+    bar.style = new Proxy(style, {
+      set(target, name, value) {
+        if (name === "height" && value === "4px" && target.transition !== "none") {
+          animatedDown.push(target.height);
+        }
+        target[name] = value;
+        return true;
+      },
+    });
+  }
+  manager.getRecordingAudioLevel = () => null;
+  await React.act(async () => events.prepare());
+  assert.ok(flat(), "flat again on the next key down");
+  assert.deepEqual(animatedDown, [], "no height transition back to flat");
 });
 
 test("the press starts the cue and mic before any frame, hold check or target lookup", async (t) => {

@@ -52,21 +52,22 @@ test("a newer release replaces the update toast instead of adding a second one",
   // An update downloaded before the window opened shows at once.
   assert.deepEqual(
     [...open.values()].map((props) => props.title),
-    ["controlPanel.update.readyTitleVersion 1.2.0"]
+    ["controlPanel.update.readyTitle"]
   );
 
   await React.act(async () => sendUpdate({ version: "1.3.0" }));
   await React.act(async () => sendUpdate({ version: "1.4.0" }));
   assert.deepEqual(
     [...open.values()].map((props) => props.title),
-    ["controlPanel.update.readyTitleVersion 1.4.0"]
+    ["controlPanel.update.readyTitle"]
   );
+  assert.deepEqual([...open.keys()], ["toast-3"], "each download replaces the open toast");
 
   // After the user closes it, the next release shows a new toast.
   dismiss([...open.keys()][0]);
   await React.act(async () => sendUpdate({ version: "1.5.0" }));
   assert.deepEqual(
     [...open.values()].map((props) => props.title),
-    ["controlPanel.update.readyTitleVersion 1.5.0"]
+    ["controlPanel.update.readyTitle"]
   );
 });

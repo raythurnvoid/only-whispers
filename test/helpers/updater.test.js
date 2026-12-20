@@ -119,8 +119,43 @@ test("Settings joins a background download and keeps the ready update for restar
   assert.deepEqual(await fromSettings, ready);
   assert.equal(autoUpdater.listenerCount("download-progress"), 0);
   assert.deepEqual(await manager.checkForUpdates(), ready);
-  assert.equal(check.mock.callCount(), 1);
+  assert.equal(check.mock.callCount(), 2, "a later check still asks for a newer release");
   manager.cleanup();
+});
+
+test("a later check downloads a newer release and installs only the newest", async (t) => {
+  const { manager, autoUpdater, sent } = createUpdateManager(t);
+  const check = t.mock.method(autoUpdater, "checkForUpdates", async () => ({
+    isUpdateAvailable: true,
+    updateInfo: { version: "0.2.0" },
+    downloadPromise: Promise.resolve(),
+  }));
+  await manager.checkForUpdates();
+  assert.equal(manager.getDownloadedVersion(), "0.2.0");
+
+  // The same release again comes from electron-updater's cache.
+  sent.length = 0;
+  const ready = (updateVersion) => ({ status: "ready", currentVersion: "0.1.0", updateVersion });
+  assert.deepEqual(await manager.checkForUpdates(), ready("0.2.0"));
+  assert.equal(check.mock.callCount(), 2, "a later check asks again");
+  assert.deepEqual(sent, [], "the same release shows no new download");
+
+  const download = Promise.withResolvers();
+  check.mock.mockImplementation(async () => ({
+    isUpdateAvailable: true,
+    updateInfo: { version: "0.3.0" },
+    downloadPromise: download.promise,
+  }));
+  autoUpdater.autoInstallOnAppQuit = true;
+  const newer = manager.checkForUpdates();
+  await new Promise(setImmediate);
+  assert.equal(manager.installUpdate(), false, "the older installer is gone during the download");
+  assert.equal(autoUpdater.autoInstallOnAppQuit, false, "no install on quit during the download");
+  download.resolve();
+  assert.deepEqual(await newer, ready("0.3.0"));
+  assert.deepEqual(sent.at(-1), { channel: "update-downloaded", payload: { version: "0.3.0" } });
+  assert.equal(autoUpdater.autoInstallOnAppQuit, true, "the newest installs on quit");
+  assert.equal(manager.installUpdate(), true);
 });
 
 test("macOS offers restart only after Squirrel verifies the downloaded update", async (t) => {
@@ -157,6 +192,15 @@ test("macOS offers restart only after Squirrel verifies the downloaded update", 
   });
   assert.deepEqual(sent.at(-1), { channel: "update-downloaded", payload: info });
   assert.equal(manager.installUpdate(), true);
+
+  // A later check of the same release waits for Squirrel to verify it again.
+  let settled = false;
+  const again = manager.checkForUpdates().then(() => (settled = true));
+  await new Promise(setImmediate);
+  assert.equal(settled, false, "wait for Squirrel's check of the cached update");
+  assert.equal(autoUpdater.autoInstallOnAppQuit, true, "Squirrel needs install on quit");
+  nativeUpdater.emit("update-downloaded");
+  await again;
   manager.cleanup();
 });
 

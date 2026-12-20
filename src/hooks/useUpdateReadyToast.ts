@@ -4,8 +4,8 @@ import type { ToastContextType } from "../components/ui/useToast";
 
 /**
  * A downloaded update installs on quit anyway; this toast lets the user restart now.
- * One toast at a time: a newer release replaces the card and names its version
- * (the install button always installs the newest download).
+ * One toast at a time: a newer download replaces the card. It shows no version,
+ * so it can never name an older one.
  */
 export function useUpdateReadyToast({
   toast,
@@ -18,12 +18,10 @@ export function useUpdateReadyToast({
 }): void {
   const updateToastId = useRef<string | null>(null);
   useEffect(() => {
-    const showUpdateReady = (version?: string | null) => {
+    const showUpdateReady = () => {
       if (updateToastId.current) dismiss(updateToastId.current);
       updateToastId.current = toast({
-        title: version
-          ? t("controlPanel.update.readyTitleVersion", { version })
-          : t("controlPanel.update.readyTitle"),
+        title: t("controlPanel.update.readyTitle"),
         description: t("controlPanel.update.readyDescription"),
         duration: 0,
         onClose: () => {
@@ -40,11 +38,9 @@ export function useUpdateReadyToast({
       });
     };
     window.electronAPI?.getDownloadedUpdate?.().then((version) => {
-      if (version) showUpdateReady(version);
+      if (version) showUpdateReady();
     });
-    const cleanup = window.electronAPI?.onUpdateDownloaded?.((payload) =>
-      showUpdateReady(payload?.version)
-    );
+    const cleanup = window.electronAPI?.onUpdateDownloaded?.(showUpdateReady);
     return () => cleanup?.();
   }, [toast, dismiss, t]);
 }

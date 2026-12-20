@@ -2,7 +2,6 @@ import React, { useLayoutEffect, useRef } from "react";
 import { cn } from "../lib/utils";
 import {
   resolveWaveformBarHeight,
-  RESTING_WAVE_SILHOUETTE,
   WAVEFORM_BAR_COUNT,
   WAVEFORM_BAR_MAX_PX,
   WAVEFORM_BAR_MIN_PX,
@@ -28,7 +27,7 @@ const SAMPLE_INTERVAL_MS = 80;
 /**
  * Level-driven waveform: bars scroll right-to-left with the live input signal.
  * Heights are written directly to the DOM from a rAF loop so recording never
- * pays React re-render cost. Show the resting shape until the mic is ready.
+ * pays React re-render cost. The bars stay flat until the mic is ready.
  */
 export function PillWaveform({
   getLevel,
@@ -43,13 +42,17 @@ export function PillWaveform({
   useLayoutEffect(() => {
     if (!active) return;
 
-    // Clear the last recording before the first visible frame.
+    // Start flat before the first visible frame, until the mic sends sound.
+    // No transition here: after a cancel the old bars are still mounted.
     levelsRef.current = new Array(barCount).fill(0);
-    for (let index = 0; index < barCount; index += 1) {
-      const height = RESTING_WAVE_SILHOUETTE[index % RESTING_WAVE_SILHOUETTE.length];
-      const bar = barRefs.current[index];
-      if (bar) bar.style.height = `${Math.min(height, maxBarPx)}px`;
+    const bars = barRefs.current.slice(0, barCount);
+    for (const bar of bars) {
+      if (!bar) continue;
+      bar.style.transition = "none";
+      bar.style.height = `${WAVEFORM_BAR_MIN_PX}px`;
     }
+    void bars[0]?.offsetHeight;
+    for (const bar of bars) if (bar) bar.style.transition = "";
 
     let frame = 0;
     let lastSample: number | null = null;

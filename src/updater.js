@@ -77,10 +77,8 @@ class UpdateManager {
     const currentVersion = app.getVersion();
     if (!app.isPackaged) return { status: "dev", currentVersion };
     if (!isUpdaterSupported) return { status: "unsupported", currentVersion };
-    if (this.downloadedVersion) {
-      return { status: "ready", currentVersion, updateVersion: this.downloadedVersion };
-    }
 
+    // Keep checking after a download, so a newer release replaces it.
     // Electron's check resolves when the download starts. Share the download too.
     if (!this.checking) {
       this.checking = this.checkAndDownload(currentVersion).finally(() => {
@@ -122,6 +120,22 @@ class UpdateManager {
       if (!result.isUpdateAvailable) return { status: "current", currentVersion };
       if (!result.downloadPromise) return { status: "error", currentVersion };
       const version = result.updateInfo.version;
+      if (version === this.downloadedVersion) {
+        // electron-updater finds this file in its cache and downloads nothing.
+        // macOS still hands it to Squirrel again; wait, so its event can't
+        // mark a later download ready.
+        await result.downloadPromise;
+        if (verified) await verified;
+        return { status: "ready", currentVersion, updateVersion: version };
+      }
+      // A newer download deletes the older installer from electron-updater's
+      // cache, so there is nothing to install until it ends. An install on
+      // quit would run the missing file (on Linux it deletes the AppImage
+      // first). macOS keeps the older update in Squirrel and needs this on.
+      if (this.downloadedVersion && process.platform !== "darwin") {
+        autoUpdater.autoInstallOnAppQuit = false;
+      }
+      this.downloadedVersion = null;
       this.reportProgress({ status: "downloading", currentVersion, updateVersion: version });
       await result.downloadPromise;
       if (verified) {
@@ -132,6 +146,7 @@ class UpdateManager {
       }
 
       this.downloadedVersion = version;
+      autoUpdater.autoInstallOnAppQuit = true;
       debugLogger.info("Update downloaded", { version }, "updater");
       this.sendToControlPanel("update-downloaded", { version });
       return { status: "ready", currentVersion, updateVersion: version };

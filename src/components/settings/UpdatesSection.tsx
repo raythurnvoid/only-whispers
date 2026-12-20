@@ -17,7 +17,15 @@ export default function UpdatesSection({ visible }: { visible: boolean }) {
   const [downloaded, setDownloaded] = useState<string>();
   const [install, setInstall] = useState<"idle" | "restarting" | "failed">("idle");
 
-  useEffect(() => window.electronAPI?.onUpdateProgress?.(setCheck), []);
+  // Progress means a newer download replaced the ready one.
+  useEffect(
+    () =>
+      window.electronAPI?.onUpdateProgress?.((progress) => {
+        setCheck(progress);
+        setDownloaded(undefined);
+      }),
+    []
+  );
 
   useEffect(() => {
     return window.electronAPI?.onUpdateDownloaded?.(({ version }) => setDownloaded(version));

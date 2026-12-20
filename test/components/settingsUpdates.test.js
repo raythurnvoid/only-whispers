@@ -123,6 +123,12 @@ test("opening Settings checks for updates and offers retry or restart", async (t
   assert.match(container.textContent, /controlPanel.update.restarting/);
   assert.equal(restarts, 2);
 
+  // A newer release replaces the ready one: show its download, then it.
+  await React.act(async () => progress({ ...update, updateVersion: "1.2.0" }));
+  assert.match(container.textContent, /controlPanel.update.downloading 1.2.0/);
+  await React.act(async () => downloaded({ version: "1.2.0" }));
+  assert.match(container.textContent, /controlPanel.update.readyTitleVersion 1.2.0/);
+
   for (const status of ["dev", "unsupported"]) {
     await open(status);
     await settle(status);
