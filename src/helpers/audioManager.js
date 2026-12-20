@@ -1884,6 +1884,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
       result = {
         ...result,
+        clientTranscriptionId: result.clientTranscriptionId || pipeline.timing.recordingId,
         ...(metadata.analyticsOccurredAt
           ? { analyticsOccurredAt: metadata.analyticsOccurredAt }
           : {}),
@@ -4485,7 +4486,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       }
       const tBeforePaste = performance.now();
       const clientTranscriptionId =
-        batchFallbackResult?.clientTranscriptionId || crypto.randomUUID();
+        batchFallbackResult?.clientTranscriptionId || timing.recordingId || crypto.randomUUID();
       const resultAnalyticsOccurredAt =
         batchFallbackResult?.analyticsOccurredAt || analyticsOccurredAt.toISOString();
       this.lastAudioMetadata = {

@@ -394,9 +394,12 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
   assert.equal(en.state.gpu.length, 3, "v2 never sees Latin text");
   en.state.seconds = 32;
   en.state.gpuTexts = ["First window.", GREEK];
-  const mixed = await en.clip();
+  const mixed = await en.ask({ input: "clip", ffmpeg: "fake", gpu: en.gpu, queuedEpochMs: 100 });
   assert.equal(mixed.text, "First window. In English.", "v2 retries only the affected window");
   assert.equal(mixed.v2Retry, true);
+  assert.deepEqual(structuredClone(mixed.timing.retryWindows), [
+    { index: 1, startMs: 26050, endMs: 32000, model: "v2", result: "accepted" },
+  ]);
   en.state.gpuTexts = [CYRILLIC, "Last window."];
   assert.equal((await en.clip()).text, "In English. Last window.");
   en.state.gpuText = GREEK;
@@ -556,6 +559,9 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
   assert.equal(cold.retryReason, "cyrillic");
   assert.equal(cold.retryResult, "accepted");
   assert.equal(cold.retryCount, 1);
+  assert.deepEqual(structuredClone(cold.retryWindows), [
+    { index: 0, startMs: 0, endMs: 2000, model: "cpu", result: "accepted" },
+  ]);
   measured.state.gpuText = GREEK;
   measured.state.cpuText = "";
   const warm = await measure(measured);
@@ -563,6 +569,10 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
   assert.equal(warm.cpuLoadMs, undefined);
   assert.equal(warm.retryReason, "greek");
   assert.equal(warm.retryCount, 2);
+  assert.deepEqual(
+    structuredClone(warm.retryWindows).map((w) => w.result),
+    ["rejected", "rejected"]
+  );
   assert.equal(
     measured.state.progress[0]?.retryCount,
     2,

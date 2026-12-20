@@ -173,6 +173,24 @@ function writeFieldRead(userData, entry) {
 async function writeDictationTiming(userData, entry) {
   const data = select(entry, entry?.speech ? speechFields : deliveryFields);
   if (!data.recordingId || (!data.speech && !data.delivery)) return;
+  if (data.speech && Array.isArray(entry.retryWindows)) {
+    data.retryWindows = entry.retryWindows
+      .filter(
+        (w) =>
+          Number.isInteger(w?.index) &&
+          Number.isFinite(w.startMs) &&
+          Number.isFinite(w.endMs) &&
+          ["v2", "cpu"].includes(w.model) &&
+          statuses.retryResult.includes(w.result)
+      )
+      .map(({ index, startMs, endMs, model, result }) => ({
+        index,
+        startMs,
+        endMs,
+        model,
+        result,
+      }));
+  }
   return append(path.join(userData, "logs", "dictation-timing.jsonl"), {
     atEpochMs: Date.now(),
     ...data,

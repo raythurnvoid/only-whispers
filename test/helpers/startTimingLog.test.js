@@ -175,6 +175,10 @@ test("timing logs share only a UUID and allowlisted measurements, even after a w
   await writeDictationTiming(userData, {
     ...privateData,
     speech: "batch",
+    retryWindows: [
+      { index: 1, startMs: 26050, endMs: 32000, model: "v2", result: "rejected", text: "private" },
+      { index: 2, startMs: 0, endMs: 1, model: "private", result: "private" },
+    ],
     cpuState: "private",
     gpuMs: "private",
     cpuMs: 43,
@@ -198,7 +202,12 @@ test("timing logs share only a UUID and allowlisted measurements, even after a w
       return row;
     }),
     [
-      { recordingId, speech: "batch", cpuMs: 43 },
+      {
+        recordingId,
+        speech: "batch",
+        cpuMs: 43,
+        retryWindows: [{ index: 1, startMs: 26050, endMs: 32000, model: "v2", result: "rejected" }],
+      },
       { recordingId, delivery: "clipboard", clipboardWritten: false },
     ]
   );

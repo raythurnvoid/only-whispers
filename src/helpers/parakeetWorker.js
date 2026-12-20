@@ -212,11 +212,24 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
   const words = [];
   let v2Retry = false;
   let v2Failed = false;
+  let base = 0;
+  function retryWindow(model, bytes) {
+    const window = {
+      index: words.length,
+      startMs: Math.round((base * 1000) / BYTES_PER_SECOND),
+      endMs: Math.round(((base + bytes) * 1000) / BYTES_PER_SECOND),
+      model,
+      result: "failed",
+    };
+    (timing.retryWindows ??= []).push(window);
+    return window;
+  }
   async function finalWindow(audio, isEnd) {
     const text = await decode(audio, words.length === 0, isEnd, gpu, timing);
     if (!gpu?.english || v2Failed || !OTHER_SCRIPT.test(text)) return text;
     timing.retryReason = /\p{Script=Cyrillic}/u.test(text) ? "cyrillic" : "greek";
     timing.retryCount = (timing.retryCount ?? 0) + 1;
+    const retry = retryWindow("v2", audio.length);
     const start = performance.now();
     try {
       // v3 already removed the cues. Retry just this window with the same samples.
@@ -232,11 +245,11 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
       v2Failed = true;
       timing.retryResult = "failed";
     } finally {
+      retry.result = timing.retryResult;
       timing.v2Ms = (timing.v2Ms ?? 0) + Math.round(performance.now() - start);
     }
     return text;
   }
-  let base = 0;
   let cutting = false;
   let drafting = false;
   if (live && gpu) {
@@ -293,6 +306,7 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
       timing.retryCount = (timing.retryCount ?? 0) + 1;
       timing.cpuState = recognizer ? "warm" : "cold";
       timing.retryResult = "failed";
+      let retry = retryWindow("cpu", used);
       if (isWorker) process.send({ gpuText: text, timing });
       try {
         if (!recognizer && preload) Object.assign(timing, await preload);
@@ -301,6 +315,8 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
         // The CPU model can miss a short clip that ends right after the last word.
         // One second of silence after it helped there (FINDINGS, 2026-12-14).
         if (!second || OTHER_SCRIPT.test(second)) {
+          retry.result = "rejected";
+          retry = retryWindow("cpu", used);
           timing.retryCount++;
           if (timing.queuedEpochMs != null) process.send({ progress: true, timing });
           second = decode(
@@ -316,6 +332,7 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
           cpuRetry = true;
         }
         timing.retryResult = cpuRetry ? "accepted" : "rejected";
+        retry.result = timing.retryResult;
       } catch {
         // The GPU text stays.
       }

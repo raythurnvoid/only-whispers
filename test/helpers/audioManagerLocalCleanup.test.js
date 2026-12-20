@@ -1429,6 +1429,11 @@ test("local cleanup routing", async (t) => {
     });
     assert.equal(rejected.result.text, LONG);
     assert.equal(rejected.result.timing.recordingId, argsOf("logCleanupOutcome")[0][0].recordingId);
+    assert.equal(
+      rejected.result.clientTranscriptionId,
+      rejected.result.timing.recordingId,
+      "history and timing share the recording ID"
+    );
     assert.deepEqual(
       argsOf("chatgptSocketResponse")[0].slice(1),
       [30000, 6000],
