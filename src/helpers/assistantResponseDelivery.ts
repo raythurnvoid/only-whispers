@@ -1,4 +1,5 @@
 import { markdownToPlainText } from "./markdownToPlainText";
+import { spokenDigits } from "../utils/localCleanupGuard";
 import type { ToneAppCategory } from "../config/toneStyle";
 
 export type AssistantResponseDelivery =
@@ -107,21 +108,39 @@ function replaceEmDashRun(run: string, before: string, after: string): string {
   return PUNCTUATION.test(before) ? " " : ", ";
 }
 
+function dashContext(text: string, offset: number, run: string) {
+  const left = text.slice(0, offset).match(/[\p{L}\p{N}]+$/u)?.[0] ?? "";
+  const right = text.slice(offset + run.length).match(/^[\p{L}\p{N}]+/u)?.[0] ?? "";
+  return spokenDigits(left + "\u2014" + right);
+}
+
 // An answer typed in the user's Tone & Style is their own words, which no tone
 // writes with em dashes. The prompt says so, but models still use them, so a
 // dash between words becomes a comma; one at a line's edge or beside
 // punctuation or a bracket is dropped. Ranges, code, links and non-Latin
 // scripts keep theirs, since there the dash carries meaning.
-function withoutEmDashes(text: string): string {
+export function withoutEmDashes(text: string, transcript = ""): string {
+  if (!text.includes("\u2014")) return text;
+  const spoken = transcript.replace(/\bem[ -]?dash\b/gi, "\u2014");
+  const dictated = [...spoken.matchAll(EM_DASH_RUN)].map((match) =>
+    dashContext(spoken, match.index, match[0])
+  );
   const literals = [...text.matchAll(LITERAL_TEXT)].map((match) => [
     match.index,
     match.index + match[0].length,
   ]);
-  return text.replace(EM_DASH_RUN, (run: string, offset: number) =>
-    literals.some(([start, end]) => offset >= start && offset < end)
-      ? run
-      : replaceEmDashRun(run, text[offset - 1] ?? "", text[offset + run.length] ?? "")
-  );
+  return text.replace(EM_DASH_RUN, (run: string, offset: number) => {
+    if (literals.some(([start, end]) => offset >= start && offset < end)) return run;
+    // Each dictated dash can only protect one matching pause.
+    if (dictated.length) {
+      const index = dictated.indexOf(dashContext(text, offset, run));
+      if (index >= 0) {
+        dictated.splice(index, 1);
+        return run;
+      }
+    }
+    return replaceEmDashRun(run, text[offset - 1] ?? "", text[offset + run.length] ?? "");
+  });
 }
 
 export async function deliverAssistantResponse(

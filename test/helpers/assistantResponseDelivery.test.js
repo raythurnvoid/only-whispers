@@ -226,6 +226,16 @@ test("without Tone & Style an answer keeps its em dashes", async () => {
   assert.equal(pastes[0].text, DASHED_RESPONSE);
 });
 
+test("cleanup only keeps the em dashes the speaker dictated", async () => {
+  const { withoutEmDashes } = await deliveryModule;
+  assert.equal(
+    withoutEmDashes("Go\u2014now and go\u2014now", "go\u2014now and go now"),
+    "Go\u2014now and go, now"
+  );
+  assert.equal(withoutEmDashes("2\u20143", "two em dash three"), "2\u20143");
+  assert.equal(withoutEmDashes("Go\u2014no", "ago\u2014now"), "Go, no");
+});
+
 test("em dashes that carry meaning survive the Tone & Style strip", async () => {
   const { deliverAssistantResponse } = await deliveryModule;
   const toneDelivery = { ...PASTE_DELIVERY, plainText: false, appCategory: "other" };

@@ -114,7 +114,7 @@ const DIGITS = /[-−+]?[$€£]?(?:\d+(?:\.\d+)*|\.\d+)%?/g;
 const normalizeDigits = (text: string) =>
   text.replace(/(?<=\d),(?=\d{3}(?!\d))/g, "").replace(/(?<!\d)\.(?=\d)/g, "0.");
 
-function spokenDigits(text: string) {
+export function spokenDigits(text: string) {
   return normalizeDigits(text)
     .toLowerCase()
     .replace(COMPOUND, (_, tens, units) =>

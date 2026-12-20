@@ -111,9 +111,11 @@ test("local cleanup routing", async (t) => {
         const transcript = text.match(/<transcript>\n?([\s\S]*?)\n?<\/transcript>/)?.[1] ?? text;
         // "spaces": a Markdown line break (spaces before the newline).
         const reply =
-          local === "spaces"
-            ? tidy(transcript.trim()).replace("\n", "  \n")
-            : tidy(transcript.trim());
+          local === "dash"
+            ? tidy(transcript.trim()).replace(" meeting to", " meeting\u2014to")
+            : local === "spaces"
+              ? tidy(transcript.trim()).replace("\n", "  \n")
+              : tidy(transcript.trim());
         // With a field context the runner answers in JSON.
         return {
           success: true,
@@ -290,6 +292,32 @@ test("local cleanup routing", async (t) => {
       assert.equal(count("localCleanupRequest"), 1, `one local request in ${run.mode}`);
       assert.equal(run.result.text, tidy(SHORT));
       assert.equal(run.result.cleanupFailure, undefined);
+    }
+  });
+
+  await t.test("Qwen and Luna strip added em dashes only from cleanup", async () => {
+    const local = await dictate({ final: SHORT, local: "dash" });
+    assert.equal(local.result.text, tidy(SHORT).replace("meeting to", "meeting, to"));
+    const luna = await dictate({
+      final: LONG,
+      lunaText: LUNA_TEXT.replace("meeting to", "meeting\u2014to"),
+    });
+    assert.equal(luna.result.text, LUNA_TEXT.replace("meeting to", "meeting, to"));
+    const raw = SHORT.replace("meeting to", "meeting\u2014to");
+    const fallback = await dictate({ final: raw, signedIn: false, local: "fail" });
+    assert.equal(fallback.result.text, raw);
+    for (const mark of ["\u2014", " em dash "]) {
+      const spoken = await dictate({
+        final: LONG.replace("meeting to", "meeting" + mark + "to"),
+        lunaText: LUNA_TEXT.replace("meeting to", "meeting\u2014to").replace(
+          "friday and",
+          "friday\u2014and"
+        ),
+      });
+      assert.equal(
+        spoken.result.text,
+        LUNA_TEXT.replace("meeting to", "meeting\u2014to").replace("friday and", "friday, and")
+      );
     }
   });
 

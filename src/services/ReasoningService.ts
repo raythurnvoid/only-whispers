@@ -4,6 +4,7 @@ import { BaseReasoningService, ReasoningConfig } from "./BaseReasoningService";
 import { SecureCache } from "../utils/SecureCache";
 import logger from "../utils/logger";
 import { assertValidCleanupOutput } from "../utils/cleanupOutput";
+import { withoutEmDashes } from "../helpers/assistantResponseDelivery";
 import { droppedMostWords, fieldContextRejection } from "../utils/localCleanupGuard";
 import { getSettings } from "../stores/settingsStore";
 import { streamText, stepCountIs } from "ai";
@@ -112,11 +113,9 @@ class ReasoningService extends BaseReasoningService {
     config = { ...config, inferenceScope: config.inferenceScope || "dictationCleanup" };
     const trimmedModel = model?.trim?.() || "";
     const settings = getSettings();
-    const validateCleanup =
-      config.inferenceScope === "dictationCleanup" &&
-      !config.systemPrompt &&
-      !config.requiresAgent &&
-      !settings.customPrompts.cleanup;
+    const isCleanup =
+      config.inferenceScope === "dictationCleanup" && !config.systemPrompt && !config.requiresAgent;
+    const validateCleanup = isCleanup && !settings.customPrompts.cleanup;
     const providerId =
       (config.provider ?? settings.cleanupProvider)?.trim() || getModelProvider(trimmedModel);
     if (!providerId) {
@@ -140,7 +139,7 @@ class ReasoningService extends BaseReasoningService {
 
     const startTime = Date.now();
     try {
-      const result = await handler.call({
+      const answer = await handler.call({
         text,
         model: trimmedModel,
         agentName,
@@ -149,6 +148,7 @@ class ReasoningService extends BaseReasoningService {
         ctx: this.providerContext,
       });
 
+      const result = isCleanup ? withoutEmDashes(answer, text) : answer;
       if (validateCleanup) assertValidCleanupOutput(text, result);
       // Also with a custom cleanup prompt: the field text must not come back.
       let rejection =
