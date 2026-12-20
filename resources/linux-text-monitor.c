@@ -245,30 +245,42 @@ static char *read_context_range(AtspiText *text, int start, int end) {
     return encoded;
 }
 
-static void print_field_context(AtspiAccessible *focused, gint active_pid,
+static void print_field_context(AtspiAccessible *focused, AtspiAccessible *desktop, gint target_pid,
                                 int before_limit, int after_limit) {
     GError *error = NULL;
-    printf("FIELD_CONTEXT 1\nPID %d\n", active_pid);
+    printf("FIELD_CONTEXT 1\n");
 
     AtspiText *text = atspi_accessible_get_text_iface(focused);
     AtspiRange *selection = NULL;
     char *before = NULL, *selected = NULL, *after = NULL;
+    gint pid = -1;
+    int same_field = 0;
     if (!text) goto done;
     int count = atspi_text_get_character_count(text, &error);
     if (error || count < 0) goto done;
-    int caret = atspi_text_get_caret_offset(text, &error);
-    if (error || caret < 0 || caret > count) goto done;
-    int start = caret, end = caret;
+    int start = 0, end = 0;
     int n_selections = atspi_text_get_n_selections(text, &error);
-    if (error || n_selections < 0) goto done;
-    if (n_selections > 0) {
+    if (error || n_selections < 0 || n_selections > 1) goto done;
+    if (n_selections == 1) {
         selection = atspi_text_get_selection(text, 0, &error);
         if (error || !selection || selection->start_offset < 0 ||
             selection->end_offset < selection->start_offset || selection->end_offset > count) goto done;
-        if (selection->end_offset > selection->start_offset) {
-            start = selection->start_offset;
-            end = selection->end_offset;
+        start = selection->start_offset;
+        end = selection->end_offset;
+    }
+    if (start == end) {
+        int caret = atspi_text_get_caret_offset(text, &error);
+        if (error || caret < 0) goto done;
+        if (caret > count) {
+            /* The field can change between calls. Only trust a fresh end caret. */
+            count = atspi_text_get_character_count(text, &error);
+            if (error || count < 0) goto done;
+            n_selections = atspi_text_get_n_selections(text, &error);
+            if (error || n_selections != 0) goto done;
+            caret = atspi_text_get_caret_offset(text, &error);
+            if (error || caret != count) goto done;
         }
+        start = end = caret;
     }
 
     int before_start = MAX(0, start - before_limit);
@@ -280,11 +292,20 @@ static void print_field_context(AtspiAccessible *focused, gint active_pid,
     after = read_context_range(text, end, after_end);
     if (!after) goto done;
 
-    printf("BEFORE_B64 %s\nSELECTED_B64 %s\nAFTER_B64 %s\n", before, selected, after);
-    printf("AT_START %d\nAT_END %d\n", before_start == 0, after_end == count);
+    /* A slow read can outlive the focus that started it. */
+    pid = active_app_pid(desktop);
+    AtspiStateSet *states = atspi_accessible_get_state_set(focused);
+    same_field = pid == target_pid && states && atspi_state_set_contains(states, ATSPI_STATE_FOCUSED);
+    if (states) g_object_unref(states);
 
 done:
-    if (!after) printf("UNKNOWN\n");
+    printf("PID %d\n", pid);
+    if (same_field) {
+        printf("BEFORE_B64 %s\nSELECTED_B64 %s\nAFTER_B64 %s\n", before, selected, after);
+        printf("AT_START %d\nAT_END %d\n", before_start == 0, after_end == count);
+    } else {
+        printf("UNKNOWN\n");
+    }
     free(before);
     free(selected);
     free(after);
@@ -346,10 +367,8 @@ int main(int argc, char **argv) {
     int want_context = allow_selection && argc == 7 && strcmp(argv[4], "--field-context") == 0 &&
         g_ascii_string_to_unsigned(argv[5], 10, 1, G_MAXINT, &before, NULL) &&
         g_ascii_string_to_unsigned(argv[6], 10, 1, G_MAXINT, &after, NULL);
-    gint active_pid = -1;
     if (probe_editable) {
         focused = find_focused_in_active_window(desktop, target_pid);
-        if (focused && want_context) active_pid = active_app_pid(desktop);
     } else {
         /* Search for focused element across all applications */
         int app_count = atspi_accessible_get_child_count(desktop, &error);
@@ -373,9 +392,8 @@ int main(int argc, char **argv) {
         }
     }
 
-    g_object_unref(desktop);
-
     if (!focused) {
+        g_object_unref(desktop);
         printf("NO_ELEMENT\n");
         fflush(stdout);
         return 1;
@@ -444,13 +462,15 @@ int main(int argc, char **argv) {
         }
         printf("%s\n", editable ? "EDITABLE" : "NOT_EDITABLE");
         if (editable && want_context) {
-            print_field_context(focused, active_pid, (int)before, (int)after);
+            print_field_context(focused, desktop, target_pid, (int)before, (int)after);
         }
         fflush(stdout);
         g_object_unref(focused);
+        g_object_unref(desktop);
         return 0;
     }
 
+    g_object_unref(desktop);
     /* Get the Text interface */
     AtspiText *text_iface = atspi_accessible_get_text_iface(focused);
     if (!text_iface) {

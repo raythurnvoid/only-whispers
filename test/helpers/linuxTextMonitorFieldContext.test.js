@@ -44,13 +44,14 @@ function buildMonitor(t) {
 }
 
 // The fake desktop lists apps as "pid:active:field".
-function probe(binary, desktop) {
+function probe(binary, desktop, options = {}) {
   const run = spawnSync(
     binary,
     ["--probe-editable", "42", "--allow-selection", "--field-context", "10", "5"],
-    { encoding: "utf8", timeout: 5000, env: { ...process.env, FAKE_ATSPI: desktop } }
+    { encoding: "utf8", timeout: 5000, env: { ...process.env, FAKE_ATSPI: desktop, ...options } }
   );
-  return run.stdout.split("\n").find((line) => line.startsWith("PID "));
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout;
 }
 
 // The field read reports the app that owns the active window, so the caller
@@ -58,8 +59,44 @@ function probe(binary, desktop) {
 test("linux-text-monitor reports the active app's pid with the field context", (t) => {
   const binary = buildMonitor(t);
   if (!binary) return;
-  assert.equal(probe(binary, "42:1:1"), "PID 42");
-  assert.equal(probe(binary, "77:0:0,42:1:1"), "PID 42");
+  assert.match(probe(binary, "42:1:1"), /^PID 42$/m);
+  assert.match(probe(binary, "77:0:0,42:1:1"), /^PID 42$/m);
   // Two apps with an active window: no single owner, so no pid to trust.
-  assert.equal(probe(binary, "42:1:1,77:1:0"), "PID -1");
+  assert.match(probe(binary, "42:1:1,77:1:0"), /^PID -1$/m);
+});
+
+test("linux-text-monitor needs a confirmed end after a past-end caret", (t) => {
+  const binary = buildMonitor(t);
+  if (!binary) return;
+  const retry = (second) => probe(binary, "42:1:1", { FIRST_CARET: "12", SECOND_CARET: second });
+  assert.match(retry("11"), /^BEFORE_B64 ZWxsbyB3b3JsZA==$/m);
+  assert.match(retry("12"), /^UNKNOWN$/m);
+  assert.match(retry("4"), /^UNKNOWN$/m);
+});
+
+test("linux-text-monitor reads a single selection without needing a caret", (t) => {
+  const binary = buildMonitor(t);
+  if (!binary) return;
+  const result = probe(binary, "42:1:1", { FIRST_CARET: "-1", SELECTIONS: "1" });
+  assert.match(result, /^SELECTED_B64 aGVsbG8=$/m);
+});
+
+test("linux-text-monitor refuses multiple selections", (t) => {
+  const binary = buildMonitor(t);
+  if (!binary) return;
+  assert.match(probe(binary, "42:1:1", { SELECTIONS: "2" }), /^UNKNOWN$/m);
+});
+
+test("linux-text-monitor drops the text when the field or app loses focus during a retry", (t) => {
+  const binary = buildMonitor(t);
+  if (!binary) return;
+  for (const change of ["LOSE_FIELD", "LOSE_APP"]) {
+    const output = probe(binary, "42:1:1", {
+      FIRST_CARET: "12",
+      SECOND_CARET: "11",
+      [change]: "1",
+    });
+    assert.match(output, /^UNKNOWN$/m, change);
+    assert.doesNotMatch(output, /_B64/);
+  }
 });

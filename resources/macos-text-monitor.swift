@@ -97,26 +97,40 @@ func isEditableTextElement(_ element: AXUIElement, allowSelection: Bool = false)
     ) == .success && settable.boolValue
 }
 
+func fieldBounds(_ read: () -> (CFRange, Int)?) -> (CFRange, Int)? {
+    guard let (range, count) = read(), count >= 0, range.location >= 0, range.length >= 0
+    else { return nil }
+    if range.location > count {
+        // The two attributes can change between calls. Never guess the end.
+        guard range.length == 0, let (caret, updatedCount) = read(),
+              updatedCount >= 0, caret.location == updatedCount, caret.length == 0
+        else { return nil }
+        return (caret, updatedCount)
+    }
+    guard range.length <= count - range.location else { return nil }
+    return (range, count)
+}
+
 func writeFieldContext(_ element: AXUIElement, beforeLimit: Int, afterLimit: Int) {
     writeOutput("FIELD_CONTEXT 1")
-    // The frontmost app, not the pid asked for: the focused element read above
-    // belongs to that pid even when another app took the focus since then.
-    writeOutput("PID \(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1)")
     AXUIElementSetMessagingTimeout(element, 0.5)
 
-    var rangeValue: AnyObject?
-    var countValue: AnyObject?
-    var selection = CFRange(location: 0, length: 0)
-    guard AXUIElementCopyAttributeValue(
-        element, kAXSelectedTextRangeAttribute as CFString, &rangeValue
-    ) == .success, let range = rangeValue, CFGetTypeID(range) == AXValueGetTypeID(),
-        AXValueGetValue(range as! AXValue, .cfRange, &selection),
-        AXUIElementCopyAttributeValue(
-            element, kAXNumberOfCharactersAttribute as CFString, &countValue
-        ) == .success, let count = countValue as? Int,
-        selection.location >= 0, selection.location <= count,
-        selection.length >= 0, selection.length <= count - selection.location
-    else {
+    func readBounds() -> (CFRange, Int)? {
+        var rangeValue: AnyObject?
+        var countValue: AnyObject?
+        var selection = CFRange(location: 0, length: 0)
+        guard AXUIElementCopyAttributeValue(
+            element, kAXSelectedTextRangeAttribute as CFString, &rangeValue
+        ) == .success, let range = rangeValue, CFGetTypeID(range) == AXValueGetTypeID(),
+            AXValueGetValue(range as! AXValue, .cfRange, &selection),
+            AXUIElementCopyAttributeValue(
+                element, kAXNumberOfCharactersAttribute as CFString, &countValue
+            ) == .success, let count = countValue as? Int
+        else { return nil }
+        return (selection, count)
+    }
+    guard let (selection, count) = fieldBounds(readBounds) else {
+        writeOutput("PID -1")
         writeOutput("UNKNOWN")
         return
     }
@@ -138,13 +152,19 @@ func writeFieldContext(_ element: AXUIElement, beforeLimit: Int, afterLimit: Int
     let end = start + selection.length
     let beforeStart = max(0, start - beforeLimit)
     let afterLength = min(count - end, afterLimit)
+    var focused: AnyObject?
     guard let before = readRange(beforeStart, start - beforeStart),
           let selected = readRange(start, min(selection.length, beforeLimit)),
-          let after = readRange(end, afterLength)
+          let after = readRange(end, afterLength),
+          AXUIElementCopyAttributeValue(appElement, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+          let current = focused, CFEqual(current, element),
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == monitoredPid
     else {
+        writeOutput("PID -1")
         writeOutput("UNKNOWN")
         return
     }
+    writeOutput("PID \(monitoredPid)")
     writeOutput("BEFORE_B64 \(before)")
     writeOutput("SELECTED_B64 \(selected)")
     writeOutput("AFTER_B64 \(after)")
