@@ -1003,7 +1003,7 @@ class IPCHandlers {
       }
       const pasteStart = Date.now();
 
-      // Fit the spacing to the field around the cursor. Without that text,
+      // Fit spacing and the final period to the field. Without that text,
       // smart spacing (#856) appends a trailing space so the next paste's
       // leading space self-corrects the gap.
       let textToPaste = applySmartSpacing(text);

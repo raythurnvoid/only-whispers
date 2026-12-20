@@ -130,13 +130,58 @@ test("fitToField: worked examples", async () => {
   );
 });
 
-// The case and the final period are the model's call: the paste never changes them.
-test("fitToField never changes the case or the final period", async () => {
+test("fitToField drops one period before a lowercase continuation and keeps case", async () => {
   assert.equal(
     await fit("Can you send me the| before lunch?", "Final version of the report."),
-    " Final version of the report."
+    " Final version of the report"
   );
-  assert.equal(await fit("Send it to the| team.", "Design."), " Design.");
+  assert.equal(await fit("Send it to the| team.", "Design."), " Design");
+  assert.equal(await fit("Send it to the |team.", "design."), "design ");
+  assert.equal(await fit("I need |\tbefore noon", "a copy."), "a copy");
+});
+
+test("fitToField keeps uncertain endings and other punctuation", async () => {
+  for (const ending of [
+    "Wait...",
+    "Wait..",
+    "Wait…",
+    "Wait!",
+    "Wait?",
+    "Wait. ",
+    "Wait.\n",
+    "12.",
+    "3.14.",
+    "v2.",
+    "A.",
+    "U.S.",
+    "e.g.",
+    "etc.",
+    "Dr.",
+    "Prof.",
+    "Thurs.",
+    "Intl.",
+    "chap.",
+    "approx.",
+    "example.com.",
+    "NASA.",
+    "Done!)",
+  ]) {
+    assert.equal(await fit("Send | before lunch", ending), ending);
+  }
+  for (const after of [
+    " Next",
+    " i think so.",
+    " another sentence.",
+    " 2 days",
+    " , later",
+    "\nthen",
+    " \r\nthen",
+    " https://example.org",
+    " a_b",
+    " example.com",
+  ]) {
+    assert.equal(await fit("Say |" + after, "Hello."), "Hello.");
+  }
   assert.equal(await fit("Wait for| 2 days", "Maybe."), " Maybe.");
   assert.equal(
     await fit("// TODO: |", "Handle the empty list case first"),

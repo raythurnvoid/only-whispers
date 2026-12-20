@@ -104,10 +104,23 @@ export function fieldContextBlock(ctx) {
   );
 }
 
-// Paste fit: spacing only. The case and the final period are the cleanup
-// model's call, never a rule here.
 export function fitToField(text, ctx) {
   let out = text;
+  // Only a plain word before a lowercase word on the same line. Keep short
+  // endings, initials, numbers and common longer abbreviations.
+  const lastWord = /(?:^|\s)([A-Za-z][a-z]{3,})\.$/.exec(text)?.[1];
+  const nextWord = /^[ \t]*([a-z]+)(?=[ \t,;!?]|\.(?:\s|$)|$)/.exec(ctx.after)?.[1];
+  if (
+    lastWord &&
+    !/^(?:approx|appt|chap|corp|dept|incl|intl|misc|prof|sept|thurs)$/i.test(lastWord) &&
+    nextWord &&
+    (/^(?:after|and|as|at|before|because|between|by|during|for|from|if|in|into|of|on|or|than|that|through|to|until|when|which|while|with|without)$/.test(
+      nextWord
+    ) ||
+      /\b(?:the|an?|their|our|your|my|his|her|its)[ \t]*$/i.test(ctx.before))
+  ) {
+    out = text.slice(0, -1);
+  }
   const prev = Array.from(ctx.before).at(-1) || "";
   const beforePrev = Array.from(ctx.before).at(-2) || "";
   const next = ctx.after.charAt(0);

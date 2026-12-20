@@ -421,15 +421,14 @@ const fieldAt = (before, after) => ({
   atEnd: true,
 });
 
-// Spacing only: the case and the final period are the cleanup model's call.
-test("paste-text fits the spacing to the field around the cursor", async (t) => {
+test("paste-text fits spacing and a final period to the current field", async (t) => {
   const { pasted, checks } = await pasteFitted(
     t,
     "Design.",
     { fitToField: true },
     fieldAt("Send it to the", " team.")
   );
-  assert.equal(pasted, " Design.");
+  assert.equal(pasted, " Design");
   assert.deepEqual(checks, [{ withContext: true }]);
 });
 
