@@ -2,6 +2,14 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## Numbers in cleanup (2026-12-21)
+
+Use an isolated decimal in the shared prompt. A full speed example matched an invented number in a saved paste. The new local guard rejected that paste. It also rejected extra multipliers in two old answers. It can reject a decimal when the transcript lacks a decimal point.
+
+On 171 paired local Qwen requests (4–49 words), the old and new prompt plus guard had 203 and 202 word edits on 102 held Flow clips, and 75 each on 69 app clips. Most app references are uncorrected pastes. Three answers kept a number in words. The real field text was unavailable. We used sample text for the recorded cursor position or no field. Median / p90 in ms were 567 / 991 and 571 / 1072. These ordered runs do not establish a speed change.
+
+Luna on the new prompt gave the expected digits in 10 long synthetic cases and added none in 5 controls. Median / p90 were 1834 / 2385 ms. See the personal folder dictionary-name-2026-12-21.
+
 ## Hidden assistant and cleanup (2026-12-21)
 
 The assistant name reached both the template and the Dictionary. With the template name removed, a proposed spelling rule still let Luna replace a valid model name with a similar Dictionary entry. Omitting that entry in memory fixed it with or without the rule. Qwen kept the valid name in all five variants. Both models kept six of seven positive examples with or without the rule. Each missed a different one. We left the rule out.

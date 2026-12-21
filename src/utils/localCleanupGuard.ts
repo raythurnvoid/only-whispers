@@ -128,10 +128,32 @@ export function spokenDigits(text: string) {
       const tens = TENS.indexOf(word);
       return tens < 0 ? word : String((tens + 2) * 10);
     })
-    .replace(/\b([1-9]) hundred\b/g, (_, hundreds) => hundreds + "00")
+    .replace(/\ba (?=hundred\b|thousand\b|million\b|billion\b)/g, "1 ")
+    .replace(
+      /\b([1-9]) hundred(?: (?:and )?(\d{1,2}))?\b/g,
+      (_, hundreds, rest = "") => hundreds + rest.padStart(2, "0")
+    )
+    .replace(
+      /\b(\d{1,3}) thousand(?: (?:and )?(\d{1,3}))?\b/g,
+      (_, thousands, rest = "") => thousands + rest.padStart(3, "0")
+    )
     .replace(/(?<=\d) point (\d(?: \d\b)*)/g, (_, fraction) => "." + fraction.replaceAll(" ", ""))
+    .replace(/\b(\d+(?:\.\d+)?) (million|billion)\b/g, (_, n, scale) =>
+      String(Number(n) * (scale === "million" ? 1e6 : 1e9))
+    )
+    .replace(/(?<=\d) x\b/g, "x")
     .replace(/(\d+(?:\.\d+)?) dollars?\b/g, (_, amount) => "$" + amount)
     .replace(/(\d) percent\b/g, "$1%");
+}
+
+function containsNumbersInOrder(text: string, required: string[]) {
+  const available = numbers(text);
+  let next = 0;
+  for (const number of required) {
+    next = available.indexOf(number, next) + 1;
+    if (next === 0) return false;
+  }
+  return true;
 }
 
 function onlySpokenNumberChanged(original: string[], cleaned: string[]) {
@@ -271,12 +293,22 @@ export function localCleanupRejection(original: string, cleaned: string): string
         return "number_changed";
     }
   }
-  // Match whole numbers so 50 cannot become 500. Ignore thousands commas.
-  const cleanedNumbers = numbers(cleaned);
-  let next = 0;
-  for (const number of numbers(original)) {
-    next = cleanedNumbers.indexOf(number, next) + 1;
-    if (next === 0) return "number_changed";
+  // Keep written numbers. Also check the reverse, so an extra number cannot
+  // slip through when the model edits other words in the same sentence.
+  if (!containsNumbersInOrder(cleaned, numbers(original))) return "number_changed";
+  const outputDigits = spokenDigits(cleaned);
+  const outputNumbers = numbers(outputDigits);
+  if (outputNumbers.length) {
+    const source = spokenDigits(original.replace(NUMBER_FILLERS, ""));
+    const multipliers = (text: string) => text.match(/\d\s*(?:times\b|x\b|×)/g)?.length ?? 0;
+    if (multipliers(outputDigits) > multipliers(source)) return "number_changed";
+    if (!containsNumbersInOrder(source, outputNumbers)) {
+      // A code read one digit at a time can be written as a single number.
+      const combined = spokenDigits(original).replace(/\b\d(?: \d\b){2,}/g, (digits) =>
+        digits.replaceAll(" ", "")
+      );
+      if (!containsNumbersInOrder(combined, outputNumbers)) return "number_changed";
+    }
   }
   const originalWords = expanded(words(original));
   const cleanedWords = expanded(words(cleaned));

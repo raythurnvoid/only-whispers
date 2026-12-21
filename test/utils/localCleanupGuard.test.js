@@ -39,6 +39,18 @@ test("spoken numbers can use digits without changing the value", () => {
     ["one point zero five", "1.05", "1.5"],
     ["pay six dollars now", "Pay $6 now.", "Pay $7 now."],
     ["three hundred dollars", "$300", "$400"],
+    [
+      "please send one thousand copies to the office",
+      "Please send 1,000 copies to the office.",
+      "Please send 100 copies to the office.",
+    ],
+    ["two thousand five hundred", "2,500", "500"],
+    ["a million items", "1,000,000 items", "1,000 items"],
+    [
+      "please use one point twenty five x the speed",
+      "Please use 1.25x the speed.",
+      "Please use 1.5x the speed.",
+    ],
     ["the price is .50 dollars", "The price is $0.50.", "The price is $50."],
     ["the price is 1,000 dollars", "The price is $1,000.", "The price is $1."],
     [
@@ -62,6 +74,38 @@ test("spoken numbers can use digits without changing the value", () => {
     assert.equal(localCleanupRejection(spoken, digits), null, spoken);
     assert.equal(localCleanupRejection(spoken, wrong), "number_changed", wrong);
   }
+});
+
+test("numbers must come from the transcript even when other words change", () => {
+  for (const [raw, output] of [
+    ["keep the other clips uh shorter", "Keep the other clips 1.10 times shorter."],
+    ["we sent 3 reports", "We sent 3 reports in 4 days."],
+    ["we sent five reports", "We sent 5 reports in 5 days."],
+    ["we sent the reports", "We sent two reports."],
+    ["please send the two reports", "Send the 3 reports."],
+    ["please use two uh three four today", "Use 234 today."],
+    [
+      "please send two thousand five hundred copies to the office",
+      "Send 500 copies to the office.",
+    ],
+    [
+      "play the other clips at one point twenty five speed",
+      "Play the other clips at 1.25 times speed.",
+    ],
+  ]) {
+    assert.equal(localCleanupRejection(raw, output), "number_changed", output);
+  }
+  assert.equal(
+    localCleanupRejection(
+      "set the new playback speed to one point twenty five today",
+      "Set the playback speed to 1.25 today."
+    ),
+    null
+  );
+  assert.equal(
+    localCleanupRejection("we need 2 red and three blue", "We need 2 red and 3 blue."),
+    null
+  );
 });
 
 test("fillers inside spoken numbers do not change the value", () => {

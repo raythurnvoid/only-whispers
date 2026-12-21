@@ -88,6 +88,8 @@ export const RETIRED_DEFAULT_PROMPT_HASHES = new Set([
   "6f62d1802de5e49a38bb0a3dbb6bb18afd2b1cd6a9306519b05507014efcd41f",
   //  3389ch e0f7a56a ru cleanupPrompt
   "caa4cb470101df0f494a2e323548aabe4bcc28318938ade7487f7d1507f6eb8e",
+  //  3451ch ed478cae en cleanupPrompt
+  "4b21eb2ce865f4098596341b02c71b9e500351f960ac3c17daf7f809511da0f4",
   //  3474ch e0f7a56a en cleanupPrompt
   "ca833c1d5ac9b53c497db9774b9e9f1ac2e48ab72d49b427c8144a4baede7e9d",
   //  4448ch e3969d05 promptData.json UNIFIED_SYSTEM_PROMPT (+1 more)
@@ -120,7 +122,7 @@ export const CURRENT_DEFAULT_PROMPT_HASHES = {
   "de/cleanupPrompt": "8dff8a3f628750bbb1f47faf3cd88c28524da9e9ed9ea3d91957389d8d89d2db",
   "de/fullPrompt": "9312644f8de56d874e0de9e18d610a3ed6afd0ca1b31411f02d021e012fee601",
   "de/translatePrompt": "818b9176518120cd7889726574b61026733ffb69768d3d00e417c28389e5875e",
-  "en/cleanupPrompt": "4b21eb2ce865f4098596341b02c71b9e500351f960ac3c17daf7f809511da0f4",
+  "en/cleanupPrompt": "4c491b172d60185ef02f7f5e3b30715132fcfcc8fd67dd439886eede5937772f",
   "en/fullPrompt": "9312644f8de56d874e0de9e18d610a3ed6afd0ca1b31411f02d021e012fee601",
   "en/translatePrompt": "2acf77e82671cfb27f56210461369cca96da52d68597dd825bb5f3cf7fd4cd47",
   "es/cleanupPrompt": "a38d4bf3bf3496cbc5c2b7848593b3c8c06e1f1d6bda5912f060a6f671b3dba9",
