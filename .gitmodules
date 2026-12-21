@@ -1,3 +1,6 @@
 [submodule "eval-data"]
 	path = eval-data
 	url = https://github.com/raythurnvoid/only-whispers-eval-data.git
+[submodule "references-submodules/buzz"]
+	path = references-submodules/buzz
+	url = https://github.com/chidiwilliams/buzz

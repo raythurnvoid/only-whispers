@@ -9,6 +9,7 @@ module.exports = [
       "src/dist/**",
       "*.min.js",
       "build/**",
+      "references-submodules/buzz/**",
       "src/**", // src has its own config
     ],
   },
