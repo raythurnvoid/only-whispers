@@ -68,6 +68,26 @@ export const RETIRED_DEFAULT_PROMPT_HASHES = new Set([
   "b44fe80891154f6911b24aca89974a3854a309969df7d927a26aa561edd33f9f",
   //  3363ch 3768fbf7 en cleanupPrompt
   "1439595d987a044a3e215c9475c20371b707fb0121c9eb7c838f24e7b82e4a2a",
+  //  1036ch e0f7a56a zh-TW cleanupPrompt
+  "9b586c6141f09263fdf9d06973b9bb9579fc325b2b6f906a0a7804f9418824be",
+  //  1056ch e0f7a56a zh-CN cleanupPrompt
+  "c38d3f454a576f6d5c3a22294215283cfc04da7b370d7bdb7e1b123d6e89f055",
+  //  1434ch e0f7a56a pt cleanupPrompt
+  "2de91bc76da3682dc819297616966d1e90ba511ca8fcb5232691710e712da619",
+  //  1434ch e0f7a56a ja cleanupPrompt
+  "fd8903a8ae80ab6baca57217b7505777378e4a2f7b15f31274deb4b52fcb0b8d",
+  //  1538ch e0f7a56a it cleanupPrompt
+  "cdc5472ffa032e9cb508fa8e25acb7f64d29840e0a248e7d97d90f6f6b9fc6f0",
+  //  1608ch e0f7a56a de cleanupPrompt
+  "89452bfcce253803ae9fd9b0e9fc3f50afbf9c8d89706ad92dfc48d1e29ec4af",
+  //  1701ch e0f7a56a fr cleanupPrompt
+  "8e97d2a98decbba356733bfdd7fb4aff2ec157eab177ad4fd06003cecc32aa56",
+  //  1764ch e0f7a56a es cleanupPrompt
+  "3a977c7d5435d799873a1003d68924b08a51d720386fe8cc9ac16304607df56d",
+  //  2135ch e0f7a56a ar cleanupPrompt
+  "6f62d1802de5e49a38bb0a3dbb6bb18afd2b1cd6a9306519b05507014efcd41f",
+  //  3389ch e0f7a56a ru cleanupPrompt
+  "caa4cb470101df0f494a2e323548aabe4bcc28318938ade7487f7d1507f6eb8e",
   //  3474ch e0f7a56a en cleanupPrompt
   "ca833c1d5ac9b53c497db9774b9e9f1ac2e48ab72d49b427c8144a4baede7e9d",
   //  4448ch e3969d05 promptData.json UNIFIED_SYSTEM_PROMPT (+1 more)
@@ -94,37 +114,37 @@ export const RETIRED_DEFAULT_PROMPT_HASHES = new Set([
 
 // The registry test checks these hashes against the shipped locale bundles.
 export const CURRENT_DEFAULT_PROMPT_HASHES = {
-  "ar/cleanupPrompt": "6f62d1802de5e49a38bb0a3dbb6bb18afd2b1cd6a9306519b05507014efcd41f",
+  "ar/cleanupPrompt": "a1d44b8c6b6dd832be29dfd79058d712b0fff60b04e8a333d74410d5004ba06e",
   "ar/fullPrompt": "9312644f8de56d874e0de9e18d610a3ed6afd0ca1b31411f02d021e012fee601",
   "ar/translatePrompt": "5df18921405bbff0ab33aa299ab4ed6fe2d7ffca8e5d9b2416865b7e412c6ee8",
-  "de/cleanupPrompt": "89452bfcce253803ae9fd9b0e9fc3f50afbf9c8d89706ad92dfc48d1e29ec4af",
+  "de/cleanupPrompt": "8dff8a3f628750bbb1f47faf3cd88c28524da9e9ed9ea3d91957389d8d89d2db",
   "de/fullPrompt": "9312644f8de56d874e0de9e18d610a3ed6afd0ca1b31411f02d021e012fee601",
   "de/translatePrompt": "818b9176518120cd7889726574b61026733ffb69768d3d00e417c28389e5875e",
   "en/cleanupPrompt": "4b21eb2ce865f4098596341b02c71b9e500351f960ac3c17daf7f809511da0f4",
   "en/fullPrompt": "9312644f8de56d874e0de9e18d610a3ed6afd0ca1b31411f02d021e012fee601",
   "en/translatePrompt": "2acf77e82671cfb27f56210461369cca96da52d68597dd825bb5f3cf7fd4cd47",
-  "es/cleanupPrompt": "3a977c7d5435d799873a1003d68924b08a51d720386fe8cc9ac16304607df56d",
+  "es/cleanupPrompt": "a38d4bf3bf3496cbc5c2b7848593b3c8c06e1f1d6bda5912f060a6f671b3dba9",
   "es/fullPrompt": "9312644f8de56d874e0de9e18d610a3ed6afd0ca1b31411f02d021e012fee601",
   "es/translatePrompt": "ebbe5a397e989bb3c1068e2fd186f27aa12a29150ed4d335734a9b9ff3c8c025",
-  "fr/cleanupPrompt": "8e97d2a98decbba356733bfdd7fb4aff2ec157eab177ad4fd06003cecc32aa56",
+  "fr/cleanupPrompt": "21022305ec312f918a69859e3cad8e71b966f497ea236ba00ca4ed108f128af0",
   "fr/fullPrompt": "9312644f8de56d874e0de9e18d610a3ed6afd0ca1b31411f02d021e012fee601",
   "fr/translatePrompt": "14d5e101c3258669c73fe4968ddbe749c65848b339a334392bcb43cd6acb772e",
-  "it/cleanupPrompt": "cdc5472ffa032e9cb508fa8e25acb7f64d29840e0a248e7d97d90f6f6b9fc6f0",
+  "it/cleanupPrompt": "05369a8cad2c7548885e14d3e85caf5e018e7f00ef2f347eeb13d9876c1f7a3f",
   "it/fullPrompt": "9312644f8de56d874e0de9e18d610a3ed6afd0ca1b31411f02d021e012fee601",
   "it/translatePrompt": "6c44f9899ddbd9f0cb0b925f4763408548839d8e2aee404cf23e4a5f7d966e5c",
-  "ja/cleanupPrompt": "fd8903a8ae80ab6baca57217b7505777378e4a2f7b15f31274deb4b52fcb0b8d",
+  "ja/cleanupPrompt": "7b5dcfbc2c05b8cdefe7435ea3f6a1a6b9bdf6b5ebedce4eb2bda47a2b5c5d67",
   "ja/fullPrompt": "9312644f8de56d874e0de9e18d610a3ed6afd0ca1b31411f02d021e012fee601",
   "ja/translatePrompt": "f8835cda69a81c7979a59c2770eb0377cc30979855fee1f84b0f876fd6d99e29",
-  "pt/cleanupPrompt": "2de91bc76da3682dc819297616966d1e90ba511ca8fcb5232691710e712da619",
+  "pt/cleanupPrompt": "aa8485ef495a2f7533b4974578b05d68818332828bd65afbaed7f914ce04f04a",
   "pt/fullPrompt": "9312644f8de56d874e0de9e18d610a3ed6afd0ca1b31411f02d021e012fee601",
   "pt/translatePrompt": "a108543fd389248279ac251b473697adae1cfe44adcaa9bd5a5cefd2e8a4df63",
-  "ru/cleanupPrompt": "caa4cb470101df0f494a2e323548aabe4bcc28318938ade7487f7d1507f6eb8e",
+  "ru/cleanupPrompt": "54a5b74f1d88957dcffe47e0f3ebb5f8868a9246d16d6f8ab682d22c2ac632fa",
   "ru/fullPrompt": "9312644f8de56d874e0de9e18d610a3ed6afd0ca1b31411f02d021e012fee601",
   "ru/translatePrompt": "d395352106e834778deca6f54e6285eddb28bc7739d242048988fa581e8f48be",
-  "zh-CN/cleanupPrompt": "c38d3f454a576f6d5c3a22294215283cfc04da7b370d7bdb7e1b123d6e89f055",
+  "zh-CN/cleanupPrompt": "09f1ed8dac9f0dd76a75cd1dd51e02258674ec09da44bb9ddf2581c89326d877",
   "zh-CN/fullPrompt": "9312644f8de56d874e0de9e18d610a3ed6afd0ca1b31411f02d021e012fee601",
   "zh-CN/translatePrompt": "f1b9e55ad9e3ccf3982e741e5d2d291c1db7c0054f5a3a8996bc3ee02581f61b",
-  "zh-TW/cleanupPrompt": "9b586c6141f09263fdf9d06973b9bb9579fc325b2b6f906a0a7804f9418824be",
+  "zh-TW/cleanupPrompt": "31f2d355251b186574d7452b6a4a5dbc0f50ca9aa36ec4553971af887434a4c2",
   "zh-TW/fullPrompt": "9312644f8de56d874e0de9e18d610a3ed6afd0ca1b31411f02d021e012fee601",
   "zh-TW/translatePrompt": "6b1c867216603f9741d13b8c564fcf6d484c817e69e2c7d6fe2de83118ed862e",
   chatAgent: "ca35b88c4f8a0e1fd0b2b6efea1b066c70b772e6a55033e0fca731b2e74fbf06",
