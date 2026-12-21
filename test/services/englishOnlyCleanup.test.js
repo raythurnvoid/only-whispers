@@ -21,11 +21,13 @@ test("cleanup uses the English prompt without assuming the speaker's background"
   });
 
   const prompt = service.getSystemPrompt(null);
+  assert.equal(service.getSystemPrompt("HiddenName"), prompt);
   assert.match(prompt, /^You are a transcript cleanup engine/);
   assert.ok(prompt.endsWith("\n\nLANGUAGE CONTEXT: The user speaks English."));
 
   const { getDefaultPromptText } = await vite.ssrLoadModule("/config/prompts.ts");
   const studioDefault = getDefaultPromptText("cleanup", "fr");
+  assert.doesNotMatch(studioDefault, /\{\{agentName\}\}/);
   assert.equal(studioDefault, getDefaultPromptText("cleanup", "en"));
   assert.match(prompt, /sound-alike/);
   assert.match(prompt, /uncertain name/);
@@ -37,6 +39,40 @@ test("cleanup uses the English prompt without assuming the speaker's background"
     const legacy = service.cleanupSystemPrompt(null, withField);
     assert.equal(legacy.match(/never translate/gi)?.length, 1, "keep the shared language rule");
   }
+});
+
+test("startup leaves a deleted assistant name out of the Dictionary", async (t) => {
+  const writes = [];
+  installBrowserGlobals(t, {
+    initialStorage: { agentName: "HiddenName" },
+    window: {
+      electronAPI: {
+        getDictionary: async () => ["Zorbleck"],
+        applyDictionaryChanges: async (changes) => writes.push(changes),
+      },
+    },
+  });
+  const vite = await createRendererServer(t);
+  const { initializeSettings, useSettingsStore } = await vite.ssrLoadModule(
+    "/stores/settingsStore.ts"
+  );
+  await initializeSettings();
+  assert.deepEqual(writes, []);
+  assert.deepEqual(useSettingsStore.getState().customDictionary, ["Zorbleck"]);
+});
+
+test("only assistant prompts use the hidden name in saved templates", async (t) => {
+  installBrowserGlobals(t);
+  const vite = await createRendererServer(t);
+  const { useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");
+  const { resolvePrompt } = await vite.ssrLoadModule("/config/prompts.ts");
+  const template = "Keep {{agentName}}.";
+  useSettingsStore.setState({ customPrompts: { cleanup: template, dictationAgent: template } });
+  const opts = { agentName: "HiddenName", customDictionary: ["Zorbleck"] };
+  const cleanup = resolvePrompt("cleanup", opts);
+  assert.doesNotMatch(cleanup, /HiddenName/);
+  assert.match(cleanup, /Zorbleck/);
+  assert.match(resolvePrompt("dictationAgent", opts), /HiddenName/);
 });
 
 test("custom instructions add to cleanup only and can be cleared", async (t) => {

@@ -19,6 +19,7 @@ Read `FINDINGS.md` first. It has every result measured so far and the ideas alre
 - `common.cjs` reads only the installed app's keys. When the user dictates in dev mode, that token can look expired while the dev one is fresh. Read `only-whispers-development/secure-keys/` with the same keyring master key (example: `luna-letters.cjs` in `+ai/accuracy-b-over-c-2026-12-13/`). Dev history is `transcriptions-dev.db` there.
 - Run Node through Vite Plus: `vp env exec node <script>`.
 - A prompt change must be a general rule that works for any word. Never add lists of specific words, sound-alikes or the exact error being fixed: the vocabulary has about 100,000 words (user, 2026-12-13).
+- For a name change, test the prompt and Dictionary separately. Omit the suspected entry in memory only. Check both the bad change and useful spelling fixes with the same field context.
 - When you learn something new, update `FINDINGS.md` (numbers, date, runs, setup) and this file (steps, gotchas) in the same task.
 
 ## Local Parakeet replay

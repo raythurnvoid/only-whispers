@@ -29,7 +29,8 @@ export function resolvePrompt(kind: PromptKind, opts: ResolvePromptOptions): str
   const prompt = applySubstitutions(
     template +
       "\n\nPreserve the language of spoken words and phrases, even when the speaker switches languages. Never translate.",
-    opts
+    // Older saved templates can still refer to the hidden assistant.
+    { ...opts, agentName: null }
   );
   // Limit older saves without changing them or sending half an emoji.
   const extra = cleanupInstructions

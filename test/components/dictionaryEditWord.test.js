@@ -66,6 +66,21 @@ test("the Dictionary page opens the toast's word in a focused edit field", async
   assert.equal(opened, 1);
 });
 
+test("a word matching the hidden assistant name can be removed", async (t) => {
+  const { container, useSettingsStore } = await renderDictionary(t);
+  localStorage.setItem("agentName", "HiddenName");
+  await React.act(async () => {
+    useSettingsStore.setState({ customDictionary: ["Keep", "hiddenname"] });
+  });
+  const row = container.querySelectorAll("li").find((item) => item.textContent === "hiddenname");
+  assert.ok(row, "the matching word is visible");
+  const remove = row
+    .querySelectorAll("button")
+    .find((button) => button.getAttribute("aria-label") === "dictionary.removeWord");
+  await React.act(async () => remove.dispatchEvent({ type: "click", bubbles: true }));
+  assert.deepEqual(useSettingsStore.getState().customDictionary, ["Keep"]);
+});
+
 test("Shift+Enter keeps the draft and Enter adds each new dictionary word once", async (t) => {
   const { container, useSettingsStore } = await renderDictionary(t);
   const field = container.querySelector("textarea");

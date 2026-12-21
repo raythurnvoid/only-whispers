@@ -2,6 +2,12 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## Hidden assistant and cleanup (2026-12-21)
+
+The assistant name reached both the template and the Dictionary. With the template name removed, a proposed spelling rule still let Luna replace a valid model name with a similar Dictionary entry. Omitting that entry in memory fixed it with or without the rule. Qwen kept the valid name in all five variants. Both models kept six of seven positive examples with or without the rule. Each missed a different one. We left the rule out.
+
+Eight paired transcripts with an empty field and 12 Dictionary entries. Median / p90 in ms for the neutral prompt and the rule respectively were 762 / 6506 and 749 / 3379 for local Qwen, 1308 / 3005 and 1137 / 2826 for Luna. The longest clip normally uses Luna. These small, ordered runs test spelling only. They do not establish a speed change.
+
 ## Live socket replay (2026-12-19)
 
 Two saved inputs, three live replies including one early guess, and 14 reads without generation. We used the skill's socket loader and the local speech options for reads and guesses. The first run used estimated draft prefixes over 79 s. The second used only the last three rolling reads and the release read of the 619 s input. We kept the full transcript. Both had an empty field and a 35 s deadline for measurement. The old runs have no event logs.

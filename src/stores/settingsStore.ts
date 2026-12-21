@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import { API_ENDPOINTS } from "../config/constants";
 import i18n, { normalizeUiLanguage } from "../i18n";
-import { ensureAgentNameInDictionary } from "../utils/agentName";
 import { chooseDictionaryStartupAction } from "../helpers/dictionaryStartup";
 import logger from "../utils/logger";
 import type { ChineseScriptPreference, InferenceMode } from "../types/electron";
@@ -1213,10 +1212,7 @@ export async function initializeSettings(): Promise<void> {
     }
 
     // Sync dictionary from SQLite <-> localStorage.
-    // Prefer SQLite whenever it has entries (same policy as snippets). A stale
-    // cache used to win when both sides were non-empty; ensureAgentNameInDictionary
-    // then wrote that cache through setDictionary and wiped newer DB words (#1295).
-    let dictionarySyncSucceeded = !window.electronAPI?.getDictionary;
+    // Prefer SQLite when both sides have entries so a stale cache cannot win (#1295).
     try {
       if (window.electronAPI.getDictionary) {
         const currentDictionary = useSettingsStore.getState().customDictionary;
@@ -1228,7 +1224,6 @@ export async function initializeSettings(): Promise<void> {
           if (isBrowser) localStorage.setItem("customDictionary", JSON.stringify(decision.words));
           useSettingsStore.setState({ customDictionary: decision.words });
         }
-        dictionarySyncSucceeded = true;
       }
     } catch (err) {
       logger.warn(
@@ -1262,12 +1257,6 @@ export async function initializeSettings(): Promise<void> {
     }
 
     reconcileRetiredCloudModelSelections();
-
-    // Only after a successful DB↔cache reconcile. If the read failed, the cache
-    // may still be stale — writing it via setCustomDictionary would wipe SQLite.
-    if (dictionarySyncSucceeded) {
-      ensureAgentNameInDictionary();
-    }
   }
 
   // Sync Zustand store when another window writes to localStorage

@@ -11,7 +11,6 @@ import { ConfirmDialog } from "./ui/dialog";
 import { useToast } from "./ui/useToast";
 import DictionaryEmptyIllustration from "./DictionaryEmptyIllustration";
 import { useSettings } from "../hooks/useSettings";
-import { getAgentName } from "../utils/agentName";
 import { parseDictionaryImportText } from "../helpers/dictionaryImport";
 
 export default function DictionaryView({
@@ -24,7 +23,6 @@ export default function DictionaryView({
 } = {}) {
   const { t } = useTranslation();
   const { customDictionary, updateCustomDictionary } = useSettings();
-  const agentName = getAgentName();
   const { toast } = useToast();
 
   const [newWord, setNewWord] = useState("");
@@ -35,18 +33,13 @@ export default function DictionaryView({
   const addInputRef = useRef<HTMLTextAreaElement>(null);
   const pendingWords = useMemo(() => parseDictionaryImportText(newWord), [newWord]);
 
-  // Same membership rule as agentNameDictionaryChanges: a stored spelling that
-  // differs only by case is still the agent name's entry, so keep it hidden.
-  const userWords = useMemo(() => {
-    const agentWord = agentName.trim().toLowerCase();
-    return customDictionary.filter((w) => w.trim().toLowerCase() !== agentWord);
-  }, [customDictionary, agentName]);
-
   const searchQuery = /[,\n]/.test(newWord) ? "" : newWord.trim().toLowerCase();
   const visibleWords = useMemo(
     () =>
-      searchQuery ? userWords.filter((w) => w.toLowerCase().includes(searchQuery)) : userWords,
-    [userWords, searchQuery]
+      searchQuery
+        ? customDictionary.filter((w) => w.toLowerCase().includes(searchQuery))
+        : customDictionary,
+    [customDictionary, searchQuery]
   );
 
   function handleAdd(e: React.SyntheticEvent) {
@@ -118,14 +111,14 @@ export default function DictionaryView({
         dir="auto"
         ref={addInputRef}
         rows={1}
-        autoFocus={userWords.length === 0}
+        autoFocus={customDictionary.length === 0}
         aria-label={t("dictionary.addWord")}
         placeholder={t("dictionary.separateWithCommas")}
         value={newWord}
         onChange={(e) => setNewWord(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) handleAdd(e);
-          if (e.key === "Escape" && userWords.length === 0) setShowEmptyInput(false);
+          if (e.key === "Escape" && customDictionary.length === 0) setShowEmptyInput(false);
         }}
         className="field-sizing-content min-h-10 max-h-48 min-w-0 flex-1 resize-none px-3 py-2 leading-[22px] placeholder-shown:truncate placeholder:text-foreground/45"
       />
@@ -163,19 +156,22 @@ export default function DictionaryView({
         onOpenChange={setConfirmClear}
         title={t("dictionary.clearTitle")}
         description={t("dictionary.clearDescription")}
-        onConfirm={() => updateCustomDictionary({ remove: userWords })}
+        onConfirm={() => updateCustomDictionary({ remove: customDictionary })}
         variant="destructive"
       />
 
       <div className={cn(PAGE_CONTENT_WIDTH_CLASS, "flex flex-col gap-3 px-6 py-5")}>
         {/* ─── Add word ─── */}
-        {userWords.length > 0 && addWordInput}
+        {customDictionary.length > 0 && addWordInput}
 
         {/* ─── Dictionary list ─── */}
         <div
-          className={cn(CARD_SURFACE_CLASS, userWords.length === 0 && "relative overflow-hidden")}
+          className={cn(
+            CARD_SURFACE_CLASS,
+            customDictionary.length === 0 && "relative overflow-hidden"
+          )}
         >
-          {userWords.length > 0 && (
+          {customDictionary.length > 0 && (
             <>
               <div className="flex items-center gap-3.5 border-b border-border px-5 pt-3 pb-2.5">
                 <h3 className="pz-section-label">{t("dictionary.yourDictionary")}</h3>
@@ -200,7 +196,7 @@ export default function DictionaryView({
             </>
           )}
 
-          {userWords.length === 0 ? (
+          {customDictionary.length === 0 ? (
             emptyState
           ) : visibleWords.length === 0 ? (
             <p className="py-6 text-sm text-muted-foreground text-center">

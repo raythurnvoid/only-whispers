@@ -318,7 +318,7 @@ The mic closes after recording. Users can follow the system default or pick a de
 Settings stored in localStorage with these keys:
 
 - `preferredLanguage`: Selected language code
-- `agentName`: User's custom agent name (hidden assistant)
+- `agentName`: Name of the hidden assistant. Startup does not add it to the Dictionary. Cleanup ignores the setting, even in older saved templates. Existing Dictionary entries still apply until the user removes them.
 - `cleanupModel`, `cleanupProvider`: The cleanup model and provider (only `gpt-6-luna` on `openai` exists). Older `reasoningModel`/`reasoningProvider` keys are migrated to these once
 - `dictationKey`: Custom dictation hotkey
 - `pasteLastKey`: The paste-last hotkey (empty when unset; main holds the registered one in `PASTE_LAST_KEY`)
