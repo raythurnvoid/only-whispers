@@ -21,8 +21,9 @@ export async function resolveCleanupMode(voiceAgentRequested = false): Promise<C
 const otherScript = /(?=\p{L})[\p{Script=Cyrillic}\p{Script=Greek}]/u;
 
 export function shouldSkipDictationCleanup(model: string, text: string, mode: CleanupMode | null) {
-  if (model !== "gpt-6-luna" || !isShortDictation(text)) return false;
-  return !((mode === "local-and-luna" || mode === "luna-only") && otherScript.test(text));
+  if (model !== "gpt-6-luna") return false;
+  if ((mode === "local-and-luna" || mode === "luna-only") && otherScript.test(text)) return false;
+  return isShortDictation(text, mode === "local-only" || mode === "local-and-luna" ? 3 : 5);
 }
 
 export function cleanupRouteFor(mode: CleanupMode | null, text: string): CleanupRoute | null {

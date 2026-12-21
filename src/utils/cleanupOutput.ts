@@ -4,10 +4,10 @@ const wordSegmenter = new Intl.Segmenter("und", { granularity: "word" });
 const cleanupLabel =
   /^(?:Cleaned transcript:|\*\*Cleaned transcript:\*\*|\*\*Cleaned transcript\*\*:)$/i;
 
-export function isShortDictation(text: string): boolean {
+export function isShortDictation(text: string, limit = 5): boolean {
   let words = 0;
   for (const segment of wordSegmenter.segment(text)) {
-    if (segment.isWordLike && ++words > 5) return false;
+    if (segment.isWordLike && ++words > limit) return false;
   }
   return true;
 }

@@ -87,7 +87,7 @@ const statuses = {
   ],
   speech: ["live", "batch"],
   status: ["completed", "failed", "cancelled"],
-  retryReason: ["cyrillic", "greek"],
+  retryReason: ["cyrillic", "greek", "short"],
   retryResult: ["accepted", "rejected", "failed"],
   cpuState: ["cold", "warm", "unknown"],
   gpuState: ["cold", "warm", "unknown"],

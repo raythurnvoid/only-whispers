@@ -819,9 +819,9 @@ test("local cleanup routing", async (t) => {
     assert.equal(run.result.cleanupFailure?.messageKey, LOCAL_FAILED);
   });
 
-  await t.test("(j) one to five words are not cleaned locally either", async () => {
+  await t.test("(j) one to three words skip local cleanup", async () => {
     for (const signedIn of [true, false]) {
-      for (const raw of ["Hello!", "Yes, I'm ready.", "Please send me the report."]) {
+      for (const raw of ["Hello!", "Send it.", "Yes, I'm ready."]) {
         const run = await dictate({ signedIn, speech: [raw], final: raw });
         assert.equal(count("localCleanupRequest"), 0, raw);
         assert.deepEqual(lunaCalls(), [], raw);
@@ -987,6 +987,7 @@ test("local cleanup routing", async (t) => {
       },
       window,
       getSettings: settingsModule.getSettings,
+      isShortDictation: (await vite.ssrLoadModule("/utils/cleanupOutput.ts")).isShortDictation,
       shouldSkipDictationCleanup: cleanupRoute.shouldSkipDictationCleanup,
       resolveCleanupMode: cleanupRoute.resolveCleanupMode,
       cleanupRouteFor: cleanupRoute.cleanupRouteFor,
@@ -1053,8 +1054,14 @@ test("local cleanup routing", async (t) => {
       false
     );
 
-    await retryRow("Please send me the report.", { ready: true, signedIn: true, local: "clean" });
-    assert.equal(count("localCleanupRequest"), 0, "short retries skip local cleanup too");
+    await retryRow("please send the report", { ready: true, signedIn: true });
+    assert.equal(saved, "Please send the report.");
+    await retryRow("please send me the report", { ready: true, signedIn: true, local: "fail" });
+    assert.equal(count("localCleanupRequest"), 1);
+    assert.deepEqual(lunaCalls(), []);
+    assert.equal(saved, undefined);
+    await retryRow("send the report", { ready: true, signedIn: true });
+    assert.equal(count("localCleanupRequest"), 0);
 
     await retryRow("сенд it", { ready: true, signedIn: true, lunaText: "Send it." });
     assert.equal(saved, "Send it.", "short Retry and Upload save Luna's answer");
@@ -1083,6 +1090,35 @@ test("local cleanup routing", async (t) => {
   const withField = (name) =>
     argsOf(name).filter((args) => JSON.stringify(args).includes("Zorbleck"));
   const fieldTimings = () => timingLogs().map(([, fields]) => fields.fieldContext);
+
+  await t.test("four or five words use only Qwen without field text", async () => {
+    for (const final of ["please send the report", "please send me the report"]) {
+      for (const signedIn of [true, false]) {
+        const run = await dictate({ signedIn, final, speech: [final], field: FIELD });
+        assert.equal(run.result.text, tidy(final));
+        assert.equal(argsOf("localCleanupRequest")[0][2].json, false);
+        assert.equal(withField("localCleanupRequest").length, 0);
+        assert.equal(lunaCleanups().length, 0);
+      }
+      const skipped = await dictate({ ready: false, final });
+      assert.equal(skipped.result.text, final);
+      assert.equal(skipped.showedCleanup, false);
+    }
+  });
+
+  await t.test("a failed or rejected four-word cleanup keeps raw text without Luna", async () => {
+    const raw = "please send the report";
+    for (const local of ["fail", "reply"]) {
+      const run = await dictate({ final: raw, local, field: FIELD });
+      assert.equal(count("localCleanupRequest"), 1);
+      assert.equal(run.result.text, raw);
+      assert.deepEqual(lunaCleanups(), []);
+    }
+    const batch = await dictate({ speech: growing(LONG), final: "", batch: raw, local: "fail" });
+    assert.equal(count("localCleanupRequest"), 1);
+    assert.equal(batch.result.text, raw);
+    assert.deepEqual(lunaCleanups(), []);
+  });
 
   await t.test("only Qwen joins a word when the model and field agree", async () => {
     const final = "and send the revised plan by Friday";

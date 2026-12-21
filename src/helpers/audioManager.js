@@ -2378,11 +2378,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     return entry.value;
   }
 
-  // The cleanup route, fixed once per dictation: a fallback keeps it.
+  // A long draft can pick Luna before release. A short final still stays local
+  // unless it contains Cyrillic or Greek letters.
   async _resolveCleanupRoute(text) {
     if (!this._cleanupModePromise) this.beginCleanupMode();
     await this._cleanupModePromise;
-    this.cleanupRoute ??= cleanupRouteFor(this.cleanupMode, text);
+    if (!this.cleanupRoute || isShortDictation(text)) {
+      this.cleanupRoute = cleanupRouteFor(this.cleanupMode, text);
+    }
     return this.cleanupRoute;
   }
 
@@ -2396,19 +2399,21 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     config.cleanupTiming = metrics;
     if (route === "local") {
       const recording = this._cleanupModePromise;
+      const short = isShortDictation(text);
       outcome.cleanup = "local";
       outcome.startedAt = performance.now();
       metrics.qwenState = "unknown";
       try {
         const result = await this.processWithReasoningModel(text, LOCAL_CLEANUP_MODEL, agentName, {
           ...config,
+          fieldContext: short ? null : config.fieldContext,
           provider: "local",
         });
         if (recording === this._cleanupModePromise) window.electronAPI?.cancelCleanupReads?.();
         return result;
       } catch (error) {
         outcome.backstop = error.fieldContextRejection ?? null;
-        if (wasCancelled() || this.cleanupMode !== "local-and-luna") {
+        if (wasCancelled() || short || this.cleanupMode !== "local-and-luna") {
           outcome.cleanupFailed = true;
           throw error;
         }

@@ -59,6 +59,7 @@ const BYTES_PER_SECOND = 16000 * 4;
 // Multilingual v3 sometimes writes English speech in Cyrillic or Greek letters.
 // When a language picker comes back, skip this for languages that use these letters.
 const OTHER_SCRIPT = /[\p{Script=Cyrillic}\p{Script=Greek}]/u;
+const wordSegmenter = new Intl.Segmenter("und", { granularity: "word" });
 const SECOND_TRY_BYTES = 10 * BYTES_PER_SECOND;
 
 // Find the quietest 100 ms near the end, so a long recording usually
@@ -226,8 +227,16 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
   }
   async function finalWindow(audio, isEnd) {
     const text = await decode(audio, words.length === 0, isEnd, gpu, timing);
-    if (!gpu?.english || v2Failed || !OTHER_SCRIPT.test(text)) return text;
-    timing.retryReason = /\p{Script=Cyrillic}/u.test(text) ? "cyrillic" : "greek";
+    if (!gpu?.english || v2Failed || !text) return text;
+    if (OTHER_SCRIPT.test(text)) {
+      timing.retryReason = /\p{Script=Cyrillic}/u.test(text) ? "cyrillic" : "greek";
+    } else {
+      // One or two words can sound like another language even in Latin letters.
+      if (!isEnd || words.length) return text;
+      const count = [...wordSegmenter.segment(text)].filter((part) => part.isWordLike).length;
+      if (!count || count > 2) return text;
+      timing.retryReason = "short";
+    }
     timing.retryCount = (timing.retryCount ?? 0) + 1;
     const retry = retryWindow("v2", audio.length);
     const start = performance.now();
@@ -235,7 +244,7 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
       // v3 already removed the cues. Retry just this window with the same samples.
       const samples = new Float32Array(audio.buffer, audio.byteOffset, audio.length / 4);
       const second = await decodeWithGpu(samples, gpu.english);
-      if (second && !OTHER_SCRIPT.test(second)) {
+      if (second !== text && /[\p{L}\p{N}]/u.test(second) && !OTHER_SCRIPT.test(second)) {
         v2Retry = true;
         timing.retryResult = "accepted";
         return second;

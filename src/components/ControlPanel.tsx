@@ -23,6 +23,7 @@ import { useControlPanelNavItems, type ControlPanelView } from "./controlPanelNa
 import { getCachedPlatform } from "../utils/platform";
 import { isAccessibilitySkipped } from "../utils/permissions";
 import { hasTextContent } from "../helpers/textContent";
+import { isShortDictation } from "../utils/cleanupOutput";
 import {
   LOCAL_CLEANUP_MODEL,
   cleanupRouteFor,
@@ -311,7 +312,7 @@ export default function ControlPanel() {
               const reasonedText =
                 route === "local"
                   ? await clean(true).catch((error) => {
-                      if (mode !== "local-and-luna") throw error;
+                      if (mode !== "local-and-luna" || isShortDictation(rawText)) throw error;
                       return clean(false);
                     })
                   : route === "luna"
