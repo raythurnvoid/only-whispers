@@ -40,6 +40,7 @@ function setup(t, { code = CODE, manifest = MANIFEST } = {}) {
     slots: new Map(),
     takenKey: "", // By the normal hotkey.
     savedNormalKey: "Control+Super",
+    whileReadingNormalKey: () => {},
     whileAsking: () => {},
     registerMs: 0,
   };
@@ -59,7 +60,10 @@ function setup(t, { code = CODE, manifest = MANIFEST } = {}) {
         },
         unregisterSlot: (slot) => void world.slots.delete(slot),
         notifyRestoreFailures: (key) => world.notices.push(key),
-        getSavedDictationHotkey: async () => world.savedNormalKey,
+        getSavedDictationHotkey: async () => {
+          await world.whileReadingNormalKey();
+          return world.savedNormalKey;
+        },
       },
       windowManager: {
         createPluginHotkeyCallback: () => () => {},
@@ -306,6 +310,23 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     assert.equal((await next.list())[0].hotkeys[0].key, "");
   });
 
+  test("Settings knows at once which plugins are on at a start", async (t) => {
+    const { world, manager, create } = setup(t);
+    await manager.turnOn("t3code");
+    await manager.setHotkey("t3code", "talk", "F22");
+    await manager.stopAll();
+    world.slots.clear();
+    const next = create();
+    world.whileReadingNormalKey = async () => {
+      assert.equal((await next.list())[0].on, true);
+      await next.turnOn("t3code");
+      assert.equal(world.asked.length, 1, "it does not ask again");
+      next.turnOff("t3code");
+    };
+    await next.restore();
+    assert.equal(world.slots.size, 0, "a Turn off in that time counts");
+  });
+
   test("a key that is refused once at a start comes back at the next one", async (t) => {
     const { world, manager, create } = setup(t);
     await manager.turnOn("t3code");
@@ -432,6 +453,28 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     assert.equal((await manager.list())[0].on, true);
   });
 
+  test("a file that cannot be read for a moment does not turn the plugin off", async (t) => {
+    const { folder, world, manager } = setup(t);
+    await manager.turnOn("t3code");
+    const main = path.join(folder, "plugin.mjs");
+    fs.renameSync(main, `${main}.away`);
+    setTimeout(() => fs.renameSync(`${main}.away`, main), 50);
+    assert.equal((await manager.list())[0].on, true);
+    assert.deepEqual(world.changed, []);
+  });
+
+  // Windows and macOS still find the folder by its old name.
+  test("a folder with a new name in capitals turns the plugin off", async (t) => {
+    const { userData, folder, manager, create } = setup(t);
+    await manager.turnOn("t3code");
+    await manager.stopAll();
+    fs.renameSync(folder, path.join(userData, "plugins", "T3Code"));
+    const next = create();
+    await next.restore();
+    assert.equal((await next.list())[0].on, false);
+    assert.equal(next.hosts.size, 0);
+  });
+
   test("a removed folder turns the plugin off without a message", async (t) => {
     const { folder, manager, create, world } = setup(t);
     await manager.turnOn("t3code");
@@ -448,12 +491,14 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     const problem = async () => (await manager.list())[0].problem;
     const talk = MANIFEST.hotkeys[0];
     fs.writeFileSync(path.join(userData, "outside.mjs"), CODE);
+    fs.mkdirSync(path.join(folder, "src"));
     for (const [change, reason] of [
       [{ api: undefined }, /"api"/],
       [{ name: "" }, /"name"/],
       [{ name: "x".repeat(31) }, /"name"/],
       [{ name: 'Safe"?\n\nChecked' }, /"name"/],
       [{ main: "missing.mjs" }, /"main"/],
+      [{ main: "src" }, /"main"/],
       [{ main: "../../outside.mjs" }, /"main"/],
       [{ main: path.join(userData, "outside.mjs") }, /"main"/],
       [{ hotkeys: [{ ...talk, id: "Talk!" }] }, /"id"/],

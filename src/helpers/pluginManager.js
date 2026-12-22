@@ -13,6 +13,7 @@ const FOLDERS_NOT_CHECKED = new Set(["data", ".git", "node_modules"]);
 const FILES_NOT_CHECKED = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 const REMOVE_HOTKEYS_DELAY_MS = 500;
 const SAVE_RETRY_MS = 1000;
+const READ_RETRY_MS = 200;
 
 const slotName = (id, hotkeyId) => `plugin:${id}:${hotkeyId}`;
 
@@ -43,7 +44,10 @@ function readManifest(root, id) {
     throw manifestError(i18nMain.t("plugins.errors.name"));
   }
   const file = typeof main === "string" ? path.resolve(folder, main) : "";
-  if (!file.startsWith(folder + path.sep) || !fs.existsSync(file)) {
+  if (
+    !file.startsWith(folder + path.sep) ||
+    !fs.statSync(file, { throwIfNoEntry: false })?.isFile()
+  ) {
     throw manifestError(i18nMain.t("plugins.errors.main"));
   }
   const ids = new Set();
@@ -152,8 +156,12 @@ class PluginManager {
       dataDir: path.join(folder, "data"),
       ended: this.ended.get(id),
       verify: async () => {
-        // A folder that is gone or cannot be read is a change too.
-        const now = await hashFolder(folder, manifest.main).catch(() => null);
+        const read = () => hashFolder(folder, manifest.main);
+        // Another program can hold a file for a moment. After that, a folder that is gone or
+        // cannot be read is a change too.
+        const now = await read()
+          .catch(() => new Promise((r) => setTimeout(r, READ_RETRY_MS)).then(read))
+          .catch(() => null);
         if (now === hash) return;
         if (this.hosts.get(id) === host) this._turnOffChanged(id);
         throw new Error(i18nMain.t("plugins.errors.filesChanged"));
@@ -166,21 +174,21 @@ class PluginManager {
 
   // Startup. The app does not wait for a plugin to load.
   async restore() {
-    if (![...this.state.values()].some((saved) => saved.hash)) return;
-    // The user can pick the key of a plugin for the normal hotkey while the plugin could not
-    // get it. GNOME and KDE set the normal hotkey after this, so the plugin would take the key.
-    const normalKey = await this.hotkeyManager.getSavedDictationHotkey();
     for (const [id, saved] of this.state) {
       if (!saved.hash) continue;
-      for (const [hotkeyId, key] of saved.hotkeys) {
-        if (key === normalKey) saved.hotkeys.delete(hotkeyId);
-      }
       try {
         this.hosts.set(id, this._createHost(id, readManifest(this.root, id), saved.hash));
       } catch {
         this._turnOffChanged(id);
-        continue;
       }
+    }
+    if (!this.hosts.size) return;
+    // The user can pick the key of a plugin for the normal hotkey while the plugin could not
+    // get it. GNOME and KDE set the normal hotkey after this, so the plugin would take the key.
+    const normalKey = await this.hotkeyManager.getSavedDictationHotkey();
+    for (const id of [...this.hosts.keys()]) {
+      const { hotkeys } = this.state.get(id);
+      for (const [hotkeyId, key] of hotkeys) if (key === normalKey) hotkeys.delete(hotkeyId);
       // The start can turn it off, so the hotkeys come first.
       await this._registerHotkeys(id, { restoring: true });
       void this._start(id);
@@ -212,7 +220,9 @@ class PluginManager {
   }
 
   async _registerHotkey(id, hotkeyId, key, options) {
-    const { manifest, run } = this.hosts.get(id);
+    const host = this.hosts.get(id);
+    if (!host) return null; // It was turned off in the meantime.
+    const { manifest, run } = host;
     const hotkey = manifest.hotkeys.find((entry) => entry.id === hotkeyId);
     if (!hotkey) return null; // A new version of the plugin has no such hotkey.
     // This goes with each recording that the hotkey starts, up to send().
@@ -231,8 +241,8 @@ class PluginManager {
     const ids = entries
       .filter((entry) => !entry.isFile() && !entry.name.startsWith("."))
       .map((entry) => entry.name);
-    // On macOS and Linux, the user can remove or rename the folder of a plugin that is on.
-    for (const [id, host] of this.hosts) if (!ids.includes(id)) await host.verify().catch(() => {});
+    // The user removed or renamed the folder of a plugin that is on.
+    for (const id of this.hosts.keys()) if (!ids.includes(id)) this._turnOffChanged(id);
     return Promise.all(ids.map((id) => this._row(id)));
   }
 
