@@ -13,7 +13,7 @@ function replace(source, from, to) {
 }
 
 // The real example plugin in a real plugin process, with its own home folder and a fake T3 Code.
-async function setupT3Plugin(t, { limitMs } = {}) {
+async function setupT3Plugin(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "ow-t3code-"));
   const inHome = (...parts) => path.join(home, ...parts);
   for (const folder of [".t3/bin", ".t3/scratch", "data"]) {
@@ -26,7 +26,9 @@ async function setupT3Plugin(t, { limitMs } = {}) {
     fs.writeFileSync(inHome(".t3/bin/t3"), `#!/bin/sh\nexec ${command} "$@"\n`, { mode: 0o755 });
   }
   let source = replace(fs.readFileSync(PLUGIN, "utf8"), "homedir()", JSON.stringify(home));
-  if (limitMs) source = replace(source, "15_000", String(limitMs));
+  // The time limit of each call to T3 Code. See say().
+  const limitFile = inHome("limit");
+  source = replace(source, "15_000", `Number(readFileSync(${JSON.stringify(limitFile)}, "utf8"))`);
   fs.writeFileSync(inHome("plugin.mjs"), source);
 
   const settingsFile = inHome("data", "settings.json");
@@ -74,10 +76,17 @@ async function setupT3Plugin(t, { limitMs } = {}) {
     // The text for the pill, or "error: ..."
     say: async (text, modes = {}) => {
       world((now) => (now.modes = modes));
+      const noAnswer = Object.values(modes).some((mode) => mode === "late" || mode === "never");
+      fs.writeFileSync(limitFile, noAnswer ? "2500" : "15000");
       const answer = await host.dictate({ hotkey: "talk", text });
       return answer.code ? `${answer.code}: ${answer.message}` : answer.text;
     },
   };
 }
 
-module.exports = { setupT3Plugin };
+// Waits for something that fakeT3 does after the plugin gave up.
+async function until(isTrue) {
+  while (!isTrue()) await new Promise((resolve) => setTimeout(resolve, 50));
+}
+
+module.exports = { setupT3Plugin, until };

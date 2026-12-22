@@ -132,10 +132,14 @@ test("Turn off ends the running and the waiting text, and nothing starts again",
       async onDictation({ text }) { note("got", text); await wait(60000); },
     })`
   );
-  const answers = Promise.all([say("one"), say("two")]);
+  const answers = [];
+  for (const text of ["one", "two"]) void say(text).then((answer) => answers.push(answer));
   while (!read("got").length) await new Promise((r) => setTimeout(r, 20));
-  await host.stop();
-  assert.deepEqual(await answers, [{ code: "stopped" }, { code: "off" }]);
+  const ended = host.stop();
+  // At once: while the process ends, the plugin could still answer with an error of its own.
+  await new Promise(setImmediate);
+  assert.deepEqual(answers, [{ code: "stopped" }, { code: "off" }]);
+  await ended;
   assert.deepEqual(await say("three"), { code: "off" });
   assert.deepEqual(read("got"), ["one"]);
   assert.equal(read("pids").length, 1);

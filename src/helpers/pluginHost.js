@@ -136,6 +136,8 @@ class PluginHost {
   }
 
   _kill(child) {
+    // First, so an answer that the process still gives while it ends does not count.
+    for (const finish of this.calls.values()) finish({ code: "stopped" });
     this.loading = null; // The next start is a new process. It waits for the end of this one.
     killProcessGroup(child, "SIGKILL");
   }
@@ -167,10 +169,7 @@ class PluginHost {
   _call(child, event, data, limitMs) {
     return new Promise((resolve) => {
       const id = ++this.lastCallId;
-      const timer = setTimeout(() => {
-        this.calls.get(id)({ code: "stopped" });
-        this._kill(child);
-      }, limitMs);
+      const timer = setTimeout(() => this._kill(child), limitMs);
       this.calls.set(id, ({ code, result, error }) => {
         clearTimeout(timer);
         this.calls.delete(id);

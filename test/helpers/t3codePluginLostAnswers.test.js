@@ -1,16 +1,15 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { setupT3Plugin: setup } = require("./harness/t3codePlugin");
-
-const SHORT = { limitMs: 3000 }; // For the cases where T3 Code does not answer in time.
+const { setupT3Plugin: setup, until } = require("./harness/t3codePlugin");
 
 // The rule in each case: never a second chat, and no message sent twice.
 describe("the T3 Code plugin without a clear answer", { concurrency: 4 }, () => {
   it("does not send a late message twice", async (t) => {
-    const { say, chatCount, timesSent } = await setup(t, SHORT);
+    const { say, chatCount, timesSent } = await setup(t);
     await say("one");
     assert.match(await say("two", { send: "late" }), /did not answer in time/);
+    await until(() => timesSent("two") > 0);
     assert.equal(await say("three"), "Sent");
     assert.equal(chatCount(), 1);
     assert.equal(timesSent("two"), 1);
@@ -25,7 +24,7 @@ describe("the T3 Code plugin without a clear answer", { concurrency: 4 }, () => 
   });
 
   it("makes no new chat when T3 Code is slow", async (t) => {
-    const { say, chatCount, timesSent } = await setup(t, SHORT);
+    const { say, chatCount, timesSent } = await setup(t);
     await say("one");
     assert.match(await say("two", { send: "closed", show: "never" }), /^error/);
     assert.equal(chatCount(), 1);
@@ -45,13 +44,14 @@ describe("the T3 Code plugin without a clear answer", { concurrency: 4 }, () => 
     }
   });
 
-  for (const [mode, options, message] of [
-    ["lost", {}, /Could not reach/],
-    ["late", SHORT, /did not answer in time/],
+  for (const [mode, message] of [
+    ["lost", /Could not reach/],
+    ["late", /did not answer in time/],
   ]) {
     it(`finds the chat again when the answer to its start is ${mode}`, async (t) => {
-      const { say, chatCount, timesSent } = await setup(t, options);
+      const { say, chatCount, timesSent } = await setup(t);
       assert.match(await say("one", { start: mode }), message);
+      await until(() => chatCount() > 0);
       assert.equal(await say("two"), "Sent");
       assert.equal(chatCount(), 1);
       assert.equal(timesSent("one"), 1);
@@ -60,7 +60,7 @@ describe("the T3 Code plugin without a clear answer", { concurrency: 4 }, () => 
   }
 
   it("waits a minute before it starts again after a start without an answer", async (t) => {
-    const { say, chatCount, chatFile } = await setup(t, SHORT);
+    const { say, chatCount, chatFile } = await setup(t);
     assert.match(await say("one", { start: "never" }), /did not answer in time/);
     assert.match(await say("two"), /Try again in a minute/);
     assert.equal(chatCount(), 0);
@@ -73,7 +73,7 @@ describe("the T3 Code plugin without a clear answer", { concurrency: 4 }, () => 
   it("finds the chat again when the plugin stopped during the start", async (t) => {
     const { say, restart, chatCount } = await setup(t);
     const stopped = say("one", { start: "late" });
-    while (chatCount() === 0) await new Promise((resolve) => setTimeout(resolve, 50));
+    await until(() => chatCount() > 0);
     await restart();
     assert.match(await stopped, /^stopped/);
     assert.equal(await say("two"), "Sent");
