@@ -308,7 +308,7 @@
         "cleanupDuplicated": "Die KI-Bereinigung hat das Transkript wiederholt. Der Originaltext wurde beibehalten.",
         "localCleanupFailed": "Die lokale Bereinigung ist fehlgeschlagen. Der Originaltext wurde beibehalten.",
         "cleanupChangedText": "Die KI-Bereinigung hat den Text zu stark verändert. Der Originaltext wurde beibehalten.",
-        "instructionsFailed": "Deine eigenen Anweisungen konnten nicht angewendet werden. Der Text wurde ohne sie bereinigt."
+        "instructionsFailed": "Deine eigenen Anweisungen konnten nicht auf diesen Text angewendet werden."
       },
       "pushForceStopped": {
         "title": "Transkription nicht eingefügt",
@@ -493,18 +493,18 @@
     },
     "aiModels": {
       "customInstructions": "Eigene Anweisungen",
-      "customInstructionsHelp": "Optional. Sie haben Vorrang vor dem Standardstil und gelten auch für kurze Diktate. Wenn du bei ChatGPT angemeldet bist, wendet Luna sie auf jedes Diktat an. Ohne Anmeldung versucht die lokale Bereinigung, sie zu befolgen, kann aber einzelne übersehen. Melde dich für das beste Ergebnis bei ChatGPT an.",
+      "customInstructionsHelp": "Optional. Sie haben Vorrang vor dem Standardstil und gelten auch für kurze Diktate. Wenn du bei ChatGPT angemeldet bist, wendet Luna sie auf jedes Diktat an. Ohne Anmeldung versucht die lokale Bereinigung, sie zu befolgen, falls sie auf diesem PC läuft. Sie kann aber einzelne übersehen.",
       "customInstructionsLimit": "Nur die ersten {{max}} Zeichen werden verwendet.",
       "customInstructionsPlaceholder": "Verwende kurze Absätze.",
       "modes": {
         "selfHosted": "Selbst gehostet"
       },
       "title": "KI-Modelle",
-      "description": "Jedes Diktat läuft in zwei Schritten: Ein Sprachmodell schreibt auf, was du sagst. Danach bereinigt ein zweites Modell den Text.",
-      "speechTitle": "Schritt 1: Sprachmodell",
+      "description": "Jedes Diktat läuft in zwei Schritten: Ein Spracherkennungsmodell schreibt auf, was du sagst. Danach bereinigt ein zweites Modell den Text.",
+      "speechTitle": "Schritt 1: Spracherkennungsmodell",
       "speechDescription": "Wandelt deine Stimme in Text um. Mit einem Mistral-Schlüssel geht Audio zuerst an Mistral. Bei einem Fehler transkribiert das gewählte lokale Modell es auf diesem Gerät.",
       "cleanupTitle": "Schritt 2: Bereinigungsmodell",
-      "cleanupDescription": "Entfernt Füllwörter, korrigiert die Zeichensetzung und wendet deine eigenen Anweisungen an. Funktioniert mit jedem Sprachmodell."
+      "cleanupDescription": "Entfernt Füllwörter, korrigiert die Zeichensetzung und wendet deine eigenen Anweisungen an. Funktioniert mit jedem Spracherkennungsmodell."
     },
     "dictionary": {
       "title": "Wörterbuch",
@@ -779,7 +779,7 @@
   },
   "localCleanup": {
     "title": "Lokale Bereinigung",
-    "description": "Bereinigt Diktate mit bis zu 49 Wörtern auf deiner NVIDIA-Grafikkarte, damit sie schneller eingefügt werden. Längere Diktate gehen an Luna, wenn du bei ChatGPT angemeldet bist.",
+    "description": "Bereinigt Diktate mit bis zu 49 Wörtern auf deiner NVIDIA-Grafikkarte, damit sie schneller eingefügt werden. Wenn du bei ChatGPT angemeldet bist, gehen längere Diktate an Luna. Mit eigenen Anweisungen gehen alle Diktate an Luna.",
     "download": "Herunterladen ({{size}})",
     "starting": "Startet… Das kann beim ersten Mal ein paar Minuten dauern.",
     "ready": "Läuft auf {{device}}",
@@ -797,8 +797,8 @@
   },
   "localSpeech": {
     "cuda": "Nur Englisch auf NVIDIA. Bei CUDA-Fehlern zurück zu Parakeet wechseln. Mistral hat weiterhin Vorrang, falls eingerichtet.",
-    "nano": "Sprachmodell. Schnelles lokales Diktieren.",
-    "kiita": "Sprachmodell auf Basis von Cohere Nano. Es nutzt dein Wörterbuch, um deine Wörter zu erkennen, mit bis zu 8 Vorschlägen pro Audioabschnitt. Treffer sind nicht garantiert. Es bereinigt keinen Text.",
+    "nano": "Spracherkennungsmodell. Schnelles lokales Diktieren.",
+    "kiita": "Spracherkennungsmodell auf Basis von Cohere Nano. Es nutzt dein Wörterbuch, um deine Wörter zu erkennen, mit bis zu 8 Vorschlägen pro Audioabschnitt. Treffer sind nicht garantiert. Es bereinigt keinen Text.",
     "use": "Verwenden",
     "cudaError": "GPU-Spracherkennung konnte nicht starten. Erneut versuchen oder Parakeet wählen.",
     "gpuTitle": "GPU-Spracherkennung",
@@ -807,7 +807,7 @@
     "gpuStarting": "GPU-Spracherkennung wird gestartet…",
     "gpuReady": "Lokale Spracherkennung mit {{device}}",
     "gpuFallback": "GPU nicht verfügbar. Die CPU übernimmt.",
-    "title": "Lokales Sprachmodell",
+    "title": "Lokales Spracherkennungsmodell",
     "description": "Lade das Modell einmal herunter, um auf diesem Gerät zu transkribieren. Only Whispers aktualisiert es bei Bedarf.",
     "download": "Modell herunterladen",
     "downloading": "Download · {{percent}} %",

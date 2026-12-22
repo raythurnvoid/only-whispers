@@ -308,7 +308,7 @@
         "cleanupDuplicated": "AI 清理重複了轉錄內容。已保留原始文字。",
         "localCleanupFailed": "本機清理失敗。已保留原始文字。",
         "cleanupChangedText": "AI 清理變動文字過多。已保留原始文字。",
-        "instructionsFailed": "無法套用你的自訂指示。文字已在不使用這些指示的情況下清理。"
+        "instructionsFailed": "無法對此文字套用你的自訂指示。"
       },
       "pushForceStopped": {
         "title": "轉錄內容未貼上",
@@ -493,7 +493,7 @@
     },
     "aiModels": {
       "customInstructions": "自訂指示",
-      "customInstructionsHelp": "選填。這些指示優先於預設風格，也適用於簡短的聽寫。登入 ChatGPT 後，Luna 會對每次聽寫套用這些指示。未登入時，本機清理會盡量遵循，但可能漏掉一些。若要獲得最佳效果，請登入 ChatGPT。",
+      "customInstructionsHelp": "選填。這些指示優先於預設風格，也適用於簡短的聽寫。登入 ChatGPT 後，Luna 會對每次聽寫套用這些指示。未登入時，如果本機清理能在此電腦上執行，它會盡量遵循，但可能漏掉一些。",
       "customInstructionsLimit": "只會使用前 {{max}} 個字元。",
       "customInstructionsPlaceholder": "請使用簡短的段落。",
       "modes": {
@@ -779,7 +779,7 @@
   },
   "localCleanup": {
     "title": "本機清理",
-    "description": "在 NVIDIA 顯示卡上潤飾不超過 49 個詞的聽寫內容，以便更快貼上。登入 ChatGPT 後，較長的聽寫內容會傳送給 Luna。",
+    "description": "在 NVIDIA 顯示卡上潤飾不超過 49 個詞的聽寫內容，以便更快貼上。登入 ChatGPT 後，較長的聽寫內容會傳送給 Luna。如果設定了自訂指示，所有聽寫內容都會傳送給 Luna。",
     "download": "下載（{{size}}）",
     "starting": "正在啟動… 首次啟動可能需要幾分鐘。",
     "ready": "正在 {{device}} 上執行",

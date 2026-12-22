@@ -308,7 +308,7 @@
         "cleanupDuplicated": "La limpieza con IA repitió la transcripción. Se conservó el texto original.",
         "localCleanupFailed": "La limpieza local falló. Se conservó el texto original.",
         "cleanupChangedText": "La limpieza con IA cambió demasiado el texto. Se conservó el texto original.",
-        "instructionsFailed": "No se pudieron aplicar tus instrucciones personalizadas. El texto se limpió sin ellas."
+        "instructionsFailed": "No se pudieron aplicar tus instrucciones personalizadas a este texto."
       },
       "pushForceStopped": {
         "title": "Transcripción no pegada",
@@ -493,7 +493,7 @@
     },
     "aiModels": {
       "customInstructions": "Instrucciones personalizadas",
-      "customInstructionsHelp": "Opcional. Tienen prioridad sobre el estilo estándar y también se aplican a los dictados cortos. Si has iniciado sesión en ChatGPT, Luna las aplica a todos los dictados. Sin sesión, la limpieza local intenta seguirlas, pero puede omitir algunas. Para obtener el mejor resultado, inicia sesión en ChatGPT.",
+      "customInstructionsHelp": "Opcional. Tienen prioridad sobre el estilo estándar y también se aplican a los dictados cortos. Si has iniciado sesión en ChatGPT, Luna las aplica a todos los dictados. Sin sesión, la limpieza local intenta seguirlas si funciona en este equipo, pero puede omitir algunas.",
       "customInstructionsLimit": "Solo se usan los primeros {{max}} caracteres.",
       "customInstructionsPlaceholder": "Usa párrafos cortos.",
       "modes": {
@@ -779,7 +779,7 @@
   },
   "localCleanup": {
     "title": "Limpieza local",
-    "description": "Limpia los dictados de hasta 49 palabras en tu tarjeta gráfica NVIDIA para pegarlos más rápido. Los más largos se envían a Luna si has iniciado sesión en ChatGPT.",
+    "description": "Limpia los dictados de hasta 49 palabras en tu tarjeta gráfica NVIDIA para pegarlos más rápido. Si has iniciado sesión en ChatGPT, los más largos se envían a Luna. Si tienes instrucciones personalizadas, se envían todos.",
     "download": "Descargar ({{size}})",
     "starting": "Iniciando… La primera vez puede tardar unos minutos.",
     "ready": "En ejecución en {{device}}",

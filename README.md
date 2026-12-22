@@ -43,7 +43,7 @@ On Windows x64 with an NVIDIA card and a CUDA 12.4 compatible driver, **Settings
 
 Both are speech models: they only write what you say. Choose one to download and start it. They share the CUDA files. Switching keeps the files for later. If one fails, retry it or select Parakeet.
 
-After any speech model, a cleanup model removes filler words, fixes punctuation and applies your custom instructions. With a ChatGPT sign-in, Luna follows your instructions in every dictation. Without it, the local cleanup model tries to follow them but can miss some.
+After any speech model, a cleanup model removes filler words, fixes punctuation and applies your custom instructions. If you are signed in to ChatGPT and have custom instructions, Luna cleans up every dictation. If you are signed out, the local cleanup model (Windows with an NVIDIA card) tries to follow them but can miss some.
 
 For development on Windows x64, install the Visual Studio 2022 C++ tools and run `pnpm run compile:cuda-speech` before using these models. The Windows package build runs this step automatically.
 

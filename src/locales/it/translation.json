@@ -308,7 +308,7 @@
         "cleanupDuplicated": "La pulizia con IA ha ripetuto la trascrizione. Il testo originale è stato conservato.",
         "localCleanupFailed": "La pulizia locale non è riuscita. Il testo originale è stato conservato.",
         "cleanupChangedText": "La pulizia con l'IA ha cambiato troppo il testo. Il testo originale è stato conservato.",
-        "instructionsFailed": "Non è stato possibile applicare le tue istruzioni personalizzate. Il testo è stato ripulito senza."
+        "instructionsFailed": "Non è stato possibile applicare le tue istruzioni personalizzate a questo testo."
       },
       "pushForceStopped": {
         "title": "Trascrizione non incollata",
@@ -493,7 +493,7 @@
     },
     "aiModels": {
       "customInstructions": "Istruzioni personalizzate",
-      "customInstructionsHelp": "Facoltativo. Hanno la precedenza sullo stile standard e valgono anche per i dettati brevi. Se hai effettuato l’accesso a ChatGPT, Luna le applica a ogni dettato. Senza accesso, la pulizia locale prova a seguirle, ma può saltarne alcune. Per il risultato migliore, accedi a ChatGPT.",
+      "customInstructionsHelp": "Facoltativo. Hanno la precedenza sullo stile standard e valgono anche per i dettati brevi. Se hai effettuato l’accesso a ChatGPT, Luna le applica a ogni dettato. Senza accesso, la pulizia locale prova a seguirle se funziona su questo PC, ma può saltarne alcune.",
       "customInstructionsLimit": "Vengono usati solo i primi {{max}} caratteri.",
       "customInstructionsPlaceholder": "Usa paragrafi brevi.",
       "modes": {
@@ -779,7 +779,7 @@
   },
   "localCleanup": {
     "title": "Pulizia locale",
-    "description": "Ripulisce i dettati fino a 49 parole sulla tua scheda grafica NVIDIA per incollarli più velocemente. Quelli più lunghi vengono inviati a Luna se hai effettuato l’accesso a ChatGPT.",
+    "description": "Ripulisce i dettati fino a 49 parole sulla tua scheda grafica NVIDIA per incollarli più velocemente. Se hai effettuato l’accesso a ChatGPT, quelli più lunghi vengono inviati a Luna. Con istruzioni personalizzate, vengono inviati tutti.",
     "download": "Scarica ({{size}})",
     "starting": "Avvio… La prima volta può richiedere qualche minuto.",
     "ready": "In esecuzione su {{device}}",

@@ -1039,6 +1039,7 @@ Nano and Kiita text goes through Qwen or Luna again, like Parakeet text. All run
   - Two requests (clean first, then only apply the instructions) passed 9 of 10 unseen cases. The miss kept a final period. No words were lost or added.
   - With an instruction saved, the second request changed no words in the 100 Nano texts. It took 0.59 s (median).
   - Several rules at once are too much for Qwen: about 1 of 6 realistic sets came out fully right. It skipped a rule or the guard kept the clean text. So Luna applies the instructions when the user is signed in.
+  - **Not measured: Luna with custom instructions.** The user skipped the live Luna test to release sooner. Only the route to Luna is tested, with a fake Luna.
 - **No live drafts for Nano and Kiita.** They decode one window at a time. A decode took about 0.7 s, so a draft still running at release would delay the final text.
 - **GPU memory:** Nano and Qwen together used 4.9–5.1 GB of 8 GB, with 2.8–3.1 GB free.
 - Scripts and results: `only-whispers-+personal/+ai/dictation-selection-2026-12-22/cleanup-step/`.

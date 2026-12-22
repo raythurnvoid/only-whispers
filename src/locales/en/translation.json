@@ -308,7 +308,7 @@
         "cleanupDuplicated": "AI cleanup repeated the transcript. The original text was kept.",
         "localCleanupFailed": "Local cleanup failed. The original text was kept.",
         "cleanupChangedText": "AI cleanup changed the text too much. The original text was kept.",
-        "instructionsFailed": "Your custom instructions could not be applied. The text was cleaned up without them."
+        "instructionsFailed": "Your custom instructions could not be applied to this text."
       },
       "pushForceStopped": {
         "title": "Transcription not pasted",
@@ -493,7 +493,7 @@
     },
     "aiModels": {
       "customInstructions": "Custom instructions",
-      "customInstructionsHelp": "Optional. They win over the standard style and also apply to short dictations. When you're signed in to ChatGPT, Luna applies them to every dictation. Signed out, local cleanup tries to follow them but can miss some. For the best results, sign in to ChatGPT.",
+      "customInstructionsHelp": "Optional. They win over the standard style and also apply to short dictations. When you're signed in to ChatGPT, Luna applies them to every dictation. Signed out, local cleanup tries to follow them if it runs on this PC, but it can miss some.",
       "customInstructionsLimit": "Only the first {{max}} characters are used.",
       "customInstructionsPlaceholder": "Use short paragraphs.",
       "modes": {
@@ -779,7 +779,7 @@
   },
   "localCleanup": {
     "title": "Local cleanup",
-    "description": "Cleans up dictations of up to 49 words on your NVIDIA graphics card, so they paste faster. Longer ones go to Luna when you're signed in to ChatGPT.",
+    "description": "Cleans up dictations of up to 49 words on your NVIDIA graphics card, so they paste faster. Longer ones go to Luna when you're signed in to ChatGPT. So do all dictations when you have custom instructions.",
     "download": "Download ({{size}})",
     "starting": "Starting… This can take a few minutes the first time.",
     "ready": "Running on {{device}}",

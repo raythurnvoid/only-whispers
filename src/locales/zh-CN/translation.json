@@ -308,7 +308,7 @@
         "cleanupDuplicated": "AI 清理重复了转录内容。已保留原始文本。",
         "localCleanupFailed": "本地清理失败。已保留原始文本。",
         "cleanupChangedText": "AI 清理改动文本过多。已保留原始文本。",
-        "instructionsFailed": "无法应用你的自定义指令。文本已在不使用这些指令的情况下清理。"
+        "instructionsFailed": "无法对此文本应用你的自定义指令。"
       },
       "pushForceStopped": {
         "title": "转录内容未粘贴",
@@ -493,7 +493,7 @@
     },
     "aiModels": {
       "customInstructions": "自定义指令",
-      "customInstructionsHelp": "选填。这些指令优先于默认风格，也适用于简短的听写。登录 ChatGPT 后，Luna 会对每次听写应用这些指令。未登录时，本地清理会尽量遵循，但可能漏掉一些。要获得最佳效果，请登录 ChatGPT。",
+      "customInstructionsHelp": "选填。这些指令优先于默认风格，也适用于简短的听写。登录 ChatGPT 后，Luna 会对每次听写应用这些指令。未登录时，如果本地清理能在此电脑上运行，它会尽量遵循，但可能漏掉一些。",
       "customInstructionsLimit": "仅使用前 {{max}} 个字符。",
       "customInstructionsPlaceholder": "请使用短段落。",
       "modes": {
@@ -779,7 +779,7 @@
   },
   "localCleanup": {
     "title": "本地清理",
-    "description": "在 NVIDIA 显卡上润色不超过 49 个词的听写内容，以便更快粘贴。登录 ChatGPT 后，更长的听写内容会发送给 Luna。",
+    "description": "在 NVIDIA 显卡上润色不超过 49 个词的听写内容，以便更快粘贴。登录 ChatGPT 后，更长的听写内容会发送给 Luna。如果设置了自定义指令，所有听写内容都会发送给 Luna。",
     "download": "下载（{{size}}）",
     "starting": "正在启动… 首次启动可能需要几分钟。",
     "ready": "正在 {{device}} 上运行",

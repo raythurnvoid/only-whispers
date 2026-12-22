@@ -1,4 +1,5 @@
 import type { InferenceProvider } from "./types";
+import type { FieldContext } from "../../../types/electron";
 import {
   cleanupTranscriptStart,
   getCleanupInstructions,
@@ -147,12 +148,16 @@ const fieldExamples = [
 ];
 
 // Keeps the lowercase start and the missing final period that fit the field.
-const keepFieldFit = (input: string, output: string) => {
+const keepFieldFit = (input: string, output: string, field: FieldContext) => {
   const first = input.charAt(0);
-  if (first !== first.toUpperCase() && output.charAt(0) === first.toUpperCase()) {
+  if (
+    field.before.trim() &&
+    first !== first.toUpperCase() &&
+    output.charAt(0) === first.toUpperCase()
+  ) {
     output = first + output.slice(1);
   }
-  return input.endsWith(".") ? output : output.replace(/(?<!\.)\.$/, "");
+  return input.endsWith(".") || !field.after.trim() ? output : output.replace(/(?<!\.)\.$/, "");
 };
 
 // Cleanup on the local runner (Settings → AI Models → Local cleanup).
@@ -240,7 +245,9 @@ export const localProvider: InferenceProvider = {
     }
     // The model sometimes ends a line with spaces (a Markdown line break).
     let output = answer.replace(/[ \t]+\n/g, "\n");
-    if (instructions && config.fieldContext) output = keepFieldFit(input, output);
+    if (instructions && config.fieldContext) {
+      output = keepFieldFit(input, output, config.fieldContext);
+    }
     // A small model can answer the dictation or change its meaning.
     const reason = instructions
       ? instructionsRejection(input, output, instructions)

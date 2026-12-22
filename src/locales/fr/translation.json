@@ -308,7 +308,7 @@
         "cleanupDuplicated": "Le nettoyage par IA a répété la transcription. Le texte original a été conservé.",
         "localCleanupFailed": "Le nettoyage local a échoué. Le texte original a été conservé.",
         "cleanupChangedText": "Le nettoyage par IA a trop modifié le texte. Le texte original a été conservé.",
-        "instructionsFailed": "Vos instructions personnalisées n’ont pas pu être appliquées. Le texte a été nettoyé sans elles."
+        "instructionsFailed": "Vos instructions personnalisées n’ont pas pu être appliquées à ce texte."
       },
       "pushForceStopped": {
         "title": "Transcription non collée",
@@ -493,7 +493,7 @@
     },
     "aiModels": {
       "customInstructions": "Instructions personnalisées",
-      "customInstructionsHelp": "Facultatif. Elles priment sur le style par défaut et s’appliquent aussi aux dictées courtes. Si vous êtes connecté à ChatGPT, Luna les applique à toutes les dictées. Sinon, le nettoyage local essaie de les suivre, mais peut en oublier. Pour un meilleur résultat, connectez-vous à ChatGPT.",
+      "customInstructionsHelp": "Facultatif. Elles priment sur le style par défaut et s’appliquent aussi aux dictées courtes. Si vous êtes connecté à ChatGPT, Luna les applique à toutes les dictées. Sinon, le nettoyage local essaie de les suivre s’il fonctionne sur cet ordinateur, mais peut en oublier.",
       "customInstructionsLimit": "Seuls les {{max}} premiers caractères sont utilisés.",
       "customInstructionsPlaceholder": "Utilise des paragraphes courts.",
       "modes": {
@@ -779,7 +779,7 @@
   },
   "localCleanup": {
     "title": "Nettoyage local",
-    "description": "Nettoie les dictées de 49 mots ou moins sur votre carte graphique NVIDIA pour les coller plus vite. Les dictées plus longues sont envoyées à Luna si vous êtes connecté à ChatGPT.",
+    "description": "Nettoie les dictées de 49 mots ou moins sur votre carte graphique NVIDIA pour les coller plus vite. Si vous êtes connecté à ChatGPT, les dictées plus longues sont envoyées à Luna. Avec des instructions personnalisées, elles le sont toutes.",
     "download": "Télécharger ({{size}})",
     "starting": "Démarrage… La première fois, cela peut prendre quelques minutes.",
     "ready": "En cours d’exécution sur {{device}}",

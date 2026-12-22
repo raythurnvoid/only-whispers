@@ -308,7 +308,7 @@
         "cleanupDuplicated": "A limpeza por IA repetiu a transcrição. O texto original foi mantido.",
         "localCleanupFailed": "A limpeza local falhou. O texto original foi mantido.",
         "cleanupChangedText": "A limpeza com IA mudou demais o texto. O texto original foi mantido.",
-        "instructionsFailed": "Não foi possível aplicar suas instruções personalizadas. O texto foi limpo sem elas."
+        "instructionsFailed": "Não foi possível aplicar suas instruções personalizadas a este texto."
       },
       "pushForceStopped": {
         "title": "Transcrição não colada",
@@ -493,7 +493,7 @@
     },
     "aiModels": {
       "customInstructions": "Instruções personalizadas",
-      "customInstructionsHelp": "Opcional. Elas têm prioridade sobre o estilo padrão e também valem para ditados curtos. Quando você está conectado ao ChatGPT, o Luna as aplica a todos os ditados. Sem conexão, a limpeza local tenta segui-las, mas pode deixar passar algumas. Para o melhor resultado, entre no ChatGPT.",
+      "customInstructionsHelp": "Opcional. Elas têm prioridade sobre o estilo padrão e também valem para ditados curtos. Quando você está conectado ao ChatGPT, o Luna as aplica a todos os ditados. Sem entrar no ChatGPT, a limpeza local tenta segui-las se funcionar neste computador, mas pode deixar passar algumas.",
       "customInstructionsLimit": "Apenas os primeiros {{max}} caracteres são usados.",
       "customInstructionsPlaceholder": "Use parágrafos curtos.",
       "modes": {
@@ -779,7 +779,7 @@
   },
   "localCleanup": {
     "title": "Limpeza local",
-    "description": "Limpa ditados de até 49 palavras na sua placa de vídeo NVIDIA para colá-los mais rápido. Os mais longos vão para o Luna quando você está conectado ao ChatGPT.",
+    "description": "Limpa ditados de até 49 palavras na sua placa de vídeo NVIDIA para colá-los mais rápido. Quando você está conectado ao ChatGPT, os mais longos vão para o Luna. Com instruções personalizadas, todos vão.",
     "download": "Baixar ({{size}})",
     "starting": "Iniciando… Na primeira vez, isso pode levar alguns minutos.",
     "ready": "Em execução em {{device}}",
