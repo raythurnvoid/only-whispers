@@ -85,6 +85,7 @@ class WindowManager {
     this.macCompoundPushState = null;
     this.winPushState = null;
     this._windowsStartKey = null;
+    this.pluginManager = null; // Set by main.js.
     this._cachedActivationMode = "tap";
     this._panelStartPosition = "bottom-right";
     this._activeHorizontalDirection = null;
@@ -671,7 +672,25 @@ class WindowManager {
     };
   }
 
-  startMacCompoundPushToTalk(hotkey) {
+  // `plugin` goes with the recording, so its text goes to the plugin and is not pasted.
+  // GNOME, KDE and Hyprland only tell us the press, so there Hold is press to start and stop.
+  createPluginHotkeyCallback(plugin) {
+    const isPress = createHotkeyRepeatGate();
+    return (hotkey) => {
+      if (this.hotkeyManager.isInListeningMode()) return;
+      if (this.getActivationMode() === "push") {
+        if (process.platform === "darwin" && hotkey.includes("+")) {
+          this.startMacCompoundPushToTalk(hotkey, plugin);
+          return;
+        }
+        // The native key listener handles this press.
+        if (process.platform !== "darwin" && !this.hotkeyManager.isUsingNativeShortcut()) return;
+      }
+      if (isPress()) this.sendToggleDictation(hotkey, plugin);
+    };
+  }
+
+  startMacCompoundPushToTalk(hotkey, plugin) {
     if (!this._isOnboardingInputAllowed()) return;
     if (this.macCompoundPushState?.active || this.isDictationProcessing()) {
       return;
@@ -688,7 +707,7 @@ class WindowManager {
 
     const targetPidPromise = this.textEditMonitor?.captureTargetPid?.();
     this.showDictationPanel({ reposition: true, targetPidPromise });
-    this.sendPrepareDictation({ hotkeyAt: downTime });
+    this.sendPrepareDictation({ hotkeyAt: downTime, plugin });
 
     const safetyTimeoutId = setTimeout(() => {
       if (this.macCompoundPushState?.active) {
@@ -712,7 +731,7 @@ class WindowManager {
 
       if (!this.macCompoundPushState.isRecording) {
         this.macCompoundPushState.isRecording = true;
-        this.sendStartDictation();
+        this.sendStartDictation(plugin);
       }
     }, MIN_HOLD_DURATION_MS);
   }
@@ -825,7 +844,7 @@ class WindowManager {
   // Double-tap locks the recording: a press released within DOUBLE_TAP_MAX_PRESS_MS
   // keeps it running for DOUBLE_TAP_WINDOW_MS, a second press in that time locks
   // it, and the next press stops it. Without a second press the tap is cancelled.
-  startWindowsPushToTalk(key) {
+  startWindowsPushToTalk(key, plugin) {
     if (!this._isOnboardingInputAllowed()) return;
     const state = this.winPushState;
     if (state?.locked) {
@@ -854,7 +873,7 @@ class WindowManager {
     const downTime = Date.now();
 
     this.showDictationPanel({ reposition: true });
-    this.sendPrepareDictation({ hotkeyAt: downTime, key });
+    this.sendPrepareDictation({ hotkeyAt: downTime, key, plugin });
 
     const safetyTimeoutId = setTimeout(() => {
       if (!this.winPushState || this.winPushState.downTime !== downTime) return;
@@ -877,7 +896,7 @@ class WindowManager {
 
       if (!this.winPushState.isRecording) {
         this.winPushState.isRecording = true;
-        this.sendStartDictation();
+        this.sendStartDictation(plugin);
       }
     }, MIN_HOLD_DURATION_MS);
   }
@@ -1000,7 +1019,7 @@ class WindowManager {
     return blocked;
   }
 
-  _sendDictationToggle(channel, inputKind, key) {
+  _sendDictationToggle(channel, inputKind, key, plugin) {
     if (!this._isOnboardingInputAllowed()) return;
     if (this._shouldBlockDictationInput(inputKind)) {
       return;
@@ -1039,9 +1058,9 @@ class WindowManager {
       // max-age expiry, and the renderer dedups its own prepare call. Pass the
       // toggle's own kind, which the panel-open check reads.
       if (isStarting) {
-        this.sendPrepareDictation({ inputKind, hotkeyAt, key });
+        this.sendPrepareDictation({ inputKind, hotkeyAt, key, plugin });
       }
-      this.mainWindow.webContents.send(channel);
+      this.mainWindow.webContents.send(channel, plugin);
     }
   }
 
@@ -1060,6 +1079,11 @@ class WindowManager {
 
   isDictating() {
     return this._isDictatingToggle;
+  }
+
+  // From the start of the recording until its text is ready.
+  isDictationActive() {
+    return this._dictationLifecycleState !== DICTATION_LIFECYCLE.IDLE;
   }
 
   _sendAgentDictationPillState() {
@@ -1097,8 +1121,8 @@ class WindowManager {
     return shouldIgnoreDictationHotkey(this._dictationLifecycleState);
   }
 
-  sendToggleDictation(key) {
-    this._sendDictationToggle("toggle-dictation", "dictation", key);
+  sendToggleDictation(key, plugin) {
+    this._sendDictationToggle("toggle-dictation", "dictation", key, plugin);
   }
 
   sendToggleVoiceAgent() {
@@ -1122,7 +1146,7 @@ class WindowManager {
     this.mainWindow.webContents.send("open-assistant-panel");
   }
 
-  sendStartDictation() {
+  sendStartDictation(plugin) {
     if (!this._isOnboardingInputAllowed()) return;
     if (this._shouldBlockDictationInput("dictation")) {
       return;
@@ -1137,7 +1161,7 @@ class WindowManager {
       const targetPidPromise = this.textEditMonitor?.captureTargetPid?.();
       void this.selectionManager?.captureTarget?.();
       this.showDictationPanel({ reposition: true, targetPidPromise });
-      this.mainWindow.webContents.send("start-dictation");
+      this.mainWindow.webContents.send("start-dictation", plugin);
     }
   }
 
@@ -1150,7 +1174,7 @@ class WindowManager {
     }
   }
 
-  sendPrepareDictation({ inputKind = "dictation", hotkeyAt = Date.now(), key } = {}) {
+  sendPrepareDictation({ inputKind = "dictation", hotkeyAt = Date.now(), key, plugin } = {}) {
     // Each prepare follows the first show call, before any push-to-talk hold delay.
     const pillShownAt = Date.now();
     if (!this._isOnboardingInputAllowed()) return;
@@ -1165,7 +1189,13 @@ class WindowManager {
     }
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
       if (this._dictationLifecycleState === DICTATION_LIFECYCLE.IDLE) this._windowsStartKey = key;
-      this.mainWindow.webContents.send("prepare-dictation", { inputKind, hotkeyAt, pillShownAt });
+      if (plugin) this.pluginManager.warm(plugin);
+      this.mainWindow.webContents.send("prepare-dictation", {
+        inputKind,
+        hotkeyAt,
+        pillShownAt,
+        plugin,
+      });
     }
   }
 

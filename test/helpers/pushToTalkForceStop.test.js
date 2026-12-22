@@ -339,3 +339,80 @@ test("a settings-driven reset reports a forced stop, not a release", (t) => {
   ]);
   assert.deepEqual(sent.at(-2).payload, { reason: "reset" });
 });
+
+const TALK = { slot: "plugin:t3code:talk", run: 1, name: "T3 Code", title: "Talk to the agent" };
+
+function makePluginManager(t, { mode, platform = "win32", nativeShortcut = false }) {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const original = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { ...original, value: platform });
+  t.after(() => Object.defineProperty(process, "platform", original));
+  const harness = makeManager();
+  const { manager, sent } = harness;
+  const warmed = [];
+  manager._cachedActivationMode = mode;
+  manager.hotkeyManager.isUsingNativeShortcut = () => nativeShortcut;
+  manager.pluginManager = { warm: (plugin) => warmed.push(plugin) };
+  // What the pill window reports back once it records.
+  const record = () => manager.setDictationLifecycleState("recording");
+  const starts = () => sent.filter(({ channel }) => /^(start|toggle)-/.test(channel));
+  return { ...harness, warmed, record, starts };
+}
+
+for (const [name, options, press] of [
+  ["Tap", { mode: "tap" }, (manager) => manager.createPluginHotkeyCallback(TALK)("F22")],
+  [
+    "Tap with a modifier-only key",
+    { mode: "tap" },
+    (manager) => manager.sendToggleDictation("Control+Alt", TALK),
+  ],
+  ["Hold", { mode: "push" }, (manager) => manager.startWindowsPushToTalk("F22", TALK)],
+  [
+    "Hold on macOS",
+    { mode: "push", platform: "darwin" },
+    (manager) => manager.createPluginHotkeyCallback(TALK)("Command+J"),
+  ],
+  [
+    "Hold on macOS with a single key",
+    { mode: "push", platform: "darwin" },
+    (manager) => manager.createPluginHotkeyCallback(TALK)("F8"),
+  ],
+  [
+    "Hold on GNOME, KDE and Hyprland",
+    { mode: "push", platform: "linux", nativeShortcut: true },
+    (manager) => manager.createPluginHotkeyCallback(TALK)(undefined, "down"),
+  ],
+]) {
+  test(`the plugin goes with the recording: ${name}`, (t) => {
+    const { manager, sent, warmed, starts } = makePluginManager(t, options);
+    press(manager);
+    t.mock.timers.tick(200);
+    assert.deepEqual(sent[0].payload.plugin, TALK);
+    assert.deepEqual(
+      starts().map(({ payload }) => payload),
+      [TALK]
+    );
+    assert.deepEqual(warmed, [TALK], "the plugin loads while the user speaks");
+  });
+}
+
+test("Hold leaves a plugin press to the native key listener", (t) => {
+  for (const platform of ["win32", "linux"]) {
+    const { manager, sent } = makePluginManager(t, { mode: "push", platform });
+    manager.createPluginHotkeyCallback(TALK)("F22");
+    assert.deepEqual(sent, []);
+    t.mock.timers.reset();
+  }
+});
+
+test("a normal dictation has no plugin", (t) => {
+  const { manager, sent, warmed, starts } = makePluginManager(t, { mode: "tap" });
+  manager.sendToggleDictation("F21");
+  manager.setDictationLifecycleState("idle");
+  manager.startWindowsPushToTalk("F21");
+  t.mock.timers.tick(200);
+  assert.equal(starts().length, 2);
+  assert.deepEqual(warmed, []);
+  for (const { payload } of starts()) assert.equal(payload, undefined);
+  for (const { payload } of sent) assert.equal(payload?.plugin, undefined);
+});
