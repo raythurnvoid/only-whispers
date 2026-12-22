@@ -50,6 +50,12 @@ static cohere_v2_spotter *make_spotter(cohere_v2_context *ctx, std::string snaps
 int wmain(int argc, wchar_t **argv) {
     require(argc == 2);
     auto path = model_path(argv[1]);
+    // On a busy PC, Windows ran this hidden program on small, slow cores. Kiita only works when it gets
+    // audio, so ask for a faster start on a full-speed core. If Windows refuses, Kiita still works.
+    SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
+    PROCESS_POWER_THROTTLING_STATE full_speed{PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+                                              PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0};
+    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &full_speed, sizeof(full_speed));
     // The fork's optional trace includes dictionary matches.
     require(_putenv_s("CRISPASR_COHERE_V2_VERIFIED_TRACE", "") == 0);
     load_cuda();
