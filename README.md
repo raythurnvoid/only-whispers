@@ -57,6 +57,7 @@ Your words stay yours.
 - Parakeet, Cohere Nano and Kiita process audio on your computer. Adding a Mistral key sends audio to Mistral for transcription.
 - When cleanup is enabled, ChatGPT receives the transcript.
 - Your history stays on your computer.
+- A plugin is code that you copy to your computer and turn on yourself. It gets the text you say with its own hotkey. See [Write a plugin](docs/plugins.md).
 
 You can review a recording in History and use it to compare speech models on the same audio. [Run a local comparison](scripts/evaluate-stt.md)
 

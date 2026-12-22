@@ -113,7 +113,7 @@ These features are still in the code, but their UI is hidden in this release. Th
 - **dragManager.js**: Moves the control panel by its titlebar on macOS (`useControlPanelWindowDrag`), where Electron ignores `-webkit-app-region: drag` on the transparent window. The dictation pill can't be dragged
 - **environment.js**: Environment variable and OpenAI API management
 - **hotkeyManager.js**: Global hotkey registration and management
-  - Named hotkey slots: `dictation`, `pasteLast` (paste the newest transcript; `PASTE_LAST_KEY`, GNOME/Hyprland D-Bus method `PasteLast`) and `voiceAgent` (voice assistant, hidden: not registered at startup)
+  - Named hotkey slots: `dictation`, `pasteLast` (paste the newest transcript; `PASTE_LAST_KEY`, GNOME/Hyprland D-Bus method `PasteLast`), `voiceAgent` (voice assistant, hidden: not registered at startup) and `plugin:<plugin id>:<hotkey id>` (section 17)
   - Handles platform-specific defaults (GLOBE on macOS, Control+Super on Windows/Linux)
   - Auto-fallback to F8/F9 if default hotkey is unavailable
   - Notifies renderer via IPC when hotkey registration fails
@@ -169,6 +169,7 @@ These features are still in the code, but their UI is hidden in this release. Th
 - **plasmaWorkAreas.js**: Per-monitor work areas on KDE Plasma. On X11 and XWayland, Chromium clips only the primary display with the single root `_NET_WORKAREA`, which KWin builds from every monitor's panels at once (#1110). This asks plasmashell over D-Bus (`evaluateScript`) for each screen's always-visible panels and rebuilds each display's `workArea` for the dictation pill and its companion windows. On X11, Qt reports a screen's origin in device pixels and only its size scaled, so those origins are divided by the display scale before matching. It refreshes on display events and each time a dictation shows the pill, retrying after 1, 5 and 15 s when plasmashell isn't ready; a display event starts those retries over. The pill re-anchors when the result changes. With a single display, or outside Linux + KDE, Chromium's work area is used as is
 - **windowManager.js**: Window creation and lifecycle management
 - **connectors/emailCompose.js**: Builds Gmail, Outlook and mailto compose links (shared ESM, used by the email draft target; hidden feature)
+- **pluginManager.js**, **pluginHost.js**, **pluginRunner.mjs**: Plugins (section 17)
 - **permissionGuideManager.js**: macOS permission overlay (hidden feature) — a frameless always-on-top window anchored to the bottom of the System Settings window (placement in `permissionGuidePlacement.js`, pure), polled one read at a time via `settingsWindowState.js` (exec of `macos-window-bounds`). Steps aside for authorization prompts, other apps and a dialog on another Space; closes when the dialog closes; never subscribes to the control panel's `hide` (occlusion fires it), so `hideControlPanelToTray()` closes it explicitly
 
 ### React Components (src/components/)
@@ -176,7 +177,7 @@ These features are still in the code, but their UI is hidden in this release. Th
 - **App.jsx**: Dictation pill window with recording states
 - **ControlPanel.tsx**: Main window: Home (history with Retry and Upload), Dictionary, Logs and Settings
 - **AppSetup.tsx**: First-run downloads (Parakeet, and local cleanup on a PC that can run it, `settings/LocalCleanupSettings.tsx`) and the optional ChatGPT sign-in. "Start dictating" waits for both downloads. It skips local cleanup on a PC without an NVIDIA GPU or with an old driver
-- **SettingsPage.tsx**: Settings interface, with three sections: `general`, `hotkeys` and `llms` ("AI Models": local model status, optional Mistral key and cleanup)
+- **SettingsPage.tsx**: Settings interface, with four sections: `general`, `hotkeys`, `llms` ("AI Models": local model status, optional Mistral key and cleanup) and `plugins` (`settings/PluginsSection.tsx`)
 - **HistoryView.tsx**, **DictionaryView.tsx**, **LogsView.tsx**: Control panel views (**SnippetsView.tsx** is hidden)
 - **ChatGPTSignIn.tsx**: ChatGPT sign-in button and state
 - **dictation/**: The pill (`VoicePill.tsx`), the assistant panel (hidden) and the live transcript panel
@@ -581,6 +582,17 @@ Dictation cleanup writes in the tone the user picked for the kind of app they ar
 - **Assistant and chat**: `getAgentSystemPrompt`'s `writingStyle` option adds a WRITING STYLE block (`buildWritingStyleBlock`) to every chat surface's prompt while Tone & Style is on: the model works out from the request, the recipient and the tool (an `email_draft` body is an email) which kind of text it writes, and uses the user's tone for it; its own answers keep its voice, a tone the user asks for wins, and code is never restyled. A voice-assistant answer pasted at a verified caret writes its reply for that app (text written through a tool, such as an `email_draft` body, still takes its own kind's style): `processAgentCommand` consumes the capture and banks `deliveryAppCategory`, which reaches the send as `destinationAppCategory` through the paste delivery. Before pasting, `deliverAssistantResponse` replaces the answer's em dashes, except in ranges (which take an en dash), code, links and non-Latin scripts. Selection edits get one sentence (`selectionEditToneSentence`) that applies the selection's app style only to a prose rewrite asked for without a tone. The desktop builds every agent prompt itself, so the API needs nothing here
 - **UI**: Settings > Tone & Style (`settings/ToneStyleSection.tsx`) has a Tones & voices switch (`toneStyleEnabled`); while it's off, the picks and Save Changes are grayed out. App badges live in `src/assets/icons/apps/`
 
+### 17. Plugins
+
+A plugin is a folder in `userData/plugins` with `only-whispers-plugin.json` and a JavaScript file. The user turns it on in Settings → Plugins. A dictation made with the plugin's own hotkey goes to the plugin and is not pasted. The guide for authors is `docs/plugins.md`; keep it true when you change the API. The example is `examples/plugins/t3code`.
+
+- **State** (`pluginManager.js`, `userData/plugins.json`): the picked keys and, while a plugin is on, the SHA-256 of its files. Before each start of the process and each time Settings lists the plugins, the hash is checked. A changed file turns the plugin off, with one message (`plugin-files-changed`). `data`, `.git`, `node_modules`, `.DS_Store`, `Thumbs.db` and `desktop.ini` don't count. Main shows the Turn on dialog itself, so no page can click it
+- **Process** (`pluginHost.js`): one `fork` of the app's Electron as Node per plugin, running `pluginRunner.mjs` (in `asarUnpack`). Main holds the API keys in `process.env`, so the plugin gets only the variables in `ENV_NAMES`. Never pass the whole environment on. Limits: 10 s to load, 60 s per dictation; then the process and its programs are killed. A new process waits for the end of the old one
+- **Order**: dictations wait in one queue per plugin. Turn off and changed files end all of them: the running one gives `stopped` (the text may have arrived), the waiting ones `off` (not sent). Each Turn on has a new `run` number, which travels with the recording, so a text from before a Turn off is never sent
+- **Hotkeys**: slots `plugin:<plugin id>:<hotkey id>`. `_findSlotConflict` also refuses a plugin key that contains another key made only of modifiers. The start calls in `windowManager.js` carry `{ slot, run, name, title }` to the pill window. With Hold on, only the key that started a recording ends it when a plugin key is involved (`isOtherHotkeyRecording`). On GNOME, KDE, Hyprland and for a single key on macOS, a plugin hotkey is press to start, press to stop. Plugin changes emit `plugin-hotkeys-changed`, never `hotkey-changed`, which would cut a running Hold
+- **Delivery** (`useAudioRecording.js`): the plugin is kept by `recordingId`, so a normal dictation can't go to a plugin. The text goes to the clipboard and Home first, then to the plugin. The dictation doesn't wait for the answer, since the recording's safety copy stays until it ends. A failure shows a normal toast (a red one goes only to Logs) that says where the text is. Retry, Upload, recovery and paste last never reach a plugin
+- **IPC**: `get-plugins`, `turn-on-plugin`, `turn-off-plugin`, `set-plugin-hotkey` and `open-plugins-folder` only from the control panel's top frame, `send-to-plugin` only from the pill's
+
 ## Development Guidelines
 
 ### Internationalization (i18n) — REQUIRED
@@ -651,6 +663,7 @@ UI icons come from `src/components/icons/` (vendored Nucleo core outline compone
 - [ ] Custom dictionary words are recognized
 - [ ] Cleanup runs on the ChatGPT plan, and the raw transcript is pasted when it fails or you are signed out
 - [ ] Test GNOME / Hyprland / KDE Wayland hotkeys (Linux)
+- [ ] A plugin's hotkey sends the text to the plugin, and the normal hotkey still pastes
 - [ ] No errors in the Logs view
 
 Hidden features (the voice assistant, Tone & Style) are not in this list. Test them when they come back.
