@@ -181,14 +181,18 @@ export const VoicePill = forwardRef<HTMLDivElement, VoicePillProps>(function Voi
           )}
           <span
             className={cn(
-              "relative min-w-0 truncate text-[10.5px] leading-none",
+              "relative grid min-w-0 grid-cols-[fit-content(100%)_minmax(0,1fr)] items-baseline gap-0.5 text-[10.5px] leading-none",
               dictationStatus.phase === "processing" && "inline-response-shimmer"
             )}
           >
-            <span className="pz-display text-[10px] font-semibold tracking-[0.1em] uppercase">
+            <span className="pz-display truncate text-[10px] font-semibold tracking-[0.1em] uppercase">
               {dictationStatus.model}
             </span>{" "}
-            <span className="text-[12.5px] text-muted-foreground italic">
+            {/* It cuts a long Arabic or Hebrew name of a plugin's target at its end too. */}
+            <span
+              dir="auto"
+              className="truncate text-[12.5px] leading-normal text-muted-foreground italic"
+            >
               {dictationStatus.activity}
             </span>
           </span>

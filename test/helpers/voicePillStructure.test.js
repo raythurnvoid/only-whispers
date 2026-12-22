@@ -118,6 +118,18 @@ test("the dictation status pill keeps one size from listening to processing", as
   assert.match(processing, /dictation-pill-ripple-bar/);
 });
 
+test("a long name of a plugin's target is cut by itself, in its own direction", async () => {
+  const pill = await renderPill("recording", true, "right", {
+    dictationStatus: {
+      phase: "listening",
+      provider: "dictation",
+      model: "T3 Code",
+      activity: "בדוק למה דף הכניסה של החנות איטי",
+    },
+  });
+  assert.match(pill, /<span dir="auto" class="[^"]*\btruncate\b[^"]*">בדוק/);
+});
+
 test("local dictation shows Parakeet with the app's microphone", async () => {
   const local = await renderPill("thinking", false, "right", {
     dictationStatus: {
