@@ -76,19 +76,17 @@ export default function PluginsSection() {
 
   return (
     <section>
-      <div className="mb-3 flex items-start justify-between gap-4">
-        <div>
-          <h3 className="text-xs font-semibold text-foreground tracking-tight">
-            {t("settingsModal.sections.plugins.label")}
-          </h3>
-          <p className="text-xs text-muted-foreground/80 mt-0.5 leading-relaxed">
-            {t("plugins.description")}
-          </p>
-        </div>
+      {/* No button at the right: the X of the window is there. */}
+      <div className="mb-3">
+        <h3 className="text-xs font-semibold text-foreground tracking-tight">
+          {t("settingsModal.sections.plugins.label")}
+        </h3>
+        <p className="mt-0.5 mb-2 text-xs text-muted-foreground/80 leading-relaxed">
+          {t("plugins.description")}
+        </p>
         <Button
           variant="outline"
           size="sm"
-          className="shrink-0"
           onClick={() => void window.electronAPI.openPluginsFolder()}
         >
           {t("plugins.openFolder")}
