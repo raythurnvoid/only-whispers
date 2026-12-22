@@ -29,8 +29,8 @@ test("GPU speech buttons name both the visible action and the model", async (t) 
       "Download (473 MB)",
       "Download (367 MB)",
     ],
-    [{ selected: "nano", ready: true, failedChoice: "kiita" }, "✓ CUDA", "Retry"],
-    [{ selected: "kiita", ready: true, failedChoice: "nano" }, "Retry", "✓ CUDA"],
+    [{ selected: "nano", ready: true, failedChoice: "kiita" }, "✓ Active", "Retry"],
+    [{ selected: "kiita", ready: true, failedChoice: "nano" }, "Retry", "✓ Active"],
     [{ selected: "parakeet" }, "Use", "Use"],
   ]) {
     cuda = { models: installed, ...status };

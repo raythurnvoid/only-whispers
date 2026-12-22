@@ -117,7 +117,7 @@ export default function GpuSpeechSettings() {
             }).format(bytes / 1e6);
             const action =
               selected && cuda.ready
-                ? "✓ CUDA"
+                ? `✓ ${t("common.active")}`
                 : cuda.failedChoice === key || (selected && !cuda.ready)
                   ? t("common.retry")
                   : bytes

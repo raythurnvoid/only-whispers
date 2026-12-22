@@ -445,8 +445,8 @@ export default function App() {
           model:
             {
               mistral: "Voxtral",
-              nano: "Cohere Nano · CUDA",
-              kiita: "Kiita Nano · CUDA",
+              nano: "Cohere Nano",
+              kiita: "Kiita Nano",
               parakeet: "Parakeet",
             }[speechProvider] ?? t("localSpeech.title"),
           activity: t(
