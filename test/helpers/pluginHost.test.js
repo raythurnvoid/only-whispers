@@ -115,6 +115,37 @@ test("the plugin sets its targets while it loads and later, and wrong ones throw
   assert.equal(calls.length, 3);
 });
 
+test("a page call answers while a text is sent, and one that hangs ends nothing", async (t) => {
+  const { host, say, read } = setup(
+    t,
+    `export default () => ({
+      async onDictation({ text }) {
+        note("log", "start");
+        await wait(1500);
+        return text;
+      },
+      async onPage({ type }) {
+        if (type === "hang") await new Promise(() => {});
+        if (type === "fail") throw new Error("No list.");
+        return { type, more: [1] };
+      },
+    })`,
+    { pageLimitMs: 300 }
+  );
+  const sending = say("one");
+  while (!read("log").length) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(await host.page({ type: "list" }), { result: { type: "list", more: [1] } });
+  assert.deepEqual(await host.page({ type: "fail" }), { error: "No list." });
+  assert.match((await host.page({ type: "hang" })).error, /did not answer/);
+  assert.deepEqual(await sending, { text: "one" });
+  assert.equal(read("pids").length, 1);
+
+  const cut = host.page({ type: "hang" });
+  await host.stop();
+  assert.match((await cut).error, /did not answer/);
+  assert.match((await host.page({ type: "list" })).error, /off/);
+});
+
 test("the plugin gets system variables and none of the app's keys", async (t) => {
   process.env.MISTRAL_API_KEY = "secret-1";
   process.env.SOME_NEW_TOKEN = "secret-2";

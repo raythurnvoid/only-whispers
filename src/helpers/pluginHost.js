@@ -6,6 +6,7 @@ const { i18nMain } = require("./i18nMain");
 
 const LOAD_LIMIT_MS = 10000;
 const CALL_LIMIT_MS = 60000;
+const PAGE_LIMIT_MS = 30000;
 const RUNNER = path
   .join(__dirname, "pluginRunner.mjs")
   .replace(/app\.asar([/\\])/, "app.asar.unpacked$1");
@@ -58,6 +59,7 @@ class PluginHost {
     ended = Promise.resolve(),
     loadLimitMs,
     callLimitMs,
+    pageLimitMs,
   }) {
     this.main = main;
     this.dataDir = dataDir;
@@ -66,6 +68,7 @@ class PluginHost {
     this.ended = ended;
     this.loadLimitMs = loadLimitMs ?? LOAD_LIMIT_MS;
     this.callLimitMs = callLimitMs ?? CALL_LIMIT_MS;
+    this.pageLimitMs = pageLimitMs ?? PAGE_LIMIT_MS;
     this.queue = Promise.resolve();
     this.calls = new Map();
     this.lastCallId = 0;
@@ -182,20 +185,51 @@ class PluginHost {
       return this.off ? { code: "off" } : { code: "start", message: shorten(error.message, 200) };
     }
     if (this.off) return { code: "off" };
-    return this._call(child, "onDictation", data, this.callLimitMs);
+    const stop = () => this._kill(child);
+    const { code, result, error } = await this._call(
+      child,
+      "onDictation",
+      data,
+      this.callLimitMs,
+      stop
+    );
+    if (code) return { code };
+    if (error !== undefined) return { code: "error", message: shorten(error, 200) };
+    return { text: shorten(result, 40) };
   }
 
-  _call(child, event, data, limitMs) {
+  // A message from the plugin's page, also while a text is being sent. Gives { result } or
+  // { error }. A page call that hangs does not end the process, so it never cuts a text.
+  async page(message) {
+    let child;
+    try {
+      child = await this.start();
+    } catch (error) {
+      return { error: shorten(error.message, 200) };
+    }
+    const stop = (finish) => finish({ code: "late" });
+    const { code, result, error } = await this._call(
+      child,
+      "onPage",
+      message,
+      this.pageLimitMs,
+      stop
+    );
+    if (code) return { error: i18nMain.t("plugins.errors.noAnswer") };
+    return error !== undefined ? { error: shorten(error, 200) } : { result };
+  }
+
+  // Gives the answer of the plugin, or { code } when there is none.
+  _call(child, event, data, limitMs, onLimit) {
     return new Promise((resolve) => {
       const id = ++this.lastCallId;
-      const timer = setTimeout(() => this._kill(child), limitMs);
-      this.calls.set(id, ({ code, result, error }) => {
+      const finish = (answer) => {
         clearTimeout(timer);
         this.calls.delete(id);
-        if (code) resolve({ code });
-        else if (error !== undefined) resolve({ code: "error", message: shorten(error, 200) });
-        else resolve({ text: shorten(result, 40) });
-      });
+        resolve(answer);
+      };
+      const timer = setTimeout(onLimit, limitMs, finish);
+      this.calls.set(id, finish);
       child.send({ id, event, data }, () => {}); // If this fails, the process ends too.
     });
   }
