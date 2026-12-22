@@ -142,6 +142,8 @@ async function mount(t) {
     },
   });
   const { default: App } = await vite.ssrLoadModule("/App.jsx");
+  // Else a timer of the app can fire after the test, when window is gone.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   root = createRoot(container);
   await React.act(async () => root.render(React.createElement(App)));
 
@@ -229,7 +231,6 @@ test("the pill shows the plugin, then its answer for a second, with no X while i
   const app = await mount(t);
   const answer = Promise.withResolvers();
   app.api.sendToPlugin = () => answer.promise;
-  t.mock.timers.enable({ apis: ["setTimeout"] });
   await app.record(PLUGIN);
   assert.match(app.pillText(), /^T3 Code app\.mic\.isListening/);
   assert.equal(app.pillButtons(), 1, "the X while recording");
