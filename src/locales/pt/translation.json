@@ -645,9 +645,8 @@
     }
   },
   "plugins": {
-    "description": "Um plugin é uma pasta com código que roda neste computador. O texto que você diz com o atalho dele vai para o plugin e não é colado.",
+    "description": "O texto que você diz com o atalho de um plugin vai para o plugin e não é colado.",
     "openFolder": "Abrir a pasta de plugins",
-    "empty": "Ainda não há plugins. Copie a pasta de um plugin para a pasta de plugins.",
     "turnOn": "Ativar",
     "turnOff": "Desativar",
     "pressToStop": "Aqui, pressione este atalho para começar e pressione de novo para parar.",
@@ -666,6 +665,7 @@
     "dialog": {
       "title": "Ativar \"{{name}}\"?",
       "rights": "Este plugin é um código que o Only Whispers não verificou. Ele roda com a sua conta. Ele pode usar a internet e o microfone, e ler e alterar seus arquivos e logins salvos. Ative-o apenas se você confia na pessoa que o escreveu.",
+      "fromApp": "Este plugin vem com o Only Whispers. Ele roda com a sua conta e pode usar a internet e os seus arquivos.",
       "text": "Ele recebe o texto que você diz com os atalhos dele. Ele roda enquanto o Only Whispers está aberto.",
       "folder": "Pasta: {{folder}}"
     },

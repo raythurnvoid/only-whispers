@@ -645,9 +645,8 @@
     }
   },
   "plugins": {
-    "description": "Un complemento es una carpeta con código que se ejecuta en este equipo. El texto que dices con su atajo va al complemento y no se pega.",
+    "description": "El texto que dices con el atajo de un complemento va al complemento y no se pega.",
     "openFolder": "Abrir la carpeta de complementos",
-    "empty": "Aún no hay complementos. Copia la carpeta de un complemento en la carpeta de complementos.",
     "turnOn": "Activar",
     "turnOff": "Desactivar",
     "pressToStop": "Aquí, pulsa este atajo para empezar y púlsalo otra vez para parar.",
@@ -666,6 +665,7 @@
     "dialog": {
       "title": "¿Activar «{{name}}»?",
       "rights": "Este complemento es código que Only Whispers no ha revisado. Se ejecuta con tu cuenta. Puede usar internet y el micrófono, y leer y cambiar tus archivos y sesiones guardadas. Actívalo solo si confías en la persona que lo escribió.",
+      "fromApp": "Este complemento viene con Only Whispers. Se ejecuta con tu cuenta y puede usar internet y tus archivos.",
       "text": "Recibe el texto que dices con sus propios atajos. Se ejecuta mientras Only Whispers está abierto.",
       "folder": "Carpeta: {{folder}}"
     },

@@ -645,9 +645,8 @@
     }
   },
   "plugins": {
-    "description": "Un plugin è una cartella con del codice che viene eseguito su questo computer. Il testo che dici con la sua scorciatoia va al plugin e non viene incollato.",
+    "description": "Il testo che dici con la scorciatoia di un plugin va al plugin e non viene incollato.",
     "openFolder": "Apri la cartella dei plugin",
-    "empty": "Ancora nessun plugin. Copia la cartella di un plugin nella cartella dei plugin.",
     "turnOn": "Attiva",
     "turnOff": "Disattiva",
     "pressToStop": "Qui, premi questa scorciatoia per iniziare e premila di nuovo per fermare.",
@@ -666,6 +665,7 @@
     "dialog": {
       "title": "Attivare \"{{name}}\"?",
       "rights": "Questo plugin è codice che Only Whispers non ha controllato. Viene eseguito con il tuo account. Può usare internet e il microfono, e leggere e modificare i tuoi file e gli accessi salvati. Attivalo solo se ti fidi della persona che lo ha scritto.",
+      "fromApp": "Questo plugin è incluso in Only Whispers. Viene eseguito con il tuo account e può usare internet e i tuoi file.",
       "text": "Riceve il testo che dici con le sue scorciatoie. È in esecuzione mentre Only Whispers è aperto.",
       "folder": "Cartella: {{folder}}"
     },

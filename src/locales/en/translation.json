@@ -645,9 +645,8 @@
     }
   },
   "plugins": {
-    "description": "A plugin is a folder with code that runs on this computer. The text you say with its hotkey goes to the plugin and is not pasted.",
+    "description": "The text you say with a plugin's hotkey goes to the plugin and is not pasted.",
     "openFolder": "Open plugins folder",
-    "empty": "No plugins yet. Copy a plugin folder into the plugins folder.",
     "turnOn": "Turn on",
     "turnOff": "Turn off",
     "pressToStop": "Here, this hotkey is press to start, press to stop.",
@@ -666,6 +665,7 @@
     "dialog": {
       "title": "Turn on \"{{name}}\"?",
       "rights": "This plugin is code that Only Whispers has not checked. It runs with your account. It can use the internet and the microphone, and read and change your files and saved sign-ins. Only turn it on if you trust the person who wrote it.",
+      "fromApp": "This plugin comes with Only Whispers. It runs with your account and can use the internet and your files.",
       "text": "It gets the text you say with its own hotkeys. It runs while Only Whispers is open.",
       "folder": "Folder: {{folder}}"
     },
