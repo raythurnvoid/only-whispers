@@ -57,7 +57,7 @@ async function setupT3Plugin(t) {
   };
   t.after(async () => {
     await host.stop();
-    fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+    await fs.promises.rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   });
   assert.equal(await restart(), "loaded");
 

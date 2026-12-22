@@ -50,9 +50,10 @@ describe("the T3 Code plugin", { concurrency: 4 }, () => {
   }
 
   it("makes no new chat while T3 Code is closed", async (t) => {
-    const { say, chatCount, timesSent } = await setup(t);
+    const { say, world, chatCount, timesSent } = await setup(t);
     await say("one");
     assert.equal(await say("two", { all: "closed" }), "error: No running T3 Code server.");
+    assert.equal(world().calls.filter((call) => call === "start").length, 1, "it did not try");
     assert.equal(await say("three"), "Sent");
     assert.equal(chatCount(), 1);
     assert.equal(timesSent("two"), 0);

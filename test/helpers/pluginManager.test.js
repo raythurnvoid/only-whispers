@@ -68,8 +68,15 @@ function setup(t, { code = CODE, manifest = MANIFEST } = {}) {
     return manager;
   };
   t.after(async () => {
-    await Promise.all(managers.map((manager) => manager.stopAll()));
-    fs.rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await Promise.all(
+      managers.flatMap((manager) => [manager.stopAll(), ...manager.ended.values()])
+    );
+    await fs.promises.rm(userData, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 100,
+    });
   });
   const got = () => {
     const file = path.join(folder, "data", "got");

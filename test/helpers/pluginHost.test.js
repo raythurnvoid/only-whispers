@@ -45,7 +45,7 @@ function setup(t, source, options) {
   const host = new PluginHost({ main, dataDir, verify: async () => {}, ...options });
   t.after(async () => {
     await host.stop();
-    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.promises.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   const read = (name) => {
     const file = path.join(dataDir, name);
