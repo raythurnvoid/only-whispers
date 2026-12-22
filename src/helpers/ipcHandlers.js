@@ -99,6 +99,19 @@ function resolveAllowedAudioPath(filePath) {
   return null;
 }
 
+// Retry and Upload. The dictation window checks its own texts for an echo.
+async function transcribeSavedAudio(audio, apiKey, model, dictionary) {
+  const result = await transcribeRecording(audio, apiKey, model, dictionary);
+  if (result.source !== "mistral" || !dictionary.length) return result;
+  const { matchesDictionaryPrompt, stripTrailingDictionaryEcho } =
+    await import("../utils/dictionaryEchoFilter.js");
+  const prompt = dictionary.join(", ");
+  const text = matchesDictionaryPrompt(result.text, prompt)
+    ? ""
+    : stripTrailingDictionaryEcho(result.text, prompt, dictionary);
+  return { ...result, text };
+}
+
 // All batch entry points use the same routing, including retries of saved recordings.
 async function transcribeRecording(
   audio,
@@ -140,7 +153,9 @@ async function transcribeRecording(
     );
     form.append("model", model);
     form.append("language", "en");
-    for (const token of contextBias) form.append("context_bias", token);
+    // Mistral takes single words, at most 100.
+    const words = contextBias.flatMap((entry) => entry.trim().split(/\s+/)).filter(Boolean);
+    for (const token of words.slice(0, 100)) form.append("context_bias", token);
 
     try {
       onProvider?.("mistral");
@@ -1954,10 +1969,11 @@ class IPCHandlers {
       const buffer = this.audioStorageManager.getAudioBuffer(id);
       if (!buffer) return { success: false, error: "Audio file not found" };
       try {
-        const result = await transcribeRecording(
+        const result = await transcribeSavedAudio(
           buffer,
           this.environmentManager.getMistralKey(),
-          settings?.cloudTranscriptionModel
+          settings?.cloudTranscriptionModel,
+          this._getDictionarySafe()
         );
 
         if (!result.text) {
@@ -2282,10 +2298,11 @@ class IPCHandlers {
         const sourcePath = resolveAllowedAudioPath(filePath);
         if (!sourcePath) return { success: false, error: "File path not allowed" };
 
-        const result = await transcribeRecording(
+        const result = await transcribeSavedAudio(
           sourcePath,
           this.environmentManager.getMistralKey(),
-          model
+          model,
+          this._getDictionarySafe()
         );
         return { success: true, ...result };
       } catch (error) {

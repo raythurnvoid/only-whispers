@@ -65,6 +65,7 @@ const electronStub = {
   MessageChannelMain: class {},
 };
 
+let dictionary = [];
 const textUpdates = [];
 const statusUpdates = [];
 
@@ -95,6 +96,7 @@ function buildFakeThis() {
   const dbRows = new Map([[7, { id: 7, audio_duration_ms: 1200 }]]);
   const target = {
     sessionId: "test-session",
+    _getDictionarySafe: () => dictionary,
     audioStorageManager: {
       // 7 is a stored WebM recording.
       getAudioBuffer: (id) => (id === 7 ? Buffer.from([1, 2, 3]) : null),
@@ -289,6 +291,39 @@ test("upload: mistral sends x-api-key with a Voxtral model and English", async (
   const body = fetches[0].init.body;
   assert.equal(body.get("model"), "voxtral-mini-transcribe-3-0");
   assert.equal(body.get("language"), "en");
+});
+
+test("Retry and Upload send the Dictionary to Mistral as single words, at most 100", async (t) => {
+  t.after(() => {
+    dictionary = [];
+  });
+  dictionary = ["Only Whispers", "Kiita"];
+  for (const run of [() => invoke({}), () => invokeUpload({ model: "" })]) {
+    fetches.length = 0;
+    assert.equal((await run()).success, true);
+    assert.deepEqual(fetches[0].init.body.getAll("context_bias"), ["Only", "Whispers", "Kiita"]);
+  }
+  dictionary = Array.from({ length: 80 }, (_, i) => `first${i} second${i}`);
+  await invoke({});
+  assert.equal(fetches.at(-1).init.body.getAll("context_bias").length, 100);
+});
+
+test("silent audio does not save the Dictionary words as its text", async (t) => {
+  const original = fetchResponse;
+  t.after(() => {
+    fetchResponse = original;
+    dictionary = [];
+  });
+  dictionary = ["Voxtral", "Kiita", "Parakeet"];
+  fetchResponse = () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ text: "Voxtral, Kiita, Parakeet" }),
+  });
+  textUpdates.length = 0;
+  assert.equal((await invoke({})).code, "NO_SPEECH_DETECTED");
+  assert.deepEqual(textUpdates, []);
+  assert.equal((await invokeUpload({ model: "" })).text, "");
 });
 
 // Electron's net.fetch rejects with a plain Error whose message is the Chromium
