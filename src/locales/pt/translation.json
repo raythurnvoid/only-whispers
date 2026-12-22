@@ -676,6 +676,7 @@
       "main": "\"main\" deve ser um arquivo da pasta do plugin.",
       "hotkeys": "Cada atalho precisa do seu próprio \"id\", de um \"title\" e do \"type\" \"dictation\" ou \"next-target\".",
       "slow": "O plugin não carregou a tempo.",
+      "noAnswer": "O plugin não respondeu.",
       "ended": "O plugin parou enquanto carregava. Veja data/plugin.log na pasta dele.",
       "filesChanged": "Os arquivos do plugin mudaram.",
       "stillRuns": "O plugin ainda está fechando. Tente de novo em instantes."

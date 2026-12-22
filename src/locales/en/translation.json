@@ -676,6 +676,7 @@
       "main": "\"main\" must be a file in the plugin folder.",
       "hotkeys": "Each hotkey needs its own \"id\", a \"title\" and the \"type\" \"dictation\" or \"next-target\".",
       "slow": "The plugin did not load in time.",
+      "noAnswer": "The plugin did not answer.",
       "ended": "The plugin stopped while it loaded. See data/plugin.log in its folder.",
       "filesChanged": "The files of the plugin changed.",
       "stillRuns": "The plugin is still closing. Try again in a moment."

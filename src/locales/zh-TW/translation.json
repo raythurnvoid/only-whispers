@@ -676,6 +676,7 @@
       "main": "\"main\" 必須是外掛程式資料夾中的檔案。",
       "hotkeys": "每個快捷鍵都需要自己的 \"id\"、一個 \"title\" 以及值為 \"dictation\" 或 \"next-target\" 的 \"type\"。",
       "slow": "外掛程式未能及時載入。",
+      "noAnswer": "外掛程式沒有回應。",
       "ended": "外掛程式在載入時停止。請查看其資料夾中的 data/plugin.log。",
       "filesChanged": "外掛程式的檔案已變更。",
       "stillRuns": "外掛程式仍在關閉。請稍後再試。"

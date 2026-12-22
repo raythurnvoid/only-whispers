@@ -676,6 +676,7 @@
       "main": "\"main\" deve essere un file nella cartella del plugin.",
       "hotkeys": "Ogni scorciatoia ha bisogno di un proprio \"id\", di un \"title\" e del \"type\" \"dictation\" o \"next-target\".",
       "slow": "Il plugin non si è caricato in tempo.",
+      "noAnswer": "Il plugin non ha risposto.",
       "ended": "Il plugin si è fermato durante il caricamento. Guarda data/plugin.log nella sua cartella.",
       "filesChanged": "I file del plugin sono cambiati.",
       "stillRuns": "Il plugin si sta ancora chiudendo. Riprova tra un momento."
