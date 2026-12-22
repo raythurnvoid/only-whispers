@@ -60,6 +60,7 @@ export interface RecordingPlugin {
 export interface PluginRow {
   id: string;
   name: string;
+  description: string;
   on: boolean;
   hotkeys: { id: string; title: string; key: string }[];
   problem: { code: "manifest" | "newer" | "changed" | "failed"; detail?: string } | null;
