@@ -200,6 +200,7 @@ test("cleanup validates completed provider output using the request's prompt set
       getSettings: settingsModule.getSettings,
       shouldSkipDictationCleanup: cleanupRoute.shouldSkipDictationCleanup,
       resolveCleanupMode: cleanupRoute.resolveCleanupMode,
+      usesRawSpeech: cleanupRoute.usesRawSpeech,
       cleanupRouteFor: cleanupRoute.cleanupRouteFor,
       LOCAL_CLEANUP_MODEL: cleanupRoute.LOCAL_CLEANUP_MODEL,
       getAgentName: () => "only-whispers",
