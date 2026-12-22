@@ -138,6 +138,15 @@ function readFirstVersion(dataDir) {
   };
 }
 
+function readList(file) {
+  const content = readFileSync(file, "utf8");
+  try {
+    return JSON.parse(content);
+  } catch {
+    throw new Error(`This file is broken. Delete it to start with an empty list: ${file}`);
+  }
+}
+
 export default function (app) {
   // account  { provider, model } for new chats. The user picks it, so a chat never starts on a
   //          wrong account: T3 Code may have no default, and its default can move by itself.
@@ -147,13 +156,27 @@ export default function (app) {
   // next     The id that the next new chat gets.
   const file = join(app.dataDir, "chats.json");
   const data = existsSync(file)
-    ? JSON.parse(readFileSync(file, "utf8"))
+    ? readList(file)
     : { ...readFirstVersion(app.dataDir), next: randomUUID() };
+
+  // Another program can hold the file for a moment. That must not stop a text, or make one that
+  // arrived look lost, so this tries again.
+  let retry;
+  function write() {
+    clearTimeout(retry);
+    try {
+      writeFileSync(`${file}.new`, JSON.stringify(data));
+      renameSync(`${file}.new`, file);
+      retry = undefined;
+    } catch (error) {
+      if (!retry) console.error("Could not save chats.json", error);
+      retry = setTimeout(write, 1000);
+    }
+  }
 
   // Saves the list and shows it in the app. pick is the id of the chat to go to now.
   function save(pick) {
-    writeFileSync(`${file}.new`, JSON.stringify(data));
-    renameSync(`${file}.new`, file);
+    write();
     app.setTargets([...data.chats, { id: data.next, name: "New chat" }], pick);
   }
   save();

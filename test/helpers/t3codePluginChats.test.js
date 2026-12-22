@@ -129,6 +129,22 @@ describe("the chats of the T3 Code plugin", { concurrency: 4 }, () => {
     });
   }
 
+  it("sends while its file cannot be saved, and saves it later", async (t) => {
+    const { say, page, world, pick, file, timesSent } = await setup(t);
+    world(({ chats }) => chats.push(otherChat("thread:x", { title: "Login", projectId: "q" })));
+    await page({ type: "add", chat: LINK });
+    fs.mkdirSync(`${file}.new`); // It cannot write there.
+    assert.equal(await say("one"), "Sent", "its first text, so the list changes");
+    pick("New chat");
+    assert.equal(await say("two"), "Sent");
+    assert.deepEqual([timesSent("one"), timesSent("two")], [1, 1]);
+    const saved = () => JSON.parse(fs.readFileSync(file, "utf8")).chats;
+    assert.equal(saved().length, 1);
+    fs.rmdirSync(`${file}.new`);
+    await until(() => saved().length === 2);
+    assert.equal(saved()[1].chat, world().chats[0].threadId);
+  });
+
   it("a text for a chat that was removed goes nowhere", async (t) => {
     const { say, page, world, names, file, timesSent } = await setup(t);
     await say("one");

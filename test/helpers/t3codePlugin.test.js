@@ -111,7 +111,7 @@ describe("the T3 Code plugin", { concurrency: 4 }, () => {
     const { say, restart, file } = await setup(t);
     await say("one");
     fs.writeFileSync(file, '{"chats":');
-    assert.match(await restart(), /JSON/);
+    assert.match(await restart(), /^This file is broken\. Delete it .*: .*chats\.json$/);
     assert.equal(fs.readFileSync(file, "utf8"), '{"chats":');
   });
 
