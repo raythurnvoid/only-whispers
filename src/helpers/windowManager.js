@@ -849,6 +849,8 @@ class WindowManager {
   startWindowsPushToTalk(key, plugin) {
     if (!this._isOnboardingInputAllowed()) return;
     const state = this.winPushState;
+    // After a double tap, any dictation hotkey stops the recording.
+    if (this.isOtherHotkeyRecording(plugin) && !(state?.locked && this.isDictating())) return;
     if (state?.locked) {
       clearTimeout(state.safetyTimeoutId);
       this.winPushState = null;
@@ -868,7 +870,6 @@ class WindowManager {
     if (this.winPushState?.active || this.isDictationProcessing()) {
       return;
     }
-    if (this.isOtherHotkeyRecording(plugin)) return;
 
     // The cue and mic start on key-down. Only the hold check waits.
     const MIN_HOLD_DURATION_MS = 60;

@@ -476,6 +476,20 @@ for (const [name, options] of [
   });
 }
 
+test("a plugin press while the mic of a locked recording still opens keeps the lock", (t) => {
+  const { manager, channels, record } = makePluginManager(t, { mode: "push" });
+  manager.startWindowsPushToTalk("F21");
+  manager.setDictationLifecycleState("preparing");
+  t.mock.timers.tick(100);
+  manager.handleWindowsPushKeyUp("F21");
+  manager.startWindowsPushToTalk("F21");
+  manager.startWindowsPushToTalk("F22", TALK);
+  assert.equal(manager.winPushState?.locked, true);
+  record();
+  manager.startWindowsPushToTalk("F22", TALK);
+  assert.equal(channels().at(-1), "stop-dictation");
+});
+
 test("Hold on macOS: a normal press does not end a recording for a plugin", (t) => {
   const { manager, channels, record } = makePluginManager(t, { mode: "push", platform: "darwin" });
   manager.createPluginHotkeyCallback(TALK)("F8"); // A single key is press to start and stop.
