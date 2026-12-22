@@ -1054,9 +1054,29 @@ Nano and Kiita text goes through Qwen or Luna again, like Parakeet text. All run
   - The final guard lets the second request change only words the instructions name. Before that, a review showed it accepted lost words such as "no" and "only".
   - Several rules at once are too much for Qwen: about 1 of 6 realistic sets came out fully right. It skipped a rule or the guard kept the clean text. So Luna applies the instructions when the user is signed in.
   - **Not measured: Luna with custom instructions.** The user skipped the live Luna test to release sooner. Only the route to Luna is tested, with a fake Luna.
-- **No live drafts for Nano and Kiita.** They decode one window at a time. A decode took about 0.7 s, so a draft still running at release would delay the final text.
+- **No live drafts for Nano and Kiita.** They decode one window at a time. A decode took about 0.7 s, so a draft still running at release would delay the final text. Changed later the same day, see "Live drafts for Kiita".
 - **GPU memory:** Nano and Qwen together used 4.9–5.1 GB of 8 GB, with 2.8–3.1 GB free.
 - Scripts and results: `only-whispers-+personal/+ai/dictation-selection-2026-12-22/cleanup-step/`.
+
+## Live drafts for Kiita (2026-12-22)
+
+Kiita stops a running draft when the final audio comes, so Luna gets live words again without Mistral. Kiita runs on Qwen's llama.cpp b13146 with the strict checks on. RTX 4060 Laptop, Blender open, saved recordings played at real speed with the app's draft rules (from 3 s, as when Luna cleans alone).
+
+| Release to speech text, ms | Clips | Without drafts, median / worst | With drafts, median / worst |
+| --- | --- | --- | --- |
+| About 27 s, all runs | 18 | 736 / 5,628 | 720 / 4,598 |
+| About 27 s, card under 40% busy before the clip | 8 | 710 / 1,384 | 720 / 4,598 |
+| About 27 s, card 40–97% busy before the clip | 4 | 2,013 / 5,628 | 1,374 / 2,425 |
+| About 10 s, all runs | 16 | 385 / 2,270 | 359 / 2,721 |
+
+The two "busy" rows come from the 12 clips where the load was read before the clip.
+
+- **The final text was the same in all 34 pairs.** On the app's own path (worker and FFmpeg) it was the same in 7 of 7 recordings, 4 of them with a draft stopped at release.
+- **Drafts do not make the speech text faster by much.** They are for Luna: release to clean text was 2,889 ms without early sends, 2,107 with early reads and 1,373 with a right guess (18 sends, 3 clips of 58–77 words).
+- In 3 of 34 pairs the text came more than 0.5 s later with drafts (1.7, 1.8 and 3.6 s). A draft was running at release in one of them. The other two hit a moment when the card was busy, which also happened without drafts (5.6 s). So the app gives no drafts while the last finished decode took over 1 s. This happened in 7 of 34 clips.
+- **A stop costs little.** 25 forced stops: 10 ms (median), 258 ms (worst), always the right text after it.
+- **Same text as Kiita in 0.1.57** (b13581): 24 of 24 clips, card 94–98% busy. Median 0.1.57 / now: short 258 / 350 ms, 10 s 200 / 225 ms, 27 s 610 / 500 ms.
+- **Strict checks:** none of 77 real recordings (105 pieces) was rejected. When a check does reject audio, Kiita answers with its normal repair and keeps running.
 
 ## Known issues to fix later
 
