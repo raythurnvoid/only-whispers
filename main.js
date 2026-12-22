@@ -565,6 +565,12 @@ async function startApp() {
     const MIN_HOLD_DURATION_MS = 150;
     const POST_STOP_COOLDOWN_MS = 300;
 
+    // A single key on macOS starts and stops a plugin recording, also with Hold on.
+    const pressPluginHotkey = (key) => {
+      const plugin = hotkeyManager.findPluginByHotkey(key);
+      if (plugin) windowManager.sendToggleDictation(key, plugin);
+    };
+
     globeKeyManager.on("globe-down", async () => {
       const currentHotkey = hotkeyManager.getCurrentHotkey && hotkeyManager.getCurrentHotkey();
       const mainWindowLive = isLiveWindow(windowManager.mainWindow);
@@ -589,6 +595,7 @@ async function startApp() {
           if (textEditMonitor) textEditMonitor.captureTargetPid();
           const activationMode = windowManager.getActivationMode();
           if (activationMode === "push") {
+            if (windowManager.isOtherHotkeyRecording()) return;
             const now = Date.now();
             if (now - globeLastStopTime < POST_STOP_COOLDOWN_MS) {
               debugLogger?.debug("[Globe] Ignored — cooldown active");
@@ -625,6 +632,8 @@ async function startApp() {
       if (pasteLastUsesGlobe) {
         windowManager.sendPasteLastTranscript();
       }
+      pressPluginHotkey("GLOBE");
+      pressPluginHotkey("Fn");
       if (!voiceAgentUsesGlobe && !pasteLastUsesGlobe && !dictationUsesGlobe) {
         debugLogger?.debug("[Globe] Ignored — hotkey is not GLOBE", { currentHotkey });
       }
@@ -706,6 +715,7 @@ async function startApp() {
       if (hotkeyManager.slotHasHotkey("pasteLast", modifier)) {
         windowManager.sendPasteLastTranscript();
       }
+      pressPluginHotkey(modifier);
 
       if (!hotkeyManager.slotHasHotkey("dictation", modifier)) return;
       if (!isLiveWindow(windowManager.mainWindow)) return;
@@ -714,6 +724,7 @@ async function startApp() {
       const activationMode = windowManager.getActivationMode();
       if (textEditMonitor) textEditMonitor.captureTargetPid();
       if (activationMode === "push") {
+        if (windowManager.isOtherHotkeyRecording()) return;
         if (rightModActiveKey && rightModActiveKey !== modifier) return;
         const now = Date.now();
         if (now - rightModLastStopTime < POST_STOP_COOLDOWN_MS) return;
@@ -771,10 +782,9 @@ async function startApp() {
       }
     });
 
-    const MAC_NATIVE_HOTKEY_SLOTS = ["dictation", "voiceAgent", "pasteLast"];
     const syncMacNativeHotkeyConfiguration = () => {
       globeKeyManager.setConfiguration(
-        hotkeyManager.getMacNativeListenerConfig(MAC_NATIVE_HOTKEY_SLOTS)
+        hotkeyManager.getMacNativeListenerConfig([...hotkeyManager.slots.keys()])
       );
     };
 
@@ -794,6 +804,7 @@ async function startApp() {
       if (hotkeyManager.slotHasHotkey("pasteLast", button)) {
         windowManager.sendPasteLastTranscript();
       }
+      pressPluginHotkey(button);
 
       if (!hotkeyManager.slotHasHotkey("dictation", button)) return;
       if (!isLiveWindow(windowManager.mainWindow)) return;
@@ -803,6 +814,7 @@ async function startApp() {
       if (textEditMonitor) textEditMonitor.captureTargetPid();
 
       if (activationMode === "push") {
+        if (windowManager.isOtherHotkeyRecording()) return;
         if (mouseButtonActiveButton && mouseButtonActiveButton !== button) return;
         const now = Date.now();
         if (now - mouseButtonLastStopTime < POST_STOP_COOLDOWN_MS) return;
@@ -917,15 +929,18 @@ async function startApp() {
     const nativeKeyManager = isWindows ? windowsKeyManager : linuxKeyManager;
     debugLogger.debug("[Push-to-Talk] Native key listener setup starting");
 
-    // Dictation supports push-to-talk and needs the overlay window; the other
+    // Dictation and plugins support push-to-talk and need the overlay window; the other
     // slots drive other windows (matching their globalShortcut callbacks and macOS).
+    const isDictationKey = (key) =>
+      hotkeyManager.slotHasHotkey("dictation", key) || hotkeyManager.findPluginByHotkey(key);
     const dispatchNativeKeyDown = (key) => {
-      if (hotkeyManager.slotHasHotkey("dictation", key)) {
+      if (isDictationKey(key)) {
         if (!isLiveWindow(windowManager.mainWindow)) return;
+        const plugin = hotkeyManager.findPluginByHotkey(key);
         if (windowManager.getActivationMode() === "push") {
-          windowManager.startWindowsPushToTalk(key);
+          windowManager.startWindowsPushToTalk(key, plugin);
         } else {
-          windowManager.sendToggleDictation(key);
+          windowManager.sendToggleDictation(key, plugin);
         }
         return;
       }
@@ -937,16 +952,16 @@ async function startApp() {
       }
     };
 
-    // Only dictation drives push-to-talk, so only its key-up matters.
+    // Only dictation and plugin keys drive push-to-talk, so only their key-up matters.
     const dispatchNativeKeyUp = (key) => {
-      if (!hotkeyManager.slotHasHotkey("dictation", key)) return;
+      if (!isDictationKey(key)) return;
       windowManager.handleWindowsPushKeyUp(key);
     };
 
     nativeKeyManager.on("key-down", dispatchNativeKeyDown);
     nativeKeyManager.on("key-up", dispatchNativeKeyUp);
     nativeKeyManager.on("key-cancel", (key) => {
-      if (hotkeyManager.slotHasHotkey("dictation", key)) windowManager.cancelWindowsShortcut(key);
+      if (isDictationKey(key)) windowManager.cancelWindowsShortcut(key);
     });
 
     nativeKeyManager.on("error", (error) => {

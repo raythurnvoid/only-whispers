@@ -1,6 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const EventEmitter = require("node:events");
+const fs = require("node:fs");
 const Module = require("node:module");
+const path = require("node:path");
+const vm = require("node:vm");
 
 // WindowManager pulls in electron and its sibling managers at require time; only
 // the pieces the push-to-talk state machine touches need to behave.
@@ -503,3 +507,109 @@ test("a shortcut that starts with a plugin hotkey cancels its recording", (t) =>
   assert.equal(hides.length, 1);
   assert.equal(channels().at(-1), "cancel-hotkey-pressed");
 });
+
+// Runs the native key handlers of main.js, the code between two marks, with this window manager.
+function runMainHandlers(manager, from, to, { dictation, plugin }) {
+  const main = fs.readFileSync(path.join(__dirname, "../../main.js"), "utf8");
+  const start = main.indexOf(from);
+  const end = main.indexOf(to, start);
+  assert.ok(start !== -1 && end !== -1);
+  const keys = new EventEmitter();
+  const getSlotHotkeys = (slot) => (slot === "dictation" ? [dictation] : []);
+  vm.runInNewContext(main.slice(start, end), {
+    nativeKeyManager: keys,
+    globeKeyManager: keys,
+    windowManager: manager,
+    hotkeyManager: {
+      getSlotHotkeys,
+      slotHasHotkey: (slot, key) => getSlotHotkeys(slot).includes(key),
+      findPluginByHotkey: (key) => (key === plugin ? TALK : null),
+    },
+    isLiveWindow: Boolean,
+    isGlobeLikeHotkey: (key) => key === "GLOBE",
+    isMouseButtonHotkey: (key) => key.startsWith("MouseButton"),
+    textEditMonitor: null,
+    debugLogger: { debug() {} },
+    setTimeout,
+    Date,
+  });
+  return keys;
+}
+const runKeyListener = (manager, hotkeys) =>
+  runMainHandlers(manager, "const isDictationKey =", 'nativeKeyManager.on("error"', hotkeys);
+const runMacListener = (manager, hotkeys) =>
+  runMainHandlers(manager, "let globeKeyDownTime = 0;", "// If accessibility is missing", hotkeys);
+
+test("the key listener starts a plugin recording in Hold and Tap", (t) => {
+  for (const mode of ["push", "tap"]) {
+    const { manager, starts, channels, record } = makePluginManager(t, { mode });
+    const keys = runKeyListener(manager, { dictation: "F21", plugin: "Control+Alt" });
+    keys.emit("key-down", "Control+Alt");
+    t.mock.timers.tick(300);
+    record();
+    assert.deepEqual(starts()[0].payload, TALK);
+    keys.emit("key-up", "Control+Alt");
+    assert.equal(channels().at(-1), mode === "push" ? "stop-dictation" : "toggle-dictation");
+
+    manager.setDictationLifecycleState("idle");
+    keys.emit("key-down", "Control+Alt");
+    keys.emit("key-cancel", "Control+Alt");
+    assert.equal(channels().at(-1), "cancel-hotkey-pressed");
+
+    t.mock.timers.tick(1000);
+    keys.emit("key-down", "F21");
+    t.mock.timers.tick(300);
+    assert.ok(!starts().at(-1).payload, "the normal key has no plugin");
+    t.mock.timers.reset();
+  }
+});
+
+for (const [event, key] of [
+  ["globe", "GLOBE"],
+  ["right-modifier", "RightOption"],
+  ["mouse-button", "MouseButton4"],
+]) {
+  test(`macOS ${key}: press to start and stop a plugin recording, also with Hold on`, (t) => {
+    const { manager, starts, record } = makePluginManager(t, { mode: "push", platform: "darwin" });
+    const keys = runMacListener(manager, { dictation: "F8", plugin: key });
+    keys.emit(`${event}-down`, key);
+    keys.emit(`${event}-up`, key);
+    record();
+    assert.deepEqual(
+      starts().map(({ channel, payload }) => [channel, payload]),
+      [["toggle-dictation", TALK]]
+    );
+    keys.emit(`${event}-down`, key);
+    assert.equal(starts().length, 2);
+  });
+
+  test(`macOS ${key}: in Tap the normal key ends a recording for a plugin`, (t) => {
+    const { manager, starts, record } = makePluginManager(t, { mode: "tap", platform: "darwin" });
+    const keys = runMacListener(manager, { dictation: key, plugin: "F8" });
+    manager.createPluginHotkeyCallback(TALK)("F8");
+    record();
+    keys.emit(`${event}-down`, key);
+    assert.equal(starts().length, 2);
+  });
+
+  test(`macOS ${key}: a normal Hold does not end a recording for a plugin`, (t) => {
+    const { manager, channels, record } = makePluginManager(t, {
+      mode: "push",
+      platform: "darwin",
+    });
+    const keys = runMacListener(manager, { dictation: key, plugin: "F8" });
+    t.mock.timers.tick(1000);
+    const hold = () => {
+      const before = channels().length;
+      keys.emit(`${event}-down`, key);
+      t.mock.timers.tick(1000);
+      keys.emit(`${event}-up`, key);
+      return channels().slice(before);
+    };
+    manager.createPluginHotkeyCallback(TALK)("F8");
+    record();
+    assert.deepEqual(hold(), []);
+    manager.setDictationLifecycleState("idle");
+    assert.deepEqual(hold(), ["prepare-dictation", "start-dictation", "stop-dictation"]);
+  });
+}
