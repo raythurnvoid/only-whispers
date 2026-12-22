@@ -254,3 +254,16 @@ test("Hold refuses a key GNOME can't grab and keeps the Tap binding", async () =
   );
   assert.deepEqual(gsettingsWrites, []);
 });
+
+test("a plugin hotkey gets its own settings path and calls its own slot", async () => {
+  const { manager, calls } = loadManager();
+  const written = (key) =>
+    calls.find(
+      ([command, verb, , name]) => command === "gsettings" && verb === "set" && name === key
+    );
+
+  assert.equal(await manager.registerKeybinding("<Alt>j", "plugin:t3-code:talk"), true);
+  assert.match(written("binding")[2], /custom-keybindings\/only-whispers-plugin_t3-code_talk\/$/);
+  assert.match(written("command")[4], /\.PluginHotkey string:plugin:t3-code:talk$/);
+  assert.equal(await manager.unregisterKeybinding("plugin:t3-code:talk"), true);
+});

@@ -19,6 +19,11 @@ const DEFAULT_HOTKEY = "Control+Super";
 // Dictation has a dedicated native path because it also supports push-to-talk.
 const LINUX_NATIVE_TAP_SLOTS = new Set(["voiceAgent", "pasteLast"]);
 
+// A hotkey of a plugin: "plugin:<plugin id>:<hotkey id>".
+const isPluginSlot = (slotName) => slotName.startsWith("plugin:");
+const isLinuxNativeTapSlot = (slotName) =>
+  LINUX_NATIVE_TAP_SLOTS.has(slotName) || isPluginSlot(slotName);
+
 // Settings titles that name each slot in a conflict message, as the renderer does.
 const SLOT_LABEL_KEYS = {
   dictation: "settingsPage.general.hotkey.title",
@@ -66,6 +71,30 @@ const MODIFIER_NAMES = new Set([
 function isModifierOnlyHotkey(hotkey) {
   if (!hotkey || !hotkey.includes("+")) return false;
   return hotkey.split("+").every((part) => MODIFIER_NAMES.has(part.toLowerCase()));
+}
+
+const MODIFIER_ALIASES = {
+  ctrl: "control",
+  commandorcontrol: process.platform === "darwin" ? "super" : "control",
+  cmdorctrl: process.platform === "darwin" ? "super" : "control",
+  option: "alt",
+  meta: "super",
+  win: "super",
+  command: "super",
+  cmd: "super",
+};
+
+// True when one hotkey is only modifiers and the other has all of them, such as
+// Control+Super and Control+Super+Space: pressing the longer one would start both.
+function containEachOther(first, second) {
+  const keys = (hotkey) =>
+    hotkey
+      .toLowerCase()
+      .split("+")
+      .map((key) => MODIFIER_ALIASES[key] ?? key);
+  const isPartOf = (part, whole) =>
+    isModifierOnlyHotkey(part) && keys(part).every((key) => keys(whole).includes(key));
+  return isPartOf(first, second) || isPartOf(second, first);
 }
 
 function isGlobeLikeHotkey(hotkey) {
@@ -240,6 +269,13 @@ class HotkeyManager extends EventEmitter {
     }
     // Native Linux backends bind only the primary hotkey.
     const hotkey = hotkeys[0];
+    if (options?.plugin) this._ensureSlot(slotName).plugin = options.plugin;
+    // GNOME and KDE below do not look at our other slots. At startup they still hold the
+    // default dictation hotkey, and the saved ones were checked when the user set them.
+    const pluginConflict = options?.restoring ? null : this._findSlotConflict(slotName, hotkey);
+    if (pluginConflict && [slotName, pluginConflict.conflictSlot].some(isPluginSlot)) {
+      return pluginConflict;
+    }
     // GNOME, KDE and Hyprland shortcuts need a regular key; only the evdev
     // listener, which those desktops do not use, can watch a lone right modifier.
     if (this.isUsingNativeShortcut() && isRightSideModifier(hotkey)) {
@@ -250,7 +286,7 @@ class HotkeyManager extends EventEmitter {
     }
     if (
       hotkeys.length > 1 &&
-      (((this.useGnome || this.useHyprland) && LINUX_NATIVE_TAP_SLOTS.has(slotName)) ||
+      (((this.useGnome || this.useHyprland) && isLinuxNativeTapSlot(slotName)) ||
         (this.useKDE && slotName !== "cancel"))
     ) {
       debugLogger.log(
@@ -259,7 +295,7 @@ class HotkeyManager extends EventEmitter {
     }
 
     // On GNOME (X11 or Wayland), route named slots through native gsettings
-    if (this.useGnome && this.gnomeManager && LINUX_NATIVE_TAP_SLOTS.has(slotName)) {
+    if (this.useGnome && this.gnomeManager && isLinuxNativeTapSlot(slotName)) {
       const gnomeHotkey = GnomeShortcutManager.convertToGnomeFormat(hotkey);
       if (!gnomeHotkey) {
         debugLogger.log(
@@ -275,6 +311,8 @@ class HotkeyManager extends EventEmitter {
         this.gnomeManager.setVoiceAgentCallback(callback);
       } else if (slotName === "pasteLast") {
         this.gnomeManager.setPasteLastCallback(callback);
+      } else {
+        this.gnomeManager.pluginCallbacks.set(slotName, callback);
       }
 
       const result = await this.gnomeManager.registerKeybinding(gnomeHotkey, slotName);
@@ -335,7 +373,7 @@ class HotkeyManager extends EventEmitter {
       return { success: true, hotkey };
     }
 
-    if (LINUX_NATIVE_TAP_SLOTS.has(slotName) && this.useHyprland && this.hyprlandManager) {
+    if (isLinuxNativeTapSlot(slotName) && this.useHyprland && this.hyprlandManager) {
       const conflict = this._findSlotConflict(slotName, hotkey);
       if (conflict) return conflict;
 
@@ -356,7 +394,7 @@ class HotkeyManager extends EventEmitter {
       return { success: true, hotkey };
     }
 
-    if (LINUX_NATIVE_TAP_SLOTS.has(slotName) && this.hyprlandInitializationAttempted) {
+    if (isLinuxNativeTapSlot(slotName) && this.hyprlandInitializationAttempted) {
       return {
         success: false,
         error: i18nMain.t("hotkey.errors.registrationFailed", { hotkey }),
@@ -390,7 +428,7 @@ class HotkeyManager extends EventEmitter {
     }
 
     // On GNOME, native slots are managed via gsettings, not globalShortcut
-    if (this.useGnome && this.gnomeManager && LINUX_NATIVE_TAP_SLOTS.has(slotName)) {
+    if (this.useGnome && this.gnomeManager && isLinuxNativeTapSlot(slotName)) {
       this.gnomeManager.unregisterKeybinding(slotName).catch((err) => {
         debugLogger.warn(
           `[HotkeyManager] Error unregistering GNOME keybinding for slot "${slotName}":`,
@@ -402,7 +440,7 @@ class HotkeyManager extends EventEmitter {
       return;
     }
 
-    if (this.useHyprland && this.hyprlandManager && LINUX_NATIVE_TAP_SLOTS.has(slotName)) {
+    if (this.useHyprland && this.hyprlandManager && isLinuxNativeTapSlot(slotName)) {
       return this.hyprlandManager
         .unregisterKeybinding(slotName)
         .then((success) => {
@@ -450,6 +488,14 @@ class HotkeyManager extends EventEmitter {
     return (this.slots.get(slotName)?.hotkeys ?? []).includes(key);
   }
 
+  // The plugin whose hotkey `key` is, or null.
+  findPluginByHotkey(key) {
+    for (const slot of this.slots.values()) {
+      if (slot.plugin && slot.hotkeys.includes(key)) return slot.plugin;
+    }
+    return null;
+  }
+
   // Name of the slot that owns `key`, or null. First match wins.
   findSlotByHotkey(key) {
     if (!key) return null;
@@ -463,7 +509,7 @@ class HotkeyManager extends EventEmitter {
    * Hotkeys that must be watched by a native low-level listener (Windows/Linux)
    * instead of globalShortcut. Modifier-only and right-side-modifier combos never
    * register through globalShortcut, and in push-to-talk mode dictation also needs
-   * raw key-down/key-up events. Only the dictation slot supports push-to-talk;
+   * raw key-down/key-up events. Only dictation and plugin slots support push-to-talk;
    * every other slot is tap-to-toggle. Globe/mouse hotkeys are macOS-only.
    * Each slot may bind several hotkeys, so we evaluate every one.
    */
@@ -472,7 +518,8 @@ class HotkeyManager extends EventEmitter {
     for (const [slotName, slot] of this.slots) {
       for (const hotkey of slot.hotkeys ?? []) {
         if (!hotkey || isGlobeLikeHotkey(hotkey) || isMouseButtonHotkey(hotkey)) continue;
-        const pushToTalk = slotName === "dictation" && activationMode === "push";
+        const pushToTalk =
+          (slotName === "dictation" || isPluginSlot(slotName)) && activationMode === "push";
         if (pushToTalk || isModifierOnlyHotkey(hotkey) || isRightSideModifier(hotkey)) {
           keys.push(hotkey);
         }
@@ -904,17 +951,22 @@ class HotkeyManager extends EventEmitter {
       const match =
         otherHotkeys.includes(hotkey) ||
         (accelerator && otherAccelerators.includes(accelerator)) ||
-        hasEquivalentHyprlandBinding;
+        hasEquivalentHyprlandBinding ||
+        ([slotName, otherSlotName].some(isPluginSlot) &&
+          otherHotkeys.some((otherHotkey) => containEachOther(hotkey, otherHotkey)));
       if (match) {
         debugLogger.warn(
           `[HotkeyManager] Hotkey "${hotkey}" conflicts with slot "${otherSlotName}"`
         );
+        const { plugin } = otherSlot;
         return {
           success: false,
           error: i18nMain.t("hotkey.errors.slotConflict", {
-            slot: SLOT_LABEL_KEYS[otherSlotName]
-              ? i18nMain.t(SLOT_LABEL_KEYS[otherSlotName])
-              : otherSlotName,
+            slot: plugin
+              ? `${plugin.name}: ${plugin.title}`
+              : SLOT_LABEL_KEYS[otherSlotName]
+                ? i18nMain.t(SLOT_LABEL_KEYS[otherSlotName])
+                : otherSlotName,
             defaultValue: `This hotkey is already used for ${otherSlotName}`,
           }),
           reason: "slot_conflict",

@@ -95,9 +95,11 @@ test("exports every Hyprland D-Bus toggle", async () => {
     assert.equal(await manager.initDBusService(() => calls.push("dictation")), true);
     manager.callbacks.voiceAgent = () => calls.push("voiceAgent");
     manager.callbacks.pasteLast = () => calls.push("pasteLast");
+    manager.callbacks["plugin:t3code:talk"] = () => calls.push("plugin");
 
     assert.deepEqual(Object.keys(exported.iface.methods).sort(), [
       "PasteLast",
+      "PluginHotkey",
       "PttDown",
       "PttUp",
       "Toggle",
@@ -106,9 +108,28 @@ test("exports every Hyprland D-Bus toggle", async () => {
     exported.methods.Toggle();
     exported.methods.ToggleVoiceAgent();
     exported.methods.PasteLast();
-    assert.deepEqual(calls, ["dictation", "voiceAgent", "pasteLast"]);
+    exported.methods.PluginHotkey("plugin:other:talk");
+    exported.methods.PluginHotkey("plugin:t3code:talk");
+    assert.deepEqual(calls, ["dictation", "voiceAgent", "pasteLast", "plugin"]);
+    assert.deepEqual(exported.iface.methods.PluginHotkey, ["s", ""]);
   });
 });
+
+test(
+  "binds a plugin hotkey with the name of its slot",
+  withTempHyprConfig(async (configDir) => {
+    fs.mkdirSync(configDir, { recursive: true });
+    fs.writeFileSync(path.join(configDir, "hyprland.conf"), "");
+    const hyprctl = successfulHyprctl("hyprlang");
+    const HyprlandShortcutManager = loadManager(hyprctl.execFileSync);
+    const manager = new HyprlandShortcutManager();
+    const callback = () => {};
+    assert.equal(await manager.registerSlotKeybinding("F22", "plugin:t3code:talk", callback), true);
+    const bind = hyprctl.calls.find(({ args }) => args[1] === "bind").args[2];
+    assert.match(bind, /^, F22, exec, .*\.PluginHotkey string:plugin:t3code:talk$/);
+    assert.equal(manager.callbacks["plugin:t3code:talk"], callback);
+  })
+);
 
 test("fails D-Bus initialization when the connection errors before RequestName replies", async () => {
   let onError;

@@ -1,0 +1,96 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const registered = new Set();
+require.cache[require.resolve("electron")] = {
+  exports: {
+    globalShortcut: {
+      register: (accelerator) => !!registered.add(accelerator),
+      unregister: (accelerator) => registered.delete(accelerator),
+      isRegistered: () => false,
+    },
+    BrowserWindow: class {},
+  },
+};
+const HotkeyManager = require("../../src/helpers/hotkeyManager");
+
+const TALK = { slot: "plugin:t3code:talk", run: 1, name: "T3 Code", title: "Talk to the agent" };
+const NEXT = { slot: "plugin:t3code:next", run: 1, name: "T3 Code", title: "Next chat" };
+
+function setup(dictation = "F21") {
+  const manager = new HotkeyManager();
+  manager.slots.set("dictation", { hotkeys: [dictation], callback: null, accelerators: [] });
+  const add = (plugin, key, options) =>
+    manager.registerSlot(plugin.slot, key, () => {}, { atomic: true, plugin, ...options });
+  return { manager, add };
+}
+
+test("a plugin hotkey is found by its key, and Hold watches it", async () => {
+  const { manager, add } = setup();
+  assert.equal((await add(TALK, "F22")).success, true);
+  assert.deepEqual(manager.findPluginByHotkey("F22"), TALK);
+  assert.equal(manager.findPluginByHotkey("F21"), null);
+  assert.deepEqual(manager.getNativeListenerKeys("tap"), []);
+  assert.deepEqual(manager.getNativeListenerKeys("push"), ["F21", "F22"]);
+
+  manager.unregisterSlot(TALK.slot);
+  assert.equal(manager.findPluginByHotkey("F22"), null);
+  assert.deepEqual(manager.getNativeListenerKeys("push"), ["F21"]);
+});
+
+test("a key that is taken names the other hotkey", async () => {
+  const { manager, add } = setup();
+  await add(TALK, "F22");
+  assert.match((await add(NEXT, "F22")).error, /T3 Code: Talk to the agent/);
+  assert.match((await manager.registerSlot("pasteLast", "F22", () => {})).error, /Talk to the/);
+  assert.equal((await add(NEXT, "F21")).conflictSlot, "dictation");
+});
+
+// Pressing the longer key would also start the shorter one.
+test("keys that contain each other are refused when one is a plugin key", async () => {
+  const short = "Control+Alt";
+  const long = "Alt+Ctrl+N";
+  for (const [first, second] of [
+    [short, long],
+    [long, short],
+  ]) {
+    const { manager, add } = setup(first);
+    assert.equal((await add(TALK, second)).conflictSlot, "dictation", "normal key");
+    assert.equal(manager.findPluginByHotkey(second), null);
+
+    const others = setup();
+    await others.add(TALK, first);
+    assert.equal((await others.add(NEXT, second)).conflictSlot, TALK.slot, "two plugin keys");
+    const paste = await others.manager.registerSlot("pasteLast", second, () => {});
+    assert.equal(paste.conflictSlot, TALK.slot, "Paste last");
+    const normal = await others.manager.updateHotkey(second, () => {});
+    assert.equal(normal.reason, "slot_conflict", "the normal key changes later");
+
+    // As before plugins.
+    assert.equal(others.manager._findSlotConflict("pasteLast", "F21").conflictSlot, "dictation");
+    const plain = setup(first);
+    assert.equal(plain.manager._findSlotConflict("pasteLast", second), null);
+  }
+});
+
+test("other keys with the same modifiers are fine", async () => {
+  const { add } = setup("Control+Super");
+  assert.equal((await add(TALK, "Control+Alt+N")).success, true);
+  assert.equal((await add(NEXT, "Control+Alt+M")).success, true);
+});
+
+// GNOME and KDE read the saved dictation hotkey 1 s after startup. Until then the slot holds
+// the default Control+Super.
+test("a saved plugin key comes back while the dictation key is not loaded yet", async () => {
+  const { manager, add } = setup("Control+Super");
+  const keys = [];
+  manager.useKDE = true;
+  manager.kdeManager = {
+    registerKeybinding: async (key, slot, _callback, push) => !!keys.push([key, slot, push]),
+    unregisterKeybinding: async () => {},
+  };
+  manager.activationMode = "push";
+  assert.equal((await add(TALK, "Control+Super+Space")).success, false);
+  assert.equal((await add(TALK, "Control+Super+Space", { restoring: true })).success, true);
+  assert.deepEqual(keys, [["Control+Super+Space", TALK.slot, false]]);
+});

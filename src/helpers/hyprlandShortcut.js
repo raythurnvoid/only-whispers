@@ -286,6 +286,9 @@ class HyprlandShortcutManager {
           if (typeof cb === "function") cb();
         };
       }
+      toggleMethods.PluginHotkey = (slotName) => {
+        this.callbacks[slotName]?.();
+      };
       toggleMethods.PttDown = () => {
         const cb = this.callbacks.dictation;
         if (typeof cb === "function") cb(undefined, "down");
@@ -296,12 +299,15 @@ class HyprlandShortcutManager {
       };
       this.bus.exportInterface(toggleMethods, DBUS_OBJECT_PATH, {
         name: DBUS_INTERFACE,
-        methods: Object.fromEntries(
-          [...Object.values(SLOT_TOGGLE_METHOD), "PttDown", "PttUp"].map((method) => [
-            method,
-            ["", ""],
-          ])
-        ),
+        methods: {
+          ...Object.fromEntries(
+            [...Object.values(SLOT_TOGGLE_METHOD), "PttDown", "PttUp"].map((method) => [
+              method,
+              ["", ""],
+            ])
+          ),
+          PluginHotkey: ["s", ""],
+        },
       });
 
       debugLogger.log("[HyprlandShortcut] D-Bus service initialized successfully");
@@ -648,7 +654,10 @@ class HyprlandShortcutManager {
       return false;
     }
 
-    const method = SLOT_TOGGLE_METHOD[slotName];
+    // "plugin:t3code:talk". The ids only have a-z, 0-9 and "-", so this is safe in the command.
+    const method = slotName.startsWith("plugin:")
+      ? `PluginHotkey string:${slotName}`
+      : SLOT_TOGGLE_METHOD[slotName];
     if (!method) {
       debugLogger.log(`[HyprlandShortcut] Unknown slot "${slotName}"`);
       return false;

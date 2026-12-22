@@ -163,6 +163,13 @@ function getDBus() {
 
 function getSlotConfig(slotName) {
   const config = SLOT_CONFIG[slotName];
+  // "plugin:t3code:talk". The ids only have a-z, 0-9 and "-", so the path is safe and unique.
+  if (!config && slotName.startsWith("plugin:")) {
+    return {
+      path: `/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/only-whispers-${slotName.replaceAll(":", "_")}/`,
+      name: `only-whispers ${slotName}`,
+    };
+  }
   if (!config) {
     throw new Error(`[GnomeShortcut] Unknown slot: "${slotName}"`);
   }
@@ -175,6 +182,7 @@ class GnomeShortcutManager {
     this.dictationCallback = null;
     this.voiceAgentCallback = null;
     this.pasteLastCallback = null;
+    this.pluginCallbacks = new Map(); // By slot name.
     this.globalShortcutsPortal = new GnomeGlobalShortcutsPortal();
     // Track which slots have been registered in gsettings
     this.registeredSlots = new Set();
@@ -264,6 +272,9 @@ class GnomeShortcutManager {
               this.pasteLastCallback();
             }
           },
+          PluginHotkey: (slotName) => {
+            this.pluginCallbacks.get(slotName)?.();
+          },
         },
         DBUS_OBJECT_PATH,
         {
@@ -272,6 +283,7 @@ class GnomeShortcutManager {
             Toggle: ["", ""],
             ToggleVoiceAgent: ["", ""],
             PasteLast: ["", ""],
+            PluginHotkey: ["s", ""],
           },
         }
       );
@@ -362,7 +374,9 @@ class GnomeShortcutManager {
       voiceAgent: "ToggleVoiceAgent",
       pasteLast: "PasteLast",
     };
-    const dbusMethod = SLOT_DBUS_METHOD[slotName] || "Toggle";
+    const dbusMethod = slotName.startsWith("plugin:")
+      ? `PluginHotkey string:${slotName}`
+      : SLOT_DBUS_METHOD[slotName] || "Toggle";
     const command = `dbus-send --session --type=method_call --dest=${DBUS_SERVICE_NAME} ${DBUS_OBJECT_PATH} ${DBUS_INTERFACE}.${dbusMethod}`;
 
     try {
