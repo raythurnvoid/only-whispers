@@ -197,3 +197,4 @@ class PluginHost {
 }
 
 module.exports = PluginHost;
+module.exports.shorten = shorten;

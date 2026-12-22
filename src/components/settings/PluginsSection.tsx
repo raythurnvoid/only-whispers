@@ -97,9 +97,6 @@ export default function PluginsSection() {
         </Button>
       </div>
 
-      {plugins?.length === 0 && (
-        <p className="text-sm text-muted-foreground">{t("plugins.empty")}</p>
-      )}
       <div className="space-y-3">
         {plugins?.map((plugin) => {
           const broken = plugin.problem?.code === "manifest" || plugin.problem?.code === "newer";
@@ -107,7 +104,7 @@ export default function PluginsSection() {
           return (
             <SettingsPanel key={plugin.id}>
               <SettingsPanelRow>
-                <SettingsRow label={plugin.name}>
+                <SettingsRow label={plugin.name} description={plugin.description}>
                   {!broken && (
                     <Button
                       variant={plugin.on ? "outline" : "default"}

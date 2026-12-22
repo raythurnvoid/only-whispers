@@ -4,6 +4,7 @@ const path = require("path");
 const debugLogger = require("./debugLogger");
 const { i18nMain } = require("./i18nMain");
 const PluginHost = require("./pluginHost");
+const { shorten } = PluginHost;
 
 const PLUGIN_API = 1;
 const MANIFEST = "only-whispers-plugin.json";
@@ -11,6 +12,16 @@ const isId = (value) => typeof value === "string" && /^[a-z0-9-]{1,50}$/.test(va
 // The plugin's own data, and folders and files that git, pnpm, macOS and Windows write.
 const FOLDERS_NOT_CHECKED = new Set(["data", ".git", "node_modules"]);
 const FILES_NOT_CHECKED = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
+// The plugins that come with the app. An update of the app changes their code, so their files are
+// not checked. Node cannot run a file inside app.asar.
+const APP_PLUGINS = new Map([
+  [
+    "app-t3code",
+    path
+      .join(__dirname, "../../examples/plugins/t3code")
+      .replace(/app\.asar([/\\])/, "app.asar.unpacked$1"),
+  ],
+]);
 const REMOVE_HOTKEYS_DELAY_MS = 500;
 const SAVE_RETRY_MS = 1000;
 const READ_RETRY_MS = 200;
@@ -21,9 +32,7 @@ function manifestError(message, code = "manifest") {
   return Object.assign(new Error(message), { code });
 }
 
-function readManifest(root, id) {
-  if (!isId(id)) throw manifestError(i18nMain.t("plugins.errors.folderName"));
-  const folder = path.join(root, id);
+function readManifest(folder) {
   let manifest;
   try {
     // trim() also removes the mark (BOM) that some Windows editors write first.
@@ -31,7 +40,7 @@ function readManifest(root, id) {
   } catch (error) {
     throw manifestError(`${MANIFEST}: ${error.message}`);
   }
-  const { api, name, main, hotkeys = [] } = manifest ?? {};
+  const { api, name, description, main, hotkeys = [] } = manifest ?? {};
   if (!Number.isInteger(api) || api < 1) throw manifestError(i18nMain.t("plugins.errors.api"));
   // First, because a newer manifest can have other fields.
   if (api > PLUGIN_API) throw manifestError(`"api" is ${api}.`, "newer");
@@ -68,6 +77,7 @@ function readManifest(root, id) {
   }
   return {
     name: name.trim(),
+    description: shorten(description, 80),
     main: file,
     hotkeys: hotkeys.map(({ id, title }) => ({ id, title: title.trim().slice(0, 60) })),
   };
@@ -98,13 +108,23 @@ async function hashFolder(folder, main) {
   return hash.digest("hex");
 }
 
-// Plugins are folders with code in userData/plugins. The user turns each one on.
+// Plugins are folders with code: the app's own and the ones in userData/plugins. The user turns
+// each one on.
 class PluginManager {
   constructor(
     userDataPath,
-    { hotkeyManager, windowManager, confirmTurnOn, onHotkeysChanged, onFilesChanged }
+    {
+      hotkeyManager,
+      windowManager,
+      confirmTurnOn,
+      onHotkeysChanged,
+      onFilesChanged,
+      appPlugins = APP_PLUGINS,
+    }
   ) {
+    this.appPlugins = appPlugins;
     this.root = path.join(userDataPath, "plugins");
+    this.appPluginData = path.join(userDataPath, "plugin-data");
     this.stateFile = path.join(userDataPath, "plugins.json");
     this.hotkeyManager = hotkeyManager;
     this.windowManager = windowManager;
@@ -150,13 +170,25 @@ class PluginManager {
     }
   }
 
+  _folder(id) {
+    return this.appPlugins.get(id) ?? path.join(this.root, id);
+  }
+
+  _readManifest(id) {
+    if (!isId(id)) throw manifestError(i18nMain.t("plugins.errors.folderName"));
+    return readManifest(this._folder(id));
+  }
+
   _createHost(id, manifest, hash) {
-    const folder = path.join(this.root, id);
+    const folder = this._folder(id);
+    const fromApp = this.appPlugins.has(id);
     const host = new PluginHost({
       main: manifest.main,
-      dataDir: path.join(folder, "data"),
+      // An update of the app replaces the folders of its own plugins.
+      dataDir: fromApp ? path.join(this.appPluginData, id) : path.join(folder, "data"),
       ended: this.ended.get(id),
       verify: async () => {
+        if (fromApp) return;
         const read = () => hashFolder(folder, manifest.main);
         // Another program can hold a file for a moment. After that, a folder that is gone or
         // cannot be read is a change too.
@@ -178,7 +210,7 @@ class PluginManager {
     for (const [id, saved] of this.state) {
       if (!saved.hash) continue;
       try {
-        this.hosts.set(id, this._createHost(id, readManifest(this.root, id), saved.hash));
+        this.hosts.set(id, this._createHost(id, this._readManifest(id), saved.hash));
       } catch {
         this._turnOffChanged(id);
       }
@@ -239,9 +271,10 @@ class PluginManager {
   // The rows in Settings. Also finds changed files, so an author sees them at once.
   async list() {
     const entries = await fs.promises.readdir(this.root, { withFileTypes: true }).catch(() => []);
-    const ids = entries
+    const names = entries
       .filter((entry) => !entry.isFile() && !entry.name.startsWith("."))
       .map((entry) => entry.name);
+    const ids = [...new Set([...this.appPlugins.keys(), ...names])];
     // The user removed or renamed the folder of a plugin that is on.
     for (const id of this.hosts.keys()) if (!ids.includes(id)) this._turnOffChanged(id);
     return Promise.all(ids.map((id) => this._row(id)));
@@ -258,6 +291,7 @@ class PluginManager {
       return {
         id,
         name: host.manifest.name,
+        description: host.manifest.description,
         on: true,
         hotkeys: host.manifest.hotkeys.map((hotkey) => ({
           ...hotkey,
@@ -266,9 +300,10 @@ class PluginManager {
         problem: host.error ? { code: "failed", detail: host.error } : null,
       };
     }
-    const row = { id, name: id, on: false, hotkeys: [], problem: null };
+    const row = { id, name: id, description: "", on: false, hotkeys: [], problem: null };
     try {
-      row.name = readManifest(this.root, id).name;
+      const { name, description } = this._readManifest(id);
+      Object.assign(row, { name, description });
       if (this.failed.has(id)) row.problem = { code: "failed", detail: this.failed.get(id) };
       else if (saved?.changed) row.problem = { code: "changed" };
     } catch (error) {
@@ -282,11 +317,12 @@ class PluginManager {
     if (this.hosts.has(id) || this.turningOn.has(id)) return;
     this.turningOn.set(id, null);
     try {
-      const manifest = readManifest(this.root, id);
-      const folder = path.join(this.root, id);
+      const manifest = this._readManifest(id);
+      const folder = this._folder(id);
+      const fromApp = this.appPlugins.has(id);
       // Before the question, so the yes is for these files.
-      const hash = await hashFolder(folder, manifest.main);
-      if (!(await this.confirmTurnOn({ name: manifest.name, folder }))) return;
+      const hash = fromApp ? "not checked" : await hashFolder(folder, manifest.main);
+      if (!(await this.confirmTurnOn({ name: manifest.name, folder, fromApp }))) return;
       const host = this._createHost(id, manifest, hash);
       this.turningOn.set(id, host);
       this.failed.delete(id);
@@ -322,7 +358,7 @@ class PluginManager {
   _turnOffChanged(id) {
     const name = this.hosts.get(id)?.manifest.name ?? id;
     // A folder that the user removed needs no message.
-    const exists = fs.existsSync(path.join(this.root, id));
+    const exists = fs.existsSync(this._folder(id));
     this.turnOff(id, exists);
     if (exists) this.onFilesChanged(name);
   }

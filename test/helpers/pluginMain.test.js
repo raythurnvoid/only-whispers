@@ -37,6 +37,7 @@ function pluginOptions(globals) {
 
 test("only the Turn on button turns a plugin on", async () => {
   let press;
+  let shown;
   const confirm = runMain(
     "async function confirmPluginTurnOn(",
     "function initializeCoreManagers()",
@@ -44,17 +45,28 @@ test("only the Turn on button turns a plugin on", async () => {
     {
       windowManager: {},
       i18nMain: { t: (key) => key },
-      dialog: { showMessageBox: async (_window, options) => ({ response: press(options) }) },
+      dialog: {
+        showMessageBox: async (_window, options) => {
+          shown = options.detail;
+          return { response: press(options) };
+        },
+      },
     }
   );
   const answer = (choice) => {
     press = choice;
-    return confirm({ name: "Test", folder: "folder" });
+    return confirm({ name: "Test", folder: "folder", fromApp });
   };
+  let fromApp = false;
   assert.equal(await answer(({ buttons }) => buttons.indexOf("plugins.turnOn")), true);
   assert.equal(await answer(({ buttons }) => buttons.indexOf("common.cancel")), false);
   assert.equal(await answer(({ cancelId }) => cancelId), false, "Esc or the X");
   assert.equal(await answer(({ defaultId }) => defaultId), false, "Enter");
+  assert.match(shown, /dialog\.rights/);
+  fromApp = true;
+  await answer(() => 0);
+  assert.doesNotMatch(shown, /dialog\.(rights|folder)/);
+  assert.match(shown, /dialog\.fromApp/);
 });
 
 test("a plugin change does not cut a normal dictation, and quit ends the plugins", () => {
@@ -119,7 +131,11 @@ test("the app starts the plugins and not the hidden voice assistant", () => {
 });
 
 // Node cannot run a file inside app.asar.
-test("the file that runs a plugin is outside app.asar", () => {
-  const { asarUnpack } = JSON.parse(fs.readFileSync(path.join(root, "electron-builder.json")));
+test("the file that runs a plugin and the app's own plugin are outside app.asar", () => {
+  const { files, asarUnpack } = JSON.parse(
+    fs.readFileSync(path.join(root, "electron-builder.json"))
+  );
   assert.ok(asarUnpack.includes("src/helpers/pluginRunner.mjs"));
+  assert.ok(asarUnpack.includes("examples/plugins/**/*"));
+  assert.ok(files.includes("examples/plugins/**/*"));
 });

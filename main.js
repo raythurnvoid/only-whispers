@@ -264,7 +264,7 @@ function wasLaunchedAtLoginHidden() {
 }
 
 // Native, so no page can click it.
-async function confirmPluginTurnOn({ name, folder }) {
+async function confirmPluginTurnOn({ name, folder, fromApp }) {
   const { response } = await dialog.showMessageBox(windowManager.controlPanelWindow, {
     type: "warning",
     buttons: [i18nMain.t("common.cancel"), i18nMain.t("plugins.turnOn")],
@@ -273,9 +273,9 @@ async function confirmPluginTurnOn({ name, folder }) {
     noLink: true,
     message: i18nMain.t("plugins.dialog.title", { name }),
     detail: [
-      i18nMain.t("plugins.dialog.rights"),
+      i18nMain.t(fromApp ? "plugins.dialog.fromApp" : "plugins.dialog.rights"),
       i18nMain.t("plugins.dialog.text"),
-      i18nMain.t("plugins.dialog.folder", { folder }),
+      ...(fromApp ? [] : [i18nMain.t("plugins.dialog.folder", { folder })]),
     ].join("\n\n"),
   });
   return response === 1;

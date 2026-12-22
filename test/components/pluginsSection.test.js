@@ -9,6 +9,7 @@ const HOTKEY = { id: "talk", title: "Talk to the agent", key: "" };
 const row = (changes) => ({
   id: "t3code",
   name: "T3 Code",
+  description: "Talk to an agent.",
   on: false,
   hotkeys: [],
   problem: null,
@@ -88,9 +89,8 @@ test("Settings lists the plugins, turns them on and off and sets their hotkeys",
       .filter((item) => item.getAttribute("role") === "alert")
       .map((item) => item.textContent);
 
-  await t.test("no plugins yet", async () => {
+  await t.test("the button opens the plugins folder", async () => {
     await open();
-    assert.match(container.textContent, /plugins\.empty/);
     await click("plugins.openFolder");
     assert.equal(api.openPluginsFolder.mock.callCount(), 1);
   });
@@ -98,8 +98,7 @@ test("Settings lists the plugins, turns them on and off and sets their hotkeys",
   await t.test("a folder copied in the meantime shows when the window gets the focus", async () => {
     rows = [row()];
     await React.act(async () => onFocus());
-    assert.match(container.textContent, /T3 Code/);
-    assert.doesNotMatch(container.textContent, /plugins\.empty/);
+    assert.match(container.textContent, /T3 CodeTalk to an agent\./);
     assert.deepEqual(labels(), ["plugins.openFolder", "plugins.turnOn"]);
   });
 

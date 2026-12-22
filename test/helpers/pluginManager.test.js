@@ -23,7 +23,7 @@ const CODE = `
   });
 `;
 
-function setup(t, { code = CODE, manifest = MANIFEST } = {}) {
+function setup(t, { code = CODE, manifest = MANIFEST, appPlugins = new Map() } = {}) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "ow-plugins-"));
   const folder = path.join(userData, "plugins", "t3code");
   fs.mkdirSync(folder, { recursive: true });
@@ -77,6 +77,7 @@ function setup(t, { code = CODE, manifest = MANIFEST } = {}) {
       },
       onHotkeysChanged: () => {},
       onFilesChanged: (name) => world.changed.push(name),
+      appPlugins,
     });
     managers.push(manager);
     return manager;
@@ -106,11 +107,11 @@ describe("the plugin manager", { concurrency: 4 }, () => {
   test("Turn on asks first, then the hotkey sends text, also after a restart", async (t) => {
     const { folder, world, manager, create, got } = setup(t);
     assert.deepEqual(await manager.list(), [
-      { id: "t3code", name: "T3 Code", on: false, hotkeys: [], problem: null },
+      { id: "t3code", name: "T3 Code", description: "", on: false, hotkeys: [], problem: null },
     ]);
     world.answer = false;
     await manager.turnOn("t3code");
-    assert.deepEqual(world.asked, [{ name: "T3 Code", folder }]);
+    assert.deepEqual(world.asked, [{ name: "T3 Code", folder, fromApp: false }]);
     assert.equal((await manager.list())[0].on, false);
     assert.ok(!fs.existsSync(path.join(folder, "data")), "nothing ran before the yes");
 
@@ -126,6 +127,7 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     assert.deepEqual((await manager.list())[0], {
       id: "t3code",
       name: "T3 Code",
+      description: "",
       on: true,
       hotkeys: [{ id: "talk", title: "Talk to the agent", key: "F22" }],
       problem: null,
@@ -525,6 +527,67 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     await next.restore();
     assert.deepEqual(await next.list(), []);
     assert.deepEqual(world.changed, []);
+  });
+
+  test("a plugin of the app stays on after an update, next to the user's own copy", async (t) => {
+    const app = fs.mkdtempSync(path.join(os.tmpdir(), "ow-app-plugin-"));
+    t.after(() => fs.rmSync(app, { recursive: true, force: true }));
+    const description = `Talk to\nan agent. ${"x".repeat(99)}`;
+    const writeApp = (code) => fs.writeFileSync(path.join(app, "plugin.mjs"), code);
+    fs.writeFileSync(
+      path.join(app, "only-whispers-plugin.json"),
+      JSON.stringify({ ...MANIFEST, description })
+    );
+    writeApp(CODE);
+    const { userData, folder, write, world, manager, create, got } = setup(t, {
+      appPlugins: new Map([["app-t3code", app]]),
+    });
+    // A folder of the user with the id of an app plugin does not count.
+    fs.cpSync(folder, path.join(userData, "plugins", "app-t3code"), { recursive: true });
+    const rows = await manager.list();
+    assert.deepEqual(
+      rows.map(({ id, on }) => [id, on]),
+      [
+        ["app-t3code", false],
+        ["t3code", false],
+      ]
+    );
+    assert.equal(rows[0].description, `Talk to an agent. ${"x".repeat(62)}`, "one line of 80");
+
+    await manager.turnOn("app-t3code");
+    assert.deepEqual(world.asked, [{ name: "T3 Code", folder: app, fromApp: true }]);
+    assert.equal((await manager.list())[1].on, false, "the copy needs its own yes");
+    await manager.setHotkey("app-t3code", "talk", "F22");
+    const appSlot = () => world.slots.get("plugin:app-t3code:talk").plugin;
+    assert.deepEqual(await manager.send(appSlot(), "hello"), { text: "Got it" });
+    const data = path.join(userData, "plugin-data", "app-t3code");
+    assert.equal(fs.readFileSync(path.join(data, "got"), "utf8"), "talk hello\n");
+    assert.deepEqual(got(), []);
+    assert.deepEqual(fs.readdirSync(app).sort(), ["only-whispers-plugin.json", "plugin.mjs"]);
+    await manager.turnOn("t3code");
+    await manager.stopAll();
+
+    writeApp(CODE.replace("Got it", "Got it, new"));
+    write("plugin.mjs", `${CODE}// new`);
+    const next = create();
+    await next.restore();
+    assert.deepEqual(
+      (await next.list()).map(({ id, on, problem }) => [id, on, problem?.code]),
+      [
+        ["app-t3code", true, undefined],
+        ["t3code", false, "changed"],
+      ]
+    );
+    assert.deepEqual(await next.send(appSlot(), "again"), { text: "Got it, new" });
+  });
+
+  test("the app has the T3 Code plugin, turned off", async (t) => {
+    const { userData } = setup(t);
+    const manager = new PluginManager(userData, {});
+    const [row] = await manager.list();
+    assert.deepEqual([row.id, row.name, row.on], ["app-t3code", "T3 Code", false]);
+    assert.ok(row.description);
+    assert.equal(row.problem, null);
   });
 
   test("bad manifests show a reason and cannot be turned on", async (t) => {
