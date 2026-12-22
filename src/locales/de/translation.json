@@ -102,7 +102,8 @@
     "unknownError": "Ein unbekannter Fehler ist aufgetreten",
     "copy": "Kopieren",
     "copied": "Kopiert",
-    "skip": "Überspringen"
+    "skip": "Überspringen",
+    "tryAgain": "Erneut versuchen"
   },
   "onboarding": {
     "rehaul": {
@@ -265,12 +266,15 @@
       }
     },
     "chatgpt": {
-      "title": "ChatGPT-Abo",
-      "signIn": "Mit ChatGPT anmelden",
+      "title": "ChatGPT",
+      "signIn": "Anmelden",
       "signingIn": "Schließe die Anmeldung im Browser ab...",
       "signOut": "Abmelden",
       "signedInAs": "Angemeldet als {{email}}",
-      "expired": "Ihre ChatGPT-Anmeldung funktioniert nicht mehr. Melden Sie sich erneut an, um die Bereinigung wieder einzuschalten."
+      "expired": "Ihre ChatGPT-Anmeldung funktioniert nicht mehr. Melden Sie sich erneut an, um die Bereinigung wieder einzuschalten.",
+      "cleansLong": "Bereinigt lange Diktate. ChatGPT sieht ihren Text und ein paar Sätze rund um deinen Cursor.",
+      "cleansAll": "Bereinigt deine Diktate. ChatGPT sieht ihren Text und ein paar Sätze rund um deinen Cursor.",
+      "signedOut": "Nicht angemeldet."
     }
   },
   "hooks": {
@@ -496,18 +500,15 @@
     },
     "aiModels": {
       "customInstructions": "Eigene Anweisungen",
-      "customInstructionsHelp": "Optional. Sie haben Vorrang vor dem Standardstil und gelten auch für kurze Diktate. Wenn du bei ChatGPT angemeldet bist, wendet Luna sie auf jedes Diktat an. Ohne Anmeldung versucht die lokale Bereinigung, sie zu befolgen, falls sie auf diesem PC läuft. Sie kann aber einzelne übersehen.",
+      "customInstructionsHelp": "Optional. So soll dein Text aussehen. Mit Anweisungen bereinigt ChatGPT jedes Diktat, wenn du angemeldet bist.",
       "customInstructionsLimit": "Nur die ersten {{max}} Zeichen werden verwendet.",
       "customInstructionsPlaceholder": "Verwende kurze Absätze.",
       "modes": {
         "selfHosted": "Selbst gehostet"
       },
       "title": "KI-Modelle",
-      "description": "Jedes Diktat läuft in zwei Schritten: Ein Spracherkennungsmodell schreibt auf, was du sagst. Danach bereinigt ein zweites Modell den Text.",
-      "speechTitle": "Schritt 1: Spracherkennungsmodell",
-      "speechDescription": "Wandelt deine Stimme in Text um. Mit einem Mistral-Schlüssel geht Audio zuerst an Mistral. Bei einem Fehler transkribiert das gewählte lokale Modell es auf diesem Gerät.",
-      "cleanupTitle": "Schritt 2: Bereinigungsmodell",
-      "cleanupDescription": "Entfernt Füllwörter, korrigiert die Zeichensetzung und wendet deine eigenen Anweisungen an. Funktioniert mit jedem Spracherkennungsmodell."
+      "description": "Sie machen aus deiner Stimme sauberen Text. Sie aktualisieren sich von selbst.",
+      "mistralHelp": "Mit einem Schlüssel geht deine Stimme zuerst an Mistral."
     },
     "dictionary": {
       "title": "Wörterbuch",
@@ -818,47 +819,35 @@
     }
   },
   "localCleanup": {
-    "title": "Lokale Bereinigung",
-    "description": "Bereinigt Diktate mit bis zu 49 Wörtern auf deiner NVIDIA-Grafikkarte, damit sie schneller eingefügt werden. Wenn du bei ChatGPT angemeldet bist, gehen längere Diktate an Luna. Mit eigenen Anweisungen gehen alle Diktate an Luna.",
+    "title": "Bereinigung",
+    "description": "Entfernt Füllwörter und korrigiert die Zeichensetzung.",
     "download": "Herunterladen ({{size}})",
-    "starting": "Startet… Das kann beim ersten Mal ein paar Minuten dauern.",
-    "ready": "Läuft auf {{device}}",
-    "fallback": "Läuft nicht. Luna bereinigt alle Diktate.",
-    "fallbackNoLuna": "Läuft nicht. Diktate werden ohne Bereinigung eingefügt.",
-    "noGpu": "Eine NVIDIA-Grafikkarte ist erforderlich.",
-    "oldDriver": "Aktualisiere deinen NVIDIA-Treiber auf Version 551.61 oder höher und starte Only Whispers neu. Aktuelle Version: {{driver}}.",
-    "lowMemory": "Nicht genug freier Grafikspeicher. Schließe andere Apps, die ihn nutzen, und versuche es erneut.",
+    "oldDriver": "Aktualisiere deinen Grafiktreiber und starte Only Whispers neu.",
     "remove": "Entfernen ({{size}})",
     "missing": "Nicht installiert.",
-    "resume": "Fortsetzen",
-    "paused": "Download bei {{percent}} % angehalten.",
-    "retrying_one": "Download bei {{percent}} % angehalten. Neuer Versuch in {{count}} Minute.",
-    "retrying_other": "Download bei {{percent}} % angehalten. Neuer Versuch in {{count}} Minuten."
+    "cantRun": "Auf diesem Computer läuft sie nicht. ChatGPT bereinigt deinen Text, wenn du dich anmeldest.",
+    "cantRunSignedIn": "Auf diesem Computer läuft sie nicht. ChatGPT bereinigt deinen Text.",
+    "failed": "Die Bereinigung funktioniert nicht. Details findest du unter Protokolle."
   },
   "localSpeech": {
-    "cuda": "Nur Englisch auf NVIDIA. Bei CUDA-Fehlern zurück zu Parakeet wechseln. Mistral hat weiterhin Vorrang, falls eingerichtet.",
-    "kiita": "Spracherkennungsmodell auf Basis von Cohere Nano. Es nutzt dein Wörterbuch, um deine Wörter zu erkennen, mit bis zu 8 Vorschlägen pro Audioabschnitt. Treffer sind nicht garantiert. Es bereinigt keinen Text.",
-    "use": "Verwenden",
-    "cudaError": "GPU-Spracherkennung konnte nicht starten. Erneut versuchen oder Parakeet wählen.",
-    "gpuTitle": "GPU-Spracherkennung",
-    "gpuDescription": "Nutze deine Grafikkarte für lokale Diktate. Ist die GPU nicht verfügbar, übernimmt die CPU.",
-    "gpuDownload": "GPU-Modell herunterladen ({{size}})",
-    "gpuStarting": "GPU-Spracherkennung wird gestartet…",
-    "gpuReady": "Lokale Spracherkennung mit {{device}}",
-    "gpuFallback": "GPU nicht verfügbar. Die CPU übernimmt.",
-    "title": "Lokales Spracherkennungsmodell",
-    "description": "Lade das Modell einmal herunter, um auf diesem Gerät zu transkribieren. Only Whispers aktualisiert es bei Bedarf.",
-    "download": "Modell herunterladen",
+    "title": "Sprache",
+    "description": "Macht aus deiner Stimme Text.",
     "downloading": "Download · {{percent}} %",
-    "downloadFailed": "Der Download ist fehlgeschlagen. Prüfe deine Internetverbindung und versuche es erneut. Details findest du unter Protokolle.",
-    "ready": "Bereit für die Offline-Transkription"
+    "ready": "Bereit",
+    "starting": "Startet… Das kann beim ersten Mal ein paar Minuten dauern.",
+    "updating": "Bereit. Ein Update wird geladen · {{percent}} %",
+    "updateStopped": "Bereit. Das Update wurde unterbrochen. Details findest du unter Protokolle.",
+    "downloadStopped": "Der Download wurde unterbrochen. Prüfe deine Internetverbindung. Details findest du unter Protokolle.",
+    "lowMemory": "Nicht genug freier Grafikspeicher. Schließe andere Apps und versuche es erneut.",
+    "failed": "Die Spracherkennung funktioniert nicht. Details findest du unter Protokolle."
   },
   "appSetup": {
-    "description": "Lade die Modelle herunter und beginne zu diktieren.",
-    "chatgptOptional": "Optional. Melde dich an, um Diktate mit Luna über deinen ChatGPT-Plan zu korrigieren. Luna sieht auch ein paar Sätze rund um deinen Cursor.",
-    "mistralKey": "Mistral-API-Schlüssel (optional)",
-    "getMistralKey": "Schlüssel in Mistral admin erstellen",
-    "start": "Diktieren starten"
+    "description": "Du kannst diktieren, sobald „Sprache“ bereit ist.",
+    "chatgptOptional": "ChatGPT (optional)",
+    "mistralKey": "Mistral-Schlüssel (optional)",
+    "getMistralKey": "Schlüssel holen",
+    "start": "Diktieren starten",
+    "canStart": "Du kannst jetzt starten. Die Bereinigung beginnt, sobald sie bereit ist."
   },
   "microphoneCheck": {
     "description": "Only Whispers braucht ein Mikrofon, um dich zu hören.",

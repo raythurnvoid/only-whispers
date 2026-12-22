@@ -25,7 +25,6 @@ export default function AppSetup({
   usePalazzoTheme();
   const store = useSettingsStore();
   const [modelReady, setModelReady] = useState(false);
-  const [cleanupReady, setCleanupReady] = useState(false);
   const [error, setError] = useState("");
   const [finishing, setFinishing] = useState(false);
 
@@ -35,6 +34,11 @@ export default function AppSetup({
     showSuccessToast: false,
     showErrorToast: false,
   });
+
+  // Speech downloads by itself. Its row shows the progress and a failure.
+  useEffect(() => {
+    void window.electronAPI?.downloadLocalModel?.().catch(() => {});
+  }, []);
 
   // The main process shows this window only once the renderer picks its size, and
   // keeps global hotkeys off until setup is done (AppRouter turns them back on).
@@ -94,13 +98,9 @@ export default function AppSetup({
           </p>
 
           <div className="pz-panel mt-5 divide-y divide-border">
-            <div className="px-4 py-4">
-              <LocalSpeechModel onReadyChange={setModelReady} />
-            </div>
-            <LocalCleanupSettings onReadyChange={setCleanupReady} />
-            <div className="px-4 py-4">
-              <ChatGPTSignIn description={t("appSetup.chatgptOptional")} />
-            </div>
+            <LocalSpeechModel onReadyChange={setModelReady} />
+            <LocalCleanupSettings setup={{ speechReady: modelReady }} />
+            <ChatGPTSignIn title={t("appSetup.chatgptOptional")} />
           </div>
 
           {error && <p className="mt-3 text-xs text-destructive">{error}</p>}
@@ -108,7 +108,7 @@ export default function AppSetup({
           <Button
             type="button"
             onClick={finish}
-            disabled={!modelReady || !cleanupReady || finishing}
+            disabled={!modelReady || finishing}
             className="mt-5 h-10 w-full"
           >
             {finishing ? t("common.loading") : t("appSetup.start")}

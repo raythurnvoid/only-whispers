@@ -1,9 +1,17 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import ModelRow from "./settings/ModelRow";
 import { Button } from "./ui/button";
 
 /** Sign in with ChatGPT, so OpenAI cleanup runs on the user's ChatGPT plan. */
-export default function ChatGPTSignIn({ description }: { description?: string }) {
+export default function ChatGPTSignIn({
+  title,
+  longOnly = false,
+}: {
+  title: string;
+  // Local cleanup takes the short dictations.
+  longOnly?: boolean;
+}) {
   const { t } = useTranslation();
   const [status, setStatus] = useState<{ signedIn: boolean; email: string; expired?: boolean }>({
     signedIn: false,
@@ -32,30 +40,27 @@ export default function ChatGPTSignIn({ description }: { description?: string })
     setStatus({ signedIn: false, email: "" });
   };
 
+  let message = t("reasoning.chatgpt.signedOut");
+  if (error) message = error;
+  else if (status.signedIn) message = t("reasoning.chatgpt.signedInAs", { email: status.email });
+  else if (status.expired) message = t("reasoning.chatgpt.expired");
+
   return (
-    <div className="space-y-2">
-      <h4 className="font-medium text-foreground">{t("reasoning.chatgpt.title")}</h4>
-      {description && <p className="text-sm text-muted-foreground">{description}</p>}
+    <ModelRow
+      title={title}
+      // Always says what ChatGPT gets to see.
+      description={t(longOnly ? "reasoning.chatgpt.cleansLong" : "reasoning.chatgpt.cleansAll")}
+      status={message}
+    >
       {status.signedIn ? (
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-sm text-foreground">
-            {t("reasoning.chatgpt.signedInAs", { email: status.email })}
-          </p>
-          <Button variant="outline" size="sm" onClick={signOut}>
-            {t("reasoning.chatgpt.signOut")}
-          </Button>
-        </div>
+        <Button variant="outline" size="sm" onClick={signOut}>
+          {t("reasoning.chatgpt.signOut")}
+        </Button>
       ) : (
-        <>
-          {status.expired && (
-            <p className="text-xs text-destructive">{t("reasoning.chatgpt.expired")}</p>
-          )}
-          <Button variant="outline" size="sm" onClick={signIn} disabled={busy}>
-            {busy ? t("reasoning.chatgpt.signingIn") : t("reasoning.chatgpt.signIn")}
-          </Button>
-        </>
+        <Button variant="outline" size="sm" onClick={signIn} disabled={busy}>
+          {busy ? t("reasoning.chatgpt.signingIn") : t("reasoning.chatgpt.signIn")}
+        </Button>
       )}
-      {error && <p className="text-xs text-destructive">{error}</p>}
-    </div>
+    </ModelRow>
   );
 }

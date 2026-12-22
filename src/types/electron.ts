@@ -26,39 +26,27 @@ export type UpdateCheck =
   | { status: "preparing" | "ready"; currentVersion: string; updateVersion: string };
 
 export interface LocalModelStatus {
-  state: "missing" | "downloading" | "ready" | "error";
-  name: string;
-  downloadedBytes: number;
-  totalBytes: number;
-  error?: string;
+  state: "missing" | "downloading" | "starting" | "ready" | "error";
+  percent?: number;
+  problem?: "memory" | "runtime" | "download";
+  // An older model still writes the text.
+  usable: boolean;
 }
 
 export type LocalSpeechProvider = "parakeet" | "kiita";
-export interface GpuSpeechStatus extends Omit<LocalModelStatus, "name"> {
-  cuda?: {
-    selected: LocalSpeechProvider;
-    downloadBytes: number;
-    pending?: LocalSpeechProvider;
-    starting: boolean;
-    progress?: number;
-    ready: boolean;
-    problem?: "memory" | "runtime" | "download";
-    unsupported?: "gpu" | "driver";
-    driver?: string;
-  };
-  installed?: boolean;
+
+export interface LocalCleanupStatus {
+  state: "missing" | "downloading" | "ready" | "error";
+  downloadedBytes: number;
+  totalBytes: number;
+  installedBytes: number;
+  error?: string;
   starting: boolean;
   device?: string;
   runtimeError: boolean;
-}
-
-export interface LocalCleanupStatus extends GpuSpeechStatus {
-  installedBytes: number;
   problem?: "gpu" | "memory";
   // Found before any download: no NVIDIA GPU, or a driver older than 551.61.
   unsupported?: "gpu" | "driver";
-  driver?: string;
-  retryMinutes?: number;
 }
 
 // Goes with a recording from the plugin's hotkey to sendToPlugin.
@@ -928,10 +916,6 @@ declare global {
 
       getLocalModelStatus: () => Promise<LocalModelStatus>;
       downloadLocalModel: () => Promise<LocalModelStatus>;
-      getGpuSpeechStatus: () => Promise<GpuSpeechStatus | null>;
-      chooseLocalSpeech: (key: LocalSpeechProvider) => Promise<GpuSpeechStatus | null>;
-      downloadGpuSpeech: () => Promise<GpuSpeechStatus | null>;
-      removeGpuSpeech: () => Promise<GpuSpeechStatus | null>;
       getPlugins: () => Promise<PluginRow[] | null>;
       turnOnPlugin: (id: string) => Promise<void>;
       turnOffPlugin: (id: string) => Promise<void>;

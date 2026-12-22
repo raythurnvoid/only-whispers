@@ -102,7 +102,8 @@
     "unknownError": "不明なエラーが発生しました",
     "copy": "コピー",
     "copied": "コピーしました",
-    "skip": "スキップ"
+    "skip": "スキップ",
+    "tryAgain": "もう一度試す"
   },
   "onboarding": {
     "rehaul": {
@@ -265,12 +266,15 @@
       }
     },
     "chatgpt": {
-      "title": "ChatGPT プラン",
-      "signIn": "ChatGPT でサインイン",
+      "title": "ChatGPT",
+      "signIn": "サインイン",
       "signingIn": "ブラウザでサインインを完了してください...",
       "signOut": "サインアウト",
       "signedInAs": "{{email}} としてサインイン中",
-      "expired": "ChatGPT のサインインが無効になりました。クリーンアップを再開するには、再度サインインしてください。"
+      "expired": "ChatGPT のサインインが無効になりました。クリーンアップを再開するには、再度サインインしてください。",
+      "cleansLong": "長い音声入力の文章を整えます。ChatGPT はその文章とカーソル周辺の数文を参照します。",
+      "cleansAll": "音声入力の文章を整えます。ChatGPT はその文章とカーソル周辺の数文を参照します。",
+      "signedOut": "サインインしていません。"
     }
   },
   "hooks": {
@@ -496,18 +500,15 @@
     },
     "aiModels": {
       "customInstructions": "カスタム指示",
-      "customInstructionsHelp": "任意です。標準のスタイルより優先され、短い音声入力にも適用されます。ChatGPT にサインインしている場合は、Luna がすべての音声入力に適用します。サインインしていない場合は、この PC でローカルクリーンアップが動作していれば、できるだけ従いますが、一部が反映されないことがあります。",
+      "customInstructionsHelp": "任意です。文章の仕上がりを指定できます。指示があり、サインインしている場合は、ChatGPT がすべての音声入力を整えます。",
       "customInstructionsLimit": "最初の{{max}}文字のみが使われます。",
       "customInstructionsPlaceholder": "段落を短くしてください。",
       "modes": {
         "selfHosted": "セルフホスト"
       },
       "title": "AIモデル",
-      "description": "音声入力は2つのステップで処理されます。まず音声モデルがあなたの話した内容を文字にし、次にクリーンアップモデルが文章を整えます。",
-      "speechTitle": "ステップ1：音声モデル",
-      "speechDescription": "声を文字に変換します。Mistral のキーがある場合、音声はまず Mistral に送られます。失敗した場合は、選択したローカルモデルがこの端末で文字起こしを行います。",
-      "cleanupTitle": "ステップ2：クリーンアップモデル",
-      "cleanupDescription": "「えーと」などの不要な言葉を取り除き、句読点を直し、カスタム指示を適用します。どの音声モデルでも使えます。"
+      "description": "声をきれいな文章にします。自動で更新されます。",
+      "mistralHelp": "キーがある場合、音声はまず Mistral に送られます。"
     },
     "dictionary": {
       "title": "辞書",
@@ -818,47 +819,35 @@
     "logs": "ログ"
   },
   "localCleanup": {
-    "title": "ローカルクリーンアップ",
-    "description": "49語までの音声入力を NVIDIA グラフィックカードで整えて、より速く貼り付けます。ChatGPT にサインインしている場合、より長い音声入力は Luna に送られます。カスタム指示があるときは、すべての音声入力が Luna に送られます。",
+    "title": "クリーンアップ",
+    "description": "「えーと」などの不要な言葉を取り除き、句読点を直します。",
     "download": "ダウンロード（{{size}}）",
-    "starting": "起動中… 初回は数分かかることがあります。",
-    "ready": "{{device}} で実行中",
-    "fallback": "停止中です。すべての音声入力を Luna が整えます。",
-    "fallbackNoLuna": "停止中です。音声入力は整えずにそのまま貼り付けられます。",
-    "noGpu": "NVIDIA グラフィックカードが必要です。",
-    "oldDriver": "NVIDIA ドライバーを 551.61 以降に更新し、Only Whispers を再起動してください。現在のバージョン：{{driver}}。",
-    "lowMemory": "空きグラフィックメモリが不足しています。使用中の他のアプリを閉じてから再試行してください。",
+    "oldDriver": "グラフィックドライバーを更新してから、Only Whispers を再起動してください。",
     "remove": "削除（{{size}}）",
     "missing": "未インストールです。",
-    "resume": "再開",
-    "paused": "ダウンロードは {{percent}}% で一時停止中です。",
-    "retrying_one": "ダウンロードは {{percent}}% で一時停止中です。{{count}} 分後に再試行します。",
-    "retrying_other": "ダウンロードは {{percent}}% で一時停止中です。{{count}} 分後に再試行します。"
+    "cantRun": "このコンピューターでは動作しません。サインインすると、ChatGPT が文章を整えます。",
+    "cantRunSignedIn": "このコンピューターでは動作しません。ChatGPT が文章を整えます。",
+    "failed": "クリーンアップが動作していません。詳細は「ログ」にあります。"
   },
   "localSpeech": {
-    "cuda": "NVIDIA で英語のみ対応。CUDA が失敗した場合は Parakeet に戻してください。Mistral が設定済みの場合は優先されます。",
-    "kiita": "Cohere Nano をもとにした音声モデルです。保存した辞書を使って言葉を認識します。音声区間ごとに最大 8 件の候補を使いますが、一致は保証されません。文章のクリーンアップは行いません。",
-    "use": "使用",
-    "cudaError": "GPU 音声認識を開始できません。再試行するか Parakeet を選択してください。",
-    "gpuTitle": "GPU 音声認識",
-    "gpuDescription": "グラフィックカードで端末上の音声を認識します。GPU が使えない場合は CPU を使います。",
-    "gpuDownload": "GPU モデルをダウンロード（{{size}}）",
-    "gpuStarting": "GPU 音声認識を起動中…",
-    "gpuReady": "{{device}} で音声を認識しています",
-    "gpuFallback": "GPU が使えないため、CPU を使用します。",
-    "title": "端末内の音声モデル",
-    "description": "一度ダウンロードすれば、この端末で文字起こしできます。更新が必要な場合は Only Whispers が自動で更新します。",
-    "download": "モデルをダウンロード",
+    "title": "音声認識",
+    "description": "声を文字に変換します。",
     "downloading": "ダウンロード中 · {{percent}}%",
-    "downloadFailed": "ダウンロードに失敗しました。インターネット接続を確認して、もう一度お試しください。詳細は「ログ」にあります。",
-    "ready": "オフラインで文字起こしできます"
+    "ready": "準備完了",
+    "starting": "起動中… 初回は数分かかることがあります。",
+    "updating": "準備完了。更新をダウンロード中 · {{percent}}%",
+    "updateStopped": "準備完了。更新が中断しました。詳細は「ログ」にあります。",
+    "downloadStopped": "ダウンロードが中断しました。インターネット接続を確認してください。詳細は「ログ」にあります。",
+    "lowMemory": "空きグラフィックメモリが不足しています。他のアプリを閉じてから、もう一度お試しください。",
+    "failed": "音声認識が動作していません。詳細は「ログ」にあります。"
   },
   "appSetup": {
-    "description": "モデルをダウンロードして、音声入力を始めましょう。",
-    "chatgptOptional": "任意です。サインインすると、ChatGPT プランの Luna で音声入力の文章を整えます。Luna はカーソル周辺の数文も参照します。",
-    "mistralKey": "Mistral API キー（任意）",
-    "getMistralKey": "Mistral admin でキーを取得",
-    "start": "音声入力を開始"
+    "description": "「音声認識」の準備ができたら、音声入力を始められます。",
+    "chatgptOptional": "ChatGPT（任意）",
+    "mistralKey": "Mistral キー（任意）",
+    "getMistralKey": "キーを取得",
+    "start": "音声入力を開始",
+    "canStart": "今すぐ始められます。クリーンアップは準備ができ次第始まります。"
   },
   "microphoneCheck": {
     "description": "Only Whispers があなたの声を聞くにはマイクが必要です。",

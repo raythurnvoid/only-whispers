@@ -102,7 +102,8 @@
     "unknownError": "發生未知錯誤",
     "copy": "複製",
     "copied": "已複製",
-    "skip": "略過"
+    "skip": "略過",
+    "tryAgain": "再試一次"
   },
   "onboarding": {
     "rehaul": {
@@ -265,12 +266,15 @@
       }
     },
     "chatgpt": {
-      "title": "ChatGPT 方案",
-      "signIn": "使用 ChatGPT 登入",
+      "title": "ChatGPT",
+      "signIn": "登入",
       "signingIn": "請在瀏覽器中完成登入...",
       "signOut": "登出",
       "signedInAs": "已登入為 {{email}}",
-      "expired": "你的 ChatGPT 登入已失效。請重新登入以恢復清理功能。"
+      "expired": "你的 ChatGPT 登入已失效。請重新登入以恢復清理功能。",
+      "cleansLong": "整理較長的聽寫。ChatGPT 會看到聽寫文字和游標附近的幾句話。",
+      "cleansAll": "整理你的聽寫。ChatGPT 會看到聽寫文字和游標附近的幾句話。",
+      "signedOut": "未登入。"
     }
   },
   "hooks": {
@@ -496,18 +500,15 @@
     },
     "aiModels": {
       "customInstructions": "自訂指示",
-      "customInstructionsHelp": "選填。這些指示優先於預設風格，也適用於簡短的聽寫。登入 ChatGPT 後，Luna 會對每次聽寫套用這些指示。未登入時，如果本機清理能在此電腦上執行，它會盡量遵循，但可能漏掉一些。",
+      "customInstructionsHelp": "選填。你希望文字呈現的樣子。有指示且已登入時，ChatGPT 會整理每次聽寫。",
       "customInstructionsLimit": "只會使用前 {{max}} 個字元。",
       "customInstructionsPlaceholder": "請使用簡短的段落。",
       "modes": {
         "selfHosted": "自架主機"
       },
       "title": "AI 模型",
-      "description": "每次聽寫分兩步：先由語音模型寫下你說的話，再由清理模型整理文字。",
-      "speechTitle": "步驟 1：語音模型",
-      "speechDescription": "將你的聲音轉成文字。新增 Mistral 金鑰後，音訊會先傳送給 Mistral。如果失敗，所選的本機模型會在此裝置上轉錄。",
-      "cleanupTitle": "步驟 2：清理模型",
-      "cleanupDescription": "移除口頭禪，修正標點，並套用你的自訂指示。適用於所有語音模型。"
+      "description": "它們把你的聲音變成整潔的文字，並會自動更新。",
+      "mistralHelp": "新增金鑰後，你的聲音會先傳送給 Mistral。"
     },
     "dictionary": {
       "title": "字典",
@@ -818,47 +819,35 @@
     "logs": "日誌"
   },
   "localCleanup": {
-    "title": "本機清理",
-    "description": "在 NVIDIA 顯示卡上潤飾不超過 49 個詞的聽寫內容，以便更快貼上。登入 ChatGPT 後，較長的聽寫內容會傳送給 Luna。如果設定了自訂指示，所有聽寫內容都會傳送給 Luna。",
+    "title": "清理",
+    "description": "移除口頭禪並修正標點。",
     "download": "下載（{{size}}）",
-    "starting": "正在啟動… 首次啟動可能需要幾分鐘。",
-    "ready": "正在 {{device}} 上執行",
-    "fallback": "未執行。所有聽寫內容均由 Luna 潤飾。",
-    "fallbackNoLuna": "未執行。聽寫內容將直接貼上，不做潤飾。",
-    "noGpu": "需要 NVIDIA 顯示卡。",
-    "oldDriver": "請將 NVIDIA 驅動程式更新至 551.61 或更新版本，然後重新啟動 Only Whispers。目前版本：{{driver}}。",
-    "lowMemory": "可用的顯示記憶體不足。請關閉其他使用顯示記憶體的應用程式，然後重試。",
+    "oldDriver": "請更新顯示卡驅動程式，然後重新啟動 Only Whispers。",
     "remove": "移除（{{size}}）",
     "missing": "未安裝。",
-    "resume": "繼續下載",
-    "paused": "下載已暫停，進度為 {{percent}}%。",
-    "retrying_one": "下載已暫停，進度為 {{percent}}%。將在 {{count}} 分鐘後重試。",
-    "retrying_other": "下載已暫停，進度為 {{percent}}%。將在 {{count}} 分鐘後重試。"
+    "cantRun": "此電腦無法執行它。登入後，ChatGPT 會整理你的文字。",
+    "cantRunSignedIn": "此電腦無法執行它。ChatGPT 會整理你的文字。",
+    "failed": "清理無法運作。詳細資訊請見「日誌」。"
   },
   "localSpeech": {
-    "cuda": "僅支援 NVIDIA 上的英文辨識。若 CUDA 失敗，請切換回 Parakeet。已設定的 Mistral 仍優先。",
-    "kiita": "以 Cohere Nano 為基礎的語音模型。它使用你的字典來辨識詞語，每段音訊最多 8 條提示。不保證符合。它不會清理文字。",
-    "use": "使用",
-    "cudaError": "無法啟動 GPU 語音辨識。請重試或選擇 Parakeet。",
-    "gpuTitle": "GPU 語音辨識",
-    "gpuDescription": "使用顯示卡在本機聽寫。GPU 無法使用時會改用 CPU。",
-    "gpuDownload": "下載 GPU 模型（{{size}}）",
-    "gpuStarting": "正在啟動 GPU 語音辨識…",
-    "gpuReady": "正在使用 {{device}} 進行本機語音辨識",
-    "gpuFallback": "GPU 無法使用，正在使用 CPU。",
-    "title": "本機語音模型",
-    "description": "下載一次即可在此裝置上轉錄。Only Whispers 會在需要時更新模型。",
-    "download": "下載模型",
+    "title": "語音",
+    "description": "將你的聲音轉成文字。",
     "downloading": "正在下載 · {{percent}}%",
-    "downloadFailed": "下載失敗。請檢查網路連線後再試一次。詳細資訊請見「日誌」。",
-    "ready": "可以離線轉錄"
+    "ready": "就緒",
+    "starting": "正在啟動… 首次啟動可能需要幾分鐘。",
+    "updating": "就緒。正在下載更新 · {{percent}}%",
+    "updateStopped": "就緒。更新已中斷。詳細資訊請見「日誌」。",
+    "downloadStopped": "下載已中斷。請檢查網路連線。詳細資訊請見「日誌」。",
+    "lowMemory": "可用的顯示記憶體不足。請關閉其他應用程式，然後再試一次。",
+    "failed": "語音無法運作。詳細資訊請見「日誌」。"
   },
   "appSetup": {
-    "description": "下載模型，然後開始聽寫。",
-    "chatgptOptional": "選用。登入後，Luna 會透過你的 ChatGPT 方案整理聽寫內容。Luna 也會看到游標附近的幾句話。",
-    "mistralKey": "Mistral API 金鑰（選填）",
-    "getMistralKey": "在 Mistral admin 取得金鑰",
-    "start": "開始聽寫"
+    "description": "「語音」就緒後即可開始聽寫。",
+    "chatgptOptional": "ChatGPT（選填）",
+    "mistralKey": "Mistral 金鑰（選填）",
+    "getMistralKey": "取得金鑰",
+    "start": "開始聽寫",
+    "canStart": "你現在就可以開始。清理會在就緒後啟用。"
   },
   "microphoneCheck": {
     "description": "Only Whispers 需要麥克風才能聽到你說話。",

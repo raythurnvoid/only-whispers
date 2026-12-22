@@ -102,7 +102,8 @@
     "unknownError": "An unknown error occurred",
     "copy": "Copy",
     "copied": "Copied",
-    "skip": "Skip"
+    "skip": "Skip",
+    "tryAgain": "Try again"
   },
   "onboarding": {
     "rehaul": {
@@ -254,12 +255,15 @@
   },
   "reasoning": {
     "chatgpt": {
-      "title": "ChatGPT plan",
-      "signIn": "Sign in with ChatGPT",
+      "title": "ChatGPT",
+      "signIn": "Sign in",
       "signingIn": "Finish signing in in your browser...",
       "signOut": "Sign out",
       "signedInAs": "Signed in as {{email}}",
-      "expired": "Your ChatGPT sign-in stopped working. Sign in again to turn cleanup back on."
+      "expired": "Your ChatGPT sign-in stopped working. Sign in again to turn cleanup back on.",
+      "cleansLong": "Cleans up long dictations. ChatGPT sees their text and a few sentences around your cursor.",
+      "cleansAll": "Cleans up your dictations. ChatGPT sees their text and a few sentences around your cursor.",
+      "signedOut": "Not signed in."
     },
     "enterprise": {
       "technicalDetails": {
@@ -496,18 +500,15 @@
     },
     "aiModels": {
       "customInstructions": "Custom instructions",
-      "customInstructionsHelp": "Optional. They win over the standard style and also apply to short dictations. When you're signed in to ChatGPT, Luna applies them to every dictation. Signed out, local cleanup tries to follow them if it runs on this PC, but it can miss some.",
+      "customInstructionsHelp": "Optional. How you want your text to look. With instructions, ChatGPT cleans up every dictation when you are signed in.",
       "customInstructionsLimit": "Only the first {{max}} characters are used.",
       "customInstructionsPlaceholder": "Use short paragraphs.",
       "modes": {
         "selfHosted": "Self-Hosted"
       },
       "title": "AI Models",
-      "description": "Each dictation takes two steps: a speech model writes what you say, then a cleanup model tidies the text.",
-      "speechTitle": "Step 1: Speech model",
-      "speechDescription": "Turns your voice into text. With a Mistral key, audio goes to Mistral first. If that fails, the selected local model transcribes it on this device.",
-      "cleanupTitle": "Step 2: Cleanup model",
-      "cleanupDescription": "Removes filler words, fixes punctuation and applies your custom instructions. It works with every speech model."
+      "description": "These turn your voice into clean text. They update by themselves.",
+      "mistralHelp": "With a key, your voice goes to Mistral first."
     },
     "dictionary": {
       "title": "Dictionary",
@@ -818,47 +819,35 @@
     }
   },
   "localCleanup": {
-    "title": "Local cleanup",
-    "description": "Cleans up dictations of up to 49 words on your NVIDIA graphics card, so they paste faster. Longer ones go to Luna when you're signed in to ChatGPT. So do all dictations when you have custom instructions.",
+    "title": "Cleanup",
+    "description": "Removes filler words and fixes punctuation.",
     "download": "Download ({{size}})",
-    "starting": "Starting… This can take a few minutes the first time.",
-    "ready": "Running on {{device}}",
-    "fallback": "Not running. Luna cleans up all dictations.",
-    "fallbackNoLuna": "Not running. Dictations are pasted without cleanup.",
-    "noGpu": "Needs an NVIDIA graphics card.",
-    "oldDriver": "Update your NVIDIA driver to 551.61 or later, then restart Only Whispers. Current version: {{driver}}.",
-    "lowMemory": "Not enough free graphics memory. Close other apps that use it, then retry.",
+    "oldDriver": "Update your graphics driver, then restart Only Whispers.",
     "remove": "Remove ({{size}})",
     "missing": "Not installed.",
-    "resume": "Resume",
-    "paused": "Download paused at {{percent}}%.",
-    "retrying_one": "Download paused at {{percent}}%. Retrying in {{count}} minute.",
-    "retrying_other": "Download paused at {{percent}}%. Retrying in {{count}} minutes."
+    "cantRun": "This computer can't run it. ChatGPT cleans up your text if you sign in.",
+    "cantRunSignedIn": "This computer can't run it. ChatGPT cleans up your text.",
+    "failed": "Cleanup is not working. Details are in Logs."
   },
   "localSpeech": {
-    "cuda": "English on NVIDIA only. If CUDA fails, switch back to Parakeet. Mistral still takes priority when configured.",
-    "kiita": "Speech model based on Cohere Nano. It uses your Dictionary to recognize your words, with up to 8 hints per audio segment. Matches are not guaranteed. It does not clean up text.",
-    "use": "Use",
-    "cudaError": "Could not start GPU speech. Retry or select Parakeet.",
-    "gpuTitle": "GPU speech",
-    "gpuDescription": "Use your graphics card for local dictation. The CPU takes over if the GPU is unavailable.",
-    "gpuDownload": "Download GPU model ({{size}})",
-    "gpuStarting": "Starting GPU speech…",
-    "gpuReady": "Using {{device}} for local speech",
-    "gpuFallback": "GPU unavailable. Using the CPU.",
-    "title": "Local speech model",
-    "description": "Download once to transcribe on this device. Only Whispers updates the model when needed.",
-    "download": "Download model",
+    "title": "Speech",
+    "description": "Turns your voice into text.",
     "downloading": "Downloading · {{percent}}%",
-    "downloadFailed": "The download failed. Check your internet connection and try again. Details are in Logs.",
-    "ready": "Ready for offline transcription"
+    "ready": "Ready",
+    "starting": "Starting… This can take a few minutes the first time.",
+    "updating": "Ready. An update is downloading · {{percent}}%",
+    "updateStopped": "Ready. The update stopped. Details are in Logs.",
+    "downloadStopped": "The download stopped. Check your internet connection. Details are in Logs.",
+    "lowMemory": "Not enough free graphics memory. Close other apps, then try again.",
+    "failed": "Speech is not working. Details are in Logs."
   },
   "appSetup": {
-    "description": "Download the models, then start dictating.",
-    "chatgptOptional": "Optional. Sign in to clean up dictations with Luna on your ChatGPT plan. Luna also sees a few sentences around your cursor.",
-    "mistralKey": "Mistral API key (optional)",
-    "getMistralKey": "Get a key in Mistral admin",
-    "start": "Start dictating"
+    "description": "You can start dictating when Speech is ready.",
+    "chatgptOptional": "ChatGPT (optional)",
+    "mistralKey": "Mistral key (optional)",
+    "getMistralKey": "Get a key",
+    "start": "Start dictating",
+    "canStart": "You can start now. Cleanup begins when it is ready."
   },
   "microphoneCheck": {
     "description": "Only Whispers needs a microphone to hear you.",

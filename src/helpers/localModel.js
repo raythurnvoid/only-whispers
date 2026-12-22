@@ -44,13 +44,14 @@ class LocalSpeechModel {
     this.totalBytes = release.files.reduce((sum, [, size]) => sum + size, 0);
     this.downloadedBytes = 0;
     this.queue = Promise.resolve();
+    // The app's logger needs Electron; scripts and tests run this in plain Node.
+    const logger = process.versions.electron ? require("./debugLogger") : undefined;
+    this.logger = logger;
     if (process.platform === "win32" && process.arch === "x64") {
-      // The app's logger needs Electron; scripts and tests run this in plain Node.
-      const logger = process.versions.electron ? require("./debugLogger") : undefined;
       this.gpu = new GpuSpeech(userDataPath, logger, () => this.preloadGpuWorker());
       this.cleanup = new LocalCleanup(userDataPath, logger, this.gpu);
       this.cuda = new CudaSpeech(userDataPath, this.cleanup, logger);
-      this.cleanup.speechUsesRuntime = () => this.usesCuda || this.cuda.pending === "kiita";
+      this.cleanup.speechUsesRuntime = () => this.usesCuda || !!this.cudaStart;
       this.cleanup.stopSpeech = () => {
         const stop = this.queue.then(() => this.cuda.stop());
         this.queue = stop.catch(() => {});
@@ -64,12 +65,9 @@ class LocalSpeechModel {
     return this.cuda?.selected === "kiita";
   }
 
-  async gpuStatus() {
-    if (!this.gpu) return null;
-    return {
-      ...(await this.gpu.getStatus()),
-      cuda: { ...(await this.cuda.status()), ...(await this.cleanup.checkGpu()) },
-    };
+  // Without an NVIDIA card the app keeps Parakeet.
+  async runsKiita() {
+    return !!this.cuda && !(await this.cleanup.checkGpu()).unsupported;
   }
 
   // Not in the speech queue, so a long first start does not hold a recording.
@@ -80,23 +78,37 @@ class LocalSpeechModel {
     return this.cudaStart;
   }
 
+  // Also moves an older install to Kiita. The old model works until Kiita gave its first text.
   async launchCuda() {
     const cuda = this.cuda;
     if (cuda.ready && this.usesCuda) return;
     const failedBefore = cuda.problem === "runtime";
-    cuda.starting = true;
     cuda.closing = false;
     cuda.problem = undefined;
     try {
-      if ((await this.cleanup.checkGpu()).unsupported)
-        throw new Error("NVIDIA CUDA 12.4 is required.");
+      if (!(await this.runsKiita())) throw new Error("NVIDIA CUDA 12.4 is required.");
+      // A new install never gets the old model.
+      if (!this.usesCuda && !(await this.installedModel())) await cuda.select("kiita");
       if (failedBefore) await this.cleanup.checkRuntime();
-      await cuda.prepare(this.cleanup.damaged);
-      await this.retireWorker(cuda.directory, true);
+      await cuda.prepare();
+      if (this.usesCuda) await this.retireWorker(cuda.directory, true);
       this.gpu.resetRetries();
       this.gpu.english.resetRetries();
-      await Promise.all([this.gpu.stop(), this.gpu.english.stop(), cuda.stop()]);
+      cuda.switching = true;
+      const stopOld = () => Promise.all([this.gpu.stop(), this.gpu.english.stop()]);
+      if (this.usesCuda) await stopOld();
+      else {
+        // Let an active recording finish. The next ones use the old model on the CPU.
+        const stopped = this.queue.then(stopOld);
+        this.queue = stopped.catch(() => {});
+        await stopped;
+      }
+      await cuda.stop();
       await cuda.start();
+      if (!this.usesCuda) {
+        cuda.trial = true;
+        cuda.selected = "kiita";
+      }
     } catch (error) {
       cuda.problem ??= cuda.download ? "download" : "runtime";
       cuda.download = null;
@@ -109,54 +121,18 @@ class LocalSpeechModel {
         (await this.cleanup.checkRuntime())
       )
         return this.launchCuda();
-      throw error;
-    } finally {
-      cuda.starting = false;
-    }
-  }
-
-  async chooseSpeech(key) {
-    if (
-      !this.cuda ||
-      this.cuda.pending ||
-      this.gpu.installing ||
-      !["parakeet", "kiita"].includes(key)
-    )
-      throw new Error("Cannot change speech model.");
-    const cuda = this.cuda;
-    const previous = cuda.selected;
-    cuda.pending = key;
-    cuda.problem = undefined;
-    try {
-      // Keep using the selected model while its replacement downloads.
-      if (key !== "parakeet") {
-        if ((await this.cleanup.checkGpu()).unsupported)
-          throw new Error("NVIDIA CUDA 12.4 is required.");
-        await cuda.prepare(true);
+      if (!cuda.closing) {
+        this.logger?.warn(
+          "Speech could not start",
+          { problem: cuda.problem, error: error.message },
+          "gpu-speech"
+        );
       }
-      const change = this.queue.then(async () => {
-        cuda.switching = true;
-        await cuda.select(key);
-        if (key === "parakeet") await cuda.close();
-      });
-      this.queue = change.catch(() => {});
-      await change;
-      if (key === "kiita") {
-        // The last switch to Parakeet may still be ending an older start.
-        await this.cudaStart?.catch(() => {});
-        await this.startCuda();
-      }
-    } catch (error) {
-      await cuda.select(previous);
-      cuda.problem ??= cuda.download ? "download" : "runtime";
       throw error;
     } finally {
       cuda.switching = false;
-      cuda.pending = undefined;
-      cuda.download = null;
       if (!this.usesCuda) this.gpu.warm();
     }
-    return this.gpuStatus();
   }
 
   async isInstalled(directory = this.directory, files = this.release.files) {
@@ -191,7 +167,21 @@ class LocalSpeechModel {
     return null;
   }
 
+  // usable: an older model still writes the text.
   async getStatus() {
+    if (await this.runsKiita()) {
+      const { progress, problem, ready } = this.cuda;
+      const state =
+        progress !== undefined
+          ? "downloading"
+          : problem
+            ? "error"
+            : ready && this.usesCuda
+              ? "ready"
+              : "starting";
+      const usable = !this.usesCuda && !!(await this.installedModel());
+      return { state, percent: progress, problem, usable };
+    }
     const state = this.installing
       ? "downloading"
       : this.error
@@ -201,20 +191,26 @@ class LocalSpeechModel {
           : "missing";
     return {
       state,
-      name: "Parakeet TDT 0.6B v3",
-      totalBytes: this.totalBytes,
-      downloadedBytes: state === "ready" ? this.totalBytes : this.downloadedBytes,
-      ...(this.error && { error: this.error }),
+      percent: Math.floor((100 * this.downloadedBytes) / this.totalBytes),
+      problem: this.error && "download",
+      usable: !!(await this.installedModel()),
     };
   }
 
   async install() {
+    if (await this.runsKiita()) {
+      await this.startCuda();
+      return this.getStatus();
+    }
+    // The card is gone, or its driver is too old now.
+    if (this.usesCuda) await this.cuda.select("parakeet");
     if (!this.installing) {
       this.error = null;
       this.downloadedBytes = 0;
       this.installing = this.installFiles()
         .catch((error) => {
           this.error = error.message;
+          this.logger?.warn("Speech download failed", { error: error.message }, "local-model");
           throw error;
         })
         .finally(() => {
@@ -390,15 +386,6 @@ class LocalSpeechModel {
     return result;
   }
 
-  removeGpuSpeech() {
-    const result = this.queue.then(async () => {
-      await this.retireWorker(this.directory);
-      return this.gpu?.remove() ?? null;
-    });
-    this.queue = result.catch(() => {});
-    return result;
-  }
-
   startRecording(early = false, recordingId) {
     const input = new PassThrough({ highWaterMark: 64 * 1024 });
     input.early = early;
@@ -502,6 +489,7 @@ class LocalSpeechModel {
             timing,
             terms
           );
+          if (cuda.trial && reply.text) await cuda.select("kiita");
           return {
             text: reply.text,
             source: "kiita",
@@ -510,7 +498,22 @@ class LocalSpeechModel {
           };
         } catch (error) {
           if (timing && !signal?.aborted && !cuda.ready) timing.gpuFailed = true;
-          throw error;
+          if (!cuda.trial || signal?.aborted || !(await this.installedModel())) throw error;
+          // Kiita has not given a text yet. Go back to the old model until the next app start.
+          this.logger?.warn(
+            "Kiita's first recording failed",
+            { error: error.message },
+            "gpu-speech"
+          );
+          if (timing) timing.speechModel = timing.speechRevision = undefined;
+          cuda.trial = false;
+          cuda.selected = "parakeet";
+          await cuda.close();
+          cuda.problem = "runtime";
+          this.gpu.warm();
+          // The renderer still has the complete recording.
+          if (live) throw new Error("Kiita's first recording failed.", { cause: error });
+          return this.run(audio, signal, timing, false);
         }
       }
       let gpu = this.gpu?.connection;
@@ -705,11 +708,12 @@ module.exports = {
   warmLocalModel: (details) => getModel().warm(details),
   startLocalRecording: (early, recordingId) => getModel().startRecording(early, recordingId),
   downloadLocalModel: () => getModel().install(),
-  getGpuSpeechStatus: () => getModel().gpuStatus(),
-  chooseSpeech: (key) => getModel().chooseSpeech(key),
-  downloadGpuSpeech: () => getModel().gpu?.install() ?? null,
-  removeGpuSpeech: () => getModel().removeGpuSpeech(),
-  upgradeGpuSpeech: () => (getModel().usesCuda ? getModel().warm() : getModel().gpu?.upgrade()),
+  upgradeGpuSpeech: async () => {
+    const local = getModel();
+    if (local.usesCuda) return local.warm();
+    // The dictation window moves this PC to Kiita (install).
+    if (!(await local.runsKiita())) return local.gpu?.upgrade();
+  },
   stopGpuSpeech: async () => {
     const local = getModel();
     local.cuda?.controller.abort();

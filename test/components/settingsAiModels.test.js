@@ -5,19 +5,18 @@ const { createRoot } = require("react-dom/client");
 const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
 const { installInteractiveDom } = require("../lib/interactiveDom");
 
-test("AI Models shows the speech model first, then the cleanup model", async (t) => {
+test("AI Models is one simple page: three models, instructions, then the Mistral key", async (t) => {
   let root = null;
   t.after(() => root && React.act(async () => root.unmount()));
   // Every main-process call answers nothing, like a fresh profile. Listeners return an unsubscribe.
-  const electronAPI = new Proxy(
-    {},
-    {
-      get: (_, name) =>
-        /^on[A-Z]/.test(name)
-          ? () => () => {}
-          : async () => (name === "chatgptStatus" ? { signedIn: false, email: "" } : undefined),
-    }
-  );
+  const known = {
+    chatgptStatus: async () => ({ signedIn: false, email: "" }),
+    getLocalModelStatus: async () => ({ state: "ready", usable: false }),
+    getLocalCleanupStatus: async () => ({ state: "ready", device: "GPU", installedBytes: 1 }),
+  };
+  const electronAPI = new Proxy(known, {
+    get: (_, name) => known[name] ?? (/^on[A-Z]/.test(name) ? () => () => {} : async () => {}),
+  });
   installBrowserGlobals(t, { window: { electronAPI, location: { search: "?panel=true" } } });
   const vite = await createRendererServer(t, {
     cachePrefix: "only-whispers-settings-ai-models-",
@@ -50,15 +49,21 @@ test("AI Models shows the speech model first, then the cleanup model", async (t)
   );
   const titles = [
     "settingsPage.aiModels.title",
-    "settingsPage.aiModels.speechTitle",
-    "appSetup.mistralKey",
-    "settingsPage.aiModels.cleanupTitle",
+    "localSpeech.title",
+    "localCleanup.title",
     "reasoning.chatgpt.title",
+    // Cleanup is ready and there are no instructions.
+    "reasoning.chatgpt.cleansLong",
     "settingsPage.aiModels.customInstructions",
+    "appSetup.mistralKey",
+    "settingsPage.aiModels.mistralHelp",
   ];
   const places = titles.map((title) => container.textContent.indexOf(title));
   assert.ok(
     places.every((place, i) => place > (places[i - 1] ?? -1)),
     places.join()
   );
+  const { useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");
+  await React.act(async () => useSettingsStore.setState({ cleanupInstructions: "Be brief." }));
+  assert.match(container.textContent, /cleansAll/, "with instructions, ChatGPT gets everything");
 });

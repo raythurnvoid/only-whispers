@@ -41,6 +41,8 @@ function fakeSpeech(t) {
   const model = new LocalSpeechModel(os.tmpdir());
   const gpu = new GpuSpeech(os.tmpdir(), undefined, () => model.preloadGpuWorker());
   model.gpu = gpu;
+  // A PC with an NVIDIA card gets Kiita instead.
+  t.mock.method(model, "runsKiita", async () => false);
   const connection = { device: "Test GPU", key: "fake", url: "http://127.0.0.1:1234" };
   t.mock.method(model, "installFiles", async () => {});
   t.mock.method(model, "installedModel", async () => ({ directory: model.directory }));
@@ -163,7 +165,7 @@ test("launch starts a GPU worker for CPU preload and sends silence once", async 
   assert.deepEqual(worker.mock.calls[0].arguments, [model.directory, true]);
 });
 
-test("GPU recovery replaces the idle CPU worker and removal frees the preload", async (t) => {
+test("GPU recovery replaces the idle CPU worker", async (t) => {
   const { model, gpu, connection, worker } = fakeSpeech(t);
   const makeWorker = (usesGpu) => {
     const child = new EventEmitter();
@@ -186,10 +188,6 @@ test("GPU recovery replaces the idle CPU worker and removal frees the preload", 
   await new Promise(setImmediate);
   assert.equal(model.workerUsesGpu, true, "GPU recovery starts preload after CPU work");
   assert.equal(cpu.kill.mock.callCount(), 1);
-  const preloaded = model.worker;
-  t.mock.method(gpu, "remove", async () => gpu.stop());
-  await model.removeGpuSpeech();
-  assert.equal(preloaded.kill.mock.callCount(), 1, "removal frees the preloaded worker");
 });
 
 test("a first press during startup takes priority over warming", async (t) => {

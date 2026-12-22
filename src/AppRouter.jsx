@@ -52,7 +52,7 @@ function MainApp() {
   // window checks the mic at launch and opens the panel when it can't be used.
   useEffect(() => {
     if (!isDictationPanel || localStorage.getItem("onboardingCompleted") !== "true") return;
-    // Older installs have no local model. Later launches check the pinned revision.
+    // Checks the speech model at each launch, and moves an older install to the current one.
     void window.electronAPI?.downloadLocalModel?.().catch(console.error);
     checkMicrophone().then((state) => {
       if (state !== "ready") window.electronAPI?.showMicrophoneRequired?.();

@@ -6,10 +6,8 @@ const os = require("node:os");
 const path = require("node:path");
 const { CudaSpeech, MODEL, REVISION } = require("../../src/helpers/cudaSpeech");
 const { LocalSpeechModel } = require("../../src/helpers/localModel");
-const { LocalCleanup, RUNTIME_BYTES } = require("../../src/helpers/localCleanup");
+const { LocalCleanup } = require("../../src/helpers/localCleanup");
 const { GpuSpeech } = require("../../src/helpers/gpuSpeech");
-
-const MODEL_BYTES = 367251072;
 
 async function setup(t) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "cuda-speech-"));
@@ -34,59 +32,141 @@ function fakeWorker(t, model, send) {
   return worker;
 }
 
-test("unavailable CUDA cannot change the active model or start a download", async (t) => {
+test("a PC without a supported card keeps Parakeet, also after Kiita was used", async (t) => {
   const model = await setup(t);
-  const prepare = t.mock.method(model.cuda, "prepare", async () => {});
   model.cleanup.checkGpu.mock.mockImplementation(async () => ({ unsupported: "driver" }));
-  await assert.rejects(model.chooseSpeech("kiita"), /NVIDIA/);
-  await assert.rejects(model.chooseSpeech("constructor"), /Cannot change/);
-  assert.equal(prepare.mock.callCount(), 0);
-  assert.equal(model.cuda.selected, "parakeet");
-  assert.equal((await model.gpuStatus()).cuda.unsupported, "driver");
-});
-
-test("incomplete CUDA files require repair, without fetching on reopen or using Parakeet", async (t) => {
-  const model = await setup(t);
+  const prepare = t.mock.method(model.cuda, "prepare", async () => {});
+  const files = t.mock.method(model, "installFiles", async () => {});
   await model.cuda.select("kiita");
-  const fetch = t.mock.method(globalThis, "fetch", async () => assert.fail());
-  const parakeet = t.mock.method(model, "installedModel", async () => assert.fail());
-  await assert.rejects(model.warm(), /Repair/);
-  await assert.rejects(model.transcribe("file"), /Repair/);
-  assert.equal(parakeet.mock.callCount(), 0);
-  assert.equal(fetch.mock.callCount(), 0);
-  const status = (await model.gpuStatus()).cuda;
-  assert.equal(status.problem, "runtime");
-  assert.equal(status.ready, false);
-  assert.equal(status.downloadBytes, RUNTIME_BYTES + MODEL_BYTES);
+  await model.install();
+  assert.equal(model.usesCuda, false);
+  assert.equal(files.mock.callCount(), 1);
+  assert.equal(prepare.mock.callCount(), 0);
 });
 
-test("a download leaves speech free, a failed start keeps Parakeet, and the choice persists", async (t) => {
+test("the old model works until Kiita gave its first text", async (t) => {
+  const model = await setup(t);
+  const { cuda, gpu } = model;
+  const saved = () => new CudaSpeech(model.userDataPath, model.cleanup).selected;
+  t.mock.method(model, "installedModel", async () => ({ directory: "old", model: "parakeet" }));
+  const downloaded = Promise.withResolvers();
+  t.mock.method(cuda, "prepare", async () => {
+    cuda.download = { bytes: 42, total: 100 };
+    await downloaded.promise;
+    cuda.download = null;
+  });
+  const started = Promise.withResolvers();
+  t.mock.method(cuda, "start", async () => {
+    await started.promise;
+    cuda.ready = true;
+  });
+  const stop = t.mock.method(gpu, "stop", async () => {});
+  let text = "";
+  const decode = t.mock.method(model, "decode", async () => ({ text }));
+  const source = async () => (await model.transcribe("file")).source ?? "parakeet";
+  const turn = () => new Promise(setImmediate);
+
+  const install = model.install();
+  await turn();
+  assert.deepEqual(await model.getStatus(), {
+    state: "downloading",
+    percent: 42,
+    problem: undefined,
+    usable: true,
+  });
+  assert.equal(model.cleanup.speechUsesRuntime(), true, "Remove must not take the files now");
+  assert.equal(gpu.canStart(), true);
+  assert.equal(await source(), "parakeet");
+
+  // The old GPU model leaves the card only after the active recording.
+  const recording = Promise.withResolvers();
+  decode.mock.mockImplementationOnce(() => recording.promise);
+  const active = model.transcribe("file");
+  await turn();
+  downloaded.resolve();
+  await turn();
+  assert.equal(stop.mock.callCount(), 0);
+  recording.resolve({ text: "old" });
+  await active;
+  await turn();
+  assert.equal(stop.mock.callCount(), 1);
+  assert.equal(gpu.canStart(), false, "Kiita gets the card");
+  assert.equal(await source(), "parakeet");
+  assert.equal((await model.getStatus()).state, "starting");
+
+  started.resolve();
+  assert.deepEqual(await install, {
+    state: "ready",
+    percent: undefined,
+    problem: undefined,
+    usable: false,
+  });
+  assert.equal(await source(), "kiita");
+  assert.equal(saved(), "parakeet", "silence proves nothing");
+  text = "ok";
+  assert.equal(await source(), "kiita");
+  assert.equal(saved(), "kiita");
+});
+
+test("Kiita's first recording fails: the old model writes it, and Try again starts Kiita", async (t) => {
   const model = await setup(t);
   const { cuda } = model;
-  const gate = Promise.withResolvers();
-  const idle = model.queue;
-  t.mock.method(cuda, "prepare", async () => gate.promise);
-  const start = t.mock.method(cuda, "start", async () => {
-    throw new Error("failed load");
+  t.mock.method(model, "installedModel", async () => ({ directory: "old" }));
+  t.mock.method(cuda, "prepare", async () => {});
+  t.mock.method(model.cleanup, "checkRuntime", async () => false);
+  t.mock.method(cuda, "start", async () => {
+    cuda.ready = true;
   });
-  const result = model.chooseSpeech("kiita");
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(model.queue, idle);
-  assert.equal(cuda.selected, "parakeet");
-  assert.equal(model.cleanup.speechUsesRuntime(), true, "Remove must not take the files now");
-  await assert.rejects(model.chooseSpeech("kiita"), /Cannot change/);
-  gate.resolve();
-  await assert.rejects(result, /failed load/);
-  assert.equal(cuda.selected, "parakeet");
-  assert.equal(model.cleanup.speechUsesRuntime(), false);
-  assert.equal((await model.gpuStatus()).cuda.problem, "runtime");
-  start.mock.mockImplementation(async () => (cuda.ready = true));
-  assert.equal((await model.chooseSpeech("kiita")).cuda.ready, true);
-  assert.equal(new CudaSpeech(model.userDataPath, model.cleanup).selected, "kiita");
-  assert.equal(model.cleanup.speechUsesRuntime(), true);
-  await model.chooseSpeech("parakeet");
+  const decode = async (_input, _ffmpeg, _live, _signal, directory) => {
+    if (directory === cuda.directory) {
+      throw Object.assign(new Error("no text"), { code: "NO_TRANSCRIPT" });
+    }
+    return { text: "old" };
+  };
+  t.mock.method(model, "decode", decode);
+  await model.install();
+  assert.equal((await model.transcribe("file")).text, "old");
   assert.equal(cuda.ready, false);
-  assert.equal(new CudaSpeech(model.userDataPath, model.cleanup).selected, "parakeet");
+  assert.deepEqual(await model.getStatus(), {
+    state: "error",
+    percent: undefined,
+    problem: "runtime",
+    usable: true,
+  });
+
+  await model.install();
+  assert.equal(model.usesCuda, true);
+  // A live recording is sent again as a whole, so its error has no code that says "no text".
+  const live = model.startRecording().finish();
+  await assert.rejects(live, (error) => !error.code && /first recording/.test(error.message));
+  assert.equal((await model.transcribe("file")).text, "old");
+
+  await cuda.select("kiita");
+  cuda.ready = true;
+  await assert.rejects(model.transcribe("file"), { code: "NO_TRANSCRIPT" });
+  assert.equal(model.usesCuda, true, "after its first text, Kiita stays");
+});
+
+test("a new install gets only Kiita, and says what went wrong", async (t) => {
+  const model = await setup(t);
+  const { cuda } = model;
+  const parakeet = t.mock.method(model, "installFiles", async () => assert.fail());
+  const fetched = t.mock.method(globalThis, "fetch", async () => new Response("", { status: 503 }));
+  await assert.rejects(model.install(), /HTTP 503/);
+  assert.match(fetched.mock.calls[0].arguments[0], /kiita-nano-gguf/);
+  assert.equal(model.usesCuda, true);
+  const status = await model.getStatus();
+  assert.equal(status.state, "error");
+  assert.equal(status.problem, "download");
+  assert.equal(status.usable, false);
+  t.mock.method(cuda, "prepare", async () => {});
+  t.mock.method(cuda, "start", async () => {
+    cuda.problem = "memory";
+    throw new Error("Not enough free NVIDIA memory for speech.");
+  });
+  await assert.rejects(model.install(), /memory/);
+  assert.equal((await model.getStatus()).problem, "memory");
+  assert.equal(parakeet.mock.callCount(), 0);
 });
 
 test("Kiita takes the place of Nano only when its model and the CUDA files are on the PC", async (t) => {
@@ -96,11 +176,6 @@ test("Kiita takes the place of Nano only when its model and the CUDA files are o
   await fs.mkdir(path.dirname(cuda.oldModel));
   await fs.writeFile(cuda.oldModel, "model");
   assert.equal(new CudaSpeech(userDataPath, cleanup).selected, "parakeet");
-  assert.equal(
-    (await cuda.status()).downloadBytes,
-    RUNTIME_BYTES,
-    "the model is not fetched again"
-  );
   await fs.mkdir(cleanup.directory, { recursive: true });
   await fs.writeFile(cleanup.executable, "");
   assert.equal(new CudaSpeech(userDataPath, cleanup).selected, "kiita");
@@ -110,13 +185,13 @@ test("a download fetches the model and lets cleanup install the shared CUDA file
   const { cuda, cleanup } = await setup(t);
   const fetched = t.mock.method(globalThis, "fetch", async () => new Response("", { status: 503 }));
   const install = t.mock.method(cleanup, "installRuntime", async () => {});
-  await assert.rejects(cuda.prepare(true), /HTTP 503/);
+  await assert.rejects(cuda.prepare(), /HTTP 503/);
   assert.match(fetched.mock.calls[0].arguments[0], /kiita-nano-gguf\/resolve\/3be067a8/);
   assert.equal(install.mock.callCount(), 0);
   // An older copy with wrong bytes is not trusted.
   await fs.mkdir(path.dirname(cuda.oldModel));
   await fs.writeFile(cuda.oldModel, "wrong bytes");
-  await assert.rejects(cuda.prepare(true), /HTTP 503/);
+  await assert.rejects(cuda.prepare(), /HTTP 503/);
   assert.equal(fetched.mock.callCount(), 2);
   assert.equal(await fs.readFile(cuda.oldModel, "utf8"), "wrong bytes", "0.1.57 keeps its file");
 });
@@ -179,7 +254,7 @@ test("a long first start holds a recording for 30 seconds, and a cancel ends the
   assert.equal(await warm, true);
 });
 
-test("choosing Kiita does not hold a recording longer, also right after a stopped start", async (t) => {
+test("a start does not hold a recording longer, also right after a stopped start", async (t) => {
   const model = await setup(t);
   const { cuda } = model;
   const gate = Promise.withResolvers();
@@ -190,19 +265,18 @@ test("choosing Kiita does not hold a recording longer, also right after a stoppe
     cuda.ready = true;
   });
   await cuda.select("kiita");
-  const stopped = assert.rejects(model.startCuda(), /was stopped/);
-  await model.chooseSpeech("parakeet");
-  const choice = model.chooseSpeech("kiita");
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  const start = assert.rejects(model.startCuda(), /was stopped/);
+  await new Promise(setImmediate);
+  await cuda.close();
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const text = assert.rejects(model.transcribe("file"), /still starting/);
   await new Promise(setImmediate);
   t.mock.timers.tick(30000);
   await text;
   gate.resolve();
-  await stopped;
-  assert.equal((await choice).cuda.ready, true);
-  assert.equal(cuda.selected, "kiita");
+  await start;
+  await model.startCuda();
+  assert.equal(cuda.ready, true);
 });
 
 test("a start that fails on a damaged CUDA file downloads it once and starts again", async (t) => {
@@ -210,8 +284,10 @@ test("a start that fails on a damaged CUDA file downloads it once and starts aga
   const { cuda, cleanup } = model;
   await cuda.select("kiita");
   const check = t.mock.method(cleanup, "checkRuntime", async () => cleanup.damaged);
-  const prepare = t.mock.method(cuda, "prepare", async (allowDownload) => {
-    if (!allowDownload) return;
+  let downloads = 0;
+  t.mock.method(cuda, "prepare", async () => {
+    if (!cleanup.damaged) return;
+    downloads++;
     // The installer ends the program that uses the old files.
     await cleanup.stopSpeech();
     cleanup.damaged = false;
@@ -222,20 +298,19 @@ test("a start that fails on a damaged CUDA file downloads it once and starts aga
     if (failures-- > 0) throw new Error("CUDA speech startup failed.");
     cuda.ready = true;
   });
-  const downloads = () => prepare.mock.calls.map((call) => call.arguments[0]);
   await assert.rejects(model.startCuda(), /startup failed/);
-  assert.deepEqual(downloads(), [false], "good files are not downloaded again");
+  assert.equal(downloads, 0, "good files are not downloaded again");
   cuda.problem = undefined;
   check.mock.mockImplementation(async () => (cleanup.damaged = true));
   await model.startCuda();
-  assert.deepEqual(downloads(), [false, false, true]);
+  assert.equal(downloads, 1);
   assert.equal(cuda.ready, true);
   assert.equal(cuda.problem, undefined);
   // The program ended in a recording: look at the files before the next start.
   cuda.ready = false;
   cuda.problem = "runtime";
   await model.startCuda();
-  assert.equal(downloads().at(-1), true);
+  assert.equal(downloads, 2);
 });
 
 test("a failed recording keeps its worker, and a late text keeps its own ID", async (t) => {
@@ -394,7 +469,7 @@ test("Kiita leaves Qwen running, and a slow or broken draft never hurts the reco
     if (cudaResult) worker.emit("message", { draftId: worker.draftId, draft: text });
     if (finish) worker.emit("message", { text: "done" });
   });
-  await model.chooseSpeech("kiita");
+  await model.startCuda();
   const recording = model.startRecording();
   await recording.write(Buffer.alloc(96 * 1024));
   model.cuda.slow = true;

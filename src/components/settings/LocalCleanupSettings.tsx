@@ -1,77 +1,46 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { LocalCleanupStatus } from "../../types/electron";
+import { useModelStatus } from "../../hooks/useModelStatus";
 import logger from "../../utils/logger";
 import { Button } from "../ui/button";
-import { SettingsPanelRow } from "../ui/SettingsSection";
+import ModelRow from "./ModelRow";
+
+const readStatus = () => window.electronAPI.getLocalCleanupStatus();
 
 export default function LocalCleanupSettings({
+  setup,
   onReadyChange,
 }: {
+  // In the first setup: nothing to remove, and a note that the user can start already.
+  setup?: { speechReady: boolean };
   onReadyChange?: (ready: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const [status, setStatus] = useState<LocalCleanupStatus | null>();
+  const { status, setStatus, failed } = useModelStatus(readStatus, "local-cleanup");
   const [pending, setPending] = useState<"download" | "remove" | null>(null);
-  // Translation keys. The technical error goes to Logs, not the UI.
-  const [error, setError] = useState("");
-  const [statusError, setStatusError] = useState("");
+  const [error, setError] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
 
-  // Setup waits for the files, not for the first GPU start.
-  const ready = status?.state === "ready";
-  const canFinish = status === null || ready || !!status?.unsupported;
+  const installed = status?.state === "ready";
+  const ready = installed && !status.runtimeError && !!status.device;
   useEffect(() => {
-    onReadyChange?.(canFinish);
-  }, [onReadyChange, canFinish]);
+    onReadyChange?.(ready);
+  }, [onReadyChange, ready]);
 
   useEffect(() => {
     void window.electronAPI.chatgptStatus().then((current) => setSignedIn(current.signedIn));
     return window.electronAPI.onChatGPTStatusChanged?.((current) => setSignedIn(current.signedIn));
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    let failed = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const readStatus = async () => {
-      try {
-        const current = await window.electronAPI.getLocalCleanupStatus();
-        if (!active) return;
-        setStatus(current);
-        setStatusError("");
-        if (current) timer = setTimeout(readStatus, 1250);
-      } catch (cause) {
-        if (!active) return;
-        // Logged once, since the status is read again every 1.25 s.
-        if (!failed) {
-          logger.warn("Local cleanup status failed", { error: String(cause) }, "local-cleanup");
-        }
-        failed = true;
-        setStatusError("common.errorSeeLogs");
-        timer = setTimeout(readStatus, 1250);
-      }
-    };
-    void readStatus();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, []);
-
   if (!status) {
-    return statusError ? (
-      <SettingsPanelRow>
-        <p role="alert" className="break-words text-xs text-destructive">
-          {t(statusError)}
-        </p>
-      </SettingsPanelRow>
+    return failed ? (
+      <ModelRow title={t("localCleanup.title")} status={t("common.errorSeeLogs")} />
     ) : null;
   }
 
   async function change(action: "download" | "remove") {
     setPending(action);
-    setError("");
+    setError(false);
     try {
       setStatus(
         await (action === "remove"
@@ -80,14 +49,14 @@ export default function LocalCleanupSettings({
       );
     } catch (cause) {
       logger.warn("Local cleanup action failed", { error: String(cause) }, "local-cleanup");
-      setError("common.errorSeeLogs");
+      setError(true);
     } finally {
       setPending(null);
     }
   }
 
   const downloading = status.state === "downloading";
-  const paused = status.state === "error";
+  const stopped = status.state === "error";
   const percent = Math.floor((status.downloadedBytes / status.totalBytes) * 100);
   const size = new Intl.NumberFormat(i18n.language, {
     style: "unit",
@@ -98,83 +67,60 @@ export default function LocalCleanupSettings({
   let message;
   let action;
   if (status.unsupported === "driver") {
-    message = t("localCleanup.oldDriver", { driver: status.driver });
+    message = t("localCleanup.oldDriver");
   } else if (status.unsupported === "gpu") {
-    message = t("localCleanup.noGpu");
+    message = t(signedIn ? "localCleanup.cantRunSignedIn" : "localCleanup.cantRun");
   } else if (downloading) {
     message = t("localSpeech.downloading", { percent });
-  } else if (paused) {
-    message = status.retryMinutes
-      ? t("localCleanup.retrying", { percent, count: status.retryMinutes })
-      : t("localCleanup.paused", { percent });
-    action = t("localCleanup.resume");
-  } else if (!ready) {
+  } else if (stopped) {
+    message = t("localSpeech.downloadStopped");
+    action = t("common.tryAgain");
+  } else if (!installed) {
     message = t("localCleanup.missing");
-    action = t("localCleanup.download", { size: size.format(status.totalBytes / 1_000_000_000) });
+    action = t("localCleanup.download", { size: size.format(status.totalBytes / 1e9) });
   } else if (status.runtimeError) {
-    message =
-      status.problem === "memory"
-        ? t("localCleanup.lowMemory")
-        : status.problem === "gpu"
-          ? t("localCleanup.noGpu")
-          : t(signedIn ? "localCleanup.fallback" : "localCleanup.fallbackNoLuna");
-    action = t("common.retry");
-  } else if (status.device) {
-    message = t("localCleanup.ready", { device: status.device });
+    message = t(status.problem === "memory" ? "localSpeech.lowMemory" : "localCleanup.failed");
+    action = t("common.tryAgain");
   } else {
-    message = t("localCleanup.starting");
+    message = t(ready ? "localSpeech.ready" : "localSpeech.starting");
   }
 
   return (
-    <SettingsPanelRow className="space-y-2">
-      <div>
-        <p className="text-base font-medium text-foreground">{t("localCleanup.title")}</p>
-        <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
-          {t("localCleanup.description")}
-        </p>
-      </div>
-      {(downloading || paused) && (
-        <progress
-          className="block h-1.5 w-full appearance-none overflow-hidden rounded-xs border border-border [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary"
-          aria-label={t("localCleanup.title")}
-          max={100}
-          value={percent}
-        />
+    <ModelRow
+      title={t("localCleanup.title")}
+      description={t("localCleanup.description")}
+      status={error || failed ? t("common.errorSeeLogs") : message}
+      percent={downloading || stopped ? percent : undefined}
+      note={
+        setup?.speechReady && (downloading || (installed && !ready && !status.runtimeError))
+          ? t("appSetup.canStart")
+          : undefined
+      }
+    >
+      {action && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={!!pending}
+          onClick={() => void change("download")}
+        >
+          {action}
+        </Button>
       )}
-      <p role="status" className="text-sm text-muted-foreground">
-        {message}
-      </p>
-      <div className="flex flex-wrap gap-2 empty:hidden">
-        {action && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!!pending}
-            onClick={() => void change("download")}
-          >
-            {action}
-          </Button>
-        )}
-        {!onReadyChange && (ready || downloading || paused) && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={pending === "remove"}
-            onClick={() => void change("remove")}
-          >
-            {ready
-              ? t("localCleanup.remove", { size: size.format(status.installedBytes / 1e9) })
-              : t("common.remove")}
-          </Button>
-        )}
-      </div>
-      {(error || statusError) && (
-        <p role="alert" className="break-words text-xs text-destructive">
-          {t(error || statusError)}
-        </p>
+      {!setup && (installed || downloading || stopped) && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={pending === "remove"}
+          onClick={() => void change("remove")}
+        >
+          {installed
+            ? t("localCleanup.remove", { size: size.format(status.installedBytes / 1e9) })
+            : t("common.remove")}
+        </Button>
       )}
-    </SettingsPanelRow>
+    </ModelRow>
   );
 }

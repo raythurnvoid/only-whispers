@@ -340,6 +340,8 @@ test("a failed model update keeps the old files and can be retried", async (t) =
   ]);
   const old = new LocalSpeechModel(dir, { model: "old", files, revision: "a".repeat(40) });
   const next = new LocalSpeechModel(dir, { model: "new", files, revision: "b".repeat(40) });
+  // A PC with an NVIDIA card gets Kiita instead.
+  for (const model of [old, next]) t.mock.method(model, "runsKiita", async () => false);
   let corrupt = false;
   const downloads = [];
   t.mock.method(globalThis, "fetch", async (url) => {
@@ -368,7 +370,7 @@ test("a failed model update keeps the old files and can be retried", async (t) =
   const installed = await next.install();
   assert.deepEqual(downloads, ["tokens"]);
   assert.equal(installed.state, "ready");
-  assert.equal(installed.downloadedBytes, installed.totalBytes);
+  assert.equal(installed.percent, 100);
   assert.deepEqual(await next.installedModel(), { model: "new", directory: next.directory });
   assert.deepEqual(await fs.readdir(next.root), [path.basename(next.directory)]);
   assert.equal(await fs.readFile(path.join(next.directory, "tokens"), "utf8"), "tokens");

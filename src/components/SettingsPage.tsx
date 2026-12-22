@@ -8,7 +8,6 @@ import PasteToolsInfo from "./ui/PasteToolsInfo";
 import NixOsPasteInfo from "./ui/NixOsPasteInfo";
 import ChatGPTSignIn from "./ChatGPTSignIn";
 import LocalSpeechModel from "./settings/LocalSpeechModel";
-import GpuSpeechSettings from "./settings/GpuSpeechSettings";
 import LocalCleanupSettings from "./settings/LocalCleanupSettings";
 import PluginsSection from "./settings/PluginsSection";
 import {
@@ -41,7 +40,7 @@ import { Toggle } from "./ui/toggle";
 import { useToast } from "./ui/useToast";
 import logger from "../utils/logger";
 import { SettingsRow, SettingsPanel, SettingsPanelRow } from "./ui/SettingsSection";
-import { FieldLabel, ProviderCheckField } from "./ui/ProviderCheckField";
+import { ProviderCheckField } from "./ui/ProviderCheckField";
 import { useSettingsStore } from "../stores/settingsStore";
 import { MAX_CLEANUP_INSTRUCTIONS } from "../config/prompts/registry";
 
@@ -83,113 +82,102 @@ function MistralKeyRow() {
 
   return (
     <SettingsPanelRow>
-      <label className="block">
-        <FieldLabel>{t("appSetup.mistralKey")}</FieldLabel>
-        <ProviderCheckField
-          aria-label={t("appSetup.mistralKey")}
-          check={check}
-          invalidOn="credentialsRejected"
-          type="password"
-          value={mistralApiKey}
-          onChange={(event) => setMistralApiKey(event.target.value.trim())}
-          placeholder={t("onboarding.rehaul.provider.apiKeyPlaceholder")}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <a
-          href="https://admin.mistral.ai/organization/api-keys"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-1.5 inline-block text-xs text-link hover:opacity-80"
-        >
-          {t("appSetup.getMistralKey")}
-        </a>
-      </label>
+      <p className="font-medium text-foreground">{t("appSetup.mistralKey")}</p>
+      <p className="mt-0.5 mb-2 text-sm text-muted-foreground">
+        {t("settingsPage.aiModels.mistralHelp")}
+      </p>
+      <ProviderCheckField
+        aria-label={t("appSetup.mistralKey")}
+        check={check}
+        invalidOn="credentialsRejected"
+        type="password"
+        value={mistralApiKey}
+        onChange={(event) => setMistralApiKey(event.target.value.trim())}
+        placeholder={t("onboarding.rehaul.provider.apiKeyPlaceholder")}
+        autoComplete="off"
+        spellCheck={false}
+      />
+      <a
+        href="https://admin.mistral.ai/organization/api-keys"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-1.5 inline-block text-xs text-link hover:opacity-80"
+      >
+        {t("appSetup.getMistralKey")}
+      </a>
     </SettingsPanelRow>
   );
 }
 
-// Cleanup runs on gpt-6-luna through the user's ChatGPT plan, and on the
-// optional local model for short dictations.
-function CleanupSection() {
+function CustomInstructionsRow() {
   const { t } = useTranslation();
   const instructions = useSettingsStore((s) => s.cleanupInstructions);
   const setInstructions = useSettingsStore((s) => s.setCleanupInstructions);
 
   return (
-    <div className="space-y-4">
-      <SettingsPanel>
-        <LocalCleanupSettings />
-        <SettingsPanelRow>
-          <ChatGPTSignIn />
-        </SettingsPanelRow>
-        <SettingsPanelRow>
-          <div className="flex items-baseline justify-between gap-2">
-            <label htmlFor="cleanupInstructions" className="font-medium text-foreground">
-              {t("settingsPage.aiModels.customInstructions")}
-            </label>
-            <output
-              id="cleanupInstructionsCount"
-              dir="ltr"
-              className="shrink-0 text-xs tabular-nums text-muted-foreground"
-            >
-              {instructions.length} / {MAX_CLEANUP_INSTRUCTIONS}
-            </output>
-          </div>
-          <p id="cleanupInstructionsHelp" className="mt-0.5 text-sm text-muted-foreground">
-            {t("settingsPage.aiModels.customInstructionsHelp")}
-            {instructions.length > MAX_CLEANUP_INSTRUCTIONS && (
-              <span className="block text-destructive">
-                {t("settingsPage.aiModels.customInstructionsLimit", {
-                  max: MAX_CLEANUP_INSTRUCTIONS,
-                })}
-              </span>
-            )}
-          </p>
-          <textarea
-            id="cleanupInstructions"
-            aria-describedby="cleanupInstructionsHelp cleanupInstructionsCount"
-            maxLength={MAX_CLEANUP_INSTRUCTIONS}
-            dir="auto"
-            rows={3}
-            className="mt-2 block w-full resize-y px-3 py-2 text-sm focus:outline-none"
-            value={instructions}
-            onChange={(event) => setInstructions(event.target.value)}
-            placeholder={t("settingsPage.aiModels.customInstructionsPlaceholder")}
-          />
-        </SettingsPanelRow>
-      </SettingsPanel>
-    </div>
+    <SettingsPanelRow>
+      <div className="flex items-baseline justify-between gap-2">
+        <label htmlFor="cleanupInstructions" className="font-medium text-foreground">
+          {t("settingsPage.aiModels.customInstructions")}
+        </label>
+        <output
+          id="cleanupInstructionsCount"
+          dir="ltr"
+          className="shrink-0 text-xs tabular-nums text-muted-foreground"
+        >
+          {instructions.length} / {MAX_CLEANUP_INSTRUCTIONS}
+        </output>
+      </div>
+      <p id="cleanupInstructionsHelp" className="mt-0.5 text-sm text-muted-foreground">
+        {t("settingsPage.aiModels.customInstructionsHelp")}
+        {instructions.length > MAX_CLEANUP_INSTRUCTIONS && (
+          <span className="block text-destructive">
+            {t("settingsPage.aiModels.customInstructionsLimit", {
+              max: MAX_CLEANUP_INSTRUCTIONS,
+            })}
+          </span>
+        )}
+      </p>
+      <textarea
+        id="cleanupInstructions"
+        aria-describedby="cleanupInstructionsHelp cleanupInstructionsCount"
+        maxLength={MAX_CLEANUP_INSTRUCTIONS}
+        dir="auto"
+        rows={3}
+        className="mt-2 block w-full resize-y px-3 py-2 text-sm focus:outline-none"
+        value={instructions}
+        onChange={(event) => setInstructions(event.target.value)}
+        placeholder={t("settingsPage.aiModels.customInstructionsPlaceholder")}
+      />
+    </SettingsPanelRow>
   );
 }
 
 function LlmsSection() {
   const { t } = useTranslation();
+  const [cleanupReady, setCleanupReady] = useState(false);
+  const instructions = useSettingsStore((s) => s.cleanupInstructions);
 
   return (
-    <div>
+    <div className="space-y-4">
       <SectionHeader
         title={t("settingsPage.aiModels.title")}
         description={t("settingsPage.aiModels.description")}
       />
-      <SectionHeader
-        title={t("settingsPage.aiModels.speechTitle")}
-        description={t("settingsPage.aiModels.speechDescription")}
-      />
       <SettingsPanel>
-        <SettingsPanelRow>
-          <LocalSpeechModel />
-        </SettingsPanelRow>
-        <GpuSpeechSettings />
+        <LocalSpeechModel />
+        <LocalCleanupSettings onReadyChange={setCleanupReady} />
+        <ChatGPTSignIn
+          title={t("reasoning.chatgpt.title")}
+          longOnly={cleanupReady && !instructions.trim()}
+        />
+      </SettingsPanel>
+      <SettingsPanel>
+        <CustomInstructionsRow />
+      </SettingsPanel>
+      <SettingsPanel>
         <MistralKeyRow />
       </SettingsPanel>
-      <div className="mt-6">
-        <SectionHeader
-          title={t("settingsPage.aiModels.cleanupTitle")}
-          description={t("settingsPage.aiModels.cleanupDescription")}
-        />
-        <CleanupSection />
-      </div>
     </div>
   );
 }

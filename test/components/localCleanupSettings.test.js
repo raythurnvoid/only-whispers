@@ -5,7 +5,7 @@ const { createRoot } = require("react-dom/client");
 const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
 const { installInteractiveDom } = require("../lib/interactiveDom");
 
-test("local cleanup shows progress, recovery actions and the right fallback", async (t) => {
+test("Cleanup shows one status line, recovery actions and who cleans up instead", async (t) => {
   let root = null;
   t.after(() => root && React.act(async () => root.unmount())); // first: before globals go
   let sendStatus = null;
@@ -63,24 +63,23 @@ test("local cleanup shows progress, recovery actions and the right fallback", as
     );
 
   await show("ready", { runtimeError: true });
-  assert.match(container.textContent, /localCleanup\.fallback(?!NoLuna)/);
-  assert.deepEqual(buttons(), ["common.retry", "localCleanup.remove 3.9 GB"]);
-  await React.act(async () => sendStatus({ signedIn: false }));
-  assert.match(container.textContent, /localCleanup\.fallbackNoLuna/);
+  assert.match(container.textContent, /localCleanup\.failed/);
+  assert.deepEqual(buttons(), ["common.tryAgain", "localCleanup.remove 3.9 GB"]);
   await click();
   assert.equal(download.mock.callCount(), 1);
 
   await show("ready", { runtimeError: true, problem: "memory" });
-  assert.match(container.textContent, /localCleanup\.lowMemory/);
-  assert.equal(buttons()[0], "common.retry");
+  assert.match(container.textContent, /localSpeech\.lowMemory/);
+  assert.equal(buttons()[0], "common.tryAgain");
 
   await show("ready", { installedBytes: 2_477_053_088 });
   assert.deepEqual(buttons(), ["localCleanup.remove 2.5 GB"], "speech keeps the CUDA files");
 
   await show("ready", { starting: true });
-  assert.match(container.textContent, /localCleanup\.starting/);
+  assert.match(container.textContent, /localSpeech\.starting/);
   await show("ready", { device: "Test NVIDIA" });
-  assert.match(container.textContent, /localCleanup\.ready Test NVIDIA/);
+  assert.match(container.textContent, /localSpeech\.ready/);
+  assert.doesNotMatch(container.textContent, /NVIDIA/);
   assert.deepEqual(buttons(), ["localCleanup.remove 3.9 GB"]);
   await click();
   assert.equal(remove.mock.callCount(), 1);
@@ -91,18 +90,20 @@ test("local cleanup shows progress, recovery actions and the right fallback", as
   assert.equal(container.querySelectorAll("progress").length, 1);
   assert.deepEqual(buttons(), ["common.remove"]);
 
-  await show("error", { retryMinutes: 5, error: "terminated" });
-  assert.match(container.textContent, /localCleanup\.retrying 23 5/);
+  await show("error", { error: "terminated" });
+  assert.match(container.textContent, /localSpeech\.downloadStopped/);
   assert.equal(container.querySelectorAll("progress").length, 1);
-  assert.deepEqual(buttons(), ["localCleanup.resume", "common.remove"]);
+  assert.deepEqual(buttons(), ["common.tryAgain", "common.remove"]);
   await click();
   assert.equal(download.mock.callCount(), 3);
 
   await show("missing", { unsupported: "gpu" });
-  assert.match(container.textContent, /localCleanup\.noGpu/);
+  assert.match(container.textContent, /localCleanup\.cantRunSignedIn/);
   assert.deepEqual(buttons(), []);
-  await show("missing", { unsupported: "driver", driver: "537.13" });
-  assert.match(container.textContent, /localCleanup\.oldDriver 537.13/);
+  await React.act(async () => sendStatus({ signedIn: false }));
+  assert.match(container.textContent, /localCleanup\.cantRun(?!SignedIn)/);
+  await show("missing", { unsupported: "driver" });
+  assert.match(container.textContent, /localCleanup\.oldDriver/);
   assert.deepEqual(buttons(), []);
 });
 
@@ -167,6 +168,6 @@ test("a failed download shows a short message and logs the technical error", asy
     root = createRoot(container);
   });
   await React.act(async () => root.render(React.createElement(LocalCleanupSettings)));
-  assert.match(container.textContent, /localCleanup\.paused/);
+  assert.match(container.textContent, /localSpeech\.downloadStopped/);
   assert.doesNotMatch(container.textContent, /terminated/);
 });

@@ -236,7 +236,7 @@ class LocalCleanup {
     this.gpuCheck ??= execFileAsync(
       path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "nvidia-smi.exe"),
       ["--query-gpu=driver_version", "--format=csv,noheader"],
-      { windowsHide: true, timeout: 10000 }
+      { windowsHide: true, timeout: 30000 }
     ).then(
       ({ stdout }) => {
         const driver = stdout.trim().split(/\r?\n/)[0];

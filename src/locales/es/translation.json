@@ -102,7 +102,8 @@
     "unknownError": "Ocurrió un error desconocido",
     "copy": "Copiar",
     "copied": "Copiado",
-    "skip": "Omitir"
+    "skip": "Omitir",
+    "tryAgain": "Intentar de nuevo"
   },
   "onboarding": {
     "rehaul": {
@@ -265,12 +266,15 @@
       }
     },
     "chatgpt": {
-      "title": "Plan de ChatGPT",
-      "signIn": "Iniciar sesión con ChatGPT",
+      "title": "ChatGPT",
+      "signIn": "Iniciar sesión",
       "signingIn": "Termina de iniciar sesión en el navegador...",
       "signOut": "Cerrar sesión",
       "signedInAs": "Sesión iniciada como {{email}}",
-      "expired": "Tu inicio de sesión de ChatGPT dejó de funcionar. Vuelve a iniciar sesión para reactivar la limpieza."
+      "expired": "Tu inicio de sesión de ChatGPT dejó de funcionar. Vuelve a iniciar sesión para reactivar la limpieza.",
+      "cleansLong": "Limpia los dictados largos. ChatGPT ve su texto y unas pocas frases alrededor del cursor.",
+      "cleansAll": "Limpia tus dictados. ChatGPT ve su texto y unas pocas frases alrededor del cursor.",
+      "signedOut": "Sin iniciar sesión."
     }
   },
   "hooks": {
@@ -496,18 +500,15 @@
     },
     "aiModels": {
       "customInstructions": "Instrucciones personalizadas",
-      "customInstructionsHelp": "Opcional. Tienen prioridad sobre el estilo estándar y también se aplican a los dictados cortos. Si has iniciado sesión en ChatGPT, Luna las aplica a todos los dictados. Sin sesión, la limpieza local intenta seguirlas si funciona en este equipo, pero puede omitir algunas.",
+      "customInstructionsHelp": "Opcional. Cómo quieres que quede tu texto. Con instrucciones, ChatGPT limpia todos los dictados si has iniciado sesión.",
       "customInstructionsLimit": "Solo se usan los primeros {{max}} caracteres.",
       "customInstructionsPlaceholder": "Usa párrafos cortos.",
       "modes": {
         "selfHosted": "Autoalojado"
       },
       "title": "Modelos de IA",
-      "description": "Cada dictado tiene dos pasos: un modelo de voz escribe lo que dices y luego un modelo de limpieza arregla el texto.",
-      "speechTitle": "Paso 1: Modelo de voz",
-      "speechDescription": "Convierte tu voz en texto. Con una clave de Mistral, el audio va primero a Mistral. Si falla, el modelo local seleccionado lo transcribe en este dispositivo.",
-      "cleanupTitle": "Paso 2: Modelo de limpieza",
-      "cleanupDescription": "Quita las muletillas, corrige la puntuación y aplica tus instrucciones personalizadas. Funciona con todos los modelos de voz."
+      "description": "Convierten tu voz en texto limpio. Se actualizan solos.",
+      "mistralHelp": "Con una clave, tu voz va primero a Mistral."
     },
     "dictionary": {
       "title": "Diccionario",
@@ -818,47 +819,35 @@
     "logs": "Registros"
   },
   "localCleanup": {
-    "title": "Limpieza local",
-    "description": "Limpia los dictados de hasta 49 palabras en tu tarjeta gráfica NVIDIA para pegarlos más rápido. Si has iniciado sesión en ChatGPT, los más largos se envían a Luna. Si tienes instrucciones personalizadas, se envían todos.",
+    "title": "Limpieza",
+    "description": "Quita las muletillas y corrige la puntuación.",
     "download": "Descargar ({{size}})",
-    "starting": "Iniciando… La primera vez puede tardar unos minutos.",
-    "ready": "En ejecución en {{device}}",
-    "fallback": "No está en ejecución. Luna limpia todos los dictados.",
-    "fallbackNoLuna": "No está en ejecución. Los dictados se pegan sin limpiar.",
-    "noGpu": "Se necesita una tarjeta gráfica NVIDIA.",
-    "oldDriver": "Actualiza el controlador de NVIDIA a la versión 551.61 o posterior y reinicia Only Whispers. Versión actual: {{driver}}.",
-    "lowMemory": "No hay suficiente memoria gráfica libre. Cierra otras aplicaciones que la usen y vuelve a intentarlo.",
+    "oldDriver": "Actualiza el controlador de gráficos y reinicia Only Whispers.",
     "remove": "Quitar ({{size}})",
     "missing": "Sin instalar.",
-    "resume": "Reanudar",
-    "paused": "Descarga en pausa al {{percent}} %.",
-    "retrying_one": "Descarga en pausa al {{percent}} %. Se reintentará en {{count}} minuto.",
-    "retrying_other": "Descarga en pausa al {{percent}} %. Se reintentará en {{count}} minutos."
+    "cantRun": "No funciona en este equipo. ChatGPT limpia tu texto si inicias sesión.",
+    "cantRunSignedIn": "No funciona en este equipo. ChatGPT limpia tu texto.",
+    "failed": "La limpieza no funciona. Los detalles están en Registros."
   },
   "localSpeech": {
-    "cuda": "Solo inglés en NVIDIA. Si CUDA falla, vuelve a Parakeet. Mistral tiene prioridad si está configurado.",
-    "kiita": "Modelo de voz basado en Cohere Nano. Usa tu diccionario para reconocer tus palabras, con hasta 8 sugerencias por segmento de audio. No se garantizan las coincidencias. No limpia el texto.",
-    "use": "Usar",
-    "cudaError": "No se pudo iniciar el reconocimiento por GPU. Reintenta o elige Parakeet.",
-    "gpuTitle": "Reconocimiento con GPU",
-    "gpuDescription": "Usa tu tarjeta gráfica para dictar en este dispositivo. Si la GPU no está disponible, se usa la CPU.",
-    "gpuDownload": "Descargar modelo para GPU ({{size}})",
-    "gpuStarting": "Iniciando el reconocimiento con GPU…",
-    "gpuReady": "Reconocimiento local con {{device}}",
-    "gpuFallback": "GPU no disponible. Se usa la CPU.",
-    "title": "Modelo de voz local",
-    "description": "Descárgalo una vez para transcribir en este dispositivo. Only Whispers lo actualizará cuando sea necesario.",
-    "download": "Descargar modelo",
+    "title": "Voz",
+    "description": "Convierte tu voz en texto.",
     "downloading": "Descargando · {{percent}} %",
-    "downloadFailed": "La descarga falló. Revisa tu conexión a internet e inténtalo de nuevo. Los detalles están en Registros.",
-    "ready": "Listo para transcribir sin conexión"
+    "ready": "Listo",
+    "starting": "Iniciando… La primera vez puede tardar unos minutos.",
+    "updating": "Listo. Se está descargando una actualización · {{percent}} %",
+    "updateStopped": "Listo. La actualización se detuvo. Los detalles están en Registros.",
+    "downloadStopped": "La descarga se detuvo. Revisa tu conexión a internet. Los detalles están en Registros.",
+    "lowMemory": "No hay suficiente memoria gráfica libre. Cierra otras aplicaciones y vuelve a intentarlo.",
+    "failed": "La voz no funciona. Los detalles están en Registros."
   },
   "appSetup": {
-    "description": "Descarga los modelos y empieza a dictar.",
-    "chatgptOptional": "Opcional. Inicia sesión para corregir los dictados con Luna en tu plan de ChatGPT. Luna también ve unas pocas frases alrededor del cursor.",
-    "mistralKey": "Clave de API de Mistral (opcional)",
-    "getMistralKey": "Obtén una clave en Mistral admin",
-    "start": "Empezar a dictar"
+    "description": "Puedes empezar a dictar cuando Voz esté lista.",
+    "chatgptOptional": "ChatGPT (opcional)",
+    "mistralKey": "Clave de Mistral (opcional)",
+    "getMistralKey": "Obtener una clave",
+    "start": "Empezar a dictar",
+    "canStart": "Ya puedes empezar. La limpieza se activa cuando esté lista."
   },
   "microphoneCheck": {
     "description": "Only Whispers necesita un micrófono para oírte.",

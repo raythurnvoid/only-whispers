@@ -45,8 +45,10 @@ class CudaSpeech {
       if (error.code !== "ENOENT") throw error;
       this.selected = "parakeet";
     }
-    // Nano is gone. Kiita takes its place only when no download is needed.
-    if (this.selected === "nano")
+    // Kiita gets the old model's place for good with its first text (localModel.js).
+    this.trial = this.selected === "nano";
+    // Nano is gone. Kiita takes its place at once only when no download is needed.
+    if (this.trial)
       this.selected =
         this.hasModel() && fs.existsSync(this.runtime.executable) ? "kiita" : "parakeet";
   }
@@ -60,24 +62,17 @@ class CudaSpeech {
     await fs.promises.writeFile(this.preference + ".tmp", key);
     await fs.promises.rename(this.preference + ".tmp", this.preference);
     this.selected = key;
+    this.trial = false;
   }
 
-  async status() {
+  get progress() {
     const { download } = this;
-    const bytes = download?.bytes + (download?.runtime ? this.runtime.runtimeBytes : 0);
-    return {
-      selected: this.selected,
-      downloadBytes:
-        (this.hasModel() ? 0 : BYTES) + ((await this.runtime.hasRuntime()) ? 0 : RUNTIME_BYTES),
-      pending: this.pending,
-      ready: this.ready && this.selected === "kiita",
-      starting: this.starting,
-      problem: this.problem,
-      progress: download ? Math.floor((100 * bytes) / download.total) : undefined,
-    };
+    if (!download) return undefined;
+    const bytes = download.bytes + (download.runtime ? this.runtime.runtimeBytes : 0);
+    return Math.floor((100 * bytes) / download.total);
   }
 
-  async prepare(allowDownload) {
+  async prepare() {
     const { signal } = this.controller;
     await fs.promises.mkdir(this.directory, { recursive: true });
     if (!fs.existsSync(this.model)) {
@@ -86,7 +81,6 @@ class CudaSpeech {
     const hasModel = await verified(this.model, signal);
     const hasRuntime = await this.runtime.hasRuntime();
     if (hasModel && hasRuntime) return;
-    if (!allowDownload) throw new Error("Repair the local speech installation in Settings.");
     this.download = {
       bytes: 0,
       runtime: !hasRuntime,

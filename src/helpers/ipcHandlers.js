@@ -1410,18 +1410,6 @@ class IPCHandlers {
       sender === this.windowManager.controlPanelWindow?.webContents &&
       senderFrame &&
       senderFrame === sender.mainFrame;
-    ipcMain.handle("get-gpu-speech-status", (event) =>
-      isSettingsFrame(event) ? localModel.getGpuSpeechStatus() : null
-    );
-    ipcMain.handle("choose-local-speech", (event, key) =>
-      isSettingsFrame(event) ? localModel.chooseSpeech(key) : null
-    );
-    ipcMain.handle("download-gpu-speech", (event) =>
-      isSettingsFrame(event) ? localModel.downloadGpuSpeech() : null
-    );
-    ipcMain.handle("remove-gpu-speech", (event) =>
-      isSettingsFrame(event) ? localModel.removeGpuSpeech() : null
-    );
     ipcMain.handle("get-local-cleanup-status", (event) =>
       isSettingsFrame(event) ? localModel.getLocalCleanupStatus() : null
     );

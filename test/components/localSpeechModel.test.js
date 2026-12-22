@@ -1,0 +1,89 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const React = require("react");
+const { createRoot } = require("react-dom/client");
+const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
+const { installInteractiveDom } = require("../lib/interactiveDom");
+
+test("Speech shows one status line, and a button only when it helps", async (t) => {
+  let root = null;
+  t.after(() => root && React.act(async () => root.unmount())); // first: before globals go
+  let status;
+  const download = t.mock.fn(async () => {
+    throw new Error("terminated");
+  });
+  const electronAPI = { getLocalModelStatus: async () => status, downloadLocalModel: download };
+  installBrowserGlobals(t, { initialStorage: { uiLanguage: "en" }, window: { electronAPI } });
+  const vite = await createRendererServer(t);
+  await vite.ssrLoadModule("/i18n.ts");
+  const { default: LocalSpeechModel } = await vite.ssrLoadModule(
+    "/components/settings/LocalSpeechModel.tsx"
+  );
+  const container = installInteractiveDom(t);
+  root = createRoot(container);
+  const ready = [];
+  const onReadyChange = (value) => ready.push(value);
+  const buttons = () => [...container.querySelectorAll("button")].map((b) => b.textContent);
+
+  for (const [next, text, canDictate, action] of [
+    [{ state: "downloading", percent: 42 }, "Downloading · 42%", false],
+    [{ state: "starting" }, "Starting… This can take a few minutes the first time.", false],
+    [{ state: "ready" }, "Ready", true],
+    [{ state: "missing" }, "Not installed.", false, true],
+    [
+      { state: "error", problem: "download" },
+      "The download stopped. Check your internet connection. Details are in Logs.",
+      false,
+      true,
+    ],
+    [
+      { state: "error", problem: "memory" },
+      "Not enough free graphics memory. Close other apps, then try again.",
+      false,
+      true,
+    ],
+    [
+      { state: "error", problem: "runtime" },
+      "Speech is not working. Details are in Logs.",
+      false,
+      true,
+    ],
+    // The old model still writes the text while the new one comes.
+    [
+      { state: "downloading", percent: 42, usable: true },
+      "Ready. An update is downloading · 42%",
+      true,
+    ],
+    [{ state: "starting", usable: true }, "Ready", true],
+    [
+      { state: "error", problem: "runtime", usable: true },
+      "Ready. The update stopped. Details are in Logs.",
+      true,
+      true,
+    ],
+  ]) {
+    status = { usable: false, ...next };
+    await React.act(async () =>
+      root.render(
+        React.createElement(LocalSpeechModel, { key: JSON.stringify(status), onReadyChange })
+      )
+    );
+    assert.equal(container.querySelectorAll("p").at(-1).textContent, text);
+    assert.equal(ready.at(-1), canDictate, text);
+    assert.deepEqual(buttons(), action ? ["Try again"] : []);
+    assert.equal(
+      container.querySelectorAll("progress").length,
+      next.state === "downloading" ? 1 : 0
+    );
+    assert.doesNotMatch(
+      container.textContent,
+      /Parakeet|Kiita|Nano|CPU|GPU|CUDA|Q5|NVIDIA/,
+      "no technical words"
+    );
+  }
+  await React.act(async () =>
+    container.querySelectorAll("button")[0].dispatchEvent({ type: "click", bubbles: true })
+  );
+  assert.equal(download.mock.callCount(), 1);
+  assert.doesNotMatch(container.textContent, /terminated/, "no technical error in the UI");
+});
