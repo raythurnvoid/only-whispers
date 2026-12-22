@@ -18,9 +18,9 @@ describe("the T3 Code plugin", { concurrency: 4 }, () => {
     for (const text of ["one", "two", "three", "four"]) assert.equal(timesSent(text), 1, text);
   });
 
-  // As seen in T3 Code without internet: the agent hangs, then its turn fails, and T3 Code keeps the
-  // texts that wait. The next text starts a new turn in the same chat.
-  it("stays in the chat when the agent hangs and then fails", async (t) => {
+  // T3 Code did this without internet: texts waited behind an agent that hung. After its turn failed,
+  // the next text started at once.
+  it("stays in the chat when texts wait and the next one starts at once", async (t) => {
     const { say, world, chatCount, timesSent } = await setup(t);
     await say("one");
     world((now) => (now.chats[0].delivery = "queued"));
