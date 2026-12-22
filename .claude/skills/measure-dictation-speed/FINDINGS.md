@@ -1037,7 +1037,8 @@ Nano and Kiita text goes through Qwen or Luna again, like Parakeet text. All run
 - **Custom instructions need two Qwen requests.** Test: 20 invented dictations (lists, code blocks, no final period, British spelling, fixed names, and traps such as quoted commands), rules locked first, 10 kept unseen.
   - The old wording ("only when they fit") passed 4 of 10. In one request, stronger wording put bullets on single sentences or made Qwen skip its normal cleanup.
   - Two requests (clean first, then only apply the instructions) passed 9 of 10 unseen cases. The miss kept a final period. No words were lost or added.
-  - With an instruction saved, the second request changed no words in the 100 Nano texts. It took 0.59 s (median).
+  - With an instruction saved, the second request took 0.59 s (median). The final guard rejected none of the 73 Nano texts that got an answer (the test server stopped after a timeout).
+  - The final guard lets the second request change only words the instructions name. Before that, a review showed it accepted lost words such as "no" and "only".
   - Several rules at once are too much for Qwen: about 1 of 6 realistic sets came out fully right. It skipped a rule or the guard kept the clean text. So Luna applies the instructions when the user is signed in.
   - **Not measured: Luna with custom instructions.** The user skipped the live Luna test to release sooner. Only the route to Luna is tested, with a fake Luna.
 - **No live drafts for Nano and Kiita.** They decode one window at a time. A decode took about 0.7 s, so a draft still running at release would delay the final text.

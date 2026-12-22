@@ -392,6 +392,9 @@ const SPELLINGS: [RegExp, string][] = [
 const oneSpelling = (word: string) =>
   SPELLINGS.reduce((result, [british, american]) => result.replace(british, american), word);
 
+// Names that sound alike have the same consonants ("quora ops", "QuorraOps").
+const consonants = (word: string) => word.replace(/(?<!^)[aeiouy]/g, "").replace(/(.)\1+/g, "$1");
+
 const FILLER_SOUND = /^(?:u+h+|u+m+|e+r+m*|h+m+)$/;
 // Signs that carry meaning in numbers, money and code.
 const SIGNS = /!=|[=<>%$€£+&|\\/@^]|(?<=\w)_(?=\w)|(?<![\w-])-(?=\d)/g;
@@ -418,16 +421,28 @@ export function instructionsRejection(
         !["no", "only", "not"].includes(word)
     )
   );
+  // Capitals inside a sentence of the instructions mark names.
+  const names = words(
+    (instructions.match(/(?<=[\p{L},:] ["“']?)\p{Lu}[\p{L}\p{N}]{4,}/gu) ?? []).join(" ")
+  );
   // Lists, quotes and number words are formatting.
   const [before, after] = [cleaned, output].map((text) => {
     const plain = spokenDigits(text.replace(LIST_MARKERS, ""));
     const list = expanded(words(plain)).flatMap((word) =>
       word === "cannot" ? ["can", "not"] : [word]
     );
-    // A name the instructions write as one word ("nimbus kit" → "NimbusKit").
+    // A name in the instructions may be split or misheard in the text.
     for (let i = 0; i < list.length; i++) {
-      const count = [3, 2].find((n) => named.includes(list.slice(i, i + n).join("")));
-      if (count) list.splice(i, count, list.slice(i, i + count).join(""));
+      for (const count of [3, 2, 1]) {
+        const heard = list.slice(i, i + count).join("");
+        const name =
+          named.find((word) => word === heard) ??
+          names.find((word) => consonants(word) === consonants(heard));
+        if (name) {
+          list.splice(i, count, name);
+          break;
+        }
+      }
     }
     return {
       words: list.map(oneSpelling),

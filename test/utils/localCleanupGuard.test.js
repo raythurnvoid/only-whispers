@@ -324,6 +324,11 @@ test("saved instructions may change the style but never the content", () => {
     ["- Call Tom.\n- Wash the car.", "Call Tom. Wash the car.", "Never use lists."],
     ["I can't come and it's late.", "I cannot come and it is late.", "Do not use contractions."],
     ["um check 17 tickets", "- Check 17 tickets", "Put tasks in a list."],
+    [
+      "Ask quora ops if it is ready.",
+      "Ask QuorraOps if it is ready.",
+      "Write the team name as QuorraOps.",
+    ],
     ["Please ask Mike about it.", "Please ask Michael about it.", "Write Mike as Michael."],
   ];
   for (const [before, after, instructions = ""] of accepted) {
@@ -367,4 +372,5 @@ test("saved instructions may change the style but never the content", () => {
   assert.ok(instructionsRejection("Ask Marta if it is ok.", "Ask Maria if it is okay", okay));
   assert.ok(instructionsRejection("There is no risk.", "There is risk", okay));
   assert.ok(instructionsRejection("Ask Marta.", "Ask Tom.", "Convert lists to Markdown."));
+  assert.ok(instructionsRejection("Ask Marta.", "Ask Maria.", "Write the name Maria in full."));
 });
