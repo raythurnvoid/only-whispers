@@ -260,10 +260,13 @@ const EARLY_CLEANUP_SPEECH_LEVEL = 300;
 // Rolling prefill: the spare sockets read the text again each time it grew by
 // this many words, so a guess sends only the last words.
 const ROLLING_PREFILL_WORDS = 15;
-// Parakeet live text for those prefills while Mistral is off: the GPU decodes
-// the recording so far once it is LOCAL_LIVE_START_MS long, then
-// LOCAL_LIVE_GAP_MS after each decode ends, and at once in a pause.
+// Local live text for those prefills while Mistral is off: the GPU decodes the
+// recording so far once it is LOCAL_LIVE_START_MS long, then LOCAL_LIVE_GAP_MS
+// (or the time of the last decode, if longer) after each decode ends, and at
+// once in a pause. With Qwen ready, Luna only gets 50 words or more, so the
+// first decode can wait.
 const LOCAL_LIVE_START_MS = 3000;
+const LOCAL_LIVE_START_WITH_QWEN_MS = 10000;
 const LOCAL_LIVE_GAP_MS = 1000;
 // A pause: this long without speech. A decode with this much audio after the
 // last speech has every word, so its text also goes out as a cleanup guess.
@@ -3888,7 +3891,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     };
   }
 
-  // A recording without Mistral gets live text from Parakeet on the GPU (see
+  // A recording without Mistral gets live text from the GPU (see
   // LOCAL_LIVE_START_MS). Main returns null without a ready GPU runner: the CPU
   // would compete with the final decode, so the recording then has none.
   _startLocalLiveText() {
@@ -3903,6 +3906,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       speechEndAt: null,
       decoding: false,
       doneAt: 0,
+      gapMs: LOCAL_LIVE_GAP_MS,
       chunks: 0,
       samples: 0,
     };
@@ -3939,8 +3943,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       live.decoding ||
       !this._lunaMayClean() ||
       chunks.length === live.chunks ||
-      now - live.startedAt < LOCAL_LIVE_START_MS ||
-      (now - live.doneAt < LOCAL_LIVE_GAP_MS && !paused)
+      now - live.startedAt <
+        (this.cleanupRoute === "luna" ? LOCAL_LIVE_START_MS : LOCAL_LIVE_START_WITH_QWEN_MS) ||
+      (now - live.doneAt < live.gapMs && !paused)
     ) {
       return;
     }
@@ -3992,6 +3997,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       live.drop = null;
       live.decoding = false;
       live.doneAt = performance.now();
+      live.gapMs = Math.max(LOCAL_LIVE_GAP_MS, live.doneAt - now);
     }
   }
 

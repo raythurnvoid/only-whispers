@@ -121,24 +121,19 @@ async function decodeWithGpu(samples, gpu, signal = AbortSignal.timeout(30000)) 
   }
 }
 
-// The native pipe accepts one window at a time. Main owns it across recordings.
-let cudaQueue = Promise.resolve();
-function decodeCuda(pcm) {
-  const samples = Buffer.from(pcm);
-  const request = cudaQueue.then(
-    () =>
-      new Promise((resolve) => {
-        const receive = (reply) => {
-          if (!reply.cudaResult) return;
-          process.off("message", receive);
-          resolve(reply.text);
-        };
-        process.on("message", receive);
-        process.send({ cudaPcm: samples });
-      })
-  );
-  cudaQueue = request.catch(() => {});
-  return request;
+// Main sends the audio to Kiita. A final window stops a running draft (null).
+let cudaId = 0;
+function decodeCuda(pcm, isDraft) {
+  const id = ++cudaId;
+  return new Promise((resolve) => {
+    const receive = (reply) => {
+      if (reply.cudaResult !== id) return;
+      process.off("message", receive);
+      resolve(reply.text);
+    };
+    process.on("message", receive);
+    process.send({ cudaPcm: Buffer.from(pcm), cudaId: id, isDraft });
+  });
 }
 
 function decode(pcm, isStart, isEnd, gpu, timing, isDraft = false) {
@@ -152,7 +147,7 @@ function decode(pcm, isStart, isEnd, gpu, timing, isDraft = false) {
       timing.lastGpuStartEpochMs = Date.now();
       timing.gpuStartEpochMs ??= timing.lastGpuStartEpochMs;
     }
-    const result = gpu.cuda ? decodeCuda(pcm) : decodeWithGpu(samples, gpu);
+    const result = gpu.cuda ? decodeCuda(pcm, isDraft) : decodeWithGpu(samples, gpu);
     return result.finally(() => {
       const ms = Math.round(performance.now() - start);
       if (isDraft) {
@@ -293,6 +288,7 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
       const samples = (start + copy.length) / 4;
       try {
         const tail = await decode(copy, !start, true, gpu, timing, true);
+        if (tail === null) return null;
         if (input !== liveInput || input.writableEnded || cutting || start !== base) return null;
         const finished = words.filter(Boolean).join(" ");
         return {

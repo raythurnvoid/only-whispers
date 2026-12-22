@@ -591,6 +591,34 @@ test("local cleanup routing", async (t) => {
     }
   );
 
+  await t.test("live text starts at 3 s for Luna alone, at 10 s with Qwen", async (st) => {
+    let now = 60000;
+    st.mock.method(performance, "now", () => now);
+    await liveDictate({
+      liveText: () => {
+        now += 2500;
+        return firstWords(LONG, 12);
+      },
+      beforeRelease: async (manager, live) => {
+        const after = async (ms) => {
+          now += ms;
+          manager.audioChunks.push(new Blob(["chunk"]));
+          await manager._decodeLocalLiveText(live);
+          return count("transcribeLiveText");
+        };
+        live.startedAt = now;
+        assert.equal(await after(9999), 0);
+        assert.equal(await after(1), 1);
+        assert.equal(await after(2499), 1, "wait as long as the last decode took");
+        assert.equal(await after(1), 2);
+        manager.cleanupRoute = "luna";
+        live.startedAt = now;
+        assert.equal(await after(2999), 2);
+        assert.equal(await after(1), 3);
+      },
+    });
+  });
+
   await t.test("(p) a release or mic swap during a live decode drops it", async () => {
     // The timer fired just after release.
     await liveDictate({

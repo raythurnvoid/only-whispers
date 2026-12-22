@@ -176,20 +176,23 @@ test("a long first start holds a recording for 30 seconds, and a cancel ends the
   assert.equal(await warm, true);
 });
 
-test("a failed recording retires the worker waiting for a late reply", async (t) => {
+test("a failed recording keeps its worker, and a late text keeps its own ID", async (t) => {
   const model = await setup(t);
   const late = Promise.withResolvers();
   t.mock.method(model.cuda, "decode", () => late.promise);
+  t.mock.method(model, "retireWorker", async () => {});
   model.cuda.selected = "kiita";
   model.cuda.ready = true;
   const worker = fakeWorker(t, model, (worker) => {
-    worker.emit("message", { cudaPcm: Buffer.alloc(1280) });
+    worker.emit("message", { cudaPcm: Buffer.alloc(1280), cudaId: 7 });
     worker.emit("message", { error: "FFmpeg failed" });
   });
   await assert.rejects(model.transcribe("file"), /FFmpeg failed/);
+  worker.send = t.mock.fn();
   late.resolve("late");
-  assert.equal(worker.kill.mock.callCount(), 1);
-  assert.equal(model.worker, null);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(worker.send.mock.calls[0].arguments[0], { cudaResult: 7, text: "late" });
+  assert.equal(worker.kill.mock.callCount(), 0);
   worker.send = () => worker.emit("message", { text: "ok" });
   assert.equal((await model.transcribe("file")).text, "ok");
 });
@@ -284,7 +287,32 @@ test("a card that hangs gets 10 seconds plus half the length of the audio", asyn
   assert.equal(cuda.ready, false);
 });
 
-test("Kiita leaves Qwen running and gives no drafts", async (t) => {
+test("a draft is marked, never fails, and only finished work says if the card is slow", async (t) => {
+  const { cuda } = await setup(t);
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const pcm = Buffer.alloc(320 * 4);
+  const ask = (line, ms, isDraft) => {
+    const child = running(t, cuda, line);
+    child.stdin.write.mock.mockImplementation(() => (now += ms));
+    return cuda.decode(pcm, Buffer.from("é"), isDraft).then((text) => {
+      const [data] = child.stdin.write.mock.calls[0].arguments;
+      assert.equal(data.readUInt32LE(4), isDraft ? 0x80000002 : 2);
+      return text;
+    });
+  };
+  assert.equal(await ask("OUT 6f6b", 1001, true), "ok");
+  assert.equal(cuda.slow, true);
+  assert.equal(await ask("STOP", 5, true), null);
+  assert.equal(cuda.slow, true, "a stopped draft says nothing about the card");
+  assert.equal(await ask("OUT 6f6b", 1000, false), "ok");
+  assert.equal(cuda.slow, false);
+  assert.equal(await ask("FAIL 6f6b", 5, true), null, "Luna never reads a repaired draft");
+  assert.equal(cuda.ready, true);
+  await assert.rejects(ask("STOP", 5, false), /Invalid/, "only a draft can stop");
+});
+
+test("Kiita leaves Qwen running, and a slow or broken draft never hurts the recording", async (t) => {
   const model = await setup(t);
   const stop = t.mock.method(model.cleanup, "stop", async () => {});
   t.mock.method(model.cuda, "prepare", async () => {});
@@ -292,15 +320,27 @@ test("Kiita leaves Qwen running and gives no drafts", async (t) => {
     model.cuda.ready = true;
   });
   t.mock.method(model, "retireWorker", async () => {});
-  const worker = fakeWorker(t, model, (worker, { chunk, finish }) => {
+  const decode = t.mock.method(model.cuda, "decode", async () => {
+    throw new Error("The card failed.");
+  });
+  const worker = fakeWorker(t, model, (worker, { chunk, finish, draftId, cudaResult, text }) => {
     if (chunk) worker.emit("message", { written: true });
+    if (draftId) {
+      worker.draftId = draftId;
+      worker.emit("message", { cudaPcm: Buffer.alloc(1280), cudaId: 1, isDraft: true });
+    }
+    if (cudaResult) worker.emit("message", { draftId: worker.draftId, draft: text });
     if (finish) worker.emit("message", { text: "done" });
   });
   await model.chooseSpeech("kiita");
   const recording = model.startRecording();
   await recording.write(Buffer.alloc(96 * 1024));
-  assert.equal(recording.draft(), null, "a draft would delay the final text");
+  model.cuda.slow = true;
+  assert.equal(recording.draft(), null, "no draft on a slow card");
+  model.cuda.slow = false;
+  assert.equal(await recording.draft(), null);
+  assert.equal(decode.mock.calls[0].arguments[2], true);
   assert.equal((await recording.finish()).text, "done");
-  assert.ok(worker.send.mock.calls.every(({ arguments: [message] }) => !message.draftId));
+  assert.equal(worker.kill.mock.callCount(), 0);
   assert.equal(stop.mock.callCount(), 0);
 });

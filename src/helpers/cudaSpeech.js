@@ -184,16 +184,20 @@ class CudaSpeech {
     }
   }
 
-  async decode(pcm, terms) {
+  // A final request stops a running draft, which then gives null.
+  async decode(pcm, terms, isDraft = false) {
     const child = this.child;
     if (!this.ready) throw new Error("GPU speech is not running.");
     const header = Buffer.alloc(8);
     header.writeUInt32LE(pcm.length / 4);
-    header.writeUInt32LE(terms.length, 4);
+    header.writeUInt32LE((terms.length | (isDraft ? 0x80000000 : 0)) >>> 0, 4);
+    const start = performance.now();
     child.stdin.write(Buffer.concat([header, terms, pcm]));
     // On a full card, 27 s of audio took up to 3.3 s, or 8.7 s with every repair.
     const seconds = pcm.length / 64000;
     const line = await this.read(10000 + 500 * seconds);
+    if (isDraft && line === "STOP") return null;
+    this.slow = performance.now() - start > 1000;
     const [, kind, hex] = /^(OUT|FAIL) ((?:[0-9a-fA-F]{2})*)$/.exec(line) ?? [];
     if (!kind) {
       this.fail(child);
@@ -201,6 +205,7 @@ class CudaSpeech {
     }
     const text = Buffer.from(hex, "hex").toString("utf8").trim();
     if (kind === "FAIL") {
+      if (isDraft) return null;
       // The strict checks rejected this audio. The text comes from the model's
       // normal repair, and is empty when it still repeats itself.
       this.logger?.warn("GPU speech was repaired", { seconds, empty: !text }, "gpu-speech");

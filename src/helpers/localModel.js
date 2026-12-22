@@ -545,16 +545,15 @@ class LocalSpeechModel {
       let written;
       let pending;
       let gpuText;
-      let decoding = false;
-      // Kiita decodes one window at a time, so a draft still running at release
-      // would delay the final text.
-      if (live && usesGpu && !gpu.cuda) {
+      if (live && usesGpu) {
         input.dropDraft = () => {
           pending?.resolve(null);
           pending = null;
         };
         input.draft = () => {
           if (settled || pending || input.destroyed || input.writableEnded) return null;
+          // On a very busy card, a draft can delay the final text.
+          if (gpu.cuda && this.cuda.slow) return null;
           const draftId = randomUUID();
           return new Promise((resolve) => {
             pending = { draftId, resolve };
@@ -566,16 +565,15 @@ class LocalSpeechModel {
       }
       const onMessage = (reply) => {
         if (reply.cudaPcm && gpu?.cuda) {
-          decoding = true;
-          this.cuda.decode(reply.cudaPcm, terms).then(
-            (text) => {
-              decoding = false;
-              if (!settled) worker.send({ cudaResult: true, text }, onSend);
-            },
-            (error) => {
-              if (!settled) onError(error);
-            }
-          );
+          const { cudaId, isDraft } = reply;
+          this.cuda
+            .decode(reply.cudaPcm, terms, isDraft)
+            .catch((error) => {
+              if (!isDraft) throw error;
+              return null;
+            })
+            .then((text) => worker.send({ cudaResult: cudaId, text }, onSend))
+            .catch(onError);
           return;
         }
         if (timing && reply.timing) Object.assign(timing, reply.timing);
@@ -605,8 +603,6 @@ class LocalSpeechModel {
           void this.gpu.english.stop();
           this.preloadGpuWorker();
         }
-        // A failed FFmpeg stream can strand a draft waiting for a reply.
-        if (reply.error && decoding) return onError(new Error(reply.error));
         cleanup();
         if (reply.error)
           reject(Object.assign(new Error(reply.error), { gpuFailure: reply.gpuFailure }));
