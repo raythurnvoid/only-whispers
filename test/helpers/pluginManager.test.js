@@ -418,6 +418,30 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     }
   );
 
+  // The page can still say "Turn on" while a slow plugin loads.
+  test("a second Turn on while the plugin loads does nothing", async (t) => {
+    const { folder, world, manager, got } = setup(t, {
+      code: `${CODE}
+        fs.appendFileSync("starts", "one ");
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      `,
+    });
+    const starts = path.join(folder, "data", "starts");
+    const first = manager.turnOn("t3code");
+    await until(() => fs.existsSync(starts));
+    assert.equal((await manager.list())[0].on, false);
+    // With no second question, this answer is never used.
+    world.answer = false;
+    await manager.turnOn("t3code");
+    await first;
+    assert.equal(world.asked.length, 1, "no second question");
+    assert.equal((await manager.list())[0].on, true);
+    await manager.setHotkey("t3code", "talk", "F22");
+    assert.deepEqual(await manager.send(plugin(world), "hello"), { text: "Got it" });
+    assert.deepEqual(got(), ["talk hello"]);
+    assert.equal(fs.readFileSync(starts, "utf8"), "one ", "one process");
+  });
+
   test("a changed plugin does not stop the start of the next one", async (t) => {
     const hotkeys = ["one", "two"].map((id) => ({ id, title: id, type: "dictation" }));
     const { folder, write, world, manager, create } = setup(t, {
