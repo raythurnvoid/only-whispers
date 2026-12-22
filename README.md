@@ -45,6 +45,13 @@ For development on Windows x64, install the Visual Studio 2022 C++ tools and run
 
 **macOS** (preview, Apple Silicon only): open the `.dmg` and drag the app to Applications. The app is not checked by Apple, so macOS blocks the first open: go to System Settings → Privacy & Security and click **Open Anyway**. You do this once; updates open normally.
 
+## Plugins
+
+A plugin gets its own hotkey and does something else with your words. Turn it on in **Settings → Plugins**.
+
+- **T3 Code** comes with the app. Press its hotkey, say a task, and an agent in [T3 Code](https://t3.codes) starts on it. A second hotkey switches between your chats. [How it works](examples/plugins/t3code/README.md)
+- **Your own:** a plugin is a folder with a small manifest and a JavaScript file. [Write a plugin](docs/plugins.md)
+
 ## Privacy
 
 Your words stay yours.
@@ -53,7 +60,7 @@ Your words stay yours.
 - Your computer turns your voice into text. If you add a Mistral key, your voice and your Dictionary words go to Mistral.
 - If you sign in to ChatGPT, it sees the text of your dictations and a few sentences around your cursor. Without a sign-in, nothing goes to ChatGPT.
 - Your history stays on your computer.
-- A plugin is code that you copy to your computer and turn on yourself. It gets the text you say with its own hotkey. See [Write a plugin](docs/plugins.md).
+- A plugin is code that you turn on yourself. It gets the text you say with its own hotkey. The T3 Code plugin comes with the app and is off until you turn it on.
 
 You can review a recording in History and use it to compare speech models on the same audio. [Run a local comparison](scripts/evaluate-stt.md)
 

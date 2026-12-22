@@ -36,7 +36,7 @@ A plugin is a folder with a small manifest and a JavaScript file. There is nothi
 4. Pick a key for "Count my words".
 5. Use that key like your normal dictation key: hold it while you speak, or press it to start and press it again to stop. The pill, the small bar at the bottom of the screen, shows `WORD COUNT is listening` while you speak. Then it shows your answer: `WORD COUNT 7 words`.
 
-[`examples/plugins/t3code`](../examples/plugins/t3code) is a complete plugin. It sends what you say to an agent chat in T3 Code.
+[`examples/plugins/t3code`](../examples/plugins/t3code) is a complete plugin, and it comes with the app. It sends what you say to your agent chats in T3 Code. It uses everything on this page.
 
 ## The manifest
 
@@ -44,10 +44,12 @@ A plugin is a folder with a small manifest and a JavaScript file. There is nothi
 
 | Field     | Rule                                                                                                            |
 | --------- | --------------------------------------------------------------------------------------------------------------- |
-| `api`     | The plugin API you need. Today there is only `1`                                                                |
+| `api`     | The plugin API you need: `1`, or `2` when you use [places or a page](#more-than-one-place)                      |
 | `name`    | 1 to 30 characters on one line. Settings, the pill and messages show it                                         |
 | `main`    | Your JavaScript file, inside the plugin folder. Use an ES module that ends in `.mjs`                            |
 | `hotkeys` | A list. Each hotkey has an `id`, a `title` for Settings (cut after 60 characters), and the `type` `"dictation"` |
+
+It can also have a `description`, one line for Settings (cut after 80 characters), and a [`page`](#a-page-in-settings). A hotkey can also have the `type` [`"next-target"`](#targets).
 
 The folder name and each hotkey `id` can only have `a-z`, `0-9` and `-`. You cannot set a key in the manifest: the user picks it.
 
@@ -66,6 +68,120 @@ The function returns an object with `onDictation`. The app calls it once for eac
 
 An error in the exported function itself stops the start of the plugin, and Settings shows the message. Use this when something is missing that the user must set up first. After Turn on, the plugin stays off. When the app opens, it stays on, and the next press of its hotkey starts it again.
 
+## More than one place
+
+Your plugin can send text to more than one place, for example to a list or a chat. A second hotkey goes to the next place, and the pill shows its name. With a page of your own, the user can also pick and add places in Settings.
+
+This plugin keeps two lists and lets the user add more.
+
+`only-whispers-plugin.json`
+
+```json
+{
+  "api": 2,
+  "name": "Notes",
+  "description": "Save what you say to a list.",
+  "main": "plugin.mjs",
+  "page": "page.html",
+  "hotkeys": [
+    { "id": "add", "title": "Add to the list", "type": "dictation" },
+    { "id": "next", "title": "Next list", "type": "next-target" }
+  ]
+}
+```
+
+`plugin.mjs`
+
+```js
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export default function (app) {
+  const file = join(app.dataDir, "lists.json");
+  const lists = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : ["Shopping", "Work"];
+  const show = (chosen) =>
+    app.setTargets(
+      lists.map((name) => ({ id: name, name })),
+      chosen
+    );
+  show();
+
+  return {
+    async onDictation({ text, target }) {
+      appendFileSync(join(app.dataDir, "notes.txt"), `${target}: ${text}\n`);
+      return "Saved";
+    },
+    async onPage({ name }) {
+      if (!name || lists.includes(name)) throw new Error("Type a new name.");
+      lists.push(name);
+      writeFileSync(file, JSON.stringify(lists));
+      show(name);
+    },
+  };
+}
+```
+
+`page.html`
+
+```html
+<div id="lists"></div>
+<input id="field" aria-label="New list" placeholder="New list" />
+<button id="add">Add</button>
+<p id="problem"></p>
+
+<script>
+  const [lists, field, add, problem] = ["lists", "field", "add", "problem"].map((id) =>
+    document.getElementById(id)
+  );
+
+  plugin.onTargets(({ targets, chosen }) => {
+    lists.replaceChildren(
+      ...targets.map(({ id, name }) => {
+        const button = document.createElement("button");
+        button.textContent = id === chosen ? `✓ ${name}` : name;
+        button.onclick = () => plugin.choose(id);
+        return button;
+      })
+    );
+  });
+
+  add.onclick = async () => {
+    problem.textContent = "";
+    try {
+      await plugin.call({ name: field.value });
+      field.value = "";
+    } catch (error) {
+      problem.textContent = error.message;
+    }
+  };
+</script>
+```
+
+### Targets
+
+The app calls these places targets.
+
+- **`app.setTargets(targets, chosen)`** gives the app the whole list, in the order of the hotkey. Each target has an `id`, a text of your own, and a `name` for the pill (cut after 80 characters). Call it again after each change.
+- **`chosen`** is the `id` to go to now. Leave it out and the app keeps the picked one. If that one is gone, the app goes to the one that is now at its place in the list.
+- **The app keeps the list** and the picked target, also when it is closed. Switching works while your plugin is busy, and no code of yours runs.
+- **`onDictation`** gets `target`, the `id` that was picked when the user stopped speaking. The user can switch until then. The target can be gone from your list when the text arrives, so check it when that matters.
+- **The hotkey** has the type `"next-target"`. After the last target comes the first one. The user picks its key too.
+- On macOS, the "next" key can do nothing while another hotkey with more than one key is held down.
+
+### A page in Settings
+
+`page` is one HTML file in your plugin folder. While the plugin is on, Settings shows it above the hotkeys.
+
+- Write only what goes in the page: the elements, a `<style>` and a `<script>`. The app adds the rest.
+- **It looks like the app.** The page has the font of the app, and simple buttons and fields. For your own styles, use the colors `var(--color-foreground)`, `--color-muted-foreground`, `--color-border`, `--color-border-hover`, `--color-input`, `--color-primary` and `--color-destructive`. They fit the light and the dark theme. The `<html>` element has the class `dark` in the dark theme, and the language of the app in `lang`.
+- **`plugin.onTargets(listener)`** calls your function with `{ targets, chosen }` now and at each change.
+- **`plugin.choose(id)`** picks a target.
+- **`plugin.call(message)`** runs `onPage(message)` in your plugin and gives its answer. When `onPage` throws, the call throws an error with the same text (cut after 200 characters). Messages and answers can have what JSON can have. After 30 seconds without an answer the call throws too, but your plugin keeps running.
+- `onPage` runs at once, also while `onDictation` runs. This is different from dictations, which come one at a time.
+- **Keep everything in the plugin.** The page starts again each time the user opens Settings, or changes the theme or the language. It has no storage of its own.
+- **The page is as high as its content.** Do not use a height in `vh`: it grows with the page, without an end.
+- **The page cannot load files or websites,** also no images, fonts or scripts. Put them in the file, images as `data:` addresses. Links, `alert()` and `confirm()` do nothing. Your plugin can do what the page cannot: it gets data from the internet and opens a website in the browser.
+
 ## Good to know
 
 - **The user keeps the text.** Before the plugin gets it, the app copies it to the clipboard and saves it in the history (the page Home).
@@ -82,6 +198,6 @@ An error in the exported function itself stops the start of the plugin, and Sett
 
 ## Safety
 
-A plugin is not in a sandbox. It runs with the user's account: it can read and change files, use the internet and the microphone, and start programs. The app says so before each Turn on. So only turn on a plugin when you trust its author, and tell the users of your plugin what it does with their text.
+A plugin is not in a sandbox. It runs with the user's account: it can read and change files, use the internet and the microphone, and start programs. The app says so before each Turn on. So only turn on a plugin when you trust its author, and tell the users of your plugin what it does with their text. The page of a plugin cannot load files or websites, but this is no protection: the plugin's own code has full internet access.
 
 A plugin gets only the text said with its own hotkeys. The app does not give it other dictations, the history, the user's word list or the settings.
