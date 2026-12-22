@@ -29,7 +29,10 @@ describe("the T3 Code plugin without a clear answer", { concurrency: 4 }, () => 
   it("says that a text was not sent when the list of chats is late", async (t) => {
     const { say, timesSent } = await setup(t);
     await say("one", { start: "late" });
-    assert.match(await say("two", { list: "never" }), /Your text was not sent/);
+    assert.equal(
+      await say("two", { list: "never" }),
+      "error: T3 Code did not give its list of chats. Try again. Your text was not sent."
+    );
     assert.equal(timesSent("two"), 0);
   });
 
