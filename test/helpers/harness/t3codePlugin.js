@@ -55,6 +55,7 @@ async function setupT3Plugin(t, files) {
   let targets = [];
   let chosen;
   let showTargets = () => {};
+  let pageCalls = 0; // The ones without an answer.
   const onTargets = (list, wanted) => {
     targets = list;
     if (wanted) chosen = wanted;
@@ -109,11 +110,15 @@ async function setupT3Plugin(t, files) {
         showTargets({ targets, chosen });
       },
       async call(message) {
+        pageCalls++;
         const { result, error } = await host.page(message);
+        pageCalls--;
         if (error) throw new Error(error);
         return result;
       },
     },
+    // The fake T3 Code of a call must end before the next one starts or the test changes the world.
+    pageSettled: () => until(() => !pageCalls),
     chatCount: () => world().chats.length,
     // How often this text is in a chat.
     timesSent: (text) =>

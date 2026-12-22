@@ -3,6 +3,7 @@
 // plugin uses. For a chat, delivery, archived, deleted, question (waits on a fixed choice) and
 // asks (waits on an answer) set the scene. A mode belongs to a command, or to all of them:
 //   closed   does nothing and fails
+//   unknown  the same, as when there was never a "No project" chat
 //   never    does nothing, and fails after 6 s
 //   lost     does it, then fails
 //   late     does it, and answers after 6 s
@@ -85,6 +86,8 @@ function finish(error, out) {
 
 if (mode === "closed") {
   finish("No running T3 Code server.");
+} else if (mode === "unknown") {
+  finish("No T3 Code project matches 'scratch'. Pass a project id or a path inside a project.");
 } else if (mode === "never") {
   setTimeout(finish, 6000, "Could not reach the T3 Code server.");
 } else {

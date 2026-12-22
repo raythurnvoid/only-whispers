@@ -64,6 +64,11 @@
   #found:empty {
     display: none;
   }
+  #again {
+    margin-top: 6px;
+    padding: 4px 10px;
+    cursor: pointer;
+  }
   label {
     display: flex;
     flex-wrap: wrap;
@@ -90,8 +95,9 @@
     spellcheck="false"
   />
   <div id="found" role="listbox" aria-label="Chats in T3 Code"></div>
-  <p id="note"></p>
+  <p id="note" role="status"></p>
   <p id="problem" role="alert"></p>
+  <button id="again" hidden>Try again</button>
   <label
     >New chats use
     <select id="account"></select
@@ -99,12 +105,13 @@
 </main>
 
 <script>
-  const [chatList, field, foundList, note, problem, accountList] = [
+  const [chatList, field, foundList, note, problem, again, accountList] = [
     "chats",
     "field",
     "found",
     "note",
     "problem",
+    "again",
     "account",
   ].map((id) => document.getElementById(id));
 
@@ -112,6 +119,7 @@
   let chosen;
   let known = { chats: [] }; // What the plugin says: { account, chats }.
   let t3; // The chats and accounts in T3 Code, as of the last look: { accounts, found }.
+  let looking = 0; // The looks in T3 Code that have no answer yet.
   let open = false; // The list under the field.
   let marked = 0; // The chat in that list that Enter adds.
 
@@ -151,7 +159,7 @@
         const row = make("div", { className: id === chosen ? "chat chosen" : "chat" }, pick);
         if (!isNewChat) {
           const title = `Take "${name}" off this list`;
-          const remove = make("button", { title, textContent: "×" });
+          const remove = make("button", { id: `remove-${id}`, title, textContent: "×" });
           remove.ariaLabel = title;
           remove.onclick = () => ask({ type: "remove", id });
           row.append(remove);
@@ -160,7 +168,8 @@
       })
     );
     // The buttons are new, so a user of the keyboard would lose the place.
-    if (focused?.startsWith("pick-")) document.getElementById(focused)?.focus();
+    if (/^(pick|remove)-/.test(focused))
+      (document.getElementById(focused) ?? document.getElementById(`pick-${chosen}`))?.focus();
   }
 
   // The chats in T3 Code that have the typed words. A long text without spaces is a link.
@@ -188,7 +197,9 @@
     field.setAttribute("aria-activedescendant", found.length ? `found-${marked}` : "");
     note.textContent = "";
     if (open && !found.length && !problem.textContent)
-      note.textContent = t3 ? "No chat has this name." : "Looking in T3 Code…";
+      note.textContent = looking
+        ? "Looking in T3 Code…"
+        : 'Not found in "No project". For a chat in another project, paste its link.';
   }
 
   function drawAccounts() {
@@ -211,19 +222,30 @@
     drawFound();
   }
 
+  // Without a type, the plugin only says what it knows. That needs no T3 Code.
   async function ask(message) {
-    problem.textContent = "";
+    const isLook = message.type === "search";
+    const showProblem = (text) => {
+      problem.textContent = text;
+      again.hidden = !text || !isLook;
+    };
+    if (message.type) showProblem("");
+    looking += isLook;
     try {
       const answer = await plugin.call(message);
       known = answer;
       if (answer.found) {
+        const { chat } = matches()[marked] ?? {};
         t3 = answer;
+        // A new chat can be above it now.
+        marked = matches().findIndex((entry) => entry.chat === chat);
         if (!answer.account && !answer.accounts.length)
-          problem.textContent = 'Make one "No project" chat in T3 Code first.';
+          showProblem('Make one "No project" chat in T3 Code first.');
       }
     } catch (error) {
-      problem.textContent = error.message;
+      showProblem(error.message);
     }
+    looking -= isLook;
     draw();
   }
 
@@ -233,30 +255,33 @@
     ask({ type: "add", chat });
   }
 
+  // Looks in T3 Code each time the list opens.
   function show(isOpen) {
+    if (isOpen && !open) ask({ type: "search" });
     open = isOpen;
     marked = 0;
     drawFound();
   }
 
-  field.onclick = () => {
-    if (open) return;
-    show(true);
-    ask({ type: "search" });
-  };
+  field.onclick = () => open || show(true);
   field.oninput = () => show(true);
   field.onblur = () => show(false);
   field.onkeydown = (event) => {
+    if (event.isComposing) return; // The key is for the input method, for example a Japanese one.
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (step) {
       event.preventDefault(); // The cursor stays.
-      open = true;
+      if (!open) return show(true);
       marked += step;
       drawFound();
       foundList.children[marked]?.scrollIntoView({ block: "nearest" });
     }
     if (event.key === "Enter" && open && matches().length) add(matches()[marked]);
     if (event.key === "Escape") show(false);
+  };
+  again.onclick = () => {
+    field.focus(); // The button goes away.
+    ask({ type: "search" });
   };
   // The frame has just grown with the list, so now Settings can scroll to it.
   window.onresize = () => foundList.scrollIntoView({ block: "nearest" });
@@ -266,7 +291,7 @@
   plugin.onTargets((now) => {
     ({ targets, chosen } = now);
     drawChats();
+    ask({}); // For the account of a new chat.
   });
-  ask({}); // At once, without T3 Code.
   ask({ type: "search" });
 </script>

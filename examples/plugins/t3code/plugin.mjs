@@ -17,6 +17,8 @@ const NOTE =
   "Ask me before you do something that cannot be undone.)";
 
 const CLOSED = "T3 Code is not running. Open it and try again.";
+const NOT_INSTALLED = "T3 Code is not installed.";
+const NO_PROJECT = 'Make one "No project" chat in T3 Code first.';
 const LATE =
   "T3 Code did not answer in time. Your message may still arrive, so look in the chat first.";
 const UNREADABLE = "T3 Code gave an answer this plugin cannot read. Look in the chat first.";
@@ -28,7 +30,7 @@ function t3(args, text = "") {
   return new Promise((resolve) => {
     const all = ["thread", ...args, "--json"];
     const fail = (message, late = false) => resolve({ ok: false, message, late });
-    if (!existsSync(cli)) return fail("T3 Code is not installed.");
+    if (!existsSync(cli)) return fail(NOT_INSTALLED);
     // Every value is in quotes. These characters still mean something to cmd.exe there.
     if (windows && [cli, ...all].some((arg) => /["%\r\n]/.test(arg)))
       return fail("This value cannot be sent to T3 Code.");
@@ -49,6 +51,7 @@ function t3(args, text = "") {
     child.on("close", (code) => {
       clearTimeout(timer);
       if (/No running T3 Code/.test(error)) return fail(CLOSED);
+      if (/No T3 Code project matches/.test(error)) return fail(NO_PROJECT);
       if (code !== 0) return fail(error.trim() || "T3 Code gave an error.");
       try {
         resolve({ ok: true, data: JSON.parse(out) });
@@ -183,7 +186,7 @@ export default function (app) {
 
   function checkNewChat() {
     if (!data.account) throw new Error("Pick an account for new chats in Settings > Plugins.");
-    if (!existsSync(noProject)) throw new Error('Make one "No project" chat in T3 Code first.');
+    if (!existsSync(noProject)) throw new Error(NO_PROJECT);
   }
 
   async function startChat(entry, text) {
@@ -225,15 +228,17 @@ export default function (app) {
   async function addChat(value) {
     const id = readChatId(value);
     const shown = id ? await t3(["show", id, "--messages", "0"]) : {};
-    if (shown.message === CLOSED) throw new Error(CLOSED);
+    if ([CLOSED, NOT_INSTALLED].includes(shown.message)) throw new Error(shown.message);
+    if (shown.late) throw new Error("T3 Code did not answer in time. Try again.");
     const thread = shown.data?.thread;
     if (!has(TO_SHOW, thread) || !isId(thread.projectId) || thread.archived)
       throw new Error("This chat cannot be added.");
-    let entry = data.chats.find(({ chat }) => chat === id);
+    let entry = data.chats.find(({ chat, starting }) => chat === id || starting === thread.title);
     if (!entry) {
-      entry = { id: randomUUID(), chat: id, project: thread.projectId, needsNote: true };
+      entry = { id: randomUUID(), project: thread.projectId, needsNote: true };
       data.chats.push(entry);
     }
+    Object.assign(entry, { chat: id, starting: undefined, at: undefined });
     Object.assign(entry, details(thread));
     save(entry.id);
   }

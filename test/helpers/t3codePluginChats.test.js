@@ -190,6 +190,29 @@ describe("the chats of the T3 Code plugin", { concurrency: 4 }, () => {
     }
     assert.deepEqual(names(), ["one", "New chat"]);
   });
+
+  it("says why a chat was not added", async (t) => {
+    const { page, world, home } = await setup(t);
+    world((now) => {
+      now.chats.push(otherChat("mcp:b"));
+      now.modes = { show: "late" };
+    });
+    fs.writeFileSync(path.join(home, "limit"), "100");
+    const add = () => page({ type: "add", chat: "mcp:b" });
+    assert.equal(await add(), "error: T3 Code did not answer in time. Try again.");
+    fs.rmSync(path.join(home, ".t3/bin"), { recursive: true });
+    assert.equal(await add(), "error: T3 Code is not installed.");
+  });
+
+  it("adds a chat whose start had no answer only once", async (t) => {
+    const { say, page, world, names, chatCount } = await setup(t);
+    assert.match(await say("one", { start: "lost" }), /Could not reach/);
+    await page({ type: "add", chat: world().chats[0].threadId });
+    assert.deepEqual(names(), ["one", "New chat"]);
+    assert.equal(await say("two"), "Sent");
+    assert.equal(chatCount(), 1);
+    assert.equal(world().chats[0].messages.at(-1), "two");
+  });
 });
 
 // Version 1 had one chat, and the user wrote settings.json.

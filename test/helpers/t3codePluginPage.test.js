@@ -36,31 +36,38 @@ class FakeElement {
 }
 
 // Runs the script of the real page.html with the real plugin and a fake T3 Code.
-async function openPage(t, { chats = [], files } = {}) {
+async function openPage(t, { chats = [], files, modes = {} } = {}) {
   const plugin = await setupT3Plugin(t, files);
-  plugin.world((world) => world.chats.push(...chats));
+  plugin.world((world) => Object.assign(world, { chats, modes }));
   const ids = [...HTML.matchAll(/ id="([\w-]+)"/g)].map((match) => match[1]);
-  const elements = new Map(ids.map((id) => [id, new FakeElement()]));
   const document = {
-    getElementById: (id) => elements.get(id) ?? null,
-    createElement: () => new FakeElement(),
+    getElementById: (id) => elements.get(id) ?? buttons().find((button) => button.id === id),
+    createElement() {
+      const element = new FakeElement();
+      element.focus = () => (document.activeElement = element);
+      return element;
+    },
   };
+  const elements = new Map(ids.map((id) => [id, document.createElement()]));
+  const buttons = () => elements.get("chats").children.flatMap(({ children }) => children);
   const [, script] = HTML.match(/<script>([\s\S]*)<\/script>/);
   const window = {};
   vm.runInNewContext(script, { document, window, plugin: plugin.bridge });
 
-  const { chats: list, field, found, note, problem, account } = Object.fromEntries(elements);
+  const { chats: list, field, found, note, problem, again, account } = Object.fromEntries(elements);
   const texts = (element) => element.children.map((child) => child.textContent);
   const type = (text) => {
     field.value = text;
     field.oninput();
   };
-  const press = (key) => field.onkeydown({ key, preventDefault() {} });
+  const press = (key, more) => field.onkeydown({ key, preventDefault() {}, ...more });
   const row = (name) =>
     list.children.find(({ children }) => children[0].textContent.startsWith(name));
   return {
     ...plugin,
-    ...{ window, field, found, note, problem, account, texts, type, press, row },
+    ...{ window, field, found, note, problem, again, account, texts, type, press, row },
+    focused: () => document.activeElement,
+    marked: () => found.children.find(({ ariaSelected }) => ariaSelected === "true").textContent,
     rows: () => texts(list),
     chosenRow: () => list.children.find(({ className }) => className === "chat chosen").textContent,
     options: () => texts(found),
@@ -70,17 +77,19 @@ async function openPage(t, { chats = [], files } = {}) {
 const NEW_CHAT = "New chat | Always here. Starts with your next words";
 const LOGIN = otherChat("mcp:a", { title: "Fix the login page" });
 const LOGS = otherChat("mcp:b", { title: "Read the server logs", model: "gpt-6.1-mini" });
+const LOGS_ROW = "Read the server logs | codex · gpt-6.1-mini · full access";
 
 // Four at a time, as in the other tests of this plugin.
 describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
   it("shows the chats, picks one and takes one off the list", async (t) => {
     const page = await openPage(t, { chats: [LOGIN, LOGS] });
     assert.deepEqual(page.rows(), [NEW_CHAT], "at once, without T3 Code");
+    await page.pageSettled();
     page.type("LOG");
-    await until(() => page.options().length);
+    await page.pageSettled();
     assert.deepEqual(page.options(), [
       "Fix the login page | codex · gpt-6.1 · full access",
-      "Read the server logs | codex · gpt-6.1-mini · full access",
+      LOGS_ROW,
     ]);
     assert.equal(
       page.found.children[0].children[0].dir,
@@ -93,16 +102,19 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     assert.equal(page.options().length, 1);
     page.found.children[0].onclick();
     assert.deepEqual([page.options(), page.field.value], [[], ""], "the list closes");
-    const logs = "Read the server logs | codex · gpt-6.1-mini · full access | ×";
-    await until(() => page.rows()[0] === logs);
-    assert.equal(page.chosenRow(), logs);
+    await page.pageSettled();
+    assert.equal(page.chosenRow(), `${LOGS_ROW} | ×`);
 
+    page.row("Read").children[1].focus();
     page.row("New chat").children[0].onclick();
     assert.equal(page.chosen(), "New chat");
     assert.equal(page.chosenRow(), NEW_CHAT);
     assert.equal(page.row("New chat").children.length, 1, "New chat has no ×");
-    page.row("Read").children[1].onclick();
-    await until(() => page.rows().length === 1);
+    assert.equal(page.focused(), page.row("Read").children[1], "the keyboard keeps its place");
+    page.focused().onclick();
+    await page.pageSettled();
+    assert.equal(page.rows().length, 1);
+    assert.equal(page.focused(), page.row("New chat").children[0]);
     assert.deepEqual(page.names(), ["New chat"]);
     assert.equal(page.chatCount(), 2, "nothing changed in T3 Code");
   });
@@ -110,30 +122,40 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
   it("adds with the keys, and a chat of another project by its link", async (t) => {
     const other = otherChat("thread:x", { title: "Shop", projectId: "q" });
     const page = await openPage(t, { chats: [LOGIN, LOGS, other] });
-    page.type("");
-    await until(() => page.options().length === 2);
+    await page.pageSettled();
+    page.world(({ chats }) => chats.unshift(otherChat("mcp:c", { title: "Just made" })));
+    page.press("ArrowDown"); // It opens the list and looks again.
+    assert.match(page.marked(), /^Fix the login page/);
     page.press("ArrowDown");
     page.press("ArrowDown"); // It stays on the last one.
-    assert.deepEqual(
-      page.found.children.map(({ ariaSelected }) => ariaSelected),
-      ["false", "true"]
-    );
+    assert.equal(page.marked(), LOGS_ROW);
+    await page.pageSettled();
+    assert.equal(page.options().length, 3);
+    assert.equal(page.marked(), LOGS_ROW, "the same chat, below the new one");
+    page.press("Enter", { isComposing: true }); // It ends a Japanese word.
+    assert.equal(page.options().length, 3);
     page.press("Enter");
-    await until(() => page.names().includes("Read the server logs"));
+    await page.pageSettled();
+    assert.equal(page.chosen(), "Read the server logs");
 
     page.type("nothing like it");
-    assert.deepEqual([page.options(), page.note.textContent], [[], "No chat has this name."]);
+    assert.equal(page.note.textContent, "Looking in T3 Code…");
+    await page.pageSettled();
+    assert.deepEqual(page.options(), []);
+    assert.match(page.note.textContent, /^Not found in "No project"\. .* paste its link\.$/);
     page.press("Enter");
     page.type(LINK);
     assert.deepEqual(page.options(), [`Add this link | ${LINK}`]);
     page.press("Enter");
-    await until(() => page.names().includes("Shop"));
+    await page.pageSettled();
     assert.equal(page.chosen(), "Shop");
 
     page.type("log");
+    await page.pageSettled();
     page.press("Escape");
     assert.deepEqual([page.options(), page.note.textContent], [[], ""]);
     page.type("logs");
+    await page.pageSettled();
     page.field.onblur();
     assert.deepEqual(page.options(), []);
     page.field.onclick();
@@ -158,20 +180,45 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
   });
 
   it("says what to do when T3 Code has no chat, is closed or refuses a link", async (t) => {
-    const page = await openPage(t, { files: {} });
-    await until(() => page.problem.textContent);
+    const page = await openPage(t, { files: {}, modes: { all: "unknown" } });
+    await page.pageSettled();
+    assert.equal(page.problem.textContent, 'Make one "No project" chat in T3 Code first.');
+    assert.equal(page.again.hidden, false);
+    page.world((world) => (world.modes = {}));
+    page.again.onclick();
+    await page.pageSettled();
     assert.equal(page.problem.textContent, 'Make one "No project" chat in T3 Code first.');
 
     page.world((world) => (world.modes = { all: "closed" }));
-    page.field.onclick();
-    await until(() => page.problem.textContent.startsWith("T3 Code"));
+    page.again.onclick();
+    assert.deepEqual([page.again.hidden, page.focused()], [true, page.field]);
+    await page.pageSettled();
     assert.equal(page.problem.textContent, "T3 Code is not running. Open it and try again.");
+    assert.equal(page.again.hidden, false);
     assert.deepEqual(page.rows(), [NEW_CHAT], "the list stays");
 
-    page.world((world) => (world.modes = {}));
+    page.world((world) => Object.assign(world, { modes: {}, chats: [LOGS] }));
+    page.type("log");
+    assert.equal(page.note.textContent, "Looking in T3 Code…");
+    await page.pageSettled();
+    assert.deepEqual(page.options(), [LOGS_ROW]);
+    assert.equal(page.texts(page.account).length, 2, "now it knows an account");
+    assert.deepEqual([page.problem.textContent, page.again.hidden], ["", true]);
+
     page.type("https://example.com/not-a-chat");
     page.press("Enter");
-    await until(() => page.problem.textContent.startsWith("This"));
+    await page.pageSettled();
+    page.row("New chat").children[0].onclick();
+    await page.pageSettled();
     assert.equal(page.problem.textContent, "This chat cannot be added.");
+    assert.equal(page.again.hidden, true, "the same link would not help");
+  });
+
+  it("shows the account of a chat that a dictation makes", async (t) => {
+    const page = await openPage(t);
+    await page.pageSettled();
+    await page.say("Buy milk");
+    await page.pageSettled();
+    assert.equal(page.rows()[0], "Buy milk | claudeAgent · test-model | ×");
   });
 });
