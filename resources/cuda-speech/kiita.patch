@@ -1,3 +1,17 @@
+--- a/src/align.cpp
++++ b/src/align.cpp
+@@ -711,9 +711,5 @@
+         const float* src = logits + (size_t)t * V;
+-        const float mx = *std::max_element(src, src + V);
+-        double s = 0.0;
+-        for (int i = 0; i < V; i++)
+-            s += std::exp((double)src[i] - mx);
+-        const double ls = mx + std::log(s);
++        // No softmax: its sum is the same for all labels of a frame, so the best path does not change.
+         for (int k = 0; k < C; k++)
+-            lp[(size_t)t * C + k] = (double)src[cols[k]] - ls;
++            lp[(size_t)t * C + k] = (double)src[cols[k]];
+     }
 --- a/src/cohere_v2.cpp
 +++ b/src/cohere_v2.cpp
 @@ -11,1 +11,2 @@
