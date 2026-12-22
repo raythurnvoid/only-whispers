@@ -34,7 +34,7 @@ A plugin is a folder with a small manifest and a JavaScript file. There is nothi
 
 3. Go back to Settings. Click **Turn on** and confirm.
 4. Pick a key for "Count my words".
-5. Press that key and speak. The small bar at the bottom of the screen shows `WORD COUNT` while you speak, and then your answer, such as `7 words`.
+5. Use that key like your normal dictation key: hold it while you speak, or press it to start and press it again to stop. The pill, the small bar at the bottom of the screen, shows `WORD COUNT is listening` while you speak. Then it shows your answer: `WORD COUNT 7 words`.
 
 [`examples/plugins/t3code`](../examples/plugins/t3code) is a complete plugin. It sends what you say to an agent chat in T3 Code.
 
@@ -42,38 +42,39 @@ A plugin is a folder with a small manifest and a JavaScript file. There is nothi
 
 `only-whispers-plugin.json` must have these fields:
 
-| Field     | Rule                                                                                  |
-| --------- | ------------------------------------------------------------------------------------- |
-| `api`     | The plugin API you need. Today there is only `1`                                      |
-| `name`    | 1 to 30 characters on one line. Settings, the pill and messages show it               |
-| `main`    | Your JavaScript file, inside the plugin folder. `.mjs` is an ES module                |
-| `hotkeys` | A list. Each hotkey has an `id`, a `title` for Settings, and the `type` `"dictation"` |
+| Field     | Rule                                                                                                            |
+| --------- | --------------------------------------------------------------------------------------------------------------- |
+| `api`     | The plugin API you need. Today there is only `1`                                                                |
+| `name`    | 1 to 30 characters on one line. Settings, the pill and messages show it                                         |
+| `main`    | Your JavaScript file, inside the plugin folder. Use an ES module that ends in `.mjs`                            |
+| `hotkeys` | A list. Each hotkey has an `id`, a `title` for Settings (cut after 60 characters), and the `type` `"dictation"` |
 
 The folder name and each hotkey `id` can only have `a-z`, `0-9` and `-`. You cannot set a key in the manifest: the user picks it.
 
 ## The API
 
-The main file exports one function. The app calls it once, when the plugin starts. It can be `async`.
+The main file has one function as its default export. The app calls it once each time the plugin starts: at Turn on, when the app opens, and after a crash. It can be `async`.
 
-`app.dataDir` is the full path of the folder `data` in your plugin folder. The app makes it for you.
+`app.dataDir` is the full path of the folder `data` in your plugin folder. The app makes it before it calls your function.
 
 The function returns an object with `onDictation`. The app calls it once for each finished dictation:
 
-- `text` is what the user said, after the usual cleanup.
+- `text` is what the user said, after the usual cleanup. It is never empty and can have more than one line.
 - `hotkey` is the `id` of the hotkey, for a plugin that has more than one.
-- **Return a short text** to show it for a second, at most 40 characters. Return nothing and the app shows "is done".
-- **Throw an error** when something went wrong: `throw new Error("The server is not running.")`. The user sees your message, at most 200 characters, and where to find the text.
+- **Return a short text** to show it on the pill for a second. It is cut after 40 characters. Return nothing and the pill shows `WORD COUNT is done`.
+- **Throw an error** when something went wrong: `throw new Error("The server is not running.")`. The user sees your message, cut after 200 characters, and where to find the text.
 
 An error in the exported function itself, at the start, keeps the plugin off, and Settings shows the message. Use this when something is missing that the user must set up first.
 
 ## Good to know
 
-- **The text is never lost.** Before the plugin gets it, the app copies it to the clipboard and saves it in Home, if the user keeps a history.
-- **Write only in `app.dataDir`.** Any other new or changed file in the plugin folder turns the plugin off, until the user turns it on again. Only `data`, `.git` and `node_modules` are not checked.
+- **The user keeps the text.** Before the plugin gets it, the app copies it to the clipboard and saves it in the history (the page Home), unless the user turned the history off.
+- **In your plugin folder, write only in `app.dataDir`.** Any other new or changed file there turns the plugin off, until the user turns it on again. Only `data`, `.git` and `node_modules` are not checked. Files in other places on the computer do not matter.
+- **`data` stays** when the plugin is turned off or gets new code. The app never deletes it.
 - **When you change your code,** go back to Settings. The plugin shows "Files changed". Turn it on again to load the new code.
 - **`console.log` and errors** go to `data/plugin.log`. It starts empty each time the plugin starts.
-- **Time limits:** 10 seconds to start and 60 seconds for each dictation. After that the app stops the plugin, with the programs it started.
-- **One at a time.** Dictations come in the order they were said. The next one waits until the last one is done.
+- **Time limits:** 10 seconds to start and 60 seconds for each dictation. After that the app ends the process of the plugin, with the programs it started. The plugin stays on, and the next dictation starts it again.
+- **One at a time.** Dictations come in the order they were said. The next one waits until the last one is done, also after a crash.
 - **The plugin keeps running** while the app is open, so variables keep their values. After a crash, the next dictation starts it again. Save what must stay in `app.dataDir`.
 - **Settings of your own:** read a file such as `data/settings.json`, and say in your README what to write in it.
 - **Node.js:** the plugin runs in its own process, with the Node.js inside the app (version 24). All built-in modules work, also `fetch`. The app does not install packages, so put `node_modules` in your folder if you need any.
@@ -83,4 +84,4 @@ An error in the exported function itself, at the start, keeps the plugin off, an
 
 A plugin is not in a sandbox. It runs with the user's account: it can read and change files, use the internet and start programs. The app says so before each Turn on. So only turn on a plugin when you trust its author, and tell the users of your plugin what it does with their text.
 
-A plugin gets only the text said with its own hotkeys. The app does not give it other dictations, the history, the Dictionary or the settings.
+A plugin gets only the text said with its own hotkeys. The app does not give it other dictations, the history, the user's word list or the settings.
