@@ -1080,7 +1080,7 @@ The two "busy" rows come from the 12 clips where the load was read before the cl
 
 ## Kiita against Nano (2026-12-22)
 
-**Before two fixes, Kiita was 2 to 3 times slower than Nano, at any load. Now it is about 1.2 times slower on a busy card, but still 3 to 8 times slower while Blender works on the processor** (see "The two fixes" below).
+**Before three fixes, Kiita was 2 to 3 times slower than Nano, at any load. Now it is about 1.1 to 1.2 times slower on a busy card, and as fast as Nano while Blender works on the processor** (see "The two fixes" and "The third fix" below).
 
 Before the fixes: same clips in turns, RTX 4060 Laptop, load read before each clip. "New" is the build on b13146, "0.1.57" the shipped one. Median / worst in ms:
 
@@ -1111,15 +1111,33 @@ Before the fixes: same clips in turns, RTX 4060 Laptop, load read before each cl
   | Under 40%, Blender works on the processor | all | 40 | 79 / 559 | 353 / 1,951 | 2.96 |
   | The same, a later run | all | 19 | 120 / 331 | 907 / 1,784 | 8.10 |
 
-- **While Blender works on the processor, Kiita gets little processor time.** Blender uses 10 to 13 of the 32 threads then, and the whole processor is at about 63%, so it is not full. In one run with both programs in turns (10 clips each), Kiita's thread was on a small core in every phase and got 0.1 to 0.6 billion cycles per second. Nano's was on a large core and got 1.8 to 2.4. In that run Kiita needed 855 to 1,339 ms, Nano 112 to 527. Why Windows places them so differently is not known. Idea, not tested: start Kiita with a higher priority and turn off power saving for it.
+- **While Blender works on the processor, Kiita gets little processor time.** Blender uses 10 to 13 of the 32 threads then, and the whole processor is at about 63%, so it is not full. In one run with both programs in turns (10 clips each), Kiita's thread was on a small core in every phase and got 0.1 to 0.6 billion cycles per second. Nano's was on a large core and got 1.8 to 2.4. In that run Kiita needed 855 to 1,339 ms, Nano 112 to 527. Why Windows places them so differently is not known. In later runs Nano was on small cores too.
+- **The third fix** (start of `kiita.cpp`): Kiita sets its own priority to "above normal" and turns off Windows power throttling for itself. If Windows refuses, it runs as before (checked with a build in which both calls fail: same texts). Shipped builds in turns, median / worst in ms, "times slower" from the medians:
+
+  | Moment | Pairs | Nano | Kiita without | Kiita with | Times slower without / with |
+  | --- | --- | --- | --- | --- | --- |
+  | Blender fills the processor (90% or more), clips under 5 s | 13 | 304 / 464 | 645 / 1,484 | 330 / 864 | 2.12 / 1.09 |
+  | The same, 5 to 15 s | 24 | 287 / 500 | 509 / 1,274 | 320 / 741 | 1.78 / 1.12 |
+  | The same, over 15 s | 13 | 609 / 770 | 803 / 1,195 | 428 / 775 | 1.32 / 0.70 |
+  | The same, all | 50 | 329 / 770 | 552 / 1,484 | 344 / 864 | 1.68 / 1.05 |
+  | Card at 90% or more | 28 | 212 / 391 | 240 / 550 | 241 / 507 | 1.13 / 1.13 |
+
+  - It was faster than the build without it in 45 of the 50 pairs on a full processor, and in 14 of 28 on a full card.
+  - Kind of core, share of the time on a small one in four runs (the first two with my own load of 12 threads, the last two with Blender): with the fix 0, 0, 10 and 6%, without it 62, 2, 14 and 15%, Nano 47, 100, 60 and 93%.
+  - Processor time in the first of these runs: 1.29 billion cycles per second with it, 0.45 without. In the others 1.3 against 0.8 and 1.1 on a full processor, and the same (2.2 and 2.1) when it was not full.
+  - Kiita used 0 ms of processor time in 8 s of waiting. One dictation costs about 0.4 billion cycles, that is about 0.2 s on one of the 32 threads.
+  - Another app (5 ms of work, again and again) took as long as before while Kiita wrote texts without a pause: median 103 ms without Kiita, 102 and 105 with the old and the new build on a full processor, and 61, 67 and 70 in a quieter run. Blender's own speed was not measured, since its load changes by itself every few seconds.
+  - What is left: the sound step starts up to 8 new threads two times per clip and waits for the slowest. In the run with the largest gap that was 170 to 330 ms of waiting for 5 ms of work. `CRISPASR_MEL_SERIAL=1` would stop it. Not tried.
 - **Kiita has more work on the processor than Nano:** the sound step (12 to 21 ms, 371 on a small core), the search for Dictionary words (12 to 29 ms, up to 144) and the start of the encoder's 1,800 card jobs. Before the fixes it was 5.7 times slower than Nano in those moments.
-- **Texts.** Same text for all 21 test clips in every run. In 78 pieces of real recordings, 4 texts were different. In 2 the old build ran out of its 1 s for the Dictionary check, and the new one does not. In the other 2 the stored step changes 1 and 2 words (of 21 and 68), also without the Dictionary, and always in the same way. The likely reason is rounding in a step of a fixed size. Nobody checked which text is better.
+- **Texts.** Same text for all 21 test clips in every run. In 78 pieces of real recordings, 4 texts were different. In 2 the old build ran out of its 1 s for the Dictionary check, and the new one does not. In the other 2 the stored step changes 1 and 2 words (of 21 and 68), also without the Dictionary, and always in the same way. It is rounding: the raw scores differ by about 0.1 in every clip, and the text only changes where the two best words are 0.002 to 0.016 apart (checked step by step on 4 changed and 2 unchanged clips).
+- **The changed texts are not better or worse as a group.** Checked against Nano's text and the saved texts of the app, without knowing which was which: of the 2 changed pieces one is equal and one is worse by a word. The 100 clips of the older study: 1 changed text, better by a word but still wrong, so 22 clear errors as before. 77 more recordings: 2 changed, one equal and one worse (5 of 8 words in a clip of 2.9 s).
 - **The strict checks rejected nothing**: 0 of 68 pieces of real recordings, and 0 of the clips above.
 - **The Dictionary check** writes the text a second time in 10 of 68 pieces, and changed the text in 3. On a busy card it added 581 ms (median), 1,016 at worst. It now ends after 1 s, and the first text stays. That happened in 1 of 68 pieces, and that piece lost its Dictionary change.
 - **Real use is worse than these tests.** The user's 8 dictations with Kiita took 394 to 8,667 ms. In 3 of them our own tests ran on the card. The other 5: 1,563, 1,109, 394, 1,312 and 4,665 ms (median 1,312). Nano had a median of 428 ms and a worst case of 5,475 over 39 dictations.
 - **Too little processor time is the likely cause of the slowest ones**, not proven for the installed app. In such a moment an 11 s clip took 1.6 to 1.8 s in our test with an idle card, against 0.3 to 0.6 s. In the 4,665 ms dictation the steps without the card were slow too: 2.4 s more before the text was ready, and 1.6 s for the paste. Slow cases came before Kiita as well: 12.0 s on 21 Dec, 4.5 s with Nano on 22 Dec.
 - **Do not load several test programs at once.** Four of them (2.4 GB), together with Blender, pushed 1.3 GB of the user's Qwen off the card.
 - **Blender alone can push Qwen off too.** With Blender at about 6 GB and no test running, only 91 MiB of Qwen's 2.7 GB stayed on the card. It fits the 6.5 s that Qwen needed at 19:10 UTC, but nothing measured the card at that moment.
+- **Qwen's slow answers do not come from long texts.** Milliseconds per word (median): 63 on 21 Dec (146 runs), 70 on 22 Dec before 16:00 UTC (13), 151 after it (21). It took 3,405 ms for 6 words and 1,359 for 39.
 - **Qwen was slow before Kiita too.** Median / worst: 1,118 / 19,693 ms on 21 Dec (178 runs), 1,731 / 4,084 with Nano on 22 Dec from 16:00 UTC (8), 2,745 / 7,419 in the first dictations with Kiita (7, two of them during our own test), 1,359 / 3,405 in the next ones (5).
 
 ## Known issues to fix later
