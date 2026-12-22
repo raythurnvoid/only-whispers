@@ -41,7 +41,7 @@ On Windows x64 with an NVIDIA card and a CUDA 12.4 compatible driver, **Settings
 - [Cohere Nano 2.0 Clean Q8](https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF) is the fast option.
 - [Kiita Nano 1.7 r2 Strict Q5](https://huggingface.co/cattworks/kiita-nano-gguf) checks your saved Dictionary for words that sound like your speech. It can suggest up to eight matches for each part of a recording. Long recordings split near a pause every 26 to 30 seconds. A match does not guarantee a spelling.
 
-Choose a model to download and start it. The two models share the CUDA files. Switching keeps the files for later. If one fails, retry it or select Parakeet. Your cleanup settings still apply after transcription.
+Choose a model to download and start it. The two models share the CUDA files. Switching keeps the files for later. If one fails, retry it or select Parakeet. Nano and Kiita return their own text without Qwen or Luna cleanup. Parakeet and Mistral still use your cleanup settings.
 
 For development on Windows x64, install the Visual Studio 2022 C++ tools and run `pnpm run compile:cuda-speech` before using these models. The Windows package build runs this step automatically.
 

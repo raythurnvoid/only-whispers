@@ -410,6 +410,19 @@ class IPCHandlers {
     }
   }
 
+  async syncLocalCleanup(mistral) {
+    if (process.platform !== "win32" || process.arch !== "x64") return;
+    try {
+      if (mistral === undefined) {
+        const { hasMistralKey } = await import("./transcriptionRoute.ts");
+        mistral = hasMistralKey(this.environmentManager.getMistralKey());
+      }
+      await localModel.startLocalCleanup(mistral);
+    } catch (error) {
+      debugLogger.warn("Local cleanup startup failed", { error: error.message }, "local-cleanup");
+    }
+  }
+
   setupHandlers() {
     ipcMain.handle("onboarding-set-window-mode", (_event, mode) =>
       this.windowManager.setOnboardingWindowMode(mode)
@@ -546,6 +559,7 @@ class IPCHandlers {
       const changed = this.environmentManager[getter]() !== key;
       const result = this.environmentManager[saver](key);
       if (!changed) return result;
+      if (storeKey === "mistralApiKey") this.syncLocalCleanup();
       credentialGeneration += 1;
       realtimeLimit = null;
       // Notify peers by setting name only; leave the editor's pending input alone.
@@ -560,7 +574,9 @@ class IPCHandlers {
     // The pill and control panel can both start before the old flag is cleared.
     let mistralUpgrade;
     ipcMain.handle("remove-disabled-mistral-key", () => {
-      mistralUpgrade ??= this.environmentManager.removeDisabledMistralKey();
+      mistralUpgrade ??= this.environmentManager.removeDisabledMistralKey().then(() => {
+        this.syncLocalCleanup(false);
+      });
       return mistralUpgrade;
     });
 
@@ -1388,6 +1404,7 @@ class IPCHandlers {
 
     ipcMain.handle("get-local-model-status", () => localModel.getLocalModelStatus());
     ipcMain.handle("warm-local-model", (_event, details) => localModel.warmLocalModel(details));
+    ipcMain.handle("get-local-speech-provider", () => localModel.localProvider());
     ipcMain.handle("download-local-model", () => localModel.downloadLocalModel());
 
     const isSettingsFrame = ({ sender, senderFrame }) =>
@@ -2087,8 +2104,12 @@ class IPCHandlers {
             language: options.language,
             keyterms: options.keyterms,
           });
+          if (connectingGeneration === credentialGeneration) this.syncLocalCleanup(true);
         } catch (err) {
-          if (err.retryAt && connectingGeneration === credentialGeneration) realtimeLimit = err;
+          if (connectingGeneration === credentialGeneration) {
+            if (err.retryAt) realtimeLimit = err;
+            this.syncLocalCleanup(false);
+          }
           if (this._dictationStreaming === streaming) this._dictationStreaming = null;
           throw err;
         }

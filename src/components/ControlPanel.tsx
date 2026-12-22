@@ -29,6 +29,7 @@ import {
   cleanupRouteFor,
   resolveCleanupMode,
   shouldSkipDictationCleanup,
+  usesRawSpeech,
 } from "../utils/cleanupRoute";
 import { applyChineseScript, resolveChineseScriptTarget } from "../utils/chineseScript";
 import { getAgentName } from "../utils/agentName";
@@ -292,7 +293,10 @@ export default function ControlPanel() {
                 import("../stores/settingsStore"),
               ]);
             const model = getEffectiveCleanupModel();
-            const mode = await resolveCleanupMode();
+            // Retry updates provider. stt_provider still names the original recording.
+            const mode = usesRawSpeech(result.transcription.provider)
+              ? "none"
+              : await resolveCleanupMode();
             if (model && !shouldSkipDictationCleanup(model, rawText, mode)) {
               const agentName = getAgentName();
               // The same models and fallback as dictation (src/utils/cleanupRoute.ts).

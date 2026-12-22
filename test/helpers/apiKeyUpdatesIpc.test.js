@@ -96,6 +96,7 @@ function anything() {
 }
 const target = {
   environmentManager,
+  syncLocalCleanup: test.mock.fn(),
   _dictationStreaming: null,
   _dictationConnectPromise: null,
   _dictationIdleTimer: null,
@@ -126,6 +127,28 @@ test("every secret saver notifies peers by name only, including removal", () => 
 });
 
 const options = { language: "de", keyterms: [] };
+
+test("Mistral cooldown releases cleanup for raw speech until a connection succeeds", async (t) => {
+  t.after(() => invoke("dictation-realtime-stop"));
+  invoke("save-mistral-key", "M");
+  target.syncLocalCleanup.mock.resetCalls();
+  const retryAt = Date.now() + 60000;
+  const connect = t.mock.method(FakeStreaming.prototype, "connect", async () => {
+    throw Object.assign(new Error("rate limited"), { retryAt });
+  });
+  assert.equal((await invoke("dictation-realtime-warmup", options)).retryAt, retryAt);
+  assert.deepEqual(
+    target.syncLocalCleanup.mock.calls.map((c) => c.arguments),
+    [[false]]
+  );
+  connect.mock.restore();
+  t.mock.method(Date, "now", () => retryAt);
+  assert.equal((await invoke("dictation-realtime-start", options)).success, true);
+  assert.deepEqual(
+    target.syncLocalCleanup.mock.calls.map((c) => c.arguments),
+    [[false], [true]]
+  );
+});
 
 test("mistral: a start rides the connection its warmup opened", async (t) => {
   t.after(() => invoke("dictation-realtime-stop"));

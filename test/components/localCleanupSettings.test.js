@@ -70,6 +70,9 @@ test("local cleanup shows progress, recovery actions and the right fallback", as
 
   await show("ready", { starting: true });
   assert.match(container.textContent, /localCleanup\.starting/);
+  await show("ready", { pausedForSpeech: true });
+  assert.match(container.textContent, /localSpeech\.raw/);
+  assert.doesNotMatch(container.textContent, /localCleanup\.starting/);
   await show("ready", { device: "Test NVIDIA" });
   assert.match(container.textContent, /localCleanup\.ready Test NVIDIA/);
   assert.deepEqual(buttons(), ["localCleanup.remove 3.9 GB"]);

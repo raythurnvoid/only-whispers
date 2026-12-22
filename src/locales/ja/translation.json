@@ -791,6 +791,7 @@
     "retrying_other": "ダウンロードは {{percent}}% で一時停止中です。{{count}} 分後に再試行します。"
   },
   "localSpeech": {
+    "raw": "Nano と Kiita では、Qwen や Luna で修正せずに元のテキストを使います。",
     "cuda": "NVIDIA で英語のみ対応。CUDA が失敗した場合は Parakeet に戻してください。Mistral が設定済みの場合は優先されます。",
     "nano": "高速なローカル音声入力。",
     "kiita": "保存した辞書から音声区間ごとに最大 8 件の候補を使います。一致は保証されません。",

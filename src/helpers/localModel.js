@@ -56,6 +56,13 @@ class LocalSpeechModel {
     return this.cuda && this.cuda.selected !== "parakeet";
   }
 
+  // Mistral takes priority over the local choice while its key is set.
+  syncCleanup(mistral = this.mistral) {
+    this.mistral = mistral;
+    const raw = this.usesCuda || (this.cuda.switching && this.cuda.pending !== "parakeet");
+    return this.cleanup.setPausedForSpeech(!mistral && !!raw);
+  }
+
   async gpuStatus() {
     if (!this.gpu) return null;
     return {
@@ -114,6 +121,7 @@ class LocalSpeechModel {
         cuda.switching = true;
         if (key !== "parakeet") {
           try {
+            await this.syncCleanup();
             await this.startCuda(key, true);
           } catch (error) {
             if (this.usesCuda && cuda.selected !== key && !cuda.controller.signal.aborted) {
@@ -139,6 +147,13 @@ class LocalSpeechModel {
       cuda.pending = undefined;
       cuda.progress = undefined;
       if (!this.usesCuda) this.gpu.warm();
+      this.syncCleanup().catch((error) => {
+        this.cleanup.logger.warn(
+          "Local cleanup restart failed",
+          { error: error.message },
+          "local-cleanup"
+        );
+      });
     }
     return this.gpuStatus();
   }
@@ -697,7 +712,7 @@ module.exports = {
   downloadLocalCleanup: () => getModel().cleanup?.install() ?? null,
   removeLocalCleanup: () => getModel().cleanup?.remove() ?? null,
   isLocalCleanupReady: () => !!getModel().cleanup?.isReady(),
-  startLocalCleanup: () => getModel().cleanup.install({ automatic: true }),
+  startLocalCleanup: (mistral) => getModel().syncCleanup(mistral),
   warmLocalCleanup: (systemPrompt) => {
     const cleanup = getModel().cleanup;
     cleanup?.warm();

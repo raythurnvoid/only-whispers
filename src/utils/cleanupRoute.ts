@@ -8,6 +8,10 @@ export type CleanupRoute = "local" | "luna";
 // The local model id the runner serves (localCleanup.js).
 export const LOCAL_CLEANUP_MODEL = "Qwen3.5-4B-IQ4_XS.gguf";
 
+export function usesRawSpeech(provider?: string | null) {
+  return provider === "nano" || provider === "kiita";
+}
+
 export async function resolveCleanupMode(voiceAgentRequested = false): Promise<CleanupMode> {
   if (voiceAgentRequested) return "none";
   const localReady = !!(await window.electronAPI?.localCleanupReady?.().catch(() => false));

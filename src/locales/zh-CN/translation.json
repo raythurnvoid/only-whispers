@@ -791,6 +791,7 @@
     "retrying_other": "下载已暂停，进度为 {{percent}}%。将在 {{count}} 分钟后重试。"
   },
   "localSpeech": {
+    "raw": "Nano 和 Kiita 会保留原文，不使用 Qwen 或 Luna 修正。",
     "cuda": "仅支持 NVIDIA 上的英语识别。若 CUDA 失败，请切换回 Parakeet。已配置的 Mistral 仍优先。",
     "nano": "快速本地听写。",
     "kiita": "每段音频最多从已保存的词典中选取 8 条提示。不保证匹配。",

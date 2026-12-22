@@ -791,6 +791,7 @@
     "retrying_other": "Download bei {{percent}} % angehalten. Neuer Versuch in {{count}} Minuten."
   },
   "localSpeech": {
+    "raw": "Nano und Kiita behalten den Originaltext ohne Korrektur durch Qwen oder Luna bei.",
     "cuda": "Nur Englisch auf NVIDIA. Bei CUDA-Fehlern zurück zu Parakeet wechseln. Mistral hat weiterhin Vorrang, falls eingerichtet.",
     "nano": "Schnelles lokales Diktieren.",
     "kiita": "Nutzt dein Wörterbuch mit bis zu 8 Vorschlägen pro Audioabschnitt. Treffer sind nicht garantiert.",

@@ -213,6 +213,8 @@ These features are still in the code, but their UI is hidden in this release. Th
 
 ### Local cleanup (Windows x64)
 
+Nano and Kiita return raw speech, including for retries and uploads. Skip field reads and cleanup warm-up on those paths. The returned provider decides the final route, since Mistral can fall back to local speech. Pause Qwen while either is selected unless Mistral takes priority. Keep the saved files and sign-in.
+
 - NVIDIA GPUs only, on CUDA. The Vulkan build was slow (6–7 instead of 60–67 tokens/s) in about half of the server starts on an RTX 4060, with no cause found; CUDA was fast in every start. AMD and Intel GPUs stay out until Vulkan can be tested on that hardware
 - The app downloads llama.cpp b13146 CUDA 12.4, its cudart package and Qwen3.5-4B IQ4_XS in the background at launch, even on metered networks. The download is 3.2 GB and takes 3.9 GB on disk. Each model gets its own folder so an upgrade keeps the old model until the new install succeeds. SHA-256 hashes are pinned in `src/helpers/localCleanup.js`. The CUDA DLLs come directly from llama.cpp's GitHub release and are never hosted by us (CUDA EULA, Attachment A)
 - Setup and Settings → AI Models share `settings/LocalCleanupSettings.tsx`. Remove stops the download or runner and deletes the files. A nonempty `disabled` file in `userData/local-cleanup/` prevents another download until the user clicks Download. The old switch wrote an empty file, which is ignored

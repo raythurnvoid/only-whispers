@@ -111,6 +111,8 @@ export default function LocalCleanupSettings({
   } else if (!ready) {
     message = t("localCleanup.missing");
     action = t("localCleanup.download", { size: size.format(status.totalBytes / 1_000_000_000) });
+  } else if (status.pausedForSpeech) {
+    message = t("localSpeech.raw");
   } else if (status.runtimeError) {
     message =
       status.problem === "memory"

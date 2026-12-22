@@ -54,6 +54,7 @@ export interface GpuSpeechStatus extends Omit<LocalModelStatus, "name"> {
 }
 
 export interface LocalCleanupStatus extends GpuSpeechStatus {
+  pausedForSpeech?: boolean;
   problem?: "gpu" | "memory";
   // Found before any download: no NVIDIA GPU, or a driver older than 551.61.
   unsupported?: "gpu" | "driver";
@@ -906,6 +907,7 @@ declare global {
       getLocalModelStatus: () => Promise<LocalModelStatus>;
       downloadLocalModel: () => Promise<LocalModelStatus>;
       getGpuSpeechStatus: () => Promise<GpuSpeechStatus | null>;
+      getLocalSpeechProvider: () => Promise<LocalSpeechProvider>;
       chooseLocalSpeech: (key: LocalSpeechProvider) => Promise<GpuSpeechStatus | null>;
       downloadGpuSpeech: () => Promise<GpuSpeechStatus | null>;
       removeGpuSpeech: () => Promise<GpuSpeechStatus | null>;

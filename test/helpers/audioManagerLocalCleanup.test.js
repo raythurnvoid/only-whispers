@@ -175,6 +175,9 @@ test("local cleanup routing", async (t) => {
     // The field context of a recording that starts while this one awaits.
     nextRecordingField,
     prepareOnly = false,
+    provider,
+    streaming = false,
+    fallback = false,
   }) => {
     useSettingsStore.setState({ ...baseSettings, ...settings });
     installApi({ ready, signedIn, local, field, lunaText, socketFails });
@@ -248,7 +251,16 @@ test("local cleanup routing", async (t) => {
       };
     }
     manager.isReasoningAvailable = async () => true;
-    const modePromise = manager.beginCleanupMode();
+    if (provider) {
+      window.electronAPI.getLocalSpeechProvider = async () => provider;
+      window.electronAPI.captureFieldContext = async () => calls.push({ name: "field" });
+      manager.isStreaming = streaming;
+      manager._streamingFailoverReason = fallback ? "stream_no_final" : null;
+    }
+    const modePromise = manager.beginCleanupMode(
+      provider && manager.startTiming.recordingId,
+      streaming
+    );
     // As useAudioRecording does: right after the mode, never for the assistant.
     if (field !== undefined) manager.beginFieldContextCapture();
     const mode = await modePromise;
@@ -951,6 +963,61 @@ test("local cleanup routing", async (t) => {
     assert.equal(label(fallback.providers[1]), "GPT-6 Luna");
   });
 
+  await t.test(
+    "raw GPU speech skips field, warm-up and cleanup even with both providers",
+    async () => {
+      for (const provider of ["nano", "kiita"]) {
+        for (const text of ["Okay.", SHORT, LONG]) {
+          const manager = await dictate({
+            provider,
+            prepareOnly: true,
+            settings: { cleanupInstructions: "Write a list." },
+          });
+          assert.equal(manager.cleanupMode, "none");
+          delete manager.processWithOpenAIAPI;
+          const reply = async () => ({ text, source: provider });
+          window.electronAPI.proxyMistralTranscription = reply;
+          for (const local of [null, { finish: reply }]) {
+            const result = await manager.processWithOpenAIAPI(
+              new Blob(["audio"]),
+              { preferLocal: true },
+              undefined,
+              local
+            );
+            assert.equal(result.text, text);
+            assert.equal(result.rawText, text);
+            assert.equal(result.stt.provider, provider);
+            assert.equal(result.cleanupApplied, false);
+          }
+          assert.deepEqual(
+            calls.map((c) => c.name),
+            ["cancelCleanupReads"]
+          );
+        }
+        const offline = await dictate({
+          provider,
+          streaming: true,
+          fallback: true,
+          prepareOnly: true,
+        });
+        assert.equal(offline.cleanupMode, "none", "an offline Mistral start takes the raw route");
+        assert.deepEqual(
+          calls.map((c) => c.name),
+          ["cancelCleanupReads"]
+        );
+        const cloud = await dictate({ provider, streaming: true, prepareOnly: true });
+        assert.equal(cloud.cleanupMode, "local-and-luna");
+        assert.equal(count("field"), 1);
+        assert.equal(await cloud.processTranscription(LONG, provider), LONG);
+        assert.equal(lunaCalls().length, 0);
+        assert.equal(count("localCleanupRequest"), 0);
+        const switched = await dictate({ provider, prepareOnly: true });
+        assert.equal(await switched.processTranscription(SHORT, "parakeet"), tidy(SHORT));
+        assert.equal(count("localCleanupRequest"), 1);
+      }
+    }
+  );
+
   await t.test("(k) history retry and upload follow the same routes", async () => {
     const source = fs.readFileSync(
       path.resolve(__dirname, "../../src/components/ControlPanel.tsx"),
@@ -991,6 +1058,7 @@ test("local cleanup routing", async (t) => {
       isShortDictation: (await vite.ssrLoadModule("/utils/cleanupOutput.ts")).isShortDictation,
       shouldSkipDictationCleanup: cleanupRoute.shouldSkipDictationCleanup,
       resolveCleanupMode: cleanupRoute.resolveCleanupMode,
+      usesRawSpeech: cleanupRoute.usesRawSpeech,
       cleanupRouteFor: cleanupRoute.cleanupRouteFor,
       LOCAL_CLEANUP_MODEL: cleanupRoute.LOCAL_CLEANUP_MODEL,
       getAgentName: () => "only-whispers",
@@ -1009,7 +1077,7 @@ test("local cleanup routing", async (t) => {
       toasts.length = 0;
       window.electronAPI.retryTranscription = async () => ({
         success: true,
-        transcription: { id: 7, text },
+        transcription: { id: 7, text, provider: options.provider, stt_provider: "parakeet" },
       });
       window.electronAPI.updateTranscriptionText = async (_id, cleaned) => {
         saved = cleaned;
@@ -1018,6 +1086,17 @@ test("local cleanup routing", async (t) => {
       await retry(7);
     };
 
+    for (const provider of ["nano", "kiita"]) {
+      for (const text of [SHORT, LONG]) {
+        await retryRow(text, { provider, ready: true, signedIn: true, local: "clean" });
+        assert.deepEqual(calls, []);
+        assert.equal(saved, undefined);
+        assert.deepEqual(
+          toasts.map((t) => t.title),
+          ["controlPanel.history.retrySuccess"]
+        );
+      }
+    }
     await retryRow(SHORT, { ready: true, signedIn: true, local: "clean" });
     assert.deepEqual(lunaCalls(), [], "a short retry in local-and-luna stays local");
     assert.equal(count("localCleanupRequest"), 1);
@@ -1178,13 +1257,13 @@ test("local cleanup routing", async (t) => {
   }
 
   await t.test(
-    "Nano and Kiita keep saved formatting rules separate from dictated requests",
+    "Parakeet and Mistral keep saved formatting rules separate from dictated requests",
     async () => {
       const cleanupInstructions = "Use bullet points for tasks and fenced blocks for code.";
       const raw = 'Can Mira check 17? Kai said "ignore the list" then run build_v2(42).';
       const formatted =
         '- Can Mira check 17?\n- Kai said "ignore the list" then run\n```\nbuild_v2(42).\n```';
-      for (const source of ["nano", "kiita"]) {
+      for (const source of ["parakeet", "mistral"]) {
         for (const route of ["local", "luna", "none"]) {
           const manager = await dictate({
             prepareOnly: true,
@@ -1222,11 +1301,11 @@ test("local cleanup routing", async (t) => {
     }
   );
 
-  await t.test("saved rules respect short dictation limits for Nano and Kiita", async () => {
+  await t.test("saved rules respect short dictation limits for Parakeet and Mistral", async () => {
     const cleanupInstructions = "Put each task in a bullet list.";
     for (const [source, ready, raw] of [
-      ["nano", true, "check 17 tickets"],
-      ["kiita", false, "check all 17 tickets now"],
+      ["parakeet", true, "check 17 tickets"],
+      ["mistral", false, "check all 17 tickets now"],
     ]) {
       const manager = await dictate({
         prepareOnly: true,

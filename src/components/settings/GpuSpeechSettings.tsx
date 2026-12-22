@@ -91,7 +91,10 @@ export default function GpuSpeechSettings() {
     <>
       {cuda && (
         <SettingsPanelRow className="space-y-3">
-          <SettingsRow label={t("localSpeech.title")} description={t("localSpeech.cuda")}>
+          <SettingsRow
+            label={t("localSpeech.title")}
+            description={t("localSpeech.cuda") + " " + t("localSpeech.raw")}
+          >
             <Button
               type="button"
               size="sm"

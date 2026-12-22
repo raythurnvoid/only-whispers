@@ -6,6 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { CudaSpeech, MODELS } = require("../../src/helpers/cudaSpeech");
 const { LocalSpeechModel } = require("../../src/helpers/localModel");
+const { LocalCleanup } = require("../../src/helpers/localCleanup");
 const { GpuSpeech } = require("../../src/helpers/gpuSpeech");
 
 async function setup(t) {
@@ -14,10 +15,40 @@ async function setup(t) {
   const model = new LocalSpeechModel(dir);
   model.cuda ??= new CudaSpeech(dir);
   model.gpu ??= new GpuSpeech(dir);
-  model.cleanup = { checkGpu: async () => ({}) };
+  model.cleanup = new LocalCleanup(dir);
+  t.mock.method(model.cleanup, "checkGpu", async () => ({}));
+  t.mock.method(model.cleanup, "install", async () => {});
   t.mock.method(model.gpu, "warm", () => {});
   return model;
 }
+
+test("saved raw speech skips Qwen on startup, switches unload it, Mistral and Parakeet restore it", async (t) => {
+  const model = await setup(t);
+  const { cleanup, cuda } = model;
+  const installed = t.mock.method(cleanup, "isInstalled", async () => true);
+  t.mock.method(cuda, "prepare", async () => {});
+  t.mock.method(cuda, "start", async (key) => {
+    cuda.ready = key;
+  });
+  await cuda.select("nano");
+  await model.syncCleanup(false);
+  assert.equal(cleanup.install.mock.callCount(), 0, "saved Nano must not start Qwen");
+  cleanup.warm();
+  cleanup.scheduleRetry();
+  assert.equal(installed.mock.callCount(), 0);
+  assert.equal(cleanup.retryAt, null);
+  await model.syncCleanup(true);
+  assert.equal(cleanup.install.mock.callCount(), 1);
+  await model.syncCleanup(false);
+  await model.chooseSpeech("parakeet");
+  assert.equal(cleanup.install.mock.callCount(), 2);
+  cleanup.controller = new AbortController();
+  const { signal } = cleanup.controller;
+  await model.chooseSpeech("kiita");
+  assert.ok(signal.aborted);
+  assert.equal((await cleanup.getStatus()).pausedForSpeech, true);
+  assert.equal(cleanup.install.mock.callCount(), 2);
+});
 
 test("unavailable CUDA cannot change the active model or start a download", async (t) => {
   const model = await setup(t);
