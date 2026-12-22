@@ -2464,7 +2464,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   async processTranscription(text, source, wasCancelled = neverCancelled, onReasoned, timing) {
     try {
       // The actual decoder wins over the selection at press time (switch or fallback).
-      if (!this.voiceAgentRequested && usesRawSpeech(source)) return text;
+      if (!this.voiceAgentRequested && usesRawSpeech(source)) {
+        if (timing) timing.outcome = { entry: this._fieldContext, route: "raw", cleanup: "none" };
+        return text;
+      }
       if (this.rawSpeech) await this.beginCleanupMode();
       const result = await this.processTranscriptionCore(
         text,

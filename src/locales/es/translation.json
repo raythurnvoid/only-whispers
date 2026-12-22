@@ -492,14 +492,14 @@
     },
     "aiModels": {
       "customInstructions": "Instrucciones personalizadas",
-      "customInstructionsHelp": "Opcional. Estas instrucciones se añaden a las reglas de corrección estándar. Cada modelo que uses para corregir el texto las recibirá.",
+      "customInstructionsHelp": "Opcional. Estas instrucciones se añaden a las reglas de corrección estándar. Cada modelo que uses para corregir el texto las recibirá. Nano y Kiita no las usan.",
       "customInstructionsLimit": "Solo se usan los primeros {{max}} caracteres.",
       "customInstructionsPlaceholder": "Usa párrafos cortos.",
       "modes": {
         "selfHosted": "Autoalojado"
       },
       "title": "Modelos de IA",
-      "description": "Añade una clave de Mistral para enviar el audio primero a Mistral. Si falla, el modelo local seleccionado lo transcribe en este dispositivo. Tu plan de ChatGPT corrige el texto."
+      "description": "Añade una clave de Mistral para enviar el audio primero a Mistral. Si falla, el modelo local seleccionado lo transcribe en este dispositivo. Qwen y Luna corrigen el texto de Parakeet y Mistral. El texto de Nano y Kiita se deja sin corregir."
     },
     "dictionary": {
       "title": "Diccionario",
@@ -780,6 +780,7 @@
     "ready": "En ejecución en {{device}}",
     "fallback": "No está en ejecución. Luna limpia todos los dictados.",
     "fallbackNoLuna": "No está en ejecución. Los dictados se pegan sin limpiar.",
+    "pausedForSpeech": "En pausa mientras Nano o Kiita esté seleccionado.",
     "noGpu": "Se necesita una tarjeta gráfica NVIDIA.",
     "oldDriver": "Actualiza el controlador de NVIDIA a la versión 551.61 o posterior y reinicia Only Whispers. Versión actual: {{driver}}.",
     "lowMemory": "No hay suficiente memoria gráfica libre. Cierra otras aplicaciones que la usen y vuelve a intentarlo.",

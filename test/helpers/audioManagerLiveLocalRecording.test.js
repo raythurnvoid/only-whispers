@@ -218,6 +218,27 @@ test("live speech and its batch fallback share the release ID even when a new ca
   assert.equal(results[0].timing.recordingId, recordingId);
 });
 
+test("a raw dictation logs one outcome line without its text", async (t) => {
+  for (const source of ["nano", "kiita"]) {
+    const { manager, api, recorder, add, results } = await setup(t);
+    const recordingId = crypto.randomUUID();
+    manager.startTiming = { recordingId };
+    delete manager.processTranscription;
+    api.proxyMistralTranscription = async () => ({ ...localResult, source });
+    const outcomes = [];
+    api.logCleanupOutcome = (entry) => outcomes.push(entry);
+    add("short");
+    await recorder.onstop();
+    assert.equal(results[0].text, "raw words");
+    assert.deepEqual(
+      outcomes.map((o) => [o.recordingId, o.route, o.cleanup, o.cleanupFailed]),
+      [[recordingId, "raw", "none", false]],
+      "one raw line per dictation"
+    );
+    assert.doesNotMatch(JSON.stringify(outcomes), /raw words/);
+  }
+});
+
 test("a cancelled finish cannot deliver text or start another transcription", async (t) => {
   const { manager, api, recorder, advance, add, batches, results, cancels } = await setup(t);
   const started = Promise.withResolvers();

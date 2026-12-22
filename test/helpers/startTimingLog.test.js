@@ -199,7 +199,11 @@ test("timing logs share only a UUID and allowlisted measurements, even after a w
       .trim()
       .split("\n")
       .map(JSON.parse);
-  assert.deepEqual(await read("cleanup-outcome.jsonl"), [{ recordingId, route: "skip" }]);
+  await writeCleanupOutcome(userData, { ...privateData, route: "raw", cleanup: "none" });
+  assert.deepEqual(await read("cleanup-outcome.jsonl"), [
+    { recordingId, route: "skip" },
+    { recordingId, route: "raw", cleanup: "none" },
+  ]);
   const rows = await read("dictation-timing.jsonl");
   assert.deepEqual(
     rows.map(({ atEpochMs, ...row }) => {

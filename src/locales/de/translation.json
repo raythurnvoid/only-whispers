@@ -492,14 +492,14 @@
     },
     "aiModels": {
       "customInstructions": "Eigene Anweisungen",
-      "customInstructionsHelp": "Optional. Diese Anweisungen ergänzen die Standardregeln für die Bereinigung. Jedes Modell, das du zur Bereinigung verwendest, erhält sie.",
+      "customInstructionsHelp": "Optional. Diese Anweisungen ergänzen die Standardregeln für die Bereinigung. Jedes Modell, das du zur Bereinigung verwendest, erhält sie. Nano und Kiita nutzen sie nicht.",
       "customInstructionsLimit": "Nur die ersten {{max}} Zeichen werden verwendet.",
       "customInstructionsPlaceholder": "Verwende kurze Absätze.",
       "modes": {
         "selfHosted": "Selbst gehostet"
       },
       "title": "KI-Modelle",
-      "description": "Mit einem Mistral-Schlüssel wird Audio zuerst an Mistral gesendet. Bei einem Fehler wandelt das gewählte lokale Modell es auf diesem Gerät in Text um. Dein ChatGPT-Abo übernimmt die Textkorrektur."
+      "description": "Mit einem Mistral-Schlüssel wird Audio zuerst an Mistral gesendet. Bei einem Fehler wandelt das gewählte lokale Modell es auf diesem Gerät in Text um. Qwen und Luna bereinigen Text von Parakeet und Mistral. Text von Nano und Kiita bleibt unverändert."
     },
     "dictionary": {
       "title": "Wörterbuch",
@@ -780,6 +780,7 @@
     "ready": "Läuft auf {{device}}",
     "fallback": "Läuft nicht. Luna bereinigt alle Diktate.",
     "fallbackNoLuna": "Läuft nicht. Diktate werden ohne Bereinigung eingefügt.",
+    "pausedForSpeech": "Angehalten, solange Nano oder Kiita ausgewählt ist.",
     "noGpu": "Eine NVIDIA-Grafikkarte ist erforderlich.",
     "oldDriver": "Aktualisiere deinen NVIDIA-Treiber auf Version 551.61 oder höher und starte Only Whispers neu. Aktuelle Version: {{driver}}.",
     "lowMemory": "Nicht genug freier Grafikspeicher. Schließe andere Apps, die ihn nutzen, und versuche es erneut.",

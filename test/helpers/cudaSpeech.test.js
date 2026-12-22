@@ -8,6 +8,7 @@ const { CudaSpeech, MODELS } = require("../../src/helpers/cudaSpeech");
 const { LocalSpeechModel } = require("../../src/helpers/localModel");
 const { LocalCleanup } = require("../../src/helpers/localCleanup");
 const { GpuSpeech } = require("../../src/helpers/gpuSpeech");
+const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
 
 async function setup(t) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "cuda-speech-"));
@@ -37,8 +38,10 @@ test("saved raw speech skips Qwen on startup, switches unload it, Mistral and Pa
   cleanup.scheduleRetry();
   assert.equal(installed.mock.callCount(), 0);
   assert.equal(cleanup.retryAt, null);
+  assert.equal((await cleanup.getStatus()).pausedForSpeech, true);
   await model.syncCleanup(true);
   assert.equal(cleanup.install.mock.callCount(), 1);
+  assert.equal((await cleanup.getStatus()).pausedForSpeech, false, "Mistral keeps Qwen available");
   await model.syncCleanup(false);
   await model.chooseSpeech("parakeet");
   assert.equal(cleanup.install.mock.callCount(), 2);
@@ -101,6 +104,142 @@ test("downloads leave speech free, a failed switch restores Nano, and Parakeet p
   await model.chooseSpeech("parakeet");
   assert.equal(cuda.ready, false);
   assert.equal(new CudaSpeech(model.userDataPath).selected, "parakeet");
+});
+
+test("a model switch during a recording never sends Nano or Kiita text to Luna", async (t) => {
+  const { window } = installBrowserGlobals(t, { window: { dispatchEvent() {} } });
+  const vite = await createRendererServer(t, {
+    cachePrefix: "only-whispers-speech-switch-",
+    mockModules: {
+      "/utils/logger":
+        "const f = () => {}; export default { debug: f, info: f, warn: f, error: f, logReasoning: f };",
+    },
+  });
+  const AudioManager = (await vite.ssrLoadModule("/helpers/audioManager.js")).default;
+  const { useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");
+  useSettingsStore.setState({ cleanupProvider: "openai", cleanupModel: "gpt-6-luna" });
+  const words = (name) => Array.from({ length: 24 }, (_, i) => name + i).join(" ");
+
+  // The real model queue and renderer code, with a fake worker, Luna and GPU.
+  // switchAt: "before" the warm-up answers, or "between" its answer and the first audio.
+  const record = async (from, to, switchAt) => {
+    const model = await setup(t);
+    const { cuda, gpu } = model;
+    const loaded = Promise.withResolvers();
+    t.mock.method(cuda, "prepare", async () => {});
+    t.mock.method(cuda, "start", async (key) => {
+      await loaded.promise;
+      cuda.ready = key;
+    });
+    t.mock.method(gpu, "stop", async () => (gpu.connection = null));
+    gpu.connection = from === "parakeet" ? { key: "fake" } : null;
+    cuda.selected = from;
+    cuda.ready = from !== "parakeet" && from;
+    t.mock.method(model, "installedModel", async () => ({ model: "v3", directory: "v3" }));
+    t.mock.method(model, "retireWorker", async () => {});
+    const worker = new EventEmitter();
+    worker.ref = worker.unref = worker.kill = () => {};
+    worker.channel = { ref() {}, unref() {} };
+    worker.send = ({ draftId, chunk }) => {
+      if (chunk) worker.emit("message", { written: true });
+      const text = words(cuda.selected);
+      if (draftId)
+        worker.emit("message", { draftId, draft: { text, samples: 96000, finished: 0 } });
+    };
+    t.mock.method(model, "getWorker", () => (model.worker = worker));
+
+    const luna = [];
+    const signedIn = Promise.withResolvers();
+    let session;
+    window.electronAPI = {
+      getLocalSpeechProvider: async () => cuda.selected,
+      warmLocalModel: (details) => model.warm(details),
+      localCleanupReady: async () => false,
+      chatgptStatus: () => signedIn.promise,
+      captureFieldContext: async () => null,
+      writeLocalRecordingChunk: async (_id, bytes, early) => {
+        session ??= model.startRecording(early);
+        await session.write(Buffer.from(bytes));
+        return true;
+      },
+      cancelLocalRecording: async () => {},
+      transcribeLiveText: async () => session.draft(),
+      chatgptSocketPrefill: async (text, options) => {
+        luna.push([options.rolling ? "rolling" : "release", text]);
+        return { success: true };
+      },
+      chatgptSocketEarly: async (text) => luna.push(["guess", text]),
+    };
+    const settle = async () => {
+      for (let i = 0; i < 30; i++) await new Promise(setImmediate);
+    };
+    const start = () => {
+      const change = model.chooseSpeech(to);
+      if (to === "parakeet") gpu.connection = { key: "fake" };
+      return change;
+    };
+    let change = switchAt === "before" && start();
+    await settle();
+    const now = performance.now();
+    const manager = Object.assign(Object.create(AudioManager.prototype), {
+      startTiming: { recordingId: crypto.randomUUID() },
+      isRecording: true,
+      recordingStartTime: Date.now(),
+      audioChunks: [new Blob(["audio"])],
+      _batchSegments: [],
+      mediaRecorder: { mimeType: "audio/webm" },
+      _captureStart: now - 5000,
+      streamingFinalText: "",
+      streamingPartialText: "",
+    });
+    void manager.beginCleanupMode(manager.startTiming.recordingId);
+    manager.warmLocalRecording();
+    manager._startLocalLiveText();
+    const live = manager._localLive;
+    clearInterval(live.timer);
+    await settle();
+    if (switchAt === "between") change = start();
+    loaded.resolve();
+    if (change) await change;
+    signedIn.resolve({ signedIn: true });
+    await settle();
+    // Four seconds in, right after a pause: every kind of Luna read is due.
+    live.startedAt = now - 4000;
+    live.speechEndAt = now - 4500;
+    await manager._decodeLocalLiveText(live);
+    manager._prefillAtRelease(performance.now());
+    session?.cancel();
+    return { luna, manager, selected: cuda.selected };
+  };
+
+  const normal = await record("parakeet");
+  assert.deepEqual(
+    normal.luna.map(([kind, text]) => [kind, text.includes("parakeet0")]),
+    [
+      ["rolling", true],
+      ["guess", true],
+      ["release", true],
+    ],
+    "Parakeet drafts still reach Luna"
+  );
+  for (const to of ["nano", "kiita"]) {
+    for (const switchAt of ["before", "between"]) {
+      const { luna, manager, selected } = await record("parakeet", to, switchAt);
+      assert.equal(selected, to);
+      assert.deepEqual(luna, [], `no ${to} text reaches Luna, switch ${switchAt} the answer`);
+      assert.equal(await manager.processTranscription(words(to), to), words(to));
+    }
+    const back = await record(to, "parakeet", "between");
+    assert.equal(back.selected, "parakeet");
+    assert.deepEqual(back.luna, [], "a recording that started raw sends no drafts");
+    back.manager.isReasoningAvailable = async () => true;
+    back.manager.processWithReasoningModel = async () => "Cleaned.";
+    assert.equal(
+      await back.manager.processTranscription(words("parakeet"), "parakeet"),
+      "Cleaned.",
+      "Parakeet text is still cleaned"
+    );
+  }
 });
 
 test("only Kiita receives the full saved list, refreshed between recordings", async (t) => {

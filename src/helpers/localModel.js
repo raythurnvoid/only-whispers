@@ -542,7 +542,9 @@ class LocalSpeechModel {
       let pending;
       let gpuText;
       let decoding = false;
-      if (live && usesGpu) {
+      // Drafts only feed Luna. Nano and Kiita text stays raw, even if the user
+      // switches model while a recording starts.
+      if (live && usesGpu && !gpu.cuda) {
         input.dropDraft = () => {
           pending?.resolve(null);
           pending = null;

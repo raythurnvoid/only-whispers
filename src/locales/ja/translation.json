@@ -492,14 +492,14 @@
     },
     "aiModels": {
       "customInstructions": "カスタム指示",
-      "customInstructionsHelp": "任意です。標準の整形ルールに指示を追加できます。指示は整形に使う各モデルに送信されます。",
+      "customInstructionsHelp": "任意です。標準の整形ルールに指示を追加できます。指示は整形に使う各モデルに送信されます。Nano と Kiita では使われません。",
       "customInstructionsLimit": "最初の{{max}}文字のみが使われます。",
       "customInstructionsPlaceholder": "段落を短くしてください。",
       "modes": {
         "selfHosted": "セルフホスト"
       },
       "title": "AIモデル",
-      "description": "Mistral のキーを追加すると、まず音声が Mistral に送られます。失敗した場合は、この端末で 選択したローカルモデル が文字起こしを行います。文章の整形には ChatGPT プランを使います。"
+      "description": "Mistral のキーを追加すると、まず音声が Mistral に送られます。失敗した場合は、この端末で 選択したローカルモデル が文字起こしを行います。Parakeet と Mistral の文章は Qwen と Luna が整えます。Nano と Kiita の文章はそのままです。"
     },
     "dictionary": {
       "title": "辞書",
@@ -780,6 +780,7 @@
     "ready": "{{device}} で実行中",
     "fallback": "停止中です。すべての音声入力を Luna が整えます。",
     "fallbackNoLuna": "停止中です。音声入力は整えずにそのまま貼り付けられます。",
+    "pausedForSpeech": "Nano または Kiita の選択中は一時停止します。",
     "noGpu": "NVIDIA グラフィックカードが必要です。",
     "oldDriver": "NVIDIA ドライバーを 551.61 以降に更新し、Only Whispers を再起動してください。現在のバージョン：{{driver}}。",
     "lowMemory": "空きグラフィックメモリが不足しています。使用中の他のアプリを閉じてから再試行してください。",
