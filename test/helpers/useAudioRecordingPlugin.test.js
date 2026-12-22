@@ -72,6 +72,8 @@ async function mount(t) {
     events[name] = handler;
     return () => delete events[name];
   };
+  const targetListeners = new Set();
+  events.target = (change) => targetListeners.forEach((listener) => listener(change));
   const steps = [];
   const clipboard = { text: "older text", works: true };
   const window = {
@@ -94,6 +96,10 @@ async function mount(t) {
       onStartDictation: listen("start"),
       onPrepareDictation: listen("prepare"),
       onStopDictation: listen("stop"),
+      onPluginTarget: (listener) => {
+        targetListeners.add(listener);
+        return () => targetListeners.delete(listener);
+      },
       dictationLifecycleStateChanged() {},
       async writeClipboard(text) {
         if (!clipboard.works) return { success: false };
@@ -250,6 +256,122 @@ test("the pill shows the plugin, then its answer for a second, with no X while i
   assert.ok(app.pillShows());
   await app.act(() => t.mock.timers.tick(1));
   assert.ok(!app.pillShows(), "the pill goes away after a second");
+});
+
+const [A, B, C] = ["A", "B", "C"].map((name) => ({ id: name.toLowerCase(), name }));
+const onTarget = (target) => ({ ...PLUGIN, target });
+const change = (target, place, pressed = true) => ({
+  id: "t3code",
+  name: "T3 Code",
+  target,
+  place,
+  pressed,
+});
+const sentTo = (app) =>
+  app.api.sendToPlugin.mock.calls.map(({ arguments: [plugin, text] }) => [
+    plugin.target.name,
+    text,
+  ]);
+
+test("a switch while speaking counts for this recording, and a later one does not", async (t) => {
+  const app = await mount(t);
+  await app.act(() => app.events.prepare({ plugin: onTarget(A) }));
+  assert.match(app.pillText(), /^T3 Code A$/);
+  await app.act(() => app.events.start(onTarget(A)));
+  await app.act(() => app.events.target(change(B, "2/3")));
+  assert.match(app.pillText(), /^T3 Code 2\/3 B$/);
+  await app.act(() => t.mock.timers.tick(2000));
+  assert.match(app.pillText(), /^T3 Code B$/);
+  // A new name for the chat, such as after its first text.
+  await app.act(() => app.events.target(change({ ...B, name: "Bee" }, "2/3", false)));
+  assert.match(app.pillText(), /^T3 Code Bee$/);
+
+  // The press comes right after the release, before the recorder has stopped.
+  await app.act(() => {
+    app.events.stop();
+    app.events.target(change(C, "3/3"));
+  });
+  await app.stop();
+  assert.match(app.pillText(), /^T3 Code 3\/3 C$/);
+  await app.act(() => t.mock.timers.tick(2000));
+  assert.match(app.pillText(), /app\.mic\.isTranscribing/);
+  await app.finish("Hello.");
+  assert.deepEqual(sentTo(app), [["Bee", "Hello."]]);
+});
+
+test("a recording that ends by itself keeps the target of that moment", async (t) => {
+  const app = await mount(t);
+  await app.record(onTarget(A));
+  await app.act(() => app.events.target(change(B, "2/3")));
+  await app.stop(); // The recorder, not the user.
+  await app.act(() => app.events.target(change(C, "3/3")));
+  await app.finish("Hello.");
+  assert.deepEqual(sentTo(app), [["B", "Hello."]]);
+});
+
+test("a stop before the mic is open fixes the target too", async (t) => {
+  const app = await mount(t);
+  const opened = Promise.withResolvers();
+  app.api.captureDictationTarget = () => opened.promise;
+  await app.act(() => app.events.prepare({ plugin: onTarget(A) }));
+  await app.act(() => void app.events.start(onTarget(A)));
+  await app.act(() => app.events.target(change(B, "2/3")));
+  await app.act(() => app.events.stop());
+  await app.act(() => app.events.target(change(C, "3/3")));
+  assert.deepEqual(app.manager.recordings, []);
+  await app.act(() => opened.resolve());
+  await app.finish("Hello.");
+  assert.deepEqual(sentTo(app), [["B", "Hello."]]);
+});
+
+test("a switch of another plugin shows, and the recording keeps its target", async (t) => {
+  const app = await mount(t);
+  await app.record(onTarget(A));
+  await app.act(() =>
+    app.events.target({ ...change(B, "2/3"), id: "other", name: "Other plugin" })
+  );
+  assert.match(app.pillText(), /^Other plugin 2\/3 B$/);
+  await app.act(() => t.mock.timers.tick(2000));
+  assert.match(app.pillText(), /^T3 Code A$/);
+  await app.stop();
+  await app.finish("Hello.");
+  assert.deepEqual(sentTo(app), [["A", "Hello."]]);
+});
+
+test("a press with no recording shows the pill for 2 seconds after the last one", async (t) => {
+  const app = await mount(t);
+  await app.act(() => app.events.target(change(B, "2/3", false)));
+  assert.ok(!app.pillShows(), "a new name shows nothing");
+  await app.act(() => app.events.target(change(B, "2/3")));
+  await app.act(() => t.mock.timers.tick(1500));
+  await app.act(() => app.events.target(change(C, "3/3")));
+  await app.act(() => t.mock.timers.tick(1999));
+  assert.ok(app.pillShows());
+  await app.act(() => t.mock.timers.tick(1));
+  assert.ok(!app.pillShows());
+  assert.match(app.pillText(), /^T3 Code 3\/3 C$/, "it keeps its look while it fades out");
+
+  await app.act(() => app.events.target(change(B, "2/3")));
+  await app.record();
+  assert.match(app.pillText(), /app\.mic\.isListening$/, "a new recording owns the pill");
+  await app.act(() => t.mock.timers.tick(2000));
+  await app.stop();
+  await app.act(() => app.manager.setState({}));
+  assert.doesNotMatch(app.pillText(), /T3 Code/);
+});
+
+test("a press during a normal dictation does not change where it goes", async (t) => {
+  const app = await mount(t);
+  await app.record();
+  await app.act(() => app.events.target(change(B, "2/3")));
+  assert.match(app.pillText(), /^T3 Code 2\/3 B$/);
+  await app.act(() => t.mock.timers.tick(2000));
+  assert.match(app.pillText(), /app\.mic\.isListening$/);
+  assert.doesNotMatch(app.pillText(), /T3 Code/);
+  await app.stop();
+  await app.finish("Normal.");
+  assert.ok(app.steps.includes("paste Normal."));
+  assert.deepEqual(sentTo(app), []);
 });
 
 test("an empty answer shows the app's own words", async (t) => {

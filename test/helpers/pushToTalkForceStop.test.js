@@ -344,9 +344,20 @@ test("a settings-driven reset reports a forced stop, not a release", (t) => {
   assert.deepEqual(sent.at(-2).payload, { reason: "reset" });
 });
 
-const TALK = { slot: "plugin:t3code:talk", run: 1, name: "T3 Code", title: "Talk to the agent" };
+const TALK = {
+  slot: "plugin:t3code:talk",
+  run: 1,
+  name: "T3 Code",
+  title: "Talk to the agent",
+  type: "dictation",
+};
+const NEXT = { ...TALK, slot: "plugin:t3code:next", title: "Next chat", type: "next-target" };
+const TARGET = { id: "c1", name: "Release notes" };
 
-function makePluginManager(t, { mode, platform = "win32", nativeShortcut = false }) {
+function makePluginManager(
+  t,
+  { mode, platform = "win32", nativeShortcut = false, listener = true }
+) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const original = Object.getOwnPropertyDescriptor(process, "platform");
   Object.defineProperty(process, "platform", { ...original, value: platform });
@@ -356,11 +367,17 @@ function makePluginManager(t, { mode, platform = "win32", nativeShortcut = false
   const warmed = [];
   manager._cachedActivationMode = mode;
   manager.hotkeyManager.isUsingNativeShortcut = () => nativeShortcut;
-  manager.pluginManager = { warm: (plugin) => warmed.push(plugin) };
+  manager.hotkeyManager.nativeListenerProbe = () => ({ available: listener });
+  const switches = [];
+  manager.pluginManager = {
+    warm: (plugin) => warmed.push(plugin),
+    next: (plugin) => switches.push(plugin),
+    getTarget: () => TARGET,
+  };
   // What the pill window reports back once it records.
   const record = () => manager.setDictationLifecycleState("recording");
   const starts = () => sent.filter(({ channel }) => /^(start|toggle)-/.test(channel));
-  return { ...harness, warmed, record, starts };
+  return { ...harness, warmed, switches, record, starts };
 }
 
 for (const [name, options, press] of [
@@ -387,14 +404,14 @@ for (const [name, options, press] of [
     (manager) => manager.createPluginHotkeyCallback(TALK)(undefined, "down"),
   ],
 ]) {
-  test(`the plugin goes with the recording: ${name}`, (t) => {
+  test(`the plugin and its target go with the recording: ${name}`, (t) => {
     const { manager, sent, warmed, starts } = makePluginManager(t, options);
     press(manager);
     t.mock.timers.tick(200);
-    assert.deepEqual(sent[0].payload.plugin, TALK);
+    assert.deepEqual(sent[0].payload.plugin, { ...TALK, target: TARGET });
     assert.deepEqual(
       starts().map(({ payload }) => payload),
-      [TALK]
+      [{ ...TALK, target: TARGET }]
     );
     assert.deepEqual(warmed, [TALK], "the plugin loads while the user speaks");
   });
@@ -523,7 +540,7 @@ test("a shortcut that starts with a plugin hotkey cancels its recording", (t) =>
 });
 
 // Runs the native key handlers of main.js, the code between two marks, with this window manager.
-function runMainHandlers(manager, from, to, { dictation, plugin }) {
+function runMainHandlers(manager, from, to, { dictation, plugin, next }) {
   const main = fs.readFileSync(path.join(__dirname, "../../main.js"), "utf8");
   const start = main.indexOf(from);
   const end = main.indexOf(to, start);
@@ -537,7 +554,7 @@ function runMainHandlers(manager, from, to, { dictation, plugin }) {
     hotkeyManager: {
       getSlotHotkeys,
       slotHasHotkey: (slot, key) => getSlotHotkeys(slot).includes(key),
-      findPluginByHotkey: (key) => (key === plugin ? TALK : null),
+      findPluginByHotkey: (key) => (key === plugin ? TALK : key === next ? NEXT : null),
     },
     isLiveWindow: Boolean,
     isGlobeLikeHotkey: (key) => key === "GLOBE",
@@ -561,7 +578,7 @@ test("the key listener starts a plugin recording in Hold and Tap", (t) => {
     keys.emit("key-down", "Control+Alt");
     t.mock.timers.tick(300);
     record();
-    assert.deepEqual(starts()[0].payload, TALK);
+    assert.deepEqual(starts()[0].payload, { ...TALK, target: TARGET });
     keys.emit("key-up", "Control+Alt");
     assert.equal(channels().at(-1), mode === "push" ? "stop-dictation" : "toggle-dictation");
 
@@ -591,7 +608,7 @@ for (const [event, key] of [
     record();
     assert.deepEqual(
       starts().map(({ channel, payload }) => [channel, payload]),
-      [["toggle-dictation", TALK]]
+      [["toggle-dictation", { ...TALK, target: TARGET }]]
     );
     keys.emit(`${event}-down`, key);
     assert.equal(starts().length, 2);
@@ -627,3 +644,115 @@ for (const [event, key] of [
     assert.deepEqual(hold(), ["prepare-dictation", "start-dictation", "stop-dictation"]);
   });
 }
+
+for (const mode of ["push", "tap"]) {
+  for (const platform of ["win32", "linux"]) {
+    test(`Next key on ${platform}, ${mode}: both ways see a press, and it is one step`, (t) => {
+      const { manager, switches, sent } = makePluginManager(t, { mode, platform });
+      const keys = runKeyListener(manager, { dictation: "F21", next: "F20" });
+      const shortcut = manager.createPluginHotkeyCallback(NEXT);
+      for (let press = 0; press < 3; press++) {
+        shortcut("F20");
+        keys.emit("key-down", "F20");
+        keys.emit("key-up", "F20");
+      }
+      assert.deepEqual(switches, [NEXT, NEXT, NEXT]);
+      assert.deepEqual(sent, [], "no recording starts");
+    });
+  }
+
+  for (const [name, options] of [
+    ["macOS", { platform: "darwin" }],
+    ["GNOME, KDE and Hyprland", { platform: "linux", nativeShortcut: true }],
+    ["Windows without the key listener", { listener: false }],
+  ]) {
+    test(`Next key on ${name}, ${mode}: a held key is one step`, (t) => {
+      const { manager, switches, sent } = makePluginManager(t, { mode, ...options });
+      const shortcut = manager.createPluginHotkeyCallback(NEXT);
+      for (let repeat = 0; repeat < 20; repeat++) {
+        shortcut(options.nativeShortcut ? undefined : "Command+K");
+        t.mock.timers.tick(90);
+      }
+      assert.equal(switches.length, 1);
+      t.mock.timers.tick(600);
+      shortcut("Command+K");
+      assert.equal(switches.length, 2);
+      assert.deepEqual(sent, []);
+    });
+  }
+
+  for (const [event, key] of [
+    ["globe", "GLOBE"],
+    ["right-modifier", "RightOption"],
+    ["mouse-button", "MouseButton4"],
+  ]) {
+    test(`Next key on macOS, ${mode}: ${key}`, (t) => {
+      const { manager, switches, sent } = makePluginManager(t, { mode, platform: "darwin" });
+      const keys = runMacListener(manager, { dictation: "F8", next: key });
+      keys.emit(`${event}-down`, key);
+      keys.emit(`${event}-down`, key);
+      assert.equal(switches.length, 2);
+      assert.deepEqual(sent, []);
+    });
+  }
+}
+
+test("the Next key does not touch a recording that runs, held or locked", (t) => {
+  const { manager, switches, channels, record } = makePluginManager(t, { mode: "push" });
+  const keys = runKeyListener(manager, { dictation: "F21", next: "F20" });
+  const next = () => {
+    keys.emit("key-down", "F20");
+    keys.emit("key-up", "F20");
+  };
+  keys.emit("key-down", "F21");
+  t.mock.timers.tick(300);
+  record();
+  next();
+  assert.deepEqual(channels(), ["prepare-dictation", "start-dictation"]);
+  keys.emit("key-up", "F21");
+  assert.equal(channels().at(-1), "stop-dictation");
+
+  manager.setDictationLifecycleState("idle");
+  keys.emit("key-down", "F21");
+  t.mock.timers.tick(100);
+  record();
+  keys.emit("key-up", "F21");
+  next(); // Between the two taps.
+  keys.emit("key-down", "F21");
+  keys.emit("key-up", "F21");
+  next();
+  t.mock.timers.tick(1000);
+  assert.equal(manager.winPushState.locked, true);
+  assert.equal(channels().at(-1), "dictation-push-locked");
+  assert.equal(switches.length, 3);
+});
+
+test("the Next key does nothing during setup and while a hotkey is picked", (t) => {
+  const { manager, switches } = makePluginManager(t, { mode: "tap" });
+  manager._onboardingActive = true;
+  manager.pressNextTarget(NEXT);
+  manager._onboardingActive = false;
+  manager.hotkeyManager.isInListeningMode = () => true;
+  manager.pressNextTarget(NEXT);
+  assert.deepEqual(switches, []);
+});
+
+test("a press shows the pill window, and a new name of the target does not", (t) => {
+  const { manager, sent, record } = makePluginManager(t, { mode: "tap" });
+  const shows = [];
+  manager.showDictationPanel = (options) => shows.push(options);
+  manager.sendPluginTarget({ id: "t3code", pressed: false });
+  assert.deepEqual(shows, []);
+  manager.sendPluginTarget({ id: "t3code", pressed: true });
+  record();
+  manager.sendPluginTarget({ id: "t3code", pressed: true });
+  assert.deepEqual(shows, [{ reposition: true }, { reposition: false }]);
+  assert.deepEqual(
+    sent.map(({ channel, payload }) => [channel, payload.pressed]),
+    [
+      ["plugin-target", false],
+      ["plugin-target", true],
+      ["plugin-target", true],
+    ]
+  );
+});

@@ -75,6 +75,46 @@ test("two quick dictations arrive in order, one at a time", async (t) => {
   assert.equal(host.error, "");
 });
 
+test("the plugin sets its targets while it loads and later, and wrong ones throw", async (t) => {
+  const calls = [];
+  const { say } = setup(
+    t,
+    `export default (app) => {
+      app.setTargets([{ id: "a", name: "A", more: 1 }]);
+      return {
+        onDictation({ text }) {
+          app.setTargets(...JSON.parse(text));
+          return "Set";
+        },
+      };
+    }`,
+    { onTargets: (...call) => calls.push(call) }
+  );
+  const [a, b] = ["a", "b"].map((id) => ({ id, name: id }));
+  assert.deepEqual(await say(JSON.stringify([[a, b], "b"])), { text: "Set" });
+  assert.deepEqual(await say(JSON.stringify([[]])), { text: "Set" });
+  assert.deepEqual(calls, [
+    [[{ id: "a", name: "A" }], undefined],
+    [[a, b], "b"],
+    [[], undefined],
+  ]);
+  for (const wrong of [
+    [],
+    [{}],
+    [[null]],
+    [[a, a]],
+    [[{ id: "", name: "A" }]],
+    [[{ id: 1, name: "A" }]],
+    [[{ id: "a", name: " " }]],
+    [[{ id: "a" }]],
+    [[a], "b"],
+  ]) {
+    const { code } = await say(JSON.stringify(wrong));
+    assert.equal(code, "error", JSON.stringify(wrong));
+  }
+  assert.equal(calls.length, 3);
+});
+
 test("the plugin gets system variables and none of the app's keys", async (t) => {
   process.env.MISTRAL_API_KEY = "secret-1";
   process.env.SOME_NEW_TOKEN = "secret-2";

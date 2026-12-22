@@ -198,7 +198,8 @@ export const VoicePill = forwardRef<HTMLDivElement, VoicePillProps>(function Voi
               active={isRecording || isProcessing}
               barCount={DICTATION_LISTENING_BAR_COUNT}
               maxBarPx={DICTATION_WAVE_MAX_PX}
-              className="relative h-4 min-w-0 flex-1 gap-0.5 text-primary"
+              // The name of a plugin's target can be long. The wave always stays visible.
+              className="relative h-4 min-w-6 flex-1 gap-0.5 overflow-hidden text-primary"
             />
           ) : dictationStatus.phase === "done" ? null : (
             // A soft ripple says the model is working. It takes the waveform's

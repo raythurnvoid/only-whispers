@@ -134,9 +134,14 @@ export default function PluginsSection() {
                     disabled={busyId !== undefined}
                     maxHotkeys={1}
                   />
-                  {hotkey.key && activationMode === "push" && isPressOnly(hotkey.key) && (
-                    <p className="mt-2 text-xs text-muted-foreground">{t("plugins.pressToStop")}</p>
-                  )}
+                  {hotkey.key &&
+                    hotkey.type === "dictation" &&
+                    activationMode === "push" &&
+                    isPressOnly(hotkey.key) && (
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        {t("plugins.pressToStop")}
+                      </p>
+                    )}
                 </SettingsPanelRow>
               ))}
             </SettingsPanel>

@@ -6,8 +6,9 @@ const { i18nMain } = require("./i18nMain");
 const PluginHost = require("./pluginHost");
 const { shorten } = PluginHost;
 
-const PLUGIN_API = 1;
+const PLUGIN_API = 2;
 const MANIFEST = "only-whispers-plugin.json";
+const HOTKEY_TYPES = ["dictation", "next-target"];
 const isId = (value) => typeof value === "string" && /^[a-z0-9-]{1,50}$/.test(value);
 // The plugin's own data, and folders and files that git, pnpm, macOS and Windows write.
 const FOLDERS_NOT_CHECKED = new Set(["data", ".git", "node_modules"]);
@@ -70,7 +71,7 @@ function readManifest(folder) {
         ids.add(hotkey.id) &&
         typeof hotkey.title === "string" &&
         hotkey.title.trim() &&
-        hotkey.type === "dictation"
+        HOTKEY_TYPES.includes(hotkey.type)
     );
   if (!good) {
     throw manifestError(i18nMain.t("plugins.errors.hotkeys"));
@@ -79,7 +80,11 @@ function readManifest(folder) {
     name: name.trim(),
     description: shorten(description, 80),
     main: file,
-    hotkeys: hotkeys.map(({ id, title }) => ({ id, title: title.trim().slice(0, 60) })),
+    hotkeys: hotkeys.map(({ id, title, type }) => ({
+      id,
+      title: title.trim().slice(0, 60),
+      type,
+    })),
   };
 }
 
@@ -136,7 +141,8 @@ class PluginManager {
     this.failed = new Map(); // Why the last Turn on did not work.
     this.turningOn = new Map(); // The host while it loads.
     this.lastRun = 0;
-    // Per plugin: hotkeys (id to key), hash of the files while it is on, changed.
+    // Per plugin: hotkeys (id to key), hash of the files while it is on, changed, and the
+    // targets with the id of the chosen one.
     this.state = new Map();
     try {
       const saved = JSON.parse(fs.readFileSync(this.stateFile, "utf8"));
@@ -170,6 +176,12 @@ class PluginManager {
     }
   }
 
+  // A plugin can set its targets before it was ever on.
+  _entry(id) {
+    if (!this.state.has(id)) this.state.set(id, { hotkeys: new Map() });
+    return this.state.get(id);
+  }
+
   _folder(id) {
     return this.appPlugins.get(id) ?? path.join(this.root, id);
   }
@@ -187,6 +199,7 @@ class PluginManager {
       // An update of the app replaces the folders of its own plugins.
       dataDir: fromApp ? path.join(this.appPluginData, id) : path.join(folder, "data"),
       ended: this.ended.get(id),
+      onTargets: (targets, chosen) => this._setTargets(id, targets, chosen),
       verify: async () => {
         if (fromApp) return;
         const read = () => hashFolder(folder, manifest.main);
@@ -259,7 +272,8 @@ class PluginManager {
     const hotkey = manifest.hotkeys.find((entry) => entry.id === hotkeyId);
     if (!hotkey) return null; // A new version of the plugin has no such hotkey.
     // This goes with each recording that the hotkey starts, up to send().
-    const plugin = { slot: slotName(id, hotkeyId), run, name: manifest.name, title: hotkey.title };
+    const { title, type } = hotkey;
+    const plugin = { slot: slotName(id, hotkeyId), run, name: manifest.name, title, type };
     return this.hotkeyManager.registerSlot(
       plugin.slot,
       key,
@@ -335,7 +349,7 @@ class PluginManager {
         return;
       }
       this.hosts.set(id, host);
-      this.state.set(id, { hotkeys: this.state.get(id)?.hotkeys ?? new Map(), hash });
+      Object.assign(this._entry(id), { hash, changed: undefined });
       this._save();
       await this._registerHotkeys(id);
     } finally {
@@ -349,7 +363,7 @@ class PluginManager {
     if (!saved?.hash) return;
     const host = this.hosts.get(id);
     this.hosts.delete(id);
-    this.state.set(id, { hotkeys: saved.hotkeys, ...(changed && { changed }) });
+    Object.assign(saved, { hash: undefined, changed: changed || undefined });
     this._save();
     if (host) this.ended.set(id, host.stop());
     this._removeHotkeysLater(id);
@@ -402,6 +416,53 @@ class PluginManager {
     return { success: true };
   }
 
+  // The app holds the targets, so a switch works also while the plugin loads or sends a text.
+  _setTargets(id, list, chosen) {
+    const saved = this._entry(id);
+    const targets = list.map((target) => ({ id: target.id, name: shorten(target.name, 80) }));
+    const isThere = (wanted) => targets.some((target) => target.id === wanted);
+    if (chosen === undefined) chosen = saved.chosen;
+    if (!isThere(chosen)) {
+      // The chosen one is gone, so the one at its place is next.
+      const place = (saved.targets ?? []).findIndex((target) => target.id === chosen);
+      chosen = targets[Math.min(Math.max(place, 0), targets.length - 1)]?.id;
+    }
+    Object.assign(saved, { targets, chosen });
+    this._save();
+    this._showTarget(id);
+  }
+
+  // A press of a "next-target" hotkey. After the last one comes the first one.
+  next({ slot }) {
+    const [, id] = slot.split(":");
+    const { targets = [], chosen } = this.state.get(id);
+    if (!this.hosts.has(id) || !targets.length) return;
+    const index = targets.findIndex((target) => target.id === chosen);
+    this.state.get(id).chosen = targets[(index + 1) % targets.length].id;
+    this._save();
+    this._showTarget(id, { pressed: true });
+  }
+
+  // Where a text of this plugin goes now, or null.
+  getTarget({ slot }) {
+    const { targets = [], chosen } = this.state.get(slot.split(":")[1]);
+    return targets.find((target) => target.id === chosen) ?? null;
+  }
+
+  _showTarget(id, { pressed = false } = {}) {
+    const host = this.hosts.get(id);
+    if (!host) return; // It loads for the first time, so no recording waits for it.
+    const { targets, chosen } = this.state.get(id);
+    const index = targets.findIndex((target) => target.id === chosen);
+    this.windowManager.sendPluginTarget({
+      id,
+      name: host.manifest.name,
+      target: targets[index] ?? null,
+      place: `${index + 1}/${targets.length}`,
+      pressed,
+    });
+  }
+
   // A press of the plugin's hotkey: after a crash, the process starts while the user speaks.
   warm({ slot }) {
     void this._start(slot.split(":")[1]);
@@ -409,10 +470,10 @@ class PluginManager {
 
   // One finished dictation. See PluginHost.dictate for the answer. A Turn off since the
   // hotkey was pressed ends this text too, also when the plugin is on again.
-  async send({ slot, run }, text) {
+  async send({ slot, run, target }, text) {
     const [, id, hotkey] = slot.split(":");
     const host = this.hosts.get(id);
-    return host?.run === run ? host.dictate({ hotkey, text }) : { code: "off" };
+    return host?.run === run ? host.dictate({ hotkey, text, target: target?.id }) : { code: "off" };
   }
 
   stopAll() {

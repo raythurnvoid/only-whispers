@@ -679,6 +679,14 @@ class WindowManager {
     const isPress = createHotkeyRepeatGate();
     return (hotkey) => {
       if (this.hotkeyManager.isInListeningMode()) return;
+      if (plugin.type === "next-target") {
+        // The native key listener handles this press, so one press is never two steps.
+        const isNative =
+          process.platform === "darwin" || this.hotkeyManager.isUsingNativeShortcut();
+        if (!isNative && this.hotkeyManager.nativeListenerProbe().available) return;
+        if (isPress()) this.pressNextTarget(plugin);
+        return;
+      }
       if (this.getActivationMode() === "push") {
         if (process.platform === "darwin" && hotkey.includes("+")) {
           this.startMacCompoundPushToTalk(hotkey, plugin);
@@ -689,6 +697,23 @@ class WindowManager {
       }
       if (isPress()) this.sendToggleDictation(hotkey, plugin);
     };
+  }
+
+  pressNextTarget(plugin) {
+    if (!this._isOnboardingInputAllowed() || this.hotkeyManager.isInListeningMode()) return;
+    this.pluginManager.next(plugin);
+  }
+
+  // The pill shows where the words go. A press shows it for a moment, also with no recording.
+  sendPluginTarget(change) {
+    if (!this.mainWindow || this.mainWindow.isDestroyed()) return;
+    if (change.pressed) this.showDictationPanel({ reposition: !this.isDictationActive() });
+    this.mainWindow.webContents.send("plugin-target", change);
+  }
+
+  // A recording starts with the target of this moment.
+  _withTarget(plugin) {
+    return plugin && { ...plugin, target: this.pluginManager.getTarget(plugin) };
   }
 
   startMacCompoundPushToTalk(hotkey, plugin) {
@@ -1064,7 +1089,7 @@ class WindowManager {
       if (isStarting) {
         this.sendPrepareDictation({ inputKind, hotkeyAt, key, plugin });
       }
-      this.mainWindow.webContents.send(channel, plugin);
+      this.mainWindow.webContents.send(channel, this._withTarget(plugin));
     }
   }
 
@@ -1176,7 +1201,7 @@ class WindowManager {
       const targetPidPromise = this.textEditMonitor?.captureTargetPid?.();
       void this.selectionManager?.captureTarget?.();
       this.showDictationPanel({ reposition: true, targetPidPromise });
-      this.mainWindow.webContents.send("start-dictation", plugin);
+      this.mainWindow.webContents.send("start-dictation", this._withTarget(plugin));
     }
   }
 
@@ -1212,7 +1237,7 @@ class WindowManager {
         inputKind,
         hotkeyAt,
         pillShownAt,
-        plugin,
+        plugin: this._withTarget(plugin),
       });
     }
   }

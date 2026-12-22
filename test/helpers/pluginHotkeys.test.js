@@ -15,7 +15,13 @@ require.cache[require.resolve("electron")] = {
 const HotkeyManager = require("../../src/helpers/hotkeyManager");
 
 const TALK = { slot: "plugin:t3code:talk", run: 1, name: "T3 Code", title: "Talk to the agent" };
-const NEXT = { slot: "plugin:t3code:next", run: 1, name: "T3 Code", title: "Next chat" };
+const NEXT = {
+  slot: "plugin:t3code:next",
+  run: 1,
+  name: "T3 Code",
+  title: "Next chat",
+  type: "next-target",
+};
 
 function setup(dictation = "F21") {
   const manager = new HotkeyManager();
@@ -36,6 +42,15 @@ test("a plugin hotkey is found by its key, and Hold watches it", async () => {
   manager.unregisterSlot(TALK.slot);
   assert.equal(manager.findPluginByHotkey("F22"), null);
   assert.deepEqual(manager.getNativeListenerKeys("push"), ["F21"]);
+});
+
+// globalShortcut cannot tell quick presses from a held key.
+test("the key listener watches the Next key in Hold and Tap", async () => {
+  const { manager, add } = setup();
+  await add(TALK, "F22");
+  await add(NEXT, "F20");
+  assert.deepEqual(manager.getNativeListenerKeys("tap"), ["F20"]);
+  assert.deepEqual(manager.getNativeListenerKeys("push"), ["F21", "F22", "F20"]);
 });
 
 test("a key that is taken names the other hotkey", async () => {

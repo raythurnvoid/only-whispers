@@ -613,7 +613,8 @@ async function startApp() {
     // A single key on macOS starts and stops a plugin recording, also with Hold on.
     const pressPluginHotkey = (key) => {
       const plugin = hotkeyManager.findPluginByHotkey(key);
-      if (plugin) windowManager.sendToggleDictation(key, plugin);
+      if (plugin?.type === "next-target") windowManager.pressNextTarget(plugin);
+      else if (plugin) windowManager.sendToggleDictation(key, plugin);
     };
 
     globeKeyManager.on("globe-down", async () => {
@@ -978,11 +979,16 @@ async function startApp() {
     // Dictation and plugins support push-to-talk and need the overlay window; the other
     // slots drive other windows (matching their globalShortcut callbacks and macOS).
     const isDictationKey = (key) =>
-      hotkeyManager.slotHasHotkey("dictation", key) || hotkeyManager.findPluginByHotkey(key);
+      hotkeyManager.slotHasHotkey("dictation", key) ||
+      hotkeyManager.findPluginByHotkey(key)?.type === "dictation";
     const dispatchNativeKeyDown = (key) => {
+      const plugin = hotkeyManager.findPluginByHotkey(key);
+      if (plugin?.type === "next-target") {
+        windowManager.pressNextTarget(plugin);
+        return;
+      }
       if (isDictationKey(key)) {
         if (!isLiveWindow(windowManager.mainWindow)) return;
-        const plugin = hotkeyManager.findPluginByHotkey(key);
         if (windowManager.getActivationMode() === "push") {
           windowManager.startWindowsPushToTalk(key, plugin);
         } else {

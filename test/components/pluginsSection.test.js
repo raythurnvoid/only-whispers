@@ -5,7 +5,7 @@ const { createRoot } = require("react-dom/client");
 const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
 const { installInteractiveDom } = require("../lib/interactiveDom");
 
-const HOTKEY = { id: "talk", title: "Talk to the agent", key: "" };
+const HOTKEY = { id: "talk", title: "Talk to the agent", type: "dictation", key: "" };
 const row = (changes) => ({
   id: "t3code",
   name: "T3 Code",
@@ -174,8 +174,13 @@ test("Settings lists the plugins, turns them on and off and sets their hotkeys",
   });
 
   await t.test("the note about press to start shows only where Hold cannot work", async () => {
-    const shows = async ({ key, platform = "win32", linuxDesktop = false, mode = "push" }) => {
-      rows = [row({ on: true, hotkeys: [{ ...HOTKEY, key }] })];
+    const shows = async ({
+      platform = "win32",
+      linuxDesktop = false,
+      mode = "push",
+      ...hotkey
+    }) => {
+      rows = [row({ on: true, hotkeys: [{ ...HOTKEY, ...hotkey }] })];
       native = linuxDesktop;
       globalThis.window.__activationMode = mode;
       globalThis.window.__platform = platform;
@@ -185,6 +190,8 @@ test("Settings lists the plugins, turns them on and off and sets their hotkeys",
     assert.equal(await shows({ key: "F21" }), false);
     assert.equal(await shows({ key: "Alt+R", linuxDesktop: true }), true);
     assert.equal(await shows({ key: "", linuxDesktop: true }), false, "no key yet");
+    const next = { key: "Alt+R", type: "next-target" };
+    assert.equal(await shows({ ...next, linuxDesktop: true }), false, "it stops nothing");
     assert.equal(await shows({ key: "Alt+R", linuxDesktop: true, mode: "tap" }), false);
     assert.equal(await shows({ key: "RightOption", platform: "darwin" }), true);
     assert.equal(await shows({ key: "Command+J", platform: "darwin" }), false);

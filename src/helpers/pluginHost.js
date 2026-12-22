@@ -49,10 +49,20 @@ function withLimit(promise, limitMs, message) {
 class PluginHost {
   // verify runs before each start of the process and throws when it must not start.
   // ended is the end of the last process of this plugin, from before a Turn off.
-  constructor({ main, dataDir, verify, ended = Promise.resolve(), loadLimitMs, callLimitMs }) {
+  // onTargets gets what the plugin gives to setTargets.
+  constructor({
+    main,
+    dataDir,
+    verify,
+    onTargets,
+    ended = Promise.resolve(),
+    loadLimitMs,
+    callLimitMs,
+  }) {
     this.main = main;
     this.dataDir = dataDir;
     this.verify = verify;
+    this.onTargets = onTargets;
     this.ended = ended;
     this.loadLimitMs = loadLimitMs ?? LOAD_LIMIT_MS;
     this.callLimitMs = callLimitMs ?? CALL_LIMIT_MS;
@@ -126,9 +136,12 @@ class PluginHost {
     });
 
     const loaded = new Promise((resolve, reject) => {
-      child.once("message", (message) =>
-        message?.ready ? resolve() : reject(new Error(String(message?.failed)))
-      );
+      child.on("message", (message) => {
+        if (message?.ready) resolve();
+        else if (message?.failed !== undefined) reject(new Error(message.failed));
+        else if (message?.targets) this.onTargets(message.targets, message.chosen);
+        else this.calls.get(message?.id)?.(message);
+      });
       child.once("exit", () => reject(new Error(i18nMain.t("plugins.errors.ended"))));
       child.on("error", reject);
     });
@@ -138,7 +151,6 @@ class PluginHost {
       this._kill(child);
       throw error;
     }
-    child.on("message", (message) => this.calls.get(message?.id)?.(message));
     return child;
   }
 

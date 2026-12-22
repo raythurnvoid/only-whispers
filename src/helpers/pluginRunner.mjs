@@ -12,13 +12,30 @@ const report = (error) => {
   return String(error?.message ?? error);
 };
 
+// The places where a text can go, in the order of the switch key. chosen picks one of them.
+function setTargets(targets, chosen) {
+  const good =
+    Array.isArray(targets) &&
+    targets.every(
+      ({ id, name } = {}) => id && typeof id === "string" && typeof name === "string" && name.trim()
+    ) &&
+    new Set(targets.map(({ id }) => id)).size === targets.length &&
+    (chosen === undefined || targets.some(({ id }) => id === chosen));
+  if (!good) {
+    throw new Error(
+      "setTargets needs a list of { id, name }, with each id once, and a chosen id of the list."
+    );
+  }
+  process.send({ targets: targets.map(({ id, name }) => ({ id, name })), chosen });
+}
+
 let plugin;
 try {
   const { default: activate } = await import(pathToFileURL(main));
   if (typeof activate !== "function") {
     throw new Error("The main file must have a function as its default export.");
   }
-  plugin = await activate({ dataDir });
+  plugin = await activate({ dataDir, setTargets });
 } catch (error) {
   await new Promise((sent) => process.send({ failed: report(error) }, sent));
   process.exit(1);

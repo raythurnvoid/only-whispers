@@ -9,6 +9,7 @@ import { useAudioRecording } from "./hooks/useAudioRecording";
 import { useAssistantFollowUpThinking, useAssistantPanel } from "./hooks/useAssistantPanel";
 import { useLiveTranscriptPanel } from "./hooks/useLiveTranscriptPanel";
 import { useMainWindowSizeOwner } from "./hooks/useMainWindowSizeOwner";
+import { usePluginSwitch } from "./hooks/usePluginSwitch";
 import { useMainProcessNotifications } from "./hooks/useMainProcessNotifications";
 import { useListeningEntrancePhase } from "./hooks/useListeningEntrancePhase";
 import { useWindowResizeCompensation } from "./hooks/useWindowResizeCompensation";
@@ -178,7 +179,7 @@ export default function App() {
     isProcessing,
     speechProvider,
     isAssistantVoice,
-    pluginName,
+    recordingPlugin,
     pluginDelivery,
     isPreparing,
     isStopping,
@@ -191,7 +192,10 @@ export default function App() {
   } = recording;
   // A text on its way to a plugin, and its answer for a moment. It cannot be cancelled.
   const isDelivering = Boolean(pluginDelivery) && !pluginDelivery.over;
-  const isVisuallyProcessing = isProcessing || isPreparing || isStopping || isDelivering;
+  const isWorking = isProcessing || isPreparing || isStopping || isDelivering;
+  const pluginSwitch = usePluginSwitch({ isListening: isRecording || isPreparing, isWorking });
+  const isSwitching = Boolean(pluginSwitch) && !pluginSwitch.over;
+  const isVisuallyProcessing = isWorking || isSwitching;
 
   useLayoutEffect(() => {
     recordingControlsRef.current = {
@@ -415,7 +419,7 @@ export default function App() {
       ? null
       : isRecording || isPreparing
         ? "listening"
-        : isProcessing || isStopping || isDelivering
+        : isProcessing || isStopping || isDelivering || isSwitching
           ? "processing"
           : null;
   useLayoutEffect(() => {
@@ -436,21 +440,28 @@ export default function App() {
   const dictationPhase = activeDictationPhase ?? (autoHideIdle ? heldDictationPhase : null);
   // For a plugin, the pill shows the plugin's name instead of the model's.
   const pluginStatus =
-    dictationPhase === "processing" && pluginDelivery
+    dictationPhase && pluginSwitch && (isSwitching || !activeDictationPhase)
       ? {
-          phase: pluginDelivery.text ? "done" : "processing",
+          phase: dictationPhase === "listening" ? "listening" : "done",
           provider: "dictation",
-          model: pluginDelivery.name,
-          activity: pluginDelivery.text ?? t("app.mic.isSending"),
+          model: pluginSwitch.name,
+          activity: `${pluginSwitch.place} ${pluginSwitch.target.name}`,
         }
-      : dictationPhase === "listening" && pluginName
+      : dictationPhase === "processing" && pluginDelivery
         ? {
-            phase: "listening",
+            phase: pluginDelivery.text ? "done" : "processing",
             provider: "dictation",
-            model: pluginName,
-            activity: t("app.mic.isListening"),
+            model: pluginDelivery.name,
+            activity: pluginDelivery.text ?? t("app.mic.isSending"),
           }
-        : null;
+        : dictationPhase === "listening" && recordingPlugin
+          ? {
+              phase: "listening",
+              provider: "dictation",
+              model: recordingPlugin.name,
+              activity: recordingPlugin.target?.name ?? t("app.mic.isListening"),
+            }
+          : null;
   const dictationStatus = !dictationPhase
     ? null
     : dictationPhase === "processing" && isCleaningUp

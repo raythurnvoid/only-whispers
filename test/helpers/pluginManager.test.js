@@ -23,6 +23,25 @@ const CODE = `
   });
 `;
 
+// Sets the targets of the file "first" while it loads, and the ones of a text that is a list.
+const TARGETS_CODE = `
+  import fs from "node:fs";
+  export default (app) => {
+    const set = (text) => app.setTargets(...JSON.parse(text));
+    if (fs.existsSync("first")) set(fs.readFileSync("first", "utf8"));
+    return {
+      async onDictation({ text, target }) {
+        if (text.startsWith("[")) set(text);
+        if (text === "crash") process.exit(1);
+        if (text === "slow") await new Promise((resolve) => setTimeout(resolve, 60000));
+        return target + ": " + text;
+      },
+    };
+  };
+`;
+const NEXT = { id: "next", title: "Next chat", type: "next-target" };
+const targets = (ids) => [...ids].map((id) => ({ id, name: id.toUpperCase() }));
+
 function setup(t, { code = CODE, manifest = MANIFEST, appPlugins = new Map() } = {}) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "ow-plugins-"));
   const folder = path.join(userData, "plugins", "t3code");
@@ -37,6 +56,7 @@ function setup(t, { code = CODE, manifest = MANIFEST, appPlugins = new Map() } =
     recording: false,
     asked: [],
     changed: [],
+    shown: [],
     notices: [],
     slots: new Map(),
     takenKey: "", // By the normal hotkey.
@@ -69,6 +89,7 @@ function setup(t, { code = CODE, manifest = MANIFEST, appPlugins = new Map() } =
       windowManager: {
         createPluginHotkeyCallback: () => () => {},
         isDictationActive: () => world.recording,
+        sendPluginTarget: (change) => world.shown.push(change),
       },
       confirmTurnOn: async (question) => {
         world.asked.push(question);
@@ -129,7 +150,7 @@ describe("the plugin manager", { concurrency: 4 }, () => {
       name: "T3 Code",
       description: "",
       on: true,
-      hotkeys: [{ id: "talk", title: "Talk to the agent", key: "F22" }],
+      hotkeys: [{ id: "talk", title: "Talk to the agent", type: "dictation", key: "F22" }],
       problem: null,
     });
     assert.deepEqual(await manager.send(plugin(world), "hello"), { text: "Got it" });
@@ -144,6 +165,96 @@ describe("the plugin manager", { concurrency: 4 }, () => {
 
     await next.setHotkey("t3code", "talk", "");
     assert.equal(world.slots.size, 0);
+  });
+
+  test("the app keeps the targets and the chosen one, and a text goes there", async (t) => {
+    const manifest = { ...MANIFEST, api: 2, hotkeys: [...MANIFEST.hotkeys, NEXT] };
+    const { folder, world, manager, create } = setup(t, { code: TARGETS_CODE, manifest });
+    const first = path.join(folder, "data", "first");
+    fs.mkdirSync(path.dirname(first));
+    fs.writeFileSync(first, JSON.stringify([targets("abc")]));
+    await manager.turnOn("t3code");
+    await manager.setHotkey("t3code", "talk", "F22");
+    assert.equal(world.slots.get(SLOT).plugin.type, "dictation");
+    const next = { slot: "plugin:t3code:next" };
+    const chosen = (from = manager) => from.getTarget(plugin(world))?.name;
+    const say = (text, from = manager) =>
+      from.send({ ...plugin(world), target: from.getTarget(plugin(world)) }, text);
+    assert.equal(chosen(), "A");
+
+    manager.next(next);
+    assert.deepEqual(world.shown, [
+      {
+        id: "t3code",
+        name: "T3 Code",
+        target: { id: "b", name: "B" },
+        place: "2/3",
+        pressed: true,
+      },
+    ]);
+    assert.deepEqual(await say("hello"), { text: "b: hello" });
+
+    // The loading plugin sets its targets again without a choice.
+    manager.turnOff("t3code");
+    manager.next(next);
+    assert.equal(world.shown.length, 1, "it is off");
+    await manager.turnOn("t3code");
+    assert.equal(chosen(), "B");
+    await manager.stopAll();
+    fs.rmSync(first);
+    const restarted = create();
+    await restarted.restore();
+    assert.equal(chosen(restarted), "B", "before the plugin has loaded");
+    restarted.next(next);
+    assert.equal(chosen(restarted), "C");
+    restarted.next(next);
+    assert.equal(chosen(restarted), "A", "the first one comes after the last one");
+    assert.deepEqual(await say("again", restarted), { text: "a: again" });
+  });
+
+  test("a new list keeps the choice, or picks the one at its place", async (t) => {
+    const { world, manager } = setup(t, { code: TARGETS_CODE });
+    await manager.turnOn("t3code");
+    await manager.setHotkey("t3code", "talk", "F22");
+    manager.next(plugin(world));
+    assert.deepEqual(world.shown, [], "a plugin without targets");
+    const set = async (ids, ...chosen) => {
+      await manager.send(plugin(world), JSON.stringify([targets(ids), ...chosen]));
+      const { target, place, pressed } = world.shown.at(-1);
+      assert.deepEqual(manager.getTarget(plugin(world)), target);
+      assert.equal(pressed, false);
+      return target && `${target.name} ${place}`;
+    };
+    assert.equal(await set("abcd"), "A 1/4");
+    assert.equal(await set("abcd", "c"), "C 3/4");
+    assert.equal(await set("xabcd"), "C 4/5", "the same one at a new place");
+    assert.equal(await set("xabd"), "D 4/4", "it is gone");
+    assert.equal(await set("xa"), "A 2/2", "it was the last one");
+    assert.equal(await set(""), null);
+    assert.equal(await set("ab"), "A 1/2");
+    await manager.send(
+      plugin(world),
+      JSON.stringify([[{ id: "a", name: ` a\n${"b".repeat(99)}` }]])
+    );
+    assert.equal(world.shown.at(-1).target.name, `a ${"b".repeat(78)}`, "one line of 80");
+  });
+
+  test("a switch works while the plugin sends a text and after a crash", async (t) => {
+    const { world, manager } = setup(t, { code: TARGETS_CODE });
+    await manager.turnOn("t3code");
+    await manager.setHotkey("t3code", "talk", "F22");
+    await manager.send(plugin(world), JSON.stringify([targets("ab")]));
+    const chosen = () => manager.getTarget(plugin(world)).name;
+    const slow = manager.send(plugin(world), "slow");
+    manager.next(plugin(world));
+    assert.equal(chosen(), "B");
+    manager.hosts.get("t3code").child.kill();
+    assert.deepEqual(await slow, { code: "stopped" });
+    manager.next(plugin(world));
+    assert.equal(chosen(), "A");
+    assert.deepEqual(await manager.send(plugin(world), "crash"), { code: "stopped" });
+    manager.next(plugin(world));
+    assert.equal(chosen(), "B");
   });
 
   // Rule A: Turn off with one text on its way, one that waits and one still being spoken.
@@ -617,7 +728,7 @@ describe("the plugin manager", { concurrency: 4 }, () => {
       assert.match(detail, reason, JSON.stringify(change));
       await assert.rejects(manager.turnOn("t3code"));
     }
-    write("only-whispers-plugin.json", JSON.stringify({ api: 2, page: "page.html" }));
+    write("only-whispers-plugin.json", JSON.stringify({ api: 3, main: ["new"] }));
     assert.equal((await problem()).code, "newer");
     write("only-whispers-plugin.json", "{");
     assert.equal((await problem()).code, "manifest");

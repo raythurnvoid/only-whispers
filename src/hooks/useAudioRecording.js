@@ -64,8 +64,8 @@ export const useAudioRecording = (toast, options = {}) => {
   // "local" or "openai" (Luna) while cleaning up.
   const [cleanupProvider, setCleanupProvider] = useState(null);
   const [isAssistantVoice, setIsAssistantVoice] = useState(false);
-  // The plugin that gets the text of the newest recording.
-  const [pluginName, setPluginName] = useState(null);
+  // { name, target } of the plugin that gets the text of the newest recording.
+  const [recordingPlugin, setRecordingPlugin] = useState(null);
   // { id, name, text, over }: the newest text on its way to a plugin, for the pill. text is the
   // plugin's answer. over keeps the look while the pill fades out.
   const [pluginDelivery, setPluginDelivery] = useState(null);
@@ -89,6 +89,9 @@ export const useAudioRecording = (toast, options = {}) => {
   const reportedLifecycleRef = useRef(null);
   // By recording ID, so a normal dictation can never go to a plugin.
   const recordingPluginsRef = useRef(new Map());
+  // The plugin of the recording that runs, until the first request to stop. Until then, a new
+  // target counts for this recording.
+  const openPluginRef = useRef(null);
   const {
     onToggle,
     onAssistantCommand,
@@ -155,7 +158,8 @@ export const useAudioRecording = (toast, options = {}) => {
         // Preserve the requested identity while Windows is still opening the
         // microphone; AudioManager confirms the same value once recording.
         setIsAssistantVoice(voiceAgentRequested);
-        setPluginName(plugin?.name ?? null);
+        openPluginRef.current = plugin;
+        setRecordingPlugin(plugin);
         setPluginDelivery(null);
         // A direct start has no hotkey preparation.
         if (!events.cueDone) {
@@ -272,6 +276,7 @@ export const useAudioRecording = (toast, options = {}) => {
         if (stopRequestedDuringStartRef.current !== null && !recordingStarted) setIsStopping(false);
         stopRequestedDuringStartRef.current = null;
         if (!recordingStarted) {
+          openPluginRef.current = null;
           preparationGenerationRef.current += 1;
           setIsPreparing(false);
           setIsAssistantVoice(false);
@@ -291,6 +296,7 @@ export const useAudioRecording = (toast, options = {}) => {
   );
 
   const performStopRecording = useCallback(async () => {
+    openPluginRef.current = null;
     const stopRequestedAt = performance.now();
     if (startLockRef.current) {
       stopRequestedDuringStartRef.current ??= stopRequestedAt;
@@ -394,7 +400,10 @@ export const useAudioRecording = (toast, options = {}) => {
         reportLifecycle(isRecording ? "recording" : isProcessing ? "processing" : "idle");
         if (!isRecording) {
           // Audio output may still be resuming for the start cue.
-          if (wasRecordingRef.current) preparationGenerationRef.current += 1;
+          if (wasRecordingRef.current) {
+            preparationGenerationRef.current += 1;
+            openPluginRef.current = null; // The recording can end by itself.
+          }
           window.electronAPI?.unregisterCancelHotkey?.();
           // Resume media the instant recording ends, not after transcription.
           if (wasRecordingRef.current && getSettings().pauseMediaOnDictation) {
@@ -908,7 +917,7 @@ export const useAudioRecording = (toast, options = {}) => {
       // Acknowledge the press while the mic opens, before the hold check.
       events.cueDone = playStartCue(events, () => generation !== preparationGenerationRef.current);
       setIsAssistantVoice(false);
-      setPluginName(options?.plugin?.name ?? null);
+      setRecordingPlugin(options?.plugin ?? null);
       setPluginDelivery(null);
       setIsPreparing(true);
       setSpeechProvider(audioManagerRef.current.shouldUseStreaming() ? "mistral" : "local");
@@ -917,6 +926,13 @@ export const useAudioRecording = (toast, options = {}) => {
       // recording at this point.
       reportLifecycle("preparing", options?.inputKind);
       void audioManagerRef.current.prepareMicCapture?.(options?.hotkeyAt);
+    });
+
+    const disposePluginTarget = window.electronAPI.onPluginTarget?.(({ id, target }) => {
+      const plugin = openPluginRef.current;
+      if (plugin?.slot.split(":")[1] !== id) return;
+      plugin.target = target;
+      setRecordingPlugin({ ...plugin });
     });
 
     const disposeCancelPreparation = window.electronAPI.onCancelDictationPreparation?.(() => {
@@ -948,6 +964,7 @@ export const useAudioRecording = (toast, options = {}) => {
       disposePasteLast?.();
       disposeStart?.();
       disposePrepare?.();
+      disposePluginTarget?.();
       disposeCancelPreparation?.();
       disposeStop?.();
       disposeForceStopped?.();
@@ -1062,7 +1079,7 @@ export const useAudioRecording = (toast, options = {}) => {
     isCleaningUp,
     cleanupProvider,
     isAssistantVoice,
-    pluginName,
+    recordingPlugin,
     pluginDelivery,
     cancellingRef,
     isPreparing,
