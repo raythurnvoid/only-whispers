@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { loadAudioManager } = require("./harness/audioManager");
+const { installMicCaptureGlobals } = require("../lib/rendererTestHarness");
 
 const LOCAL_WHISPER_SETTINGS = {
   cloudTranscriptionMode: "byok",
@@ -74,6 +75,78 @@ test("A provider finding no speech is the no-audio outcome and keeps the recordi
 
   assert.deepEqual(order, ["idle", "no-audio"]);
   assert.deepEqual(saved, [{ message: "No speech detected in audio", code: "NO_SPEECH_DETECTED" }]);
+});
+
+// Starts a recording with a level meter that reads `level` (128 is flat) and has this clock.
+async function recordWithMeter(t, { level, currentTime, chunks = [] }) {
+  const AudioManager = await loadManagerClass(t);
+  installMicCaptureGlobals(t);
+  globalThis.AudioContext = class extends globalThis.AudioContext {
+    get currentTime() {
+      return currentTime();
+    }
+    createAnalyser() {
+      return { getByteTimeDomainData: (levels) => levels.fill(level) };
+    }
+  };
+  const { manager } = createManager(AudioManager, new Error("No audio detected"));
+  Object.assign(manager, {
+    isProcessing: false,
+    preparedMicCapture: {
+      take: async () => ({
+        stream: { getAudioTracks: () => [], getTracks: () => [] },
+        constraints: { audio: true },
+        recorder: {
+          state: "recording",
+          mimeType: "audio/webm;codecs=opus",
+          addEventListener() {},
+        },
+        chunks,
+        pcmTap: null,
+        startedAt: Date.now(),
+      }),
+    },
+    isRecordingAllowedByPolicy: () => true,
+    beginMicRecovery: async () => {},
+  });
+  t.after(() => manager.teardownSpeechGate());
+  assert.equal(await manager.startRecording(), true);
+  return manager;
+}
+
+// The meter runs on the clock of the output device. A slow one says "running" and stands still.
+for (const [clock, transcribed] of [
+  ["stood still", true],
+  ["ran", false],
+]) {
+  test(`silence from a level meter whose clock ${clock} ${transcribed ? "keeps" : "drops"} the recording`, async (t) => {
+    const openedAt = performance.now();
+    const manager = await recordWithMeter(t, {
+      level: 128,
+      currentTime: () => (transcribed ? 0 : (performance.now() - openedAt) / 1000),
+    });
+    let asked = false;
+    manager.processWithOpenAIAPI = async () => {
+      asked = true;
+      throw new Error("No audio detected");
+    };
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    manager.isProcessing = true;
+    await manager.processAudio({ size: 4096, type: "audio/webm" });
+    assert.equal(asked, transcribed);
+  });
+}
+
+test("the level meter still finds pauses when the recording has audio from before its start", async (t) => {
+  const manager = await recordWithMeter(t, {
+    level: 200,
+    currentTime: () => 0,
+    chunks: [new Blob(["audio"])],
+  });
+  assert.equal(manager._localSpeechGateState, null);
+  manager._localLive = {};
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.ok(manager._localLive.speechEndAt > 0);
 });
 
 test("an empty model result is paired with its audio, but a broken response has no prediction", async (t) => {

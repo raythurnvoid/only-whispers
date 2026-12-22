@@ -12,6 +12,18 @@ test("fails open when no windows were recorded", async () => {
   assert.deepEqual(getLocalSpeechGateDecision(null), { skip: false, reason: "unavailable" });
 });
 
+test("fails open when the meter missed a part of the recording", async () => {
+  const { createLocalSpeechGateState, recordLocalSpeechWindow, getLocalSpeechGateDecision } =
+    await import("../../src/helpers/localSpeechGate.js");
+
+  const state = createLocalSpeechGateState();
+  recordLocalSpeechWindow(state, 0, 0);
+  state.missedMs = 40; // Normal.
+  assert.equal(getLocalSpeechGateDecision(state).reason, "silence");
+  state.missedMs = 600;
+  assert.deepEqual(getLocalSpeechGateDecision(state), { skip: false, reason: "unavailable" });
+});
+
 test("treats near silence as skippable", async () => {
   const { createLocalSpeechGateState, recordLocalSpeechWindow, getLocalSpeechGateDecision } =
     await import("../../src/helpers/localSpeechGate.js");

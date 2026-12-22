@@ -2,6 +2,9 @@ const SILENCE_RMS_THRESHOLD = 0.002;
 const SPEECH_WINDOW_RMS_THRESHOLD = 0.003;
 const SPEECH_WINDOW_PEAK_THRESHOLD = 0.02;
 const STRONG_SPEECH_RMS_THRESHOLD = 0.006;
+// The live level meter runs on the clock of the output device. While that clock stands still, the
+// meter reads flat silence, also when its state says "running". Normal is 10 to 40 ms behind.
+const MAX_MISSED_MS = 250;
 
 export const createLocalSpeechGateState = () => ({
   peakRms: 0,
@@ -10,6 +13,7 @@ export const createLocalSpeechGateState = () => ({
   speechWindowCount: 0,
   consecutiveSpeechWindows: 0,
   maxConsecutiveSpeechWindows: 0,
+  missedMs: 0,
 });
 
 export const isSpeechWindow = (rms, peak) =>
@@ -57,7 +61,7 @@ export const recordPcm16SpeechWindow = (state, buffer) => {
 };
 
 export const getLocalSpeechGateDecision = (state) => {
-  if (!state?.windowCount) {
+  if (!state?.windowCount || state.missedMs > MAX_MISSED_MS) {
     return { skip: false, reason: "unavailable" };
   }
 

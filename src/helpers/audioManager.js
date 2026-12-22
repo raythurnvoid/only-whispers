@@ -1234,6 +1234,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
       try {
         this._silenceCtx = new AudioContext();
+        const meterStartedAt = performance.now();
         watchLevelContext(this._silenceCtx, timing);
         if (this._silenceCtx.state === "suspended") {
           // Not awaited — resume() can hang when the output device is wedged.
@@ -1243,9 +1244,12 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         this._silenceAnalyser.fftSize = 2048;
         this._silenceSource = this._silenceCtx.createMediaStreamSource(micStream);
         this._silenceSource.connect(this._silenceAnalyser);
-        this._localSpeechGateState = createLocalSpeechGateState();
+        // Kept here too, since audio from before the start sets the field to null.
+        const gateState = (this._localSpeechGateState = createLocalSpeechGateState());
         const dataArray = new Uint8Array(this._silenceAnalyser.fftSize);
         this._silenceInterval = setInterval(() => {
+          gateState.missedMs =
+            performance.now() - meterStartedAt - this._silenceCtx?.currentTime * 1000;
           // A stalled context reads flat silence; recording no windows fails the gate open.
           if (this._silenceCtx?.state !== "running") return;
           this._silenceAnalyser.getByteTimeDomainData(dataArray);
