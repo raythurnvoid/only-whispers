@@ -442,6 +442,22 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     assert.equal(fs.readFileSync(starts, "utf8"), "one ", "one process");
   });
 
+  test("Turn off counts while a start still sets the hotkeys", async (t) => {
+    const hotkeys = ["one", "two"].map((id) => ({ id, title: id, type: "dictation" }));
+    const { world, manager, create } = setup(t, { manifest: { ...MANIFEST, hotkeys } });
+    await manager.turnOn("t3code");
+    await manager.setHotkey("t3code", "one", "F22");
+    await manager.setHotkey("t3code", "two", "F23");
+    await manager.stopAll();
+    world.slots.clear();
+    world.registerMs = 60;
+    const next = create();
+    world.whileReadingNormalKey = () => void setTimeout(() => next.turnOff("t3code"), 30);
+    await next.restore();
+    assert.deepEqual([...world.slots.keys()], ["plugin:t3code:one"], "no hotkey after it");
+    await until(() => !world.slots.size);
+  });
+
   test("a changed plugin does not stop the start of the next one", async (t) => {
     const hotkeys = ["one", "two"].map((id) => ({ id, title: id, type: "dictation" }));
     const { folder, write, world, manager, create } = setup(t, {
@@ -456,7 +472,7 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     world.slots.clear();
 
     write("extra.mjs", "");
-    world.registerMs = 60; // As on KDE.
+    world.registerMs = 600; // Longer than the wait before the hotkeys of a plugin go.
     const next = create();
     await next.restore();
     await until(() => world.changed.length === 1);
