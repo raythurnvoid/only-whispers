@@ -82,6 +82,11 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
       "Fix the login page | codex · gpt-6.1 · full access",
       "Read the server logs | codex · gpt-6.1-mini · full access",
     ]);
+    assert.equal(
+      page.found.children[0].children[0].dir,
+      "auto",
+      "a long Arabic or Hebrew name is cut at its end"
+    );
     page.window.onresize(); // The frame is as high as its page, so it grew with the list.
     assert.equal(page.found.inView, true);
     page.type("logs");

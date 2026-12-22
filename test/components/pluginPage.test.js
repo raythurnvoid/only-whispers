@@ -215,6 +215,10 @@ test("a plugin's page and the app talk only through the messages of its frame", 
     assert.equal(await good, 1);
     await assert.rejects(bad, /^Error: No\.$/);
 
+    const again = openDocument(srcDoc());
+    void again.plugin.call("one");
+    assert.notEqual(again.sent.at(-1).id, first.id, "an old answer must not fit a new page");
+
     page.load();
     page.resize();
     assert.deepEqual(page.sent, [
