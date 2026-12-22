@@ -28,8 +28,12 @@ export default function PluginsSection() {
   // The user changes the plugins folder in another window, so look again on the way back.
   useEffect(() => {
     void refresh();
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+    const onFocus = () => {
+      setError({ id: "", text: "" });
+      void refresh();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, [refresh]);
 
   // Gives false when the change did not work.

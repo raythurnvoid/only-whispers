@@ -28,7 +28,8 @@ function setup(t, { code = CODE, manifest = MANIFEST } = {}) {
   const folder = path.join(userData, "plugins", "t3code");
   fs.mkdirSync(folder, { recursive: true });
   const write = (name, content) => fs.writeFileSync(path.join(folder, name), content);
-  write("only-whispers-plugin.json", JSON.stringify(manifest));
+  // Some Windows editors write this mark first.
+  write("only-whispers-plugin.json", "\uFEFF" + JSON.stringify(manifest));
   write("plugin.mjs", code);
 
   const world = {

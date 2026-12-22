@@ -26,7 +26,8 @@ function readManifest(root, id) {
   const folder = path.join(root, id);
   let manifest;
   try {
-    manifest = JSON.parse(fs.readFileSync(path.join(folder, MANIFEST), "utf8"));
+    // trim() also removes the mark (BOM) that some Windows editors write first.
+    manifest = JSON.parse(fs.readFileSync(path.join(folder, MANIFEST), "utf8").trim());
   } catch (error) {
     throw manifestError(`${MANIFEST}: ${error.message}`);
   }

@@ -128,6 +128,14 @@ test("Settings lists the plugins, turns them on and off and sets their hotkeys",
     api.setPluginHotkey = async () => ({ success: false, message: "Already used." });
     await click("key:F21");
     assert.deepEqual(alerts(), ["Already used."]);
+    const before = rows;
+    rows = [row({ problem: { code: "changed" } })];
+    await React.act(async () => onFocus());
+    assert.deepEqual(alerts(), ["plugins.problems.changed"], "the newer problem");
+    rows = before;
+    await React.act(async () => onFocus());
+    await click("key:F21");
+    assert.deepEqual(alerts(), ["Already used."]);
 
     api.setPluginHotkey = async () => {
       throw new Error("Error invoking remote method");
@@ -139,7 +147,7 @@ test("Settings lists the plugins, turns them on and off and sets their hotkeys",
     await click("clear");
     assert.deepEqual(api.setPluginHotkey.mock.calls[0].arguments, ["t3code", "talk", ""]);
     assert.deepEqual(alerts(), [], "a good change removes the old error");
-    assert.deepEqual(commits, [true, false, false, true], "false puts the old key back");
+    assert.deepEqual(commits, [true, false, false, false, true], "false puts the old key back");
   });
 
   await t.test("Turn off", async () => {
