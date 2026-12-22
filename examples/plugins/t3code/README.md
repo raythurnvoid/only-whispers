@@ -22,3 +22,4 @@ Say something with your agent hotkey. The text goes to one chat in T3 Code, in "
 - The file counts for new chats. A chat keeps its own account and model. For a new one, archive the chat in T3 Code.
 - What the agent may do is your T3 Code setting for new chats. You can change it in T3 Code, also for this chat only.
 - While the agent works, a new message waits for its turn. To stop the agent, use Stop in T3 Code.
+- When the agent fails, for example without internet, the error is in the chat. Messages that wait stay there and go on after your next message.
