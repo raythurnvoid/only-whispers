@@ -3,12 +3,17 @@
 #include <windows.h>
 #include <fcntl.h>
 #include <io.h>
+#include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <filesystem>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 #include "ggml-backend.h"
 
@@ -39,31 +44,85 @@ inline ggml_backend_dev_t load_cuda() {
     return cuda;
 }
 
+// A final request sets this, so a draft that still runs ends before its next graph.
+inline std::atomic<bool> stop;
+
+struct request {
+    std::vector<float> pcm;
+    std::string terms;
+    bool draft, skip = false;
+};
+
+struct reply {
+    bool ok; // false: the strict checks rejected this audio. The text may be empty.
+    std::string text;
+};
+
+// Every request gets one line, in order: OUT, FAIL or STOP (a draft that ended early).
+// Bit 31 of the second number marks a draft.
 template<class Transcribe>
-void serve(bool accepts_terms, Transcribe transcribe) {
+void serve(Transcribe transcribe) {
     require(_setmode(_fileno(stdin), _O_BINARY) != -1);
     require(_setmode(_fileno(stdout), _O_BINARY) != -1);
     require(fputs("READY\n", stdout) >= 0 && fflush(stdout) == 0);
-    for (;;) {
-        uint32_t header[2];
-        size_t bytes = fread(header, 1, sizeof(header), stdin);
-        if (!bytes && feof(stdin) && !ferror(stdin)) return;
-        require(bytes == sizeof(header));
-        auto [count, size] = header;
-        require(count > 0 && count < 480000 && (accepts_terms || !size));
-        std::string terms(size, '\0');
-        std::vector<float> pcm(count);
-        require(fread(terms.data(), 1, size, stdin) == size);
-        require(fread(pcm.data(), sizeof(float), count, stdin) == count);
 
-        std::string text = transcribe(pcm, terms);
-        static constexpr char hex[] = "0123456789abcdef";
-        std::string line = "OUT ";
-        for (unsigned char byte : text) {
-            line += hex[byte >> 4];
-            line += hex[byte & 15];
+    std::mutex mutex;
+    std::condition_variable wake;
+    std::deque<request> queue;
+    bool drafting = false, ended = false;
+    auto end_drafts = [&] {
+        for (auto &waiting : queue) waiting.skip = waiting.skip || waiting.draft;
+        if (drafting) stop = true;
+    };
+    std::thread reader([&] {
+        for (;;) {
+            uint32_t header[2];
+            size_t bytes = fread(header, 1, sizeof(header), stdin);
+            if (!bytes && feof(stdin) && !ferror(stdin)) {
+                std::lock_guard<std::mutex> lock(mutex);
+                ended = true;
+                end_drafts();
+                wake.notify_one();
+                return;
+            }
+            require(bytes == sizeof(header));
+            uint32_t count = header[0], size = header[1] & 0x7fffffff;
+            require(count > 0 && count < 480000);
+            request next{std::vector<float>(count), std::string(size, '\0'), header[1] >> 31 != 0};
+            require(fread(next.terms.data(), 1, size, stdin) == size);
+            require(fread(next.pcm.data(), sizeof(float), count, stdin) == count);
+            std::lock_guard<std::mutex> lock(mutex);
+            if (!next.draft) end_drafts();
+            queue.push_back(std::move(next));
+            wake.notify_one();
+        }
+    });
+    for (;;) {
+        request next;
+        {
+            std::unique_lock<std::mutex> lock(mutex);
+            drafting = false;
+            wake.wait(lock, [&] { return ended || !queue.empty(); });
+            if (queue.empty()) break;
+            next = std::move(queue.front());
+            queue.pop_front();
+            drafting = next.draft && !next.skip;
+            stop = false;
+        }
+        std::string line = "STOP";
+        if (!next.skip) {
+            auto [ok, text] = transcribe(next.pcm, next.terms);
+            if (!stop) {
+                static constexpr char hex[] = "0123456789abcdef";
+                line = ok ? "OUT " : "FAIL ";
+                for (unsigned char byte : text) {
+                    line += hex[byte >> 4];
+                    line += hex[byte & 15];
+                }
+            }
         }
         line += '\n';
         require(fwrite(line.data(), 1, line.size(), stdout) == line.size() && fflush(stdout) == 0);
     }
+    reader.join();
 }

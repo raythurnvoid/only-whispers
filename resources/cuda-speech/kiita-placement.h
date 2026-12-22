@@ -5,6 +5,10 @@
 namespace kiita {
 inline int checks, generations;
 inline bool verified;
+// The strict checks rejected this audio, so the text comes from the model's normal repair.
+inline bool rejected;
+// The text still repeats itself after the repair.
+inline bool looping;
 
 inline void placement(ggml_backend_sched_t sched, ggml_cgraph *graph, ggml_backend_t gpu, bool check) {
     for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
@@ -23,10 +27,10 @@ inline void placement(ggml_backend_sched_t sched, ggml_cgraph *graph, ggml_backe
 
 inline void begin() {
     checks = generations = 0;
-    verified = false;
+    verified = rejected = looping = false;
 }
 
 inline void verify() {
-    require(checks > 0 && verified && generations > 0 && generations <= 2);
+    require(checks > 0 && verified && generations > 0 && (rejected || generations <= 2));
 }
 }

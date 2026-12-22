@@ -17,7 +17,8 @@ const work = fs.mkdtempSync(path.join(root, "cuda-speech-"));
 const env = { ...process.env, TMP: work, TEMP: work };
 const opts = { cwd: work, env, windowsHide: true, encoding: "utf8" };
 
-const llama = "50283ac0e2d0eb3ff3b7b12cbf24cb46ffad9abb"; // b13581
+// The build Qwen uses (localCleanup.js). Kiita runs on the same files, so both change together.
+const llama = "ade310008647ae40fd48287d0eab6563c061fc31"; // b13146
 const fork = "06e575eee6500f6665a5be5580df6003d5a70d65";
 
 async function archive(name, url, sha256) {
@@ -84,22 +85,14 @@ function check(exe) {
     assert.equal(result.stdout, stdout, mode + " stdout");
     assert.equal(result.stderr, "", mode + " stderr");
   };
-  test("ok", null, 0);
-  for (const mode of [
-    "order",
-    "audio",
-    "decoder",
-    "missing",
-    "unsupported",
-    "reassigned",
-    "unverified",
-  ]) {
+  for (const mode of ["ok", "repaired"]) test(mode, null, 0);
+  for (const mode of ["unsupported", "reassigned", "unverified", "generations"]) {
     test(mode, null, 2);
   }
-  const request = (count, terms) => {
+  const request = (count, terms, draft = false) => {
     const header = Buffer.alloc(8);
     header.writeUInt32LE(count);
-    header.writeUInt32LE(terms.length, 4);
+    header.writeUInt32LE(terms.length + (draft ? 2 ** 31 : 0), 4);
     const sample = Buffer.alloc(4);
     sample.writeFloatLE(0.25);
     return Buffer.concat([header, terms, Buffer.alloc(count * 4, sample)]);
@@ -113,7 +106,23 @@ function check(exe) {
     0,
     "READY\nOUT " + terms.toString("hex") + "\nOUT \n"
   );
-  test("nano", first, 2, "READY\n");
+  const hex = (text) => Buffer.from(text).toString("hex");
+  const rejected = request(1, Buffer.from("rejected"));
+  test(
+    "pipe",
+    Buffer.concat([rejected, first]),
+    0,
+    `READY\nFAIL ${hex("rejected")}\nOUT ${terms.toString("hex")}\n`
+  );
+  // The final request ends the draft that runs and the one that waits.
+  const long = request(1, Buffer.from("long"), true);
+  test(
+    "pipe",
+    Buffer.concat([long, long, first]),
+    0,
+    "READY\nSTOP\nSTOP\nOUT " + terms.toString("hex") + "\n"
+  );
+  test("pipe", long, 0, "READY\nSTOP\n");
   for (const input of [
     first.subarray(0, 3),
     first.subarray(0, 9),
@@ -136,21 +145,27 @@ function writeNotices() {
     read("crisp/THIRD_PARTY_NOTICES.txt"),
     "Unicode tables\nhttps://www.unicode.org/license.txt",
     fs.readFileSync(path.join(source, "LICENSE-Unicode.txt"), "utf8").replaceAll("\r\n", "\n"),
-    "llama.cpp and GGML b13581\nhttps://github.com/ggml-org/llama.cpp/tree/" + llama,
+    "llama.cpp and GGML b13146\nhttps://github.com/ggml-org/llama.cpp/tree/" + llama,
     "YaRN (MIT)\nCopyright (c) 2023 Jeffrey Quesnelle and Bowen Peng.",
     read("llama/LICENSE"),
-    ...[
-      "hash/rotate-bits/LICENSE.md",
-      "hash/sha256/LICENSE",
-      "hash/xxhash/LICENSE",
-      "wuffs/LICENSE",
-    ].map((file) => file + "\n" + read("llama/vendor/" + file)),
-    "miniaudio\n" + read("llama/vendor/miniaudio/miniaudio.h").split("/*").at(-1).split("*/")[0],
+    ...["hash/rotate-bits/LICENSE.md", "hash/sha256/LICENSE", "hash/xxhash/LICENSE"].map(
+      (file) => file + "\n" + read("llama/vendor/" + file)
+    ),
+    // Their license is the last comment of the file.
+    ...["miniaudio/miniaudio.h", "stb/stb_image.h"].map(
+      (file) =>
+        file +
+        "\n" +
+        read("llama/vendor/" + file)
+          .split("/*")
+          .at(-1)
+          .split("*/")[0]
+    ),
     read("llama/vendor/sheredom/subprocess.h").split("*/", 2).join("*/") + "*/",
     read("LICENSE-LLVM-OpenMP"),
     "Microsoft Visual C++ runtime, supplied unmodified for use with this application.\nhttps://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution",
     "NVIDIA CUDA 12.4 runtime and cuBLAS, downloaded for use only with Only Whispers.\nhttps://docs.nvidia.com/cuda/archive/12.4.1/eula/index.html",
-    "Optional English speech models (Apache License 2.0)\nhttps://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF\nhttps://huggingface.co/cattworks/kiita-nano-gguf",
+    "Kiita Nano, an English speech model (Apache License 2.0)\nhttps://huggingface.co/cattworks/kiita-nano-gguf",
     fs.readFileSync(path.join(source, "LICENSE-Apache-2.0.txt"), "utf8"),
   ];
   fs.writeFileSync(path.join(output, "NATIVE-NOTICES.txt"), notices.join("\n\n"));
@@ -167,12 +182,12 @@ async function build() {
     archive(
       "llama.tar.gz",
       "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/" + llama,
-      "1725391a585c7b2b77a3af955a3fb0ca126f82fc8aad2ed234a3a4fbec4c1ddc"
+      "5f30a3bacc89e9d87e75a1167edda9a3b9c952b148ef3e37aea95bcdb8c88753"
     ),
     archive(
-      "cuda.zip",
-      "https://github.com/ggml-org/llama.cpp/releases/download/b13581/llama-b13581-bin-win-cuda-12.4-x64.zip",
-      "575b27262f9548d58430a73e972ce47fae294393fdabe09958d06949439f9285"
+      "cpu.zip", // Only for the names in ggml.dll and ggml-base.dll, the same as in the CUDA zip.
+      "https://github.com/ggml-org/llama.cpp/releases/download/b13146/llama-b13146-bin-win-cpu-x64.zip",
+      "8664888616ebdfbccf2c0bc0f41506631c36eaff766e220deaf40a5d8a28cdc8"
     ),
   ]);
   function extract(file, dir, prefix, files) {
@@ -200,12 +215,10 @@ async function build() {
     "ggml/src/ggml-impl.h",
     "ggml/src/ggml-quants.h",
     "ggml/src/ggml-common.h",
-    "tools/mtmd/mtmd.h",
-    "tools/mtmd/mtmd-helper.h",
     "LICENSE",
     "vendor/hash",
-    "vendor/wuffs/LICENSE",
     "vendor/miniaudio/miniaudio.h",
+    "vendor/stb/stb_image.h",
     "vendor/sheredom/subprocess.h",
   ]);
   execFileSync("git", ["apply", "-"], {
@@ -215,7 +228,7 @@ async function build() {
   });
 
   // Release DLLs have no import libraries. Generate them without loading any DLL.
-  const names = ["ggml", "ggml-base", "llama", "mtmd"];
+  const names = ["ggml", "ggml-base"];
   execFileSync(
     "tar.exe",
     ["-xf", dlls, "-C", work, "LICENSE-LLVM-OpenMP", ...names.map((name) => name + ".dll")],
@@ -224,9 +237,7 @@ async function build() {
   const libs = names.map((name) => {
     const dll = path.join(work, name + ".dll");
     const exports = run("dumpbin", ["/exports", dll]);
-    const symbols = [
-      ...exports.matchAll(/^\s+\d+\s+[\dA-F]+\s+[\dA-F]+\s+((?:ggml|gguf|llama|mtmd)_\w+)/gm),
-    ];
+    const symbols = [...exports.matchAll(/^\s+\d+\s+[\dA-F]+\s+[\dA-F]+\s+((?:ggml|gguf)_\w+)/gm)];
     assert(symbols.length, "Missing exports in " + dll);
     const def = path.join(work, name + ".def");
     const lib = path.join(work, name + ".lib");
@@ -240,13 +251,7 @@ async function build() {
 
   const includes = [
     source,
-    ...[
-      "crisp/src",
-      "llama/include",
-      "llama/ggml/include",
-      "llama/ggml/src",
-      "llama/tools/mtmd",
-    ].map((dir) => path.join(work, dir)),
+    ...["crisp/src", "llama/ggml/include", "llama/ggml/src"].map((dir) => path.join(work, dir)),
   ];
   function compile(file) {
     const obj = path.join(work, path.basename(file) + ".obj");
@@ -273,29 +278,19 @@ async function build() {
   const testExe = path.join(work, "check.exe");
   run("link", ["/NOLOGO", "/OUT:" + testExe, compile(path.join(source, "check"))]);
   check(testExe);
-  for (const name of ["nano", "kiita"]) {
-    console.log("Building " + name);
-    const objects = [compile(path.join(source, name))];
-    if (name === "kiita") {
-      for (const unit of [
-        "cohere_v2",
-        "cohere_v2_verified",
-        "cohere_v2_spotter",
-        "core/gguf_loader",
-        "core/mel",
-        "align",
-      ]) {
-        objects.push(compile(path.join(work, "crisp/src", unit)));
-      }
-    }
-    run("link", [
-      "/NOLOGO",
-      "/Brepro",
-      "/OUT:" + path.join(work, name + ".exe"),
-      ...objects,
-      ...libs,
-    ]);
-  }
+  console.log("Building kiita");
+  const objects = [
+    path.join(source, "kiita"),
+    ...[
+      "cohere_v2",
+      "cohere_v2_verified",
+      "cohere_v2_spotter",
+      "core/gguf_loader",
+      "core/mel",
+      "align",
+    ].map((unit) => path.join(work, "crisp/src", unit)),
+  ].map(compile);
+  run("link", ["/NOLOGO", "/Brepro", "/OUT:" + path.join(work, "kiita.exe"), ...objects, ...libs]);
   fs.mkdirSync(output, { recursive: true });
   writeNotices();
   // The downloaded CUDA libraries import these even though our helpers use /MT.
@@ -303,9 +298,7 @@ async function build() {
   for (const file of ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"]) {
     fs.copyFileSync(path.join(crt, file), path.join(output, file));
   }
-  for (const name of ["nano.exe", "kiita.exe"]) {
-    fs.copyFileSync(path.join(work, name), path.join(output, name));
-  }
+  fs.copyFileSync(path.join(work, "kiita.exe"), path.join(output, "kiita.exe"));
 }
 
 build()

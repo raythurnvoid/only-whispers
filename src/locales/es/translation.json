@@ -837,7 +837,6 @@
   },
   "localSpeech": {
     "cuda": "Solo inglés en NVIDIA. Si CUDA falla, vuelve a Parakeet. Mistral tiene prioridad si está configurado.",
-    "nano": "Modelo de voz. Dictado local rápido.",
     "kiita": "Modelo de voz basado en Cohere Nano. Usa tu diccionario para reconocer tus palabras, con hasta 8 sugerencias por segmento de audio. No se garantizan las coincidencias. No limpia el texto.",
     "use": "Usar",
     "cudaError": "No se pudo iniciar el reconocimiento por GPU. Reintenta o elige Parakeet.",

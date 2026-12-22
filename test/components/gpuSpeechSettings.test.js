@@ -20,30 +20,20 @@ test("GPU speech buttons name both the visible action and the model", async (t) 
   );
   const container = installInteractiveDom(t);
   root = createRoot(container);
-  const nano = "Cohere Nano 2.0 · Clean Q8";
   const kiita = "Kiita Nano 1.7 r2 · Strict Q5";
-  const installed = { nano: 0, kiita: 0 };
-  for (const [status, nanoAction, kiitaAction] of [
-    [
-      { selected: "parakeet", models: { nano: 473e6, kiita: 367e6 } },
-      "Download (473 MB)",
-      "Download (367 MB)",
-    ],
-    [{ selected: "nano", ready: true, failedChoice: "kiita" }, "✓ Active", "Retry"],
-    [{ selected: "kiita", ready: true, failedChoice: "nano" }, "Retry", "✓ Active"],
-    [{ selected: "parakeet" }, "Use", "Use"],
+  for (const [status, action] of [
+    [{ selected: "parakeet", downloadBytes: 367e6 }, "Download (367 MB)"],
+    [{ selected: "parakeet", downloadBytes: 0 }, "Use"],
+    [{ selected: "parakeet", downloadBytes: 0, problem: "memory" }, "Retry"],
+    [{ selected: "kiita", downloadBytes: 0, ready: true }, "✓ Active"],
+    [{ selected: "kiita", downloadBytes: 0, ready: false }, "Retry"],
   ]) {
-    cuda = { models: installed, ...status };
+    cuda = status;
     await React.act(async () =>
       root.render(React.createElement(GpuSpeechSettings, { key: JSON.stringify(cuda) }))
     );
-    const [, first, second] = container.querySelectorAll("[aria-pressed]");
-    for (const [button, action, model] of [
-      [first, nanoAction, nano],
-      [second, kiitaAction, kiita],
-    ]) {
-      assert.equal(button.textContent, action);
-      assert.equal(button.getAttribute("aria-label"), `${action} · ${model}`);
-    }
+    const [, button] = container.querySelectorAll("[aria-pressed]");
+    assert.equal(button.textContent, action);
+    assert.equal(button.getAttribute("aria-label"), `${action} · ${kiita}`);
   }
 });

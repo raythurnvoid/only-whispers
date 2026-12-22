@@ -33,13 +33,12 @@ export interface LocalModelStatus {
   error?: string;
 }
 
-export type LocalSpeechProvider = "parakeet" | "nano" | "kiita";
+export type LocalSpeechProvider = "parakeet" | "kiita";
 export interface GpuSpeechStatus extends Omit<LocalModelStatus, "name"> {
   cuda?: {
     selected: LocalSpeechProvider;
-    models: Record<"nano" | "kiita", number>;
+    downloadBytes: number;
     pending?: LocalSpeechProvider;
-    failedChoice?: LocalSpeechProvider;
     starting: boolean;
     progress?: number;
     ready: boolean;

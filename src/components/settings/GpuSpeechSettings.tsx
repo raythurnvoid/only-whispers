@@ -69,24 +69,30 @@ export default function GpuSpeechSettings() {
   }
 
   const cuda = status.cuda;
-  const labels = {
-    nano: "Cohere Nano 2.0 · Clean Q8",
-    kiita: "Kiita Nano 1.7 r2 · Strict Q5",
-    parakeet: "Parakeet",
-  };
+  const kiita = cuda?.selected === "kiita";
+  const kiitaLabel = "Kiita Nano 1.7 r2 · Strict Q5";
   const parakeet = !cuda || cuda.selected === "parakeet";
   const title = "Parakeet · " + t("localSpeech.gpuTitle");
   const ready = status.state === "ready";
   const downloading = status.state === "downloading";
-  const size = new Intl.NumberFormat(i18n.language, {
+  const megabytes = new Intl.NumberFormat(i18n.language, {
     style: "unit",
     unit: "megabyte",
     maximumFractionDigits: 0,
-  }).format(status.totalBytes / 1_000_000);
+  });
+  const size = megabytes.format(status.totalBytes / 1_000_000);
   const percent = Math.floor((status.downloadedBytes / status.totalBytes) * 100);
   const download = t("localSpeech.gpuDownload", { size });
 
   const busy = pending || downloading || !!cuda?.pending;
+  const kiitaAction =
+    kiita && cuda.ready
+      ? `✓ ${t("common.active")}`
+      : cuda?.problem || kiita
+        ? t("common.retry")
+        : cuda?.downloadBytes
+          ? t("localCleanup.download", { size: megabytes.format(cuda.downloadBytes / 1e6) })
+          : t("localSpeech.use");
   return (
     <>
       {cuda && (
@@ -103,48 +109,24 @@ export default function GpuSpeechSettings() {
               {parakeet ? "✓ Parakeet" : "Parakeet"}
             </Button>
           </SettingsRow>
-          {(["nano", "kiita"] as const).map((key) => {
-            const label = labels[key];
-            const selected = cuda.selected === key;
-            const bytes = cuda.models[key];
-            const size = new Intl.NumberFormat(i18n.language, {
-              style: "unit",
-              unit: "megabyte",
-              maximumFractionDigits: 0,
-            }).format(bytes / 1e6);
-            const action =
-              selected && cuda.ready
-                ? `✓ ${t("common.active")}`
-                : cuda.failedChoice === key || (selected && !cuda.ready)
-                  ? t("common.retry")
-                  : bytes
-                    ? t("localCleanup.download", { size })
-                    : t("localSpeech.use");
-            return (
-              <SettingsRow
-                key={key}
-                label={label}
-                description={t(key === "nano" ? "localSpeech.nano" : "localSpeech.kiita")}
-              >
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  aria-label={`${action} · ${label}`}
-                  aria-pressed={selected}
-                  disabled={busy || !!cuda.unsupported || (selected && cuda.ready)}
-                  onClick={() =>
-                    void change(
-                      () => window.electronAPI.chooseLocalSpeech(key),
-                      "localSpeech.cudaError"
-                    )
-                  }
-                >
-                  {action}
-                </Button>
-              </SettingsRow>
-            );
-          })}
+          <SettingsRow label={kiitaLabel} description={t("localSpeech.kiita")}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-label={`${kiitaAction} · ${kiitaLabel}`}
+              aria-pressed={kiita}
+              disabled={busy || !!cuda.unsupported || (kiita && cuda.ready)}
+              onClick={() =>
+                void change(
+                  () => window.electronAPI.chooseLocalSpeech("kiita"),
+                  "localSpeech.cudaError"
+                )
+              }
+            >
+              {kiitaAction}
+            </Button>
+          </SettingsRow>
           {cuda.progress != null && (
             <progress
               className="w-full accent-primary"
@@ -154,11 +136,6 @@ export default function GpuSpeechSettings() {
             />
           )}
           <p role="status" className="text-sm text-muted-foreground">
-            {cuda.problem &&
-              cuda.failedChoice &&
-              !cuda.pending &&
-              !cuda.unsupported &&
-              labels[cuda.failedChoice] + " · "}
             {cuda.unsupported === "gpu"
               ? t("localCleanup.noGpu")
               : cuda.unsupported === "driver"

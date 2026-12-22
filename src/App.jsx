@@ -466,7 +466,6 @@ export default function App() {
           model:
             {
               mistral: "Voxtral",
-              nano: "Cohere Nano",
               kiita: "Kiita Nano",
               parakeet: "Parakeet",
             }[speechProvider] ?? t("localSpeech.title"),

@@ -14,7 +14,7 @@
 @@ -999,3 +1002,3 @@
          if (c->fused_glu) {
 -            h = ggml_siglu_swapped(g, h); // first half * sigmoid(second half)
-+            std::exit(2); // b13581 uses the unfused CUDA path.
++            std::exit(2); // b13146 uses the unfused CUDA path.
          } else {
 @@ -1637,2 +1640,3 @@
          ggml_backend_sched_reset(dc.sched);
@@ -26,19 +26,21 @@
      if (core_sched_prof::compute(dc.sched, dc.gf, "decoder-cached") != GGML_STATUS_SUCCESS)
 @@ -2180,2 +2185,3 @@
              bool reuse_cross = false, float* eos_lp_out = nullptr, bool* ended_eos_out = nullptr) {
-+    require(++kiita::generations <= 2);
++    require(++kiita::generations <= 2 || kiita::rejected);
      if (eos_lp_out)
-@@ -2328,4 +2334,3 @@
+@@ -2328,4 +2334,6 @@
              logprobs->push_back(log_softmax_at(logits, t));
 -        if (step + 1 == limit)
--            break;
-+        require(step + 1 < limit); // No end token. Do not return a partial transcript.
++        if (step + 1 == limit) {
++            kiita::rejected = true; // No end token.
+             break;
++        }
          // the block's next row is valid only if it was computed from this token
-@@ -2961,2 +2966,3 @@
+@@ -2961,2 +2969,3 @@
                               std::vector<int32_t>& ids, std::vector<float>& logprobs) {
-+    require(!excessive_repetition(ids)); // No beam retry.
++    kiita::rejected = kiita::rejected || excessive_repetition(ids);
      const int requested_beam = c->params.beam_size;
-@@ -3376,5 +3382,4 @@
+@@ -3376,5 +3385,4 @@
      core_cpu_backend::set_n_threads(c->backend_cpu, params.n_threads > 0 ? params.n_threads : 4);
 -    c->backend = params.use_gpu ? crispasr_init_gpu_backend() : nullptr;
 -    if (!c->backend)
@@ -46,12 +48,12 @@
 +    c->backend = ggml_backend_init_by_name("CUDA0", nullptr);
 +    require(c->backend_cpu && c->backend && !strcmp(ggml_backend_name(c->backend), "CUDA0"));
      c->compute_meta.resize(ggml_tensor_overhead() * kGraphNodes + ggml_graph_overhead_custom(kGraphNodes, false));
-@@ -3404,3 +3409,3 @@
+@@ -3404,3 +3412,3 @@
      const bool cuda = !cpu && bn && std::strncmp(bn, "CUDA", 4) == 0;
 -    c->direct_conv = env_or("CRISPASR_COHERE_V2_DIRECT_CONV", metal || cpu);
 +    c->direct_conv = true;
      c->gqa_broadcast = env_or("CRISPASR_COHERE_V2_GQA_BROADCAST", metal);
-@@ -3465,2 +3470,8 @@
+@@ -3465,2 +3473,8 @@
      }
 +    require(!c->step_cache.enabled && c->kstep <= 1 && !c->kpipe);
 +    for (const auto& weight : c->m.tensors) {
@@ -60,17 +62,21 @@
 +                ggml_backend_buft_get_device(ggml_backend_buffer_get_type(buf)) == ggml_backend_get_device(c->backend));
 +    }
      auto& max_clip_s = c->m.hp.max_clip_s;
-@@ -4087,2 +4098,4 @@
+@@ -4087,2 +4101,4 @@
              if (spot_verified) {
 +                require(spot_use_rec && chunk_sr && !kiita::verified);
 +                kiita::verified = true;
                  const auto t_dec = clk::now();
-@@ -4142,3 +4155,3 @@
+@@ -4142,3 +4158,3 @@
                                              nullptr, nullptr, true))
 -                                    return {};
-+                                    std::exit(2);
++                                    return require(stop), std::string();
                                  return detok(c->m, p_ids);
-@@ -4325,2 +4338,3 @@
+@@ -4258,2 +4274,3 @@
+                 if (p.looping) // the text is wrong here: say so at every verbosity
++                    kiita::looping = true,
+                     fprintf(stderr, "%s: warning: repetitive decode at %.2f-%.2f s not recovered; review this part\n",
+@@ -4325,2 +4342,3 @@
      auto* r = (cohere_v2_result*)calloc(1, sizeof(cohere_v2_result));
 +    require(text.find('\0') == std::string::npos);
      r->text = strdup(text.c_str());
@@ -101,6 +107,17 @@
 --- a/src/core/gguf_loader.cpp
 +++ b/src/core/gguf_loader.cpp
 @@ -47,1 +47,3 @@
-+// b13581 has no CPU repacking hints. This helper only loads CUDA weights.
++// b13146 has no CPU repacking hints. This helper only loads CUDA weights.
 +constexpr int GGML_TENSOR_FLAG_WEIGHT_MATMUL_ONLY = 0, GGML_TENSOR_FLAG_WEIGHT_GENERAL = 0;
  void apply_weight_usage(ggml_tensor* tensor, WeightUsagePolicy policy) {
+--- a/src/core/sched_prof.h
++++ b/src/core/sched_prof.h
+@@ -4,2 +4,3 @@
+ #include "ggml.h"
++#include "kiita-placement.h"
+ 
+@@ -116,2 +117,4 @@
+                            const char* legacy_env = nullptr) {
++    if (stop) // A final request waits.
++        return GGML_STATUS_ABORTED;
+     if (!enabled(legacy_env))

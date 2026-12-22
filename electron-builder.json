@@ -164,13 +164,7 @@
       {
         "from": "resources/bin/cuda-speech",
         "to": "bin/cuda-speech",
-        "filter": [
-          "nano.exe",
-          "kiita.exe",
-          "NATIVE-NOTICES.txt",
-          "msvcp140.dll",
-          "vcruntime140*.dll"
-        ]
+        "filter": ["kiita.exe", "NATIVE-NOTICES.txt", "msvcp140.dll", "vcruntime140*.dll"]
       }
     ],
     "target": ["nsis"],

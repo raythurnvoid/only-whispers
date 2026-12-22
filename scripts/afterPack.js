@@ -265,7 +265,6 @@ function verifyUnpackedBinaries(context) {
     if (arch === "x64") {
       const speech = path.join(resolveResourcesDir(context), "bin/cuda-speech");
       for (const file of [
-        "nano.exe",
         "kiita.exe",
         "NATIVE-NOTICES.txt",
         "msvcp140.dll",

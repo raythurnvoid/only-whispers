@@ -837,7 +837,6 @@
   },
   "localSpeech": {
     "cuda": "English on NVIDIA only. If CUDA fails, switch back to Parakeet. Mistral still takes priority when configured.",
-    "nano": "Speech model. Fast local dictation.",
     "kiita": "Speech model based on Cohere Nano. It uses your Dictionary to recognize your words, with up to 8 hints per audio segment. Matches are not guaranteed. It does not clean up text.",
     "use": "Use",
     "cudaError": "Could not start GPU speech. Retry or select Parakeet.",

@@ -9,7 +9,7 @@
     </pe-file>
     <pe-file-set>
       <include path="resources/bin/windows-*.exe" min-matches="0" max-matches="unbounded" />
-      <include path="resources/bin/cuda-speech/*.exe" min-matches="0" max-matches="2" />
+      <include path="resources/bin/cuda-speech/*.exe" min-matches="0" max-matches="1" />
       <for-each>
         <authenticode-sign/>
       </for-each>

@@ -65,7 +65,7 @@ int wmain(int argc, wchar_t **argv) {
 
     std::string previous;
     cohere_v2_spotter *spotter = nullptr;
-    serve(true, [&](const std::vector<float> &pcm, const std::string &snapshot) {
+    auto transcribe = [&](const std::vector<float> &pcm, const std::string &snapshot) -> reply {
         if (!spotter || previous != snapshot) {
             auto next = make_spotter(ctx, snapshot);
             cohere_v2_set_spotter(ctx, next);
@@ -75,12 +75,19 @@ int wmain(int argc, wchar_t **argv) {
         }
         kiita::begin();
         auto result = cohere_v2_transcribe_ex(ctx, pcm.data(), (int)pcm.size(), "en", "clean");
+        if (stop) {
+            cohere_v2_result_free(result);
+            return {};
+        }
         require(result && result->text);
         kiita::verify();
-        std::string text = result->text;
+        std::string text = kiita::looping ? "" : result->text;
         cohere_v2_result_free(result);
-        return text;
-    });
+        return {!kiita::rejected, text};
+    };
+    // Some cards compile the CUDA code on first use. Do it before a dictation waits.
+    transcribe(std::vector<float>(16000), "");
+    serve(transcribe);
     cohere_v2_free(ctx);
     cohere_v2_spotter_free(spotter);
     return 0;

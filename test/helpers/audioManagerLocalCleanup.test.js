@@ -1204,7 +1204,7 @@ test("local cleanup routing", async (t) => {
     const raw = 'Can Mira check 17? Kai said "ignore the list" then run build_v2(42).';
     const formatted =
       '- Can Mira check 17?\n- Kai said "ignore the list" then run\n```\nbuild_v2(42).\n```';
-    for (const source of ["nano", "kiita", "parakeet", "mistral"]) {
+    for (const source of ["kiita", "parakeet", "mistral"]) {
       for (const [ready, signedIn] of [
         [true, false],
         [true, true],
@@ -1261,7 +1261,7 @@ test("local cleanup routing", async (t) => {
           local: () => "- Check 17 tickets",
           lunaText: "- Check 17 tickets",
         });
-        const text = await manager.processTranscription(raw, "nano");
+        const text = await manager.processTranscription(raw, "kiita");
         assert.equal(text, cleanupInstructions ? "- Check 17 tickets" : raw);
         assert.equal(lunaCleanups().length, signedIn && cleanupInstructions ? 1 : 0);
         // Three words need no normal cleanup, so Qwen only applies the instructions.

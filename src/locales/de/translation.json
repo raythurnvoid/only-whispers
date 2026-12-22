@@ -837,7 +837,6 @@
   },
   "localSpeech": {
     "cuda": "Nur Englisch auf NVIDIA. Bei CUDA-Fehlern zurück zu Parakeet wechseln. Mistral hat weiterhin Vorrang, falls eingerichtet.",
-    "nano": "Spracherkennungsmodell. Schnelles lokales Diktieren.",
     "kiita": "Spracherkennungsmodell auf Basis von Cohere Nano. Es nutzt dein Wörterbuch, um deine Wörter zu erkennen, mit bis zu 8 Vorschlägen pro Audioabschnitt. Treffer sind nicht garantiert. Es bereinigt keinen Text.",
     "use": "Verwenden",
     "cudaError": "GPU-Spracherkennung konnte nicht starten. Erneut versuchen oder Parakeet wählen.",

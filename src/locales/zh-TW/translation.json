@@ -837,7 +837,6 @@
   },
   "localSpeech": {
     "cuda": "僅支援 NVIDIA 上的英文辨識。若 CUDA 失敗，請切換回 Parakeet。已設定的 Mistral 仍優先。",
-    "nano": "語音模型。快速本機聽寫。",
     "kiita": "以 Cohere Nano 為基礎的語音模型。它使用你的字典來辨識詞語，每段音訊最多 8 條提示。不保證符合。它不會清理文字。",
     "use": "使用",
     "cudaError": "無法啟動 GPU 語音辨識。請重試或選擇 Parakeet。",

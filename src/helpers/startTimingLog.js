@@ -28,11 +28,8 @@ const outcomeFields = `
   .trim()
   .split(/\s+/);
 const statuses = {
-  speechRevision: [
-    "b136349f147af4160b079e667e00601eda37a4a8",
-    "3be067a8413ead612bc246ef5630f56d5fb7eeb8",
-  ],
-  speechModel: ["cohere-transcribe-2.0-nano-clean-q8_0", "kiita-nano-v1.7.0-r2-strict-q5_k_m"],
+  speechRevision: ["3be067a8413ead612bc246ef5630f56d5fb7eeb8"],
+  speechModel: ["kiita-nano-v1.7.0-r2-strict-q5_k_m"],
   step: [
     "binary",
     "target",

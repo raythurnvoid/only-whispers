@@ -837,7 +837,6 @@
   },
   "localSpeech": {
     "cuda": "Anglais sur NVIDIA uniquement. En cas d’échec de CUDA, revenez à Parakeet. Mistral reste prioritaire si configuré.",
-    "nano": "Modèle vocal. Dictée locale rapide.",
     "kiita": "Modèle vocal basé sur Cohere Nano. Il utilise votre dictionnaire pour reconnaître vos mots, avec jusqu’à 8 suggestions par segment audio, sans garantie de résultat. Il ne nettoie pas le texte.",
     "use": "Utiliser",
     "cudaError": "Impossible de démarrer la transcription sur GPU. Réessayez ou choisissez Parakeet.",

@@ -49,6 +49,7 @@ const MODEL_DOWNLOAD = DOWNLOADS.at(-1);
 const MODEL_BYTES = MODEL_DOWNLOAD[2];
 const MODEL_FILES = [MODEL, MODEL + ".download"];
 const TOTAL_BYTES = DOWNLOADS.reduce((total, [, , bytes]) => total + bytes, 0);
+const RUNTIME_BYTES = TOTAL_BYTES - MODEL_BYTES;
 // On disk, with the unpacked llama.cpp and CUDA files.
 const INSTALLED_BYTES = 3.9e9;
 // What llama-server needs from the zips (checked by starting it from only these
@@ -735,4 +736,4 @@ class LocalCleanup {
   }
 }
 
-module.exports = { LocalCleanup, pickDevice };
+module.exports = { LocalCleanup, pickDevice, RUNTIME_BYTES };

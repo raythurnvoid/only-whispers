@@ -36,16 +36,13 @@ The default local model is [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/
 
 On Windows x64, open **Settings → AI Models → GPU speech** for the optional 1,437 MB download. It includes the [Vulkan runner](https://github.com/NVIDIA/NeMo-Speech.cpp/releases/tag/v0.3.1), Parakeet v3 and a [Q8 conversion](https://huggingface.co/opragmatico/parakeet-tdt-0.6b-v2-nemo-speech-gguf) of [NVIDIA Parakeet v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2). v3 handles dictation. If it writes Cyrillic or Greek letters, v2 retries that part in English. Existing GPU installs download the extra 700 MB in the background. Remove deletes both models. Parakeet can use the CPU if the GPU is unavailable.
 
-On Windows x64 with an NVIDIA card and a CUDA 12.4 compatible driver, **Settings → AI Models** also offers two English speech models.
+On Windows x64 with an NVIDIA card and a CUDA 12.4 compatible driver, **Settings → AI Models** also offers an English speech model. [Kiita Nano 1.7 r2 Strict Q5](https://huggingface.co/cattworks/kiita-nano-gguf) checks your saved Dictionary for words that sound like your speech. It can suggest up to eight matches for each part of a recording. Long recordings split near a pause every 26 to 30 seconds. A match does not guarantee a spelling.
 
-- [Cohere Nano 2.0 Clean Q8](https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF) is the fast option.
-- [Kiita Nano 1.7 r2 Strict Q5](https://huggingface.co/cattworks/kiita-nano-gguf) checks your saved Dictionary for words that sound like your speech. It can suggest up to eight matches for each part of a recording. Long recordings split near a pause every 26 to 30 seconds. A match does not guarantee a spelling.
-
-Both are speech models: they only write what you say. Choose one to download and start it. They share the CUDA files. Switching keeps the files for later. If one fails, retry it or select Parakeet.
+It only writes what you say. It shares the CUDA files with local cleanup. Switching back to Parakeet keeps the files for later. If it fails, retry it or select Parakeet.
 
 After any speech model, a cleanup model removes filler words, fixes punctuation and applies your custom instructions. If you are signed in to ChatGPT and have custom instructions, Luna cleans up every dictation. If you are signed out, the local cleanup model (Windows with an NVIDIA card) tries to follow them but can miss some.
 
-For development on Windows x64, install the Visual Studio 2022 C++ tools and run `pnpm run compile:cuda-speech` before using these models. The Windows package build runs this step automatically.
+For development on Windows x64, install the Visual Studio 2022 C++ tools and run `pnpm run compile:cuda-speech` before using this model. The Windows package build runs this step automatically.
 
 **macOS** (preview, Apple Silicon only): open the `.dmg` and drag the app to Applications. The app is not checked by Apple, so macOS blocks the first open: go to System Settings → Privacy & Security and click **Open Anyway**. You do this once; updates open normally.
 
@@ -54,7 +51,7 @@ For development on Windows x64, install the Visual Studio 2022 C++ tools and run
 Your words stay yours.
 
 - We never see your voice or your text. There is no account with us.
-- Parakeet, Cohere Nano and Kiita process audio on your computer. Adding a Mistral key sends audio to Mistral for transcription.
+- Parakeet and Kiita process audio on your computer. Adding a Mistral key sends audio to Mistral for transcription.
 - When cleanup is enabled, ChatGPT receives the transcript.
 - Your history stays on your computer.
 - A plugin is code that you copy to your computer and turn on yourself. It gets the text you say with its own hotkey. See [Write a plugin](docs/plugins.md).
