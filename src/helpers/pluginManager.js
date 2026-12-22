@@ -11,7 +11,7 @@ const isId = (value) => typeof value === "string" && /^[a-z0-9-]{1,50}$/.test(va
 // The plugin's own data, and folders and files that git, pnpm, macOS and Windows write.
 const FOLDERS_NOT_CHECKED = new Set(["data", ".git", "node_modules"]);
 const FILES_NOT_CHECKED = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
-const REMOVE_HOTKEYS_RETRY_MS = 500;
+const REMOVE_HOTKEYS_DELAY_MS = 500;
 const SAVE_RETRY_MS = 1000;
 
 const slotName = (id, hotkeyId) => `plugin:${id}:${hotkeyId}`;
@@ -138,8 +138,9 @@ class PluginManager {
     try {
       fs.writeFileSync(`${this.stateFile}.new`, content);
       fs.renameSync(`${this.stateFile}.new`, this.stateFile);
+      this.saveRetry = null;
     } catch (error) {
-      this._warn("Could not save plugins.json", error);
+      if (!this.saveRetry) this._warn("Could not save plugins.json", error);
       this.saveRetry = setTimeout(() => this._save(), SAVE_RETRY_MS).unref();
     }
   }
@@ -191,7 +192,14 @@ class PluginManager {
     const { hotkeys } = this.state.get(id);
     for (const [hotkeyId, key] of hotkeys) {
       const result = await this._registerHotkey(id, hotkeyId, key, options);
-      if (result && !result.success) this.hotkeyManager.notifyRestoreFailures(key, result);
+      if (!result || result.success) continue;
+      this.hotkeyManager.notifyRestoreFailures(key, result);
+      // Another hotkey of the app has it now. A start does not look at the other hotkeys,
+      // so this key could win there.
+      if (result.conflictSlot && !options?.restoring) {
+        hotkeys.delete(hotkeyId);
+        this._save();
+      }
     }
     this.onHotkeysChanged();
   }
@@ -216,6 +224,8 @@ class PluginManager {
     const ids = entries
       .filter((entry) => !entry.isFile() && !entry.name.startsWith("."))
       .map((entry) => entry.name);
+    // On macOS and Linux, the user can remove or rename the folder of a plugin that is on.
+    for (const [id, host] of this.hosts) if (!ids.includes(id)) await host.verify().catch(() => {});
     return Promise.all(ids.map((id) => this._row(id)));
   }
 
@@ -287,7 +297,7 @@ class PluginManager {
     this.state.set(id, { hotkeys: saved.hotkeys, ...(changed && { changed }) });
     this._save();
     if (host) this.ended.set(id, host.stop());
-    this._removeHotkeys(id);
+    this._removeHotkeysLater(id);
   }
 
   _turnOffChanged(id) {
@@ -298,13 +308,15 @@ class PluginManager {
     if (exists) this.onFilesChanged(name);
   }
 
+  // A running recording must still see its key go up. It can also start right now: the press
+  // that finds changed files comes some milliseconds before its recording.
+  _removeHotkeysLater(id) {
+    setTimeout(() => this._removeHotkeys(id), REMOVE_HOTKEYS_DELAY_MS).unref();
+  }
+
   _removeHotkeys(id) {
     if (this.hosts.has(id)) return; // It was turned on again.
-    // A running recording must still see its key go up, so its hotkey ends later.
-    if (this.windowManager.isDictationActive()) {
-      setTimeout(() => this._removeHotkeys(id), REMOVE_HOTKEYS_RETRY_MS).unref();
-      return;
-    }
+    if (this.windowManager.isDictationActive()) return this._removeHotkeysLater(id);
     for (const hotkeyId of this.state.get(id).hotkeys.keys()) {
       this.hotkeyManager.unregisterSlot(slotName(id, hotkeyId));
     }
@@ -322,6 +334,9 @@ class PluginManager {
     } else {
       const result = await this._registerHotkey(id, hotkeyId, key);
       if (!result?.success) {
+        // KDE removes the old hotkey before it refuses the new one.
+        const old = saved.hotkeys.get(hotkeyId);
+        if (old) await this._registerHotkey(id, hotkeyId, old);
         this.onHotkeysChanged();
         return { success: false, message: result?.error };
       }
@@ -346,6 +361,7 @@ class PluginManager {
   }
 
   stopAll() {
+    if (this.saveRetry) this._save();
     return Promise.all([...this.hosts.values()].map((host) => host.stop()));
   }
 }

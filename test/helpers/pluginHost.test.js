@@ -15,6 +15,7 @@ const isRunning = (pid) => {
 };
 
 const waitForEnd = async (pid) => {
+  assert.ok(pid);
   for (let i = 0; i < 50 && isRunning(pid); i++) await new Promise((r) => setTimeout(r, 50));
   assert.equal(isRunning(pid), false);
 };

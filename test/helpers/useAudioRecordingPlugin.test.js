@@ -337,6 +337,22 @@ const PROBLEMS = [
   },
 ];
 
+test("a late answer does not change the pill of a newer text", async (t) => {
+  const app = await mount(t);
+  const answers = [Promise.withResolvers(), Promise.withResolvers()];
+  let sent = 0;
+  app.api.sendToPlugin = () => answers[sent++].promise;
+  for (const text of ["First.", "Second."]) {
+    await app.record(PLUGIN);
+    await app.stop();
+    await app.finish(text);
+  }
+  await app.act(() => answers[0].resolve({ text: "First answer" }));
+  assert.match(app.pillText(), /app\.mic\.isSending/);
+  await app.act(() => answers[1].resolve({ text: "Second answer" }));
+  assert.match(app.pillText(), /Second answer/);
+});
+
 test("a problem says where the text is", async (t) => {
   const app = await mount(t);
   const { __settings: settings, __history: history } = app.window;

@@ -35,7 +35,9 @@ function setup(t, { code = CODE, manifest = MANIFEST } = {}) {
     recording: false,
     asked: [],
     changed: [],
+    notices: [],
     slots: new Map(),
+    takenKey: "", // By the normal hotkey.
     whileAsking: () => {},
     registerMs: 0,
   };
@@ -44,13 +46,17 @@ function setup(t, { code = CODE, manifest = MANIFEST } = {}) {
     const manager = new PluginManager(userData, {
       hotkeyManager: {
         registerSlot: async (slot, key, _callback, { plugin }) => {
-          if (key === "F21") return { success: false, error: "taken" };
+          if (key === world.takenKey) {
+            return { success: false, error: "taken", conflictSlot: "dictation" };
+          }
           if (world.registerMs) await new Promise((r) => setTimeout(r, world.registerMs));
+          world.slots.delete(slot); // KDE does this before it asks.
+          if (key === "F21") return { success: false, error: "taken" };
           world.slots.set(slot, { key, plugin });
           return { success: true };
         },
         unregisterSlot: (slot) => void world.slots.delete(slot),
-        notifyRestoreFailures: () => {},
+        notifyRestoreFailures: (key) => world.notices.push(key),
       },
       windowManager: {
         createPluginHotkeyCallback: () => () => {},
@@ -110,6 +116,8 @@ test("Turn on asks first, then the hotkey sends text, also after a restart", asy
     message: "taken",
   });
   assert.deepEqual(await manager.setHotkey("t3code", "talk", "F22"), { success: true });
+  assert.equal((await manager.setHotkey("t3code", "talk", "F21")).success, false);
+  assert.equal(world.slots.get(SLOT)?.key, "F22", "a refused change keeps the old key");
   assert.deepEqual((await manager.list())[0], {
     id: "t3code",
     name: "T3 Code",
@@ -238,13 +246,93 @@ test("Turn off works when plugins.json cannot be saved, and it is saved later", 
   fs.mkdirSync(inTheWay);
   manager.turnOff("t3code");
   assert.deepEqual([await onItsWay, await waiting], [{ code: "stopped" }, { code: "off" }]);
-  assert.equal(world.slots.size, 0);
+  await until(() => world.slots.size === 0);
   const isOnAtTheNextStart = () =>
     Boolean(JSON.parse(fs.readFileSync(path.join(userData, "plugins.json"), "utf8")).t3code.hash);
   assert.equal(isOnAtTheNextStart(), true);
   fs.rmdirSync(inTheWay);
   await until(() => !isOnAtTheNextStart());
 });
+
+test("a Turn off that could not be saved is saved when the app quits", async (t) => {
+  const { userData, manager } = setup(t);
+  await manager.turnOn("t3code");
+  const inTheWay = path.join(userData, "plugins.json.new");
+  fs.mkdirSync(inTheWay);
+  manager.turnOff("t3code");
+  fs.rmdirSync(inTheWay);
+  void manager.stopAll();
+  const saved = JSON.parse(fs.readFileSync(path.join(userData, "plugins.json"), "utf8"));
+  assert.equal(saved.t3code.hash, undefined);
+});
+
+// A press can find changed files. The pill reports the recording some milliseconds later.
+test("the hotkey stays when a recording starts right after a Turn off", async (t) => {
+  const { world, manager } = setup(t);
+  await manager.turnOn("t3code");
+  await manager.setHotkey("t3code", "talk", "F22");
+  manager.turnOff("t3code");
+  await new Promise((r) => setTimeout(r, 50));
+  world.recording = true;
+  await new Promise((r) => setTimeout(r, 700));
+  assert.ok(world.slots.has(SLOT), "the recording can still end with its key");
+  world.recording = false;
+  await until(() => !world.slots.has(SLOT));
+});
+
+test("Turn on right after Turn off waits for the end of the old process", async (t) => {
+  const { folder, manager } = setup(t, {
+    code: `
+      import fs from "node:fs";
+      if (fs.existsSync("pid")) {
+        try {
+          process.kill(Number(fs.readFileSync("pid", "utf8")), 0);
+          fs.writeFileSync("two-at-once", "");
+        } catch {}
+      }
+      fs.writeFileSync("pid", String(process.pid));
+      export default () => ({ onDictation: () => "Got it" });
+    `,
+  });
+  await manager.turnOn("t3code");
+  manager.turnOff("t3code");
+  await manager.turnOn("t3code");
+  assert.equal((await manager.list())[0].on, true);
+  assert.equal(fs.existsSync(path.join(folder, "data", "two-at-once")), false);
+});
+
+test("a saved key that another hotkey has now is forgotten at Turn on", async (t) => {
+  const { world, manager } = setup(t);
+  await manager.turnOn("t3code");
+  await manager.setHotkey("t3code", "talk", "F22");
+  manager.turnOff("t3code");
+  await until(() => !world.slots.has(SLOT));
+  world.takenKey = "F22";
+  await manager.turnOn("t3code");
+  assert.deepEqual(world.notices, ["F22"], "the user sees why");
+  // At the next start it could take the key from the other hotkey.
+  assert.equal((await manager.list())[0].hotkeys[0].key, "");
+});
+
+// Windows does not let the user remove or rename the folder of a running program.
+test(
+  "a plugin whose folder is renamed while it is on is turned off",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const { folder, world, manager } = setup(t);
+    await manager.turnOn("t3code");
+    await manager.setHotkey("t3code", "talk", "F22");
+    const before = plugin(world);
+    fs.renameSync(folder, `${folder}-old`);
+    const rows = await manager.list();
+    assert.deepEqual(
+      rows.map(({ id, on }) => [id, on]),
+      [["t3code-old", false]]
+    );
+    assert.deepEqual(await manager.send(before, "hello"), { code: "off" });
+    assert.deepEqual(world.changed, []);
+  }
+);
 
 test("a changed plugin does not stop the start of the next one", async (t) => {
   const hotkeys = ["one", "two"].map((id) => ({ id, title: id, type: "dictation" }));
@@ -264,7 +352,7 @@ test("a changed plugin does not stop the start of the next one", async (t) => {
   const next = create();
   await next.restore();
   await until(() => world.changed.length === 1);
-  assert.deepEqual([...world.slots.keys()], ["plugin:z-next:one"]);
+  await until(() => [...world.slots.keys()].join() === "plugin:z-next:one");
   assert.deepEqual(
     (await next.list()).map(({ on }) => on),
     [false, true]
