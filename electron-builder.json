@@ -17,6 +17,7 @@
   "files": [
     "main.js",
     "preload.js",
+    "examples/plugins/**/*",
     "package.json",
     "node_modules/**/*",
     "src/dist/**/*",
@@ -89,6 +90,7 @@
     "!**/node_modules/**/.github/**"
   ],
   "asarUnpack": [
+    "examples/plugins/**/*",
     "src/helpers/parakeetWorker.js",
     "src/helpers/pluginRunner.mjs",
     "src/helpers/recordedDictationCue.js",

@@ -10,7 +10,7 @@
 //    user flags from ~/.config/only-whispers-flags.conf, and falls back to
 //    --no-sandbox where the Chromium sandbox cannot work (AppImage/tar.gz
 //    on distros that restrict unprivileged user namespaces).
-// 3. Checks the unpacked FFmpeg, Parakeet and Windows process helpers.
+// 3. Checks the unpacked FFmpeg, Parakeet, T3 Code plugin and Windows process helpers.
 
 const fs = require("fs");
 const path = require("path");
@@ -220,6 +220,15 @@ function verifyWindowsKeyListener(binDir) {
   }
 }
 
+// The T3 Code plugin that comes with the app. Node cannot run it inside app.asar.
+function verifyAppPlugin(unpackedDir) {
+  for (const file of ["only-whispers-plugin.json", "plugin.mjs"]) {
+    if (!fs.existsSync(path.join(unpackedDir, "examples/plugins/t3code", file))) {
+      throw new Error(`afterPack: the T3 Code plugin is missing ${file}`);
+    }
+  }
+}
+
 function verifyUnpackedBinaries(context) {
   const unpackedDir = path.join(resolveResourcesDir(context), "app.asar.unpacked");
   const unpackedModulesDir = path.join(unpackedDir, "node_modules");
@@ -237,6 +246,8 @@ function verifyUnpackedBinaries(context) {
       throw new Error(`afterPack: the local speech engine is missing ${file}`);
     }
   }
+
+  verifyAppPlugin(unpackedDir);
 
   const ffmpegPath = path.join(
     unpackedModulesDir,
@@ -293,3 +304,4 @@ exports.default = async function (context) {
 };
 
 exports.verifyWindowsKeyListener = verifyWindowsKeyListener;
+exports.verifyAppPlugin = verifyAppPlugin;
