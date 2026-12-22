@@ -29,7 +29,10 @@ class FakeElement {
     this.children = [];
   }
   setAttribute() {}
-  scrollIntoView() {}
+  inView = false;
+  scrollIntoView() {
+    this.inView = true;
+  }
 }
 
 // Runs the script of the real page.html with the real plugin and a fake T3 Code.
@@ -43,7 +46,8 @@ async function openPage(t, { chats = [], files } = {}) {
     createElement: () => new FakeElement(),
   };
   const [, script] = HTML.match(/<script>([\s\S]*)<\/script>/);
-  vm.runInNewContext(script, { document, plugin: plugin.bridge });
+  const window = {};
+  vm.runInNewContext(script, { document, window, plugin: plugin.bridge });
 
   const { chats: list, field, found, note, problem, account } = Object.fromEntries(elements);
   const texts = (element) => element.children.map((child) => child.textContent);
@@ -56,7 +60,7 @@ async function openPage(t, { chats = [], files } = {}) {
     list.children.find(({ children }) => children[0].textContent.startsWith(name));
   return {
     ...plugin,
-    ...{ field, found, note, problem, account, texts, type, press, row },
+    ...{ window, field, found, note, problem, account, texts, type, press, row },
     rows: () => texts(list),
     chosenRow: () => list.children.find(({ className }) => className === "chat chosen").textContent,
     options: () => texts(found),
@@ -78,6 +82,8 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
       "Fix the login page | codex · gpt-6.1 · full access",
       "Read the server logs | codex · gpt-6.1-mini · full access",
     ]);
+    page.window.onresize(); // The frame is as high as its page, so it grew with the list.
+    assert.equal(page.found.inView, true);
     page.type("logs");
     assert.equal(page.options().length, 1);
     page.found.children[0].onclick();

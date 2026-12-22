@@ -3,8 +3,6 @@ import type { PluginPageContent } from "../../types/electron";
 import logger from "../../utils/logger";
 import { buildPluginPage } from "../../utils/pluginPage";
 
-const MAX_HEIGHT_PX = 420;
-
 /** A plugin's own page. Its frame cannot reach the app, so the two only send messages. */
 export default function PluginPage({ id, name }: { id: string; name: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -22,7 +20,7 @@ export default function PluginPage({ id, name }: { id: string; name: string }) {
       // Any frame can send messages to this window. Only this one counts.
       if (!source || source !== frame.current?.contentWindow) return;
       if (data?.type === "ready") sendTargets();
-      if (data?.type === "height") setHeight(Math.min(data.height, MAX_HEIGHT_PX));
+      if (data?.type === "height") setHeight(data.height);
       if (data?.type === "choose") void window.electronAPI.choosePluginTarget(id, data.id);
       if (data?.type === "call") {
         void window.electronAPI

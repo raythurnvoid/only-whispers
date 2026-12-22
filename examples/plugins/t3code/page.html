@@ -174,7 +174,6 @@
 
   function drawFound() {
     const found = open ? matches() : [];
-    const isOpening = found.length && !foundList.children.length;
     marked = Math.max(0, Math.min(marked, found.length - 1));
     foundList.replaceChildren(
       ...found.map((chat, index) => {
@@ -187,7 +186,6 @@
     );
     field.ariaExpanded = String(found.length > 0);
     field.setAttribute("aria-activedescendant", found.length ? `found-${marked}` : "");
-    if (isOpening) foundList.scrollIntoView({ block: "nearest" });
     note.textContent = "";
     if (open && !found.length && !problem.textContent)
       note.textContent = t3 ? "No chat has this name." : "Looking in T3 Code…";
@@ -260,6 +258,8 @@
     if (event.key === "Enter" && open && matches().length) add(matches()[marked]);
     if (event.key === "Escape") show(false);
   };
+  // The frame has just grown with the list, so now Settings can scroll to it.
+  window.onresize = () => foundList.scrollIntoView({ block: "nearest" });
   // A click in the list must not close it first.
   foundList.onmousedown = (event) => event.preventDefault();
 

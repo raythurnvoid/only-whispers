@@ -150,11 +150,11 @@ test("a plugin's page and the app talk only through the messages of its frame", 
     assert.deepEqual(toPage, [], "the plugin is off");
   });
 
-  await t.test("the frame gets the height of the page, up to 420 px", async () => {
+  await t.test("the frame is as high as the page, so it has no scroll bar", async () => {
     await fromPage({ type: "height", height: 200 });
     assert.equal(frame().style.height, "200px");
     await fromPage({ type: "height", height: 900 });
-    assert.equal(frame().style.height, "420px");
+    assert.equal(frame().style.height, "900px");
   });
 
   await t.test("a message from another window or frame counts as nothing", async () => {
@@ -170,7 +170,7 @@ test("a plugin's page and the app talk only through the messages of its frame", 
     }
     await fromPage(null);
     assert.deepEqual(toPage, []);
-    assert.equal(frame().style.height, "420px");
+    assert.equal(frame().style.height, "900px");
     assert.deepEqual(
       [api.choosePluginTarget, api.callPluginPage].map((fn) => fn.mock.callCount()),
       before
