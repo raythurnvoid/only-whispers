@@ -61,7 +61,7 @@ The function returns an object with `onDictation`. The app calls it once for eac
 
 - `text` is what the user said, after the usual cleanup. It is never empty and can have more than one line.
 - `hotkey` is the `id` of the hotkey, for a plugin that has more than one.
-- **Return a short text** to show it on the pill for a second. It is cut after 40 characters. Return nothing and the pill shows `WORD COUNT is done`.
+- **Return a short text** to show it on the pill for a second. It is cut after 40 characters. The pill has one short line for the name and the text, with room for about 30 characters together, so keep both short. Return nothing and the pill shows `WORD COUNT is done`.
 - **Throw an error** when something went wrong: `throw new Error("The server is not running.")`. The user sees your message, cut after 200 characters, and where to find the text.
 
 An error in the exported function itself stops the start of the plugin, and Settings shows the message. Use this when something is missing that the user must set up first. After Turn on, the plugin stays off. When the app opens, it stays on, and the next press of its hotkey starts it again.
