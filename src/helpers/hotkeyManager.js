@@ -99,6 +99,15 @@ function containEachOther(first, second) {
   return isPartOf(first, second) || isPartOf(second, first);
 }
 
+// The keys that both native listeners know. With another key, such as an arrow, they would watch
+// only its modifiers, or nothing.
+const LISTENER_KEY_PATTERN =
+  /(^|\+)([a-z0-9`\-=[\]\\;',./]|f([1-9]|1\d|2[0-4])|space|tab|esc|escape|pause|scrolllock|insert|home|end|pageup|pagedown)$/i;
+
+function isListenerKey(hotkey) {
+  return LISTENER_KEY_PATTERN.test(hotkey);
+}
+
 function isGlobeLikeHotkey(hotkey) {
   return hotkey === "GLOBE" || hotkey === "Fn";
 }
@@ -521,15 +530,11 @@ class HotkeyManager extends EventEmitter {
     for (const [slotName, slot] of this.slots) {
       for (const hotkey of slot.hotkeys ?? []) {
         if (!hotkey || isGlobeLikeHotkey(hotkey) || isMouseButtonHotkey(hotkey)) continue;
-        const pushToTalk =
-          (slotName === "dictation" || isPluginSlot(slotName)) && activationMode === "push";
         const isNextKey = slot.plugin?.type === "next-target";
-        if (
-          pushToTalk ||
-          isNextKey ||
-          isModifierOnlyHotkey(hotkey) ||
-          isRightSideModifier(hotkey)
-        ) {
+        const needsKeyEvents = isNextKey
+          ? isListenerKey(hotkey)
+          : (slotName === "dictation" || isPluginSlot(slotName)) && activationMode === "push";
+        if (needsKeyEvents || isModifierOnlyHotkey(hotkey) || isRightSideModifier(hotkey)) {
           keys.push(hotkey);
         }
       }
@@ -1799,6 +1804,7 @@ class HotkeyManager extends EventEmitter {
 
 module.exports = HotkeyManager;
 module.exports.isGlobeLikeHotkey = isGlobeLikeHotkey;
+module.exports.isListenerKey = isListenerKey;
 module.exports.isModifierOnlyHotkey = isModifierOnlyHotkey;
 module.exports.isRightSideModifier = isRightSideModifier;
 module.exports.isMouseButtonHotkey = isMouseButtonHotkey;

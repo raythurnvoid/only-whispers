@@ -683,7 +683,8 @@ class WindowManager {
         // The native key listener handles this press, so one press is never two steps.
         const isNative =
           process.platform === "darwin" || this.hotkeyManager.isUsingNativeShortcut();
-        if (!isNative && this.hotkeyManager.nativeListenerProbe().available) return;
+        const isWatched = !isNative && HotkeyManager.isListenerKey(hotkey);
+        if (isWatched && this.hotkeyManager.nativeListenerProbe().available) return;
         if (isPress()) this.pressNextTarget(plugin);
         return;
       }

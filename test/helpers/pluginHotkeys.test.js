@@ -1,5 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 
 const registered = new Set();
 require.cache[require.resolve("electron")] = {
@@ -51,6 +53,32 @@ test("the key listener watches the Next key in Hold and Tap", async () => {
   await add(NEXT, "F20");
   assert.deepEqual(manager.getNativeListenerKeys("tap"), ["F20"]);
   assert.deepEqual(manager.getNativeListenerKeys("push"), ["F21", "F22", "F20"]);
+});
+
+test("the key listener gets no Next key that it does not know", async () => {
+  const read = (file) => fs.readFileSync(path.join(__dirname, "../..", file), "utf8");
+  const [codes] = read("src/components/ui/HotkeyInput.tsx").split("const MODIFIER_CODES");
+  const names = [...codes.matchAll(/^ {2}\w+: "(.+)",$/gm)].map(([, name]) => name);
+  const listeners = ["windows", "linux"].map((name) =>
+    read(`resources/${name}-key-listener.c`).toLowerCase()
+  );
+  const watched = [];
+  for (const name of names) {
+    for (const key of [name, `Control+Alt+${name}`]) {
+      const { manager, add } = setup("GLOBE");
+      await add(NEXT, key);
+      for (const mode of ["push", "tap"]) {
+        if (!manager.getNativeListenerKeys(mode).length) continue;
+        watched.push(key);
+        const isKnown = (source) => name.length < 3 || source.includes(`"${name.toLowerCase()}"`);
+        assert.ok(listeners.every(isKnown), key);
+      }
+    }
+  }
+  assert.ok(watched.includes("Control+Alt+J") && watched.includes("Home"));
+  for (const key of ["Up", "Control+Alt+Right", "Enter", "num5", "MediaNextTrack"]) {
+    assert.ok(!watched.includes(key), key);
+  }
 });
 
 test("a key that is taken names the other hotkey", async () => {

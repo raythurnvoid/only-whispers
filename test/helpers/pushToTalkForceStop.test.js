@@ -26,6 +26,8 @@ Module._load = function loadWindowManagerWithStubs(request, parent, isMain) {
   if (request === "./hotkeyManager") {
     const FakeHotkeyManager = class {};
     FakeHotkeyManager.isGlobeLikeHotkey = () => false;
+    const { isListenerKey } = originalLoad.call(this, request, parent, isMain);
+    FakeHotkeyManager.isListenerKey = isListenerKey;
     return FakeHotkeyManager;
   }
   if (request === "./dragManager") return class {};
@@ -665,17 +667,19 @@ for (const mode of ["push", "tap"]) {
     ["macOS", { platform: "darwin" }],
     ["GNOME, KDE and Hyprland", { platform: "linux", nativeShortcut: true }],
     ["Windows without the key listener", { listener: false }],
+    ["Windows with a key that the listener does not know", { key: "Control+Alt+Right" }],
   ]) {
     test(`Next key on ${name}, ${mode}: a held key is one step`, (t) => {
-      const { manager, switches, sent } = makePluginManager(t, { mode, ...options });
+      const { key = "Command+K", ...setup } = options;
+      const { manager, switches, sent } = makePluginManager(t, { mode, ...setup });
       const shortcut = manager.createPluginHotkeyCallback(NEXT);
       for (let repeat = 0; repeat < 20; repeat++) {
-        shortcut(options.nativeShortcut ? undefined : "Command+K");
+        shortcut(options.nativeShortcut ? undefined : key);
         t.mock.timers.tick(90);
       }
       assert.equal(switches.length, 1);
       t.mock.timers.tick(600);
-      shortcut("Command+K");
+      shortcut(key);
       assert.equal(switches.length, 2);
       assert.deepEqual(sent, []);
     });
