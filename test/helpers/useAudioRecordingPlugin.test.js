@@ -1,0 +1,366 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const React = require("react");
+const { createRoot } = require("react-dom/client");
+const {
+  createRendererServer,
+  installBrowserGlobals,
+  installHostDom,
+} = require("../lib/rendererTestHarness");
+
+const FAKE_AUDIO_MANAGER_SOURCE = `
+export default class FakeAudioManager {
+  constructor() {
+    this.state = { isRecording: false, isProcessing: false };
+    this.recordings = [];
+    this.fieldCaptures = 0;
+    globalThis.__pluginTestManager = this;
+  }
+  getState() {
+    return this.state;
+  }
+  setCallbacks(callbacks) {
+    this.callbacks = callbacks;
+  }
+  setState(state) {
+    this.state = { isRecording: false, isProcessing: false, ...state };
+    this.callbacks.onStateChange(this.state);
+  }
+  setVoiceAgentRequested() {}
+  setAssistantSelectionContext() {}
+  shouldUseStreaming() {
+    return false;
+  }
+  async beginCleanupMode() {}
+  beginFieldContextCapture() {
+    this.fieldCaptures += 1;
+  }
+  prepareMicCapture() {}
+  cancelPreparedMicCapture() {}
+  cleanup() {}
+  async startRecording(force, wasCancelled, events) {
+    this.recordings.push(events.recordingId);
+    this.setState({ isRecording: true });
+    return true;
+  }
+  stopRecording() {
+    this.setState({ isProcessing: true });
+    return true;
+  }
+  async saveTranscription(...args) {
+    return globalThis.window.__history(...args);
+  }
+  async safePaste(text) {
+    globalThis.window.__steps.push("paste " + text);
+    return { pasted: true };
+  }
+}
+`;
+
+const PLUGIN = { slot: "plugin:t3code:talk", run: 1, name: "T3 Code", title: "Talk" };
+
+// The dictation window with a fake recorder. Texts are translation keys.
+async function mount(t) {
+  let root = null;
+  t.after(async () => {
+    if (root) await React.act(async () => root.unmount());
+    delete globalThis.__pluginTestManager;
+  });
+
+  const events = {};
+  const listen = (name) => (handler) => {
+    events[name] = handler;
+    return () => delete events[name];
+  };
+  const steps = [];
+  const clipboard = { text: "older text", works: true };
+  const window = {
+    __steps: steps,
+    __toasts: [],
+    __history: async (text) => {
+      steps.push(`history ${text}`);
+      return true;
+    },
+    __settings: {
+      autoPasteEnabled: true,
+      keepTranscriptionInClipboard: true,
+      dataRetentionEnabled: true,
+      snippets: [],
+    },
+    __log: t.mock.fn(),
+    electronAPI: {
+      onToggleDictation: listen("toggle"),
+      onToggleVoiceAgent: () => () => {},
+      onStartDictation: listen("start"),
+      onPrepareDictation: listen("prepare"),
+      onStopDictation: listen("stop"),
+      dictationLifecycleStateChanged() {},
+      async writeClipboard(text) {
+        if (!clipboard.works) return { success: false };
+        steps.push(`clipboard ${text}`);
+        clipboard.text = text;
+        return { success: true };
+      },
+      readClipboard: async () => clipboard.text,
+      showDictationPanel: () => steps.push("show pill"),
+      logDictationTiming: ({ delivery }) => steps.push(`logged as ${delivery}`),
+      sendToPlugin: t.mock.fn(async (plugin, text) => {
+        steps.push(`plugin ${text}`);
+        return { text: "Sent" };
+      }),
+    },
+  };
+  installBrowserGlobals(t, { window });
+  const container = installHostDom(t);
+  const vite = await createRendererServer(t, {
+    cachePrefix: "only-whispers-audio-recording-plugin-",
+    noExternal: ["react-i18next"],
+    mockModules: {
+      "/helpers/audioManager": FAKE_AUDIO_MANAGER_SOURCE,
+      "react-i18next":
+        "const t = (key) => key; export const useTranslation = () => ({ t, i18n: {} });",
+      "/stores/settingsStore": `export const getSettings = () => window.__settings;
+        export const useSettingsStore = (pick) => pick(window.__settings);`,
+      "/utils/logger": `const log = (...args) => window.__log(...args);
+        export default { trace: log, debug: log, info: log, warn: log, error: log };`,
+      "/components/ui/useToast": `const toast = (props) => window.__toasts.push(props);
+        export const useToast = () => ({ toast, dismiss() {}, toastCount: 0 });`,
+      "/hooks/useMainProcessNotifications": "export function useMainProcessNotifications() {}",
+      "/hooks/useAssistantPanel": `const openRef = { current: false };
+        export const useAssistantPanel = () => ({ openRef });
+        export function useAssistantFollowUpThinking() {}`,
+      "/hooks/useLiveTranscriptPanel":
+        "export const useLiveTranscriptPanel = () => ({ openRef: { current: false } });",
+      "/hooks/usePalazzoTheme": "export function usePalazzoTheme() {}",
+      "/hooks/useWindowResizeCompensation": "export function useWindowResizeCompensation() {}",
+      "/components/dictation/PillTooltip": "export const PillTooltip = ({ children }) => children;",
+      "/components/dictation/VoiceModePanelCore": "export const VoiceModePanelCore = () => null;",
+      "/components/dictation/AssistantPanel": "export const AssistantPanel = () => null;",
+      "/components/dictation/LiveTranscriptPanel": "export const LiveTranscriptPanel = () => null;",
+      "/utils/dictationCues":
+        "export const playStartCue = async () => {}; export const playStopCue = playStartCue;",
+    },
+  });
+  const { default: App } = await vite.ssrLoadModule("/App.jsx");
+  root = createRoot(container);
+  await React.act(async () => root.render(React.createElement(App)));
+
+  const act = (work) => React.act(async () => void (await work()));
+  const manager = globalThis.__pluginTestManager;
+  const pill = () => container.firstChild.firstChild;
+  return {
+    act,
+    clipboard,
+    events,
+    manager,
+    steps,
+    window: globalThis.window,
+    toasts: window.__toasts,
+    api: window.electronAPI,
+    pillText: () => pill().textContent,
+    pillShows: () => /opacity-100/.test(pill().getAttribute("class")),
+    pillButtons: () => {
+      const count = (node) =>
+        (node.localName === "button" ? 1 : 0) +
+        (node.childNodes ?? []).reduce((sum, child) => sum + count(child), 0);
+      return count(pill());
+    },
+    record: (plugin) => act(() => events.toggle(plugin)),
+    stop: () => act(() => manager.stopRecording()),
+    // The recorder settles first, as the real one does.
+    finish: (text, recording = manager.recordings.length - 1) =>
+      act(() => {
+        manager.setState({});
+        return manager.callbacks.onTranscriptionComplete({
+          success: true,
+          text,
+          rawText: `raw ${text}`,
+          timing: { recordingId: manager.recordings[recording] },
+        });
+      }),
+  };
+}
+
+test("a plugin gets the clean text after the clipboard and Home, and nothing is pasted", async (t) => {
+  const app = await mount(t);
+  await app.record(PLUGIN);
+  assert.equal(app.manager.fieldCaptures, 0, "the text around the cursor is not read");
+  await app.stop();
+  await app.finish("Clean text.");
+  assert.deepEqual(app.steps, [
+    "history Clean text.",
+    "clipboard Clean text.",
+    "plugin Clean text.",
+    "logged as plugin",
+  ]);
+  assert.deepEqual(app.api.sendToPlugin.mock.calls[0].arguments, [PLUGIN, "Clean text."]);
+  assert.deepEqual(app.toasts, []);
+});
+
+test("Hold passes the plugin with the press and with the start", async (t) => {
+  const app = await mount(t);
+  await app.act(() => app.events.prepare({ hotkeyAt: 1, plugin: PLUGIN }));
+  assert.match(app.pillText(), /^T3 Code app\.mic\.isListening/);
+  await app.act(() => app.events.start(PLUGIN));
+  await app.stop();
+  await app.finish("Hello.");
+  assert.equal(app.api.sendToPlugin.mock.callCount(), 1);
+});
+
+test("a normal dictation never goes to a plugin", async (t) => {
+  const app = await mount(t);
+  await app.record(PLUGIN);
+  await app.stop();
+  await app.act(() => app.manager.setState({}));
+  await app.record();
+  assert.equal(app.manager.fieldCaptures, 1);
+  assert.doesNotMatch(app.pillText(), /T3 Code/);
+  await app.stop();
+  // Recording 2 is the normal one. The text of recording 1 comes after it.
+  await app.finish("Normal.", 1);
+  assert.equal(app.api.sendToPlugin.mock.callCount(), 0);
+  assert.ok(app.steps.includes("paste Normal."));
+  await app.finish("For the plugin.", 0);
+  assert.equal(app.api.sendToPlugin.mock.calls[0].arguments[1], "For the plugin.");
+  assert.ok(!app.steps.includes("paste For the plugin."));
+});
+
+test("the pill shows the plugin, then its answer for a second, with no X while it sends", async (t) => {
+  const app = await mount(t);
+  const answer = Promise.withResolvers();
+  app.api.sendToPlugin = () => answer.promise;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await app.record(PLUGIN);
+  assert.match(app.pillText(), /^T3 Code app\.mic\.isListening/);
+  assert.equal(app.pillButtons(), 1, "the X while recording");
+  await app.stop();
+  assert.match(app.pillText(), /app\.mic\.isTranscribing/);
+
+  // finish() ends here although the plugin has not answered: the dictation does not wait.
+  await app.finish("Hello.");
+  assert.ok(app.steps.includes("logged as plugin"));
+  assert.match(app.pillText(), /^T3 Code app\.mic\.isSending/);
+  assert.ok(app.pillShows());
+  assert.equal(app.pillButtons(), 0, "a text on its way cannot be cancelled");
+
+  await app.act(() => answer.resolve({ text: "Sent to Voice" }));
+  assert.match(app.pillText(), /^T3 Code Sent to Voice$/);
+  await app.act(() => t.mock.timers.tick(999));
+  assert.ok(app.pillShows());
+  await app.act(() => t.mock.timers.tick(1));
+  assert.ok(!app.pillShows(), "the pill goes away after a second");
+});
+
+test("an empty answer shows the app's own words", async (t) => {
+  const app = await mount(t);
+  app.api.sendToPlugin = async () => ({ text: "" });
+  await app.record(PLUGIN);
+  await app.stop();
+  await app.finish("Hello.");
+  assert.match(app.pillText(), /^T3 Code app\.mic\.isDone$/);
+});
+
+test("a newer recording owns the pill, and a late problem still shows", async (t) => {
+  const app = await mount(t);
+  const answer = Promise.withResolvers();
+  app.api.sendToPlugin = () => answer.promise;
+  await app.record(PLUGIN);
+  await app.stop();
+  await app.finish("First.");
+  await app.record();
+  assert.match(app.pillText(), /^Parakeet|^localSpeech/);
+  await app.act(() => answer.resolve({ code: "stopped" }));
+  assert.match(app.pillText(), /app\.mic\.isListening/);
+  assert.ok(app.pillShows());
+  assert.deepEqual(app.toasts, [
+    {
+      title: "T3 Code",
+      description: "plugins.delivery.stopped plugins.delivery.inClipboard",
+      duration: 8000,
+    },
+  ]);
+});
+
+const PROBLEMS = [
+  {
+    name: "the plugin is off",
+    answer: { code: "off" },
+    says: "plugins.delivery.off plugins.delivery.inClipboard",
+  },
+  {
+    name: "the process stopped during the call",
+    answer: { code: "stopped" },
+    says: "plugins.delivery.stopped plugins.delivery.inClipboard",
+  },
+  {
+    name: "the plugin gives an error without a full stop",
+    answer: { code: "error", message: "T3 Code is closed" },
+    says: "T3 Code is closed. plugins.delivery.inClipboard",
+  },
+  {
+    name: "something newer is in the clipboard",
+    answer: { code: "start", message: "It did not load." },
+    copied: "newer text",
+    says: "It did not load. plugins.delivery.inHome",
+    clipboard: "newer text",
+  },
+  {
+    name: "something newer is in the clipboard and the history is off",
+    answer: { code: "off" },
+    copied: "newer text",
+    settings: { dataRetentionEnabled: false },
+    says: "plugins.delivery.off plugins.delivery.inClipboard",
+    clipboard: "Hello.\nYou.",
+  },
+  {
+    name: "something newer is in the clipboard and Home could not save",
+    answer: { code: "off" },
+    copied: "newer text",
+    history: async () => false,
+    says: "plugins.delivery.off plugins.delivery.inClipboard",
+    clipboard: "Hello.\nYou.",
+  },
+  {
+    name: "Windows changed the line ends in the clipboard",
+    answer: { code: "off" },
+    copied: "Hello.\r\nYou.",
+    says: "plugins.delivery.off plugins.delivery.inClipboard",
+    clipboard: "Hello.\r\nYou.",
+  },
+  {
+    name: "neither the clipboard nor Home has the text",
+    answer: { code: "off" },
+    clipboardBroken: true,
+    settings: { dataRetentionEnabled: false },
+    says: "plugins.delivery.off",
+    clipboard: "older text",
+  },
+];
+
+test("a problem says where the text is", async (t) => {
+  const app = await mount(t);
+  const { __settings: settings, __history: history } = app.window;
+  for (const problem of PROBLEMS) {
+    await t.test(problem.name, async () => {
+      app.steps.length = 0;
+      app.toasts.length = 0;
+      app.clipboard.text = "older text";
+      app.clipboard.works = !problem.clipboardBroken;
+      app.window.__settings = { ...settings, ...problem.settings };
+      app.window.__history = problem.history ?? history;
+      app.api.sendToPlugin = async () => {
+        if (problem.copied) app.clipboard.text = problem.copied;
+        return problem.answer;
+      };
+      await app.record(PLUGIN);
+      await app.stop();
+      await app.finish("Hello.\nYou.");
+      assert.deepEqual(app.toasts, [
+        { title: "T3 Code", description: problem.says, duration: 8000 },
+      ]);
+      assert.ok(app.steps.includes("show pill"), "the message needs the window");
+      assert.ok(!app.pillShows(), "the pill ends when the message shows");
+      assert.equal(app.clipboard.text, problem.clipboard ?? "Hello.\nYou.");
+    });
+  }
+});

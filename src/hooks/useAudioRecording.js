@@ -34,6 +34,19 @@ const WAYLAND_CLIPBOARD_REASON_KEYS = {
   "wl-copy-failed": "wlCopyFailed",
 };
 const COMPANION_AUDIO_LEVEL_INTERVAL_MS = 80;
+const PLUGIN_DONE_MS = 1000;
+
+const withoutCr = (text) => text.replaceAll("\r\n", "\n");
+
+// Where the user finds a text that a plugin did not take.
+async function findKeptText(text, inHome) {
+  const clipboard = await window.electronAPI.readClipboard().catch(() => "");
+  if (withoutCr(clipboard) === withoutCr(text)) return "inClipboard";
+  if (inHome) return "inHome";
+  // The history is off and something newer is in the clipboard.
+  const copied = await window.electronAPI.writeClipboard(text).catch(() => null);
+  return copied?.success ? "inClipboard" : null;
+}
 
 export const useAudioRecording = (toast, options = {}) => {
   const { t } = useTranslation();
@@ -51,6 +64,11 @@ export const useAudioRecording = (toast, options = {}) => {
   // "local" or "openai" (Luna) while cleaning up.
   const [cleanupProvider, setCleanupProvider] = useState(null);
   const [isAssistantVoice, setIsAssistantVoice] = useState(false);
+  // The plugin that gets the text of the newest recording.
+  const [pluginName, setPluginName] = useState(null);
+  // { id, name, text, over }: the newest text on its way to a plugin, for the pill. text is the
+  // plugin's answer. over keeps the look while the pill fades out.
+  const [pluginDelivery, setPluginDelivery] = useState(null);
   const [isPreparing, setIsPreparing] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
   const [micCaptureStatus, setMicCaptureStatus] = useState("inactive");
@@ -69,6 +87,8 @@ export const useAudioRecording = (toast, options = {}) => {
   const cancellingRef = useRef(false);
   const wasMicUnavailableRef = useRef(false);
   const reportedLifecycleRef = useRef(null);
+  // By recording ID, so a normal dictation can never go to a plugin.
+  const recordingPluginsRef = useRef(new Map());
   const {
     onToggle,
     onAssistantCommand,
@@ -112,7 +132,7 @@ export const useAudioRecording = (toast, options = {}) => {
   }, []);
 
   const performStartRecording = useCallback(
-    async ({ voiceAgentRequested = false } = {}) => {
+    async ({ voiceAgentRequested = false, plugin = null } = {}) => {
       if (startLockRef.current) return false;
       startLockRef.current = true;
       stopRequestedDuringStartRef.current = null;
@@ -135,6 +155,8 @@ export const useAudioRecording = (toast, options = {}) => {
         // Preserve the requested identity while Windows is still opening the
         // microphone; AudioManager confirms the same value once recording.
         setIsAssistantVoice(voiceAgentRequested);
+        setPluginName(plugin?.name ?? null);
+        setPluginDelivery(null);
         // A direct start has no hotkey preparation.
         if (!events.cueDone) {
           events.cueDone = playStartCue(events, wasCancelled);
@@ -192,10 +214,14 @@ export const useAudioRecording = (toast, options = {}) => {
           },
           () => {}
         );
-        // The text around the cursor, so cleanup fits the dictation into it.
         if (!voiceAgentRequested) {
           events.recordingId = crypto.randomUUID();
-          audioManagerRef.current.beginFieldContextCapture(events.recordingId);
+          if (plugin) {
+            recordingPluginsRef.current.set(events.recordingId, plugin);
+          } else {
+            // The text around the cursor, so cleanup fits the dictation into it.
+            audioManagerRef.current.beginFieldContextCapture(events.recordingId);
+          }
         }
 
         const didStart = audioManagerRef.current.shouldUseStreaming()
@@ -320,6 +346,35 @@ export const useAudioRecording = (toast, options = {}) => {
     // Reset stale main-process state after a renderer reload or crash recovery.
     reportLifecycle("idle");
 
+    // The dictation does not wait for this: its safety copy stays until the dictation ends.
+    const sendToPlugin = async (plugin, id, text, inHome) => {
+      const answer = await window.electronAPI
+        .sendToPlugin(plugin, text)
+        .catch((error) => ({ code: "error", message: error.message }));
+      // A newer recording owns the pill, so a late answer changes nothing there.
+      const updatePill = (change) =>
+        setPluginDelivery((current) => (current?.id === id ? { ...current, ...change } : current));
+      if (!answer.code) {
+        updatePill({ text: answer.text || t("app.mic.isDone") });
+        setTimeout(() => updatePill({ over: true }), PLUGIN_DONE_MS);
+        return;
+      }
+
+      const place = await findKeptText(text, inHome);
+      updatePill({ over: true });
+      const reason =
+        answer.code === "off" || answer.code === "stopped"
+          ? t(`plugins.delivery.${answer.code}`)
+          : answer.message?.replace(/[^.!?。！？]$/, "$&.") || t("common.unknownError");
+      logger.error("A plugin did not take the text", { plugin: plugin.name, reason }, "plugins");
+      void window.electronAPI.showDictationPanel?.();
+      toast({
+        title: plugin.name,
+        description: place ? `${reason} ${t(`plugins.delivery.${place}`)}` : reason,
+        duration: 8000,
+      });
+    };
+
     const reportDictationError = ({ title, description }) => {
       dictationErrorGenerationRef.current += 1;
       onDictationError?.({ recoverAssistant: !!audioManagerRef.current?.voiceAgentRequested });
@@ -443,6 +498,9 @@ export const useAudioRecording = (toast, options = {}) => {
         }
       },
       onTranscriptionComplete: async (result) => {
+        const recordingId = result.timing?.recordingId;
+        const plugin = recordingPluginsRef.current.get(recordingId);
+        recordingPluginsRef.current.delete(recordingId);
         if (result.success) {
           dictationErrorGenerationRef.current += 1;
           const transcribedText = result.text?.trim();
@@ -465,6 +523,7 @@ export const useAudioRecording = (toast, options = {}) => {
           }
 
           setTranscript(result.text);
+          if (plugin) setPluginDelivery({ id: recordingId, name: plugin.name });
           if (result.assistantConversation) {
             window.electronAPI?.hideDictationPreview?.();
             const {
@@ -661,7 +720,16 @@ export const useAudioRecording = (toast, options = {}) => {
           };
 
           let pasted = false;
-          if (pushForceStoppedRef.current && autoPasteEnabled && !result.assistantConversation) {
+          if (plugin) {
+            window.electronAPI?.hideDictationPreview?.();
+            await keepInClipboard("plugin");
+            const inHome = (await persistencePromise) && getSettings().dataRetentionEnabled;
+            void sendToPlugin(plugin, recordingId, result.text, inHome);
+          } else if (
+            pushForceStoppedRef.current &&
+            autoPasteEnabled &&
+            !result.assistantConversation
+          ) {
             // The push hit its safety ceiling while the trigger keys were still
             // down. Injecting the paste shortcut into those held modifiers is
             // what silently loses the transcript, so keep it instead.
@@ -737,15 +805,17 @@ export const useAudioRecording = (toast, options = {}) => {
             await keepInClipboard("clipboard-only");
           }
 
-          const delivery = result.assistantConversation
-            ? "assistant"
-            : deliveryTiming.clipboardWritten != null
-              ? "clipboard"
-              : deliveryTiming.pasteMs == null
-                ? "none"
-                : result.selectionEdit?.sessionId
-                  ? "selection"
-                  : "paste";
+          const delivery = plugin
+            ? "plugin"
+            : result.assistantConversation
+              ? "assistant"
+              : deliveryTiming.clipboardWritten != null
+                ? "clipboard"
+                : deliveryTiming.pasteMs == null
+                  ? "none"
+                  : result.selectionEdit?.sessionId
+                    ? "selection"
+                    : "paste";
           logDelivery(result.timing, delivery, deliveryTiming);
 
           // Cleanup can be missing or can fail whether or not the paste landed
@@ -770,7 +840,7 @@ export const useAudioRecording = (toast, options = {}) => {
     // so the dictation pill stays out of captures (survives window recreation).
     window.electronAPI.setScreenContextEnabled?.(getSettings().voiceAgentScreenContext);
 
-    const handleToggle = async ({ voiceAgentRequested = false } = {}) => {
+    const handleToggle = async ({ voiceAgentRequested = false, plugin } = {}) => {
       if (!audioManagerRef.current) return;
       const currentState = audioManagerRef.current.getState();
 
@@ -779,22 +849,22 @@ export const useAudioRecording = (toast, options = {}) => {
       if (startLockRef.current || currentState.isRecording) {
         await performStopRecording();
       } else if (canStartDictation(currentState)) {
-        await performStartRecording({ voiceAgentRequested });
+        await performStartRecording({ voiceAgentRequested, plugin });
       }
     };
 
-    const handleStart = async () => {
+    const handleStart = async (plugin) => {
       // The X can cancel a hold before its delayed start event arrives.
       if (!reportedLifecycleRef.current?.startsWith("preparing:")) return;
-      await performStartRecording();
+      await performStartRecording({ plugin });
     };
 
     const handleStop = async () => {
       await performStopRecording();
     };
 
-    const disposeToggle = window.electronAPI.onToggleDictation(() => {
-      handleToggle();
+    const disposeToggle = window.electronAPI.onToggleDictation((plugin) => {
+      handleToggle({ plugin });
       onToggle?.();
     });
 
@@ -817,8 +887,8 @@ export const useAudioRecording = (toast, options = {}) => {
       });
     });
 
-    const disposeStart = window.electronAPI.onStartDictation?.(() => {
-      handleStart();
+    const disposeStart = window.electronAPI.onStartDictation?.((plugin) => {
+      handleStart(plugin);
       onToggle?.();
     });
 
@@ -838,6 +908,8 @@ export const useAudioRecording = (toast, options = {}) => {
       // Acknowledge the press while the mic opens, before the hold check.
       events.cueDone = playStartCue(events, () => generation !== preparationGenerationRef.current);
       setIsAssistantVoice(false);
+      setPluginName(options?.plugin?.name ?? null);
+      setPluginDelivery(null);
       setIsPreparing(true);
       setSpeechProvider(audioManagerRef.current.shouldUseStreaming() ? "mistral" : "local");
       // The prepare event precedes the flag-setting start, so the kind must come
@@ -990,6 +1062,8 @@ export const useAudioRecording = (toast, options = {}) => {
     isCleaningUp,
     cleanupProvider,
     isAssistantVoice,
+    pluginName,
+    pluginDelivery,
     cancellingRef,
     isPreparing,
     isStopping,

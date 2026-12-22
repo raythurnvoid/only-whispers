@@ -178,6 +178,8 @@ export default function App() {
     isProcessing,
     speechProvider,
     isAssistantVoice,
+    pluginName,
+    pluginDelivery,
     isPreparing,
     isStopping,
     isCleaningUp,
@@ -187,7 +189,9 @@ export default function App() {
     cancelProcessing,
     getAudioLevel,
   } = recording;
-  const isVisuallyProcessing = isProcessing || isPreparing || isStopping;
+  // A text on its way to a plugin, and its answer for a moment. It cannot be cancelled.
+  const isDelivering = Boolean(pluginDelivery) && !pluginDelivery.over;
+  const isVisuallyProcessing = isProcessing || isPreparing || isStopping || isDelivering;
 
   useLayoutEffect(() => {
     recordingControlsRef.current = {
@@ -411,7 +415,7 @@ export default function App() {
       ? null
       : isRecording || isPreparing
         ? "listening"
-        : isProcessing || isStopping
+        : isProcessing || isStopping || isDelivering
           ? "processing"
           : null;
   useLayoutEffect(() => {
@@ -430,29 +434,47 @@ export default function App() {
     if (activeDictationPhase) setHeldDictationPhase(activeDictationPhase);
   }, [activeDictationPhase]);
   const dictationPhase = activeDictationPhase ?? (autoHideIdle ? heldDictationPhase : null);
-  const dictationStatus = !dictationPhase
-    ? null
-    : dictationPhase === "processing" && isCleaningUp
+  // For a plugin, the pill shows the plugin's name instead of the model's.
+  const pluginStatus =
+    dictationPhase === "processing" && pluginDelivery
       ? {
-          phase: dictationPhase,
-          provider: cleanupProvider === "local" ? "qwen" : "openai",
-          model: cleanupProvider === "local" ? "Qwen 3.5" : "GPT-6 Luna",
-          activity: t("app.mic.isProcessing"),
+          phase: pluginDelivery.text ? "done" : "processing",
+          provider: "dictation",
+          model: pluginDelivery.name,
+          activity: pluginDelivery.text ?? t("app.mic.isSending"),
         }
-      : {
-          phase: dictationPhase,
-          provider: speechProvider === "mistral" ? "mistral" : "dictation",
-          model:
-            {
-              mistral: "Voxtral",
-              nano: "Cohere Nano",
-              kiita: "Kiita Nano",
-              parakeet: "Parakeet",
-            }[speechProvider] ?? t("localSpeech.title"),
-          activity: t(
-            dictationPhase === "processing" ? "app.mic.isTranscribing" : "app.mic.isListening"
-          ),
-        };
+      : dictationPhase === "listening" && pluginName
+        ? {
+            phase: "listening",
+            provider: "dictation",
+            model: pluginName,
+            activity: t("app.mic.isListening"),
+          }
+        : null;
+  const dictationStatus =
+    pluginStatus || !dictationPhase
+      ? pluginStatus
+      : dictationPhase === "processing" && isCleaningUp
+        ? {
+            phase: dictationPhase,
+            provider: cleanupProvider === "local" ? "qwen" : "openai",
+            model: cleanupProvider === "local" ? "Qwen 3.5" : "GPT-6 Luna",
+            activity: t("app.mic.isProcessing"),
+          }
+        : {
+            phase: dictationPhase,
+            provider: speechProvider === "mistral" ? "mistral" : "dictation",
+            model:
+              {
+                mistral: "Voxtral",
+                nano: "Cohere Nano",
+                kiita: "Kiita Nano",
+                parakeet: "Parakeet",
+              }[speechProvider] ?? t("localSpeech.title"),
+            activity: t(
+              dictationPhase === "processing" ? "app.mic.isTranscribing" : "app.mic.isListening"
+            ),
+          };
   const agentModeActive = resolveAgentModeActive({
     isAssistantVoice,
     isRecording,

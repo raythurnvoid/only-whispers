@@ -14,9 +14,9 @@ import {
 export type VoicePillState =
   "idle" | "hover" | "recording" | "processing" | "thinking" | "unavailable";
 
-/** Which model is working right now, shown on plain dictation's status pill. */
+/** Which model or plugin is working right now, shown on plain dictation's status pill. */
 export interface DictationPillStatus {
-  phase: "listening" | "processing";
+  phase: "listening" | "processing" | "done";
   provider: "dictation" | "mistral" | "openai" | "qwen";
   model: string;
   activity: string;
@@ -200,7 +200,7 @@ export const VoicePill = forwardRef<HTMLDivElement, VoicePillProps>(function Voi
               maxBarPx={DICTATION_WAVE_MAX_PX}
               className="relative h-4 min-w-0 flex-1 gap-0.5 text-primary"
             />
-          ) : (
+          ) : dictationStatus.phase === "done" ? null : (
             // A soft ripple says the model is working. It takes the waveform's
             // stretchy, centered spot, so the label can change (Voxtral, then
             // Luna) without leaving a gap.

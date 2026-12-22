@@ -86,6 +86,7 @@ const statuses = {
     "clipboard",
     "none",
     "assistant",
+    "plugin",
     "failed",
     "cancelled",
     "empty",
