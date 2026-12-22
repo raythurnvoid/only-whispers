@@ -64,12 +64,12 @@ The function returns an object with `onDictation`. The app calls it once for eac
 - **Return a short text** to show it on the pill for a second. It is cut after 40 characters. Return nothing and the pill shows `WORD COUNT is done`.
 - **Throw an error** when something went wrong: `throw new Error("The server is not running.")`. The user sees your message, cut after 200 characters, and where to find the text.
 
-An error in the exported function itself, at the start, keeps the plugin off, and Settings shows the message. Use this when something is missing that the user must set up first.
+An error in the exported function itself stops the start of the plugin, and Settings shows the message. Use this when something is missing that the user must set up first. After Turn on, the plugin stays off. When the app opens, it stays on, and the next press of its hotkey starts it again.
 
 ## Good to know
 
-- **The user keeps the text.** Before the plugin gets it, the app copies it to the clipboard and saves it in the history (the page Home), unless the user turned the history off.
-- **In your plugin folder, write only in `app.dataDir`.** Any other new or changed file there turns the plugin off, until the user turns it on again. Only `data`, `.git` and `node_modules` are not checked. Files in other places on the computer do not matter.
+- **The user keeps the text.** Before the plugin gets it, the app copies it to the clipboard and saves it in the history (the page Home).
+- **In your plugin folder, write only in `app.dataDir`.** Any other new or changed file there turns the plugin off, until the user turns it on again. Only `data`, `.git`, `node_modules`, `.DS_Store`, `Thumbs.db` and `desktop.ini` are not checked. Files in other places on the computer do not matter.
 - **`data` stays** when the plugin is turned off or gets new code. The app never deletes it.
 - **When you change your code,** go back to Settings. The plugin shows "Files changed". Turn it on again to load the new code.
 - **`console.log` and errors** go to `data/plugin.log`. It starts empty each time the plugin starts.
