@@ -674,7 +674,7 @@
       "api": "\"api\" debe ser un número a partir de 1.",
       "name": "\"name\" debe tener de 1 a 30 caracteres en una sola línea.",
       "main": "\"main\" debe ser un archivo de la carpeta del complemento.",
-      "hotkeys": "Cada atajo necesita su propio \"id\", un \"title\" y el \"type\" \"dictation\".",
+      "hotkeys": "Cada atajo necesita su propio \"id\", un \"title\" y el \"type\" \"dictation\" o \"next-target\".",
       "slow": "El complemento no se cargó a tiempo.",
       "ended": "El complemento se detuvo mientras se cargaba. Mira data/plugin.log en su carpeta.",
       "filesChanged": "Los archivos del complemento han cambiado.",

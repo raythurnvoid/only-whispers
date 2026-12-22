@@ -674,7 +674,7 @@
       "api": "\"api\" muss eine Zahl ab 1 sein.",
       "name": "\"name\" muss 1 bis 30 Zeichen in einer Zeile haben.",
       "main": "\"main\" muss eine Datei im Plugin-Ordner sein.",
-      "hotkeys": "Jeder Hotkey braucht eine eigene \"id\", einen \"title\" und den \"type\" \"dictation\".",
+      "hotkeys": "Jeder Hotkey braucht eine eigene \"id\", einen \"title\" und den \"type\" \"dictation\" oder \"next-target\".",
       "slow": "Das Plugin wurde nicht rechtzeitig geladen.",
       "ended": "Das Plugin wurde beim Laden beendet. Sieh in data/plugin.log in seinem Ordner nach.",
       "filesChanged": "Die Dateien des Plugins haben sich geändert.",

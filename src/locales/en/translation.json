@@ -674,7 +674,7 @@
       "api": "\"api\" must be a number from 1.",
       "name": "\"name\" must have 1 to 30 characters on one line.",
       "main": "\"main\" must be a file in the plugin folder.",
-      "hotkeys": "Each hotkey needs its own \"id\", a \"title\" and the \"type\" \"dictation\".",
+      "hotkeys": "Each hotkey needs its own \"id\", a \"title\" and the \"type\" \"dictation\" or \"next-target\".",
       "slow": "The plugin did not load in time.",
       "ended": "The plugin stopped while it loaded. See data/plugin.log in its folder.",
       "filesChanged": "The files of the plugin changed.",

@@ -674,7 +674,7 @@
       "api": "\"api\" doit être un nombre à partir de 1.",
       "name": "\"name\" doit contenir de 1 à 30 caractères sur une seule ligne.",
       "main": "\"main\" doit être un fichier du dossier de l'extension.",
-      "hotkeys": "Chaque raccourci doit avoir son propre \"id\", un \"title\" et le \"type\" \"dictation\".",
+      "hotkeys": "Chaque raccourci doit avoir son propre \"id\", un \"title\" et le \"type\" \"dictation\" ou \"next-target\".",
       "slow": "L'extension ne s'est pas chargée à temps.",
       "ended": "L'extension s'est arrêtée pendant le chargement. Consultez data/plugin.log dans son dossier.",
       "filesChanged": "Les fichiers de l'extension ont changé.",

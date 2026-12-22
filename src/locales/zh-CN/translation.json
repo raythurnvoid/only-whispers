@@ -674,7 +674,7 @@
       "api": "\"api\" 必须是从 1 开始的数字。",
       "name": "\"name\" 必须是一行 1 到 30 个字符。",
       "main": "\"main\" 必须是插件文件夹中的文件。",
-      "hotkeys": "每个快捷键都需要自己的 \"id\"、一个 \"title\" 以及值为 \"dictation\" 的 \"type\"。",
+      "hotkeys": "每个快捷键都需要自己的 \"id\"、一个 \"title\" 以及值为 \"dictation\" 或 \"next-target\" 的 \"type\"。",
       "slow": "插件未能及时加载。",
       "ended": "插件在加载时停止。请查看其文件夹中的 data/plugin.log。",
       "filesChanged": "插件的文件已更改。",
