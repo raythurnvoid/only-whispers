@@ -24,11 +24,36 @@
      set_decoder_inputs(dc.gf, {tok}, n_past, lk);
 +    kiita::placement(dc.sched, dc.gf, c->backend, true);
      if (core_sched_prof::compute(dc.sched, dc.gf, "decoder-cached") != GGML_STATUS_SUCCESS)
-@@ -2180,2 +2185,3 @@
+@@ -1667,8 +1672,19 @@
+-    if (!e || !ggml_gallocr_alloc_graph(e->galloc, e->graph))
++    if (!e || stop || kiita::late() || !ggml_gallocr_alloc_graph(e->galloc, e->graph))
+         return false;
+-    set_decoder_inputs(e->graph, {tok}, n_past, e->lk); // every input, every call (gallocr reuses buffers)
+-    if (ggml_backend_graph_compute(c->backend, e->graph) != GGML_STATUS_SUCCESS)
+-        return false;
++    // The writes and the read do not wait for the card. Only the end does.
++    std::vector<float> mask((size_t)e->lk, -INFINITY);
++    std::fill(mask.begin(), mask.begin() + n_past + 1, 0.0f);
++    auto set = [&](const char* name, const void* data, size_t size) {
++        ggml_tensor* t = ggml_graph_get_tensor(e->graph, name);
++        require(ggml_nbytes(t) == size);
++        ggml_backend_tensor_set_async(c->backend, t, data, 0, size);
++    };
++    set("ids", &tok, sizeof(tok));
++    set("pos", &n_past, sizeof(n_past));
++    set("mask", mask.data(), mask.size() * sizeof(float));
++    require(ggml_backend_graph_compute_async(c->backend, e->graph) == GGML_STATUS_SUCCESS);
+     logits.resize(c->m.hp.vocab);
+-    get(e->graph, "logits", logits.data(), logits.size());
++    ggml_backend_tensor_get_async(c->backend, ggml_graph_get_tensor(e->graph, "logits"), logits.data(), 0,
++                                  logits.size() * sizeof(float));
++    ggml_backend_synchronize(c->backend);
+     auto& sp = c->step_prof;
+@@ -2180,2 +2196,3 @@
              bool reuse_cross = false, float* eos_lp_out = nullptr, bool* ended_eos_out = nullptr) {
 +    require(++kiita::generations <= 2 || kiita::rejected);
      if (eos_lp_out)
-@@ -2328,4 +2334,6 @@
+@@ -2328,4 +2345,6 @@
              logprobs->push_back(log_softmax_at(logits, t));
 -        if (step + 1 == limit)
 +        if (step + 1 == limit) {
@@ -36,11 +61,11 @@
              break;
 +        }
          // the block's next row is valid only if it was computed from this token
-@@ -2961,2 +2969,3 @@
+@@ -2961,2 +2980,3 @@
                               std::vector<int32_t>& ids, std::vector<float>& logprobs) {
 +    kiita::rejected = kiita::rejected || excessive_repetition(ids);
      const int requested_beam = c->params.beam_size;
-@@ -3376,5 +3385,4 @@
+@@ -3376,5 +3396,4 @@
      core_cpu_backend::set_n_threads(c->backend_cpu, params.n_threads > 0 ? params.n_threads : 4);
 -    c->backend = params.use_gpu ? crispasr_init_gpu_backend() : nullptr;
 -    if (!c->backend)
@@ -48,44 +73,50 @@
 +    c->backend = ggml_backend_init_by_name("CUDA0", nullptr);
 +    require(c->backend_cpu && c->backend && !strcmp(ggml_backend_name(c->backend), "CUDA0"));
      c->compute_meta.resize(ggml_tensor_overhead() * kGraphNodes + ggml_graph_overhead_custom(kGraphNodes, false));
-@@ -3404,3 +3412,3 @@
+@@ -3404,3 +3423,3 @@
      const bool cuda = !cpu && bn && std::strncmp(bn, "CUDA", 4) == 0;
 -    c->direct_conv = env_or("CRISPASR_COHERE_V2_DIRECT_CONV", metal || cpu);
 +    c->direct_conv = true;
      c->gqa_broadcast = env_or("CRISPASR_COHERE_V2_GQA_BROADCAST", metal);
-@@ -3465,2 +3473,8 @@
+@@ -3413,3 +3432,4 @@
+     // Nano F16/Q8_0/Q4_K) but no faster there (M1, 4 threads); x86: +7..9% single-thread, identity unverified.
+-    c->step_cache.enabled = env_or("CRISPASR_COHERE_V2_STEP_CACHE", false);
++    c->step_cache.enabled = true; // The card stores the step and runs it as one job, as llama.cpp does for Nano.
++    c->step_cache.width = 128; // Most texts fit in one stored step.
+     c->kstep = metal ? 4 : 0; // Metal: K=4 measured fastest (25 s: -6.5% Q8_0, -8.1% F16; K=8 less)
+@@ -3465,2 +3485,8 @@
      }
-+    require(!c->step_cache.enabled && c->kstep <= 1 && !c->kpipe);
++    require(c->kstep <= 1 && !c->kpipe);
 +    for (const auto& weight : c->m.tensors) {
 +        auto buf = weight.second->buffer;
 +        require(buf && !ggml_backend_buffer_is_host(buf) &&
 +                ggml_backend_buft_get_device(ggml_backend_buffer_get_type(buf)) == ggml_backend_get_device(c->backend));
 +    }
      auto& max_clip_s = c->m.hp.max_clip_s;
-@@ -4087,2 +4101,4 @@
+@@ -4087,2 +4113,4 @@
              if (spot_verified) {
 +                require(spot_use_rec && chunk_sr && !kiita::verified);
 +                kiita::verified = true;
                  const auto t_dec = clk::now();
-@@ -4101,2 +4117,3 @@
+@@ -4101,2 +4129,3 @@
                      if (!excessive_repetition(st.ids)) {
 +                        kiita::limit_check();
                          const std::string base_text = detok(c->m, st.ids);
-@@ -4142,3 +4159,3 @@
+@@ -4142,3 +4171,3 @@
                                              nullptr, nullptr, true))
 -                                    return {};
 +                                    return require(stop || kiita::cut), std::string();
                                  return detok(c->m, p_ids);
-@@ -4183,3 +4200,3 @@
+@@ -4183,3 +4212,3 @@
                                  c->spotter->blank_id, false, vcfg, vcb, nullptr);
 -                            if (final_text != base_text) {
 +                            if (final_text != base_text && !kiita::cut) {
                                  st.verified_text_override = final_text;
-@@ -4258,2 +4275,3 @@
+@@ -4258,2 +4287,3 @@
                  if (p.looping) // the text is wrong here: say so at every verbosity
 +                    kiita::looping = true,
                      fprintf(stderr, "%s: warning: repetitive decode at %.2f-%.2f s not recovered; review this part\n",
-@@ -4325,2 +4343,3 @@
+@@ -4325,2 +4355,3 @@
      auto* r = (cohere_v2_result*)calloc(1, sizeof(cohere_v2_result));
 +    require(text.find('\0') == std::string::npos);
      r->text = strdup(text.c_str());
