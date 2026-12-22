@@ -31,7 +31,12 @@ int main(int argc, char **argv) {
     }
 
     node.op = GGML_OP_MUL_MAT;
+    kiita::deadline = {};
+    require(kiita::late());
     kiita::begin();
+    require(!kiita::late());
+    kiita::limit_check();
+    require(!kiita::late());
     supported = mode != "unsupported";
     kiita::placement(nullptr, nullptr, gpu, false);
     if (mode == "reassigned") assigned = nullptr;

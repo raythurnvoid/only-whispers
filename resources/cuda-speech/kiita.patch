@@ -67,16 +67,25 @@
 +                require(spot_use_rec && chunk_sr && !kiita::verified);
 +                kiita::verified = true;
                  const auto t_dec = clk::now();
-@@ -4142,3 +4158,3 @@
+@@ -4101,2 +4117,3 @@
+                     if (!excessive_repetition(st.ids)) {
++                        kiita::limit_check();
+                         const std::string base_text = detok(c->m, st.ids);
+@@ -4142,3 +4159,3 @@
                                              nullptr, nullptr, true))
 -                                    return {};
-+                                    return require(stop), std::string();
++                                    return require(stop || kiita::cut), std::string();
                                  return detok(c->m, p_ids);
-@@ -4258,2 +4274,3 @@
+@@ -4183,3 +4200,3 @@
+                                 c->spotter->blank_id, false, vcfg, vcb, nullptr);
+-                            if (final_text != base_text) {
++                            if (final_text != base_text && !kiita::cut) {
+                                 st.verified_text_override = final_text;
+@@ -4258,2 +4275,3 @@
                  if (p.looping) // the text is wrong here: say so at every verbosity
 +                    kiita::looping = true,
                      fprintf(stderr, "%s: warning: repetitive decode at %.2f-%.2f s not recovered; review this part\n",
-@@ -4325,2 +4342,3 @@
+@@ -4325,2 +4343,3 @@
      auto* r = (cohere_v2_result*)calloc(1, sizeof(cohere_v2_result));
 +    require(text.find('\0') == std::string::npos);
      r->text = strdup(text.c_str());
@@ -118,6 +127,6 @@
  
 @@ -116,2 +117,4 @@
                             const char* legacy_env = nullptr) {
-+    if (stop) // A final request waits.
++    if (stop || kiita::late()) // A final request waits, or the Dictionary check takes too long.
 +        return GGML_STATUS_ABORTED;
      if (!enabled(legacy_env))

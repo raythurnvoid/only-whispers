@@ -9,6 +9,18 @@ inline bool verified;
 inline bool rejected;
 // The text still repeats itself after the repair.
 inline bool looping;
+// The Dictionary check writes the text a second time. On a busy card this can
+// take seconds, so it gets 1 s after the first text. Then the first text stays.
+inline std::chrono::steady_clock::time_point deadline;
+inline bool cut;
+
+inline void limit_check() {
+    deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+}
+
+inline bool late() {
+    return cut = cut || std::chrono::steady_clock::now() > deadline;
+}
 
 inline void placement(ggml_backend_sched_t sched, ggml_cgraph *graph, ggml_backend_t gpu, bool check) {
     for (int i = 0; i < ggml_graph_n_nodes(graph); ++i) {
@@ -27,7 +39,8 @@ inline void placement(ggml_backend_sched_t sched, ggml_cgraph *graph, ggml_backe
 
 inline void begin() {
     checks = generations = 0;
-    verified = rejected = looping = false;
+    verified = rejected = looping = cut = false;
+    deadline = std::chrono::steady_clock::time_point::max();
 }
 
 inline void verify() {

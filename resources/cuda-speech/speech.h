@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <io.h>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>

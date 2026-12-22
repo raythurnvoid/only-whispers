@@ -1078,6 +1078,28 @@ The two "busy" rows come from the 12 clips where the load was read before the cl
 - **Same text as Kiita in 0.1.57** (b13581): 24 of 24 clips, card 94–98% busy. Median 0.1.57 / now: short 258 / 350 ms, 10 s 200 / 225 ms, 27 s 610 / 500 ms.
 - **Strict checks:** none of 77 real recordings (105 pieces) was rejected. When a check does reject audio, Kiita answers with its normal repair and keeps running.
 
+## Kiita against Nano (2026-12-22)
+
+**Kiita is 2 to 3 times slower than Nano, at any load.** Same clips in turns, RTX 4060 Laptop, load read before each clip. "New" is the build on b13146, "0.1.57" the shipped one. Median / worst in ms:
+
+| Load before the clip | Clip | Pairs | Nano | Kiita, new | Times slower (median) |
+| --- | --- | --- | --- | --- | --- |
+| Under 40% | all | 88 | 87 / 504 | 208 / 2,400 | 2.0 |
+| 90% or more (Blender) | about 3 s | 29 | 135 / 295 | 289 / 1,106 | 2.0 |
+| 90% or more | about 6 s | 25 | 154 / 264 | 392 / 1,210 | 2.4 |
+| 90% or more | about 10 s | 11 | 221 / 283 | 655 / 1,173 | 3.4 |
+| 90% or more | about 20 s | 13 | 341 / 2,317 | 1,386 / 4,687 | 3.0 |
+| 90% or more | all | 78 | 171 / 2,317 | 449 / 4,687 | 2.5 |
+
+- The 0.1.57 Kiita is the same: 2.0 times (65 pairs) and 2.5 times (27 pairs).
+- **Kiita on the CPU** (8 threads), median: 3 s 259, 6 s 473, 10 s 885, 20 s 1,639 ms, worst 1,698. One run of 21 clips.
+- **Why.** Kiita goes to the card once for each piece of a word, and on a busy card each visit waits (20 ms or more). The engine's option for several steps per visit (`CRISPASR_COHERE_V2_KSTEP` 4, 8, 16) gave the same text but no gain.
+- **The strict checks rejected nothing**: 0 of 68 pieces of real recordings, and 0 of the clips above.
+- **The Dictionary check** writes the text a second time in 10 of 68 pieces, and changed the text in 3. On a busy card it added 581 ms (median), 1,016 at worst. It now ends after 1 s, and the first text stays. That happened in 1 of 68 pieces, and that piece lost its Dictionary change.
+- **Real use is worse than these tests.** The user's 8 dictations with Kiita took 394 to 8,667 ms. In 3 of them our own tests ran on the card. The other 5: 1,563, 1,109, 394, 1,312 and 4,665 ms (median 1,312). Nano had a median of 428 ms and a worst case of 5,475 over 39 dictations.
+- **A full card memory is the likely reason**, not proven. The 4,665 ms clip had 1.9 s of audio and no Dictionary check, and the card had about 280 MiB free less than a minute before. The same clip took 177 ms at 96% load with memory free.
+- **Do not load several test programs at once.** Four of them (2.4 GB), together with Blender, pushed 1.3 GB of the user's Qwen off the card.
+
 ## Known issues to fix later
 
 - On a usage-limit (`subscription_sharing_usage_limit_exceeded`) or sign-in error, the socket fails and `chatgptPlan.ts` still tries HTTP, which fails the same way. That adds 1.3–2 s before the raw text is pasted. The user called this an exception, to handle later.
