@@ -45,7 +45,12 @@ const DOWNLOADS = [
     "658a9e7e406deb06d0179755e3c14f6a82915a4be4962a2f92a64d948d2e572f",
   ],
 ];
+const MODEL_DOWNLOAD = DOWNLOADS.at(-1);
+const MODEL_BYTES = MODEL_DOWNLOAD[2];
+const MODEL_FILES = [MODEL, MODEL + ".download"];
 const TOTAL_BYTES = DOWNLOADS.reduce((total, [, , bytes]) => total + bytes, 0);
+// On disk, with the unpacked llama.cpp and CUDA files.
+const INSTALLED_BYTES = 3.9e9;
 // What llama-server needs from the zips (checked by starting it from only these
 // files). The other tools are deleted. ggml-cpu-*.dll: one per CPU type.
 const RUNTIME_FILES = [
@@ -108,6 +113,10 @@ function pickDevice(listing, memory) {
   return best;
 }
 
+const ignoreMissing = (error) => {
+  if (error.code !== "ENOENT") throw error;
+};
+
 const RETRY_MINUTES = [1, 5, 15];
 const SILENT = { info() {}, warn() {} };
 
@@ -127,23 +136,25 @@ class LocalCleanup {
     this.removed = fs.statSync(this.preference, { throwIfNoEntry: false })?.size > 0;
     this.retries = 0;
     this.downloadedBytes = 0;
+    this.runtimeBytes = 0;
+    // Local speech runs on the same llama.cpp and CUDA files (localModel.js sets these).
+    this.speechUsesRuntime = () => false;
+    this.stopSpeech = async () => {};
+  }
+
+  // The llama.cpp and CUDA files, without the model.
+  async hasRuntime() {
+    const files = await fs.promises.readdir(this.directory).catch(ignoreMissing);
+    return (
+      !!files &&
+      RUNTIME_FILES.every((file) => files.includes(file)) &&
+      files.some((file) => file.startsWith("ggml-cpu-"))
+    );
   }
 
   async isInstalled() {
-    try {
-      const [files, model] = await Promise.all([
-        fs.promises.readdir(this.directory),
-        fs.promises.stat(path.join(this.directory, MODEL)),
-      ]);
-      return (
-        model.size === DOWNLOADS.at(-1)[2] &&
-        RUNTIME_FILES.every((file) => files.includes(file)) &&
-        files.some((file) => file.startsWith("ggml-cpu-"))
-      );
-    } catch (error) {
-      if (error.code === "ENOENT") return false;
-      throw error;
-    }
+    const model = await fs.promises.stat(path.join(this.directory, MODEL)).catch(ignoreMissing);
+    return model?.size === MODEL_BYTES && (await this.hasRuntime());
   }
 
   async getStatus() {
@@ -154,6 +165,8 @@ class LocalCleanup {
         : (await this.isInstalled())
           ? "ready"
           : "missing";
+    if (state === "missing") this.needsRuntime = !(await this.hasRuntime());
+    const totalBytes = state === "ready" || this.needsRuntime ? TOTAL_BYTES : MODEL_BYTES;
     return {
       state,
       ...(await this.checkGpu()),
@@ -166,8 +179,13 @@ class LocalCleanup {
       retryMinutes: this.retryAt
         ? Math.max(1, Math.ceil((this.retryAt - Date.now()) / 60000))
         : undefined,
-      totalBytes: TOTAL_BYTES,
-      downloadedBytes: state === "ready" ? TOTAL_BYTES : this.downloadedBytes,
+      totalBytes,
+      downloadedBytes:
+        state === "ready"
+          ? totalBytes
+          : this.downloadedBytes + (this.needsRuntime ? this.runtimeBytes : 0),
+      // What Remove frees: the CUDA files stay while speech uses them.
+      installedBytes: this.speechUsesRuntime() ? MODEL_BYTES : INSTALLED_BYTES,
     };
   }
 
@@ -292,9 +310,46 @@ class LocalCleanup {
   async installFiles(signal) {
     await fs.promises.rm(this.preference, { force: true });
     this.removed = false;
+    this.needsRuntime = !(await this.hasRuntime());
+    signal.throwIfAborted();
+    // Remove must not wait for a download that speech still needs.
+    await Promise.race([
+      this.installRuntime(),
+      new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      }),
+    ]);
+    signal.throwIfAborted();
+    const [file, url, size, checksum] = MODEL_DOWNLOAD;
+    await downloadSpeechFile(
+      url,
+      path.join(this.directory, file),
+      file,
+      size,
+      checksum,
+      (bytes) => {
+        this.downloadedBytes += bytes;
+      },
+      signal
+    );
+  }
+
+  // Cleanup and speech can ask at the same time. Both wait for one download.
+  installRuntime() {
+    this.runtimeInstall ??= this.installRuntimeFiles().finally(() => {
+      this.runtimeInstall = null;
+    });
+    return this.runtimeInstall;
+  }
+
+  async installRuntimeFiles() {
+    this.runtimeController = new AbortController();
+    const { signal } = this.runtimeController;
+    this.runtimeBytes = 0;
+    if (await this.hasRuntime()) return;
     const staging = this.directory + ".partial";
     await fs.promises.mkdir(staging, { recursive: true });
-    for (const [file, url, size, checksum] of DOWNLOADS) {
+    for (const [file, url, size, checksum] of DOWNLOADS.slice(0, -1)) {
       await downloadSpeechFile(
         url,
         path.join(staging, file),
@@ -302,26 +357,34 @@ class LocalCleanup {
         size,
         checksum,
         (bytes) => {
-          this.downloadedBytes += bytes;
+          this.runtimeBytes += bytes;
         },
         signal
       );
     }
     const unzipper = require("unzipper");
     for (const [zip] of ZIPS) {
-      signal?.throwIfAborted();
+      signal.throwIfAborted();
       await fs
         .createReadStream(path.join(staging, zip))
         .pipe(unzipper.Extract({ path: staging }))
         .promise();
     }
     for (const entry of await fs.promises.readdir(staging, { withFileTypes: true })) {
-      if (entry.name === MODEL || (entry.isFile() && KEEP(entry.name))) continue;
+      if (entry.name.startsWith(MODEL) || (entry.isFile() && KEEP(entry.name))) continue;
       await fs.promises.rm(path.join(staging, entry.name), { recursive: true, force: true });
     }
     await fs.promises.access(path.join(staging, "llama-server.exe"));
+    // Windows can't delete a DLL that a program has open.
+    await this.stopSpeech();
+    signal.throwIfAborted();
+    // Repairing the runtime keeps the model, also one that is half downloaded.
+    for (const file of MODEL_FILES) {
+      await fs.promises
+        .rename(path.join(this.directory, file), path.join(staging, file))
+        .catch(ignoreMissing);
+    }
     await fs.promises.rm(this.directory, { recursive: true, force: true });
-    signal?.throwIfAborted();
     await fs.promises.rename(staging, this.directory);
   }
 
@@ -329,6 +392,7 @@ class LocalCleanup {
     for (const entry of await fs.promises.readdir(this.root, { withFileTypes: true })) {
       if (!entry.isDirectory() || !/^b\d+-/.test(entry.name)) continue;
       const folder = path.join(this.root, entry.name);
+      if (this.runtimeInstall && folder === this.directory + ".partial") continue;
       if (folder !== this.directory) await fs.promises.rm(folder, { recursive: true, force: true });
     }
   }
@@ -338,14 +402,26 @@ class LocalCleanup {
     clearTimeout(this.retryTimer);
     this.retryAt = null;
     this.downloadController?.abort();
+    const keepRuntime = this.speechUsesRuntime();
+    if (!keepRuntime) this.runtimeController?.abort();
     try {
       await this.stop();
       await this.installing;
+      if (!keepRuntime) await this.runtimeInstall?.catch(() => {});
       await fs.promises.mkdir(this.root, { recursive: true });
       await fs.promises.writeFile(this.preference, "removed");
       this.removed = true;
       await this.removeOldVersions();
-      await fs.promises.rm(this.directory, { recursive: true, force: true });
+      if (keepRuntime) {
+        for (const folder of [this.directory, this.directory + ".partial"]) {
+          for (const file of MODEL_FILES) {
+            await fs.promises.rm(path.join(folder, file), { force: true });
+          }
+        }
+      } else {
+        await this.stopSpeech();
+        await fs.promises.rm(this.directory, { recursive: true, force: true });
+      }
     } finally {
       this.removing = false;
     }
@@ -654,6 +730,7 @@ class LocalCleanup {
     this.shuttingDown = true;
     clearTimeout(this.retryTimer);
     this.downloadController?.abort();
+    this.runtimeController?.abort();
     return this.stop();
   }
 }

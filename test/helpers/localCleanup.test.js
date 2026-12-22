@@ -422,7 +422,7 @@ test("downloads are checked and staged in .partial before they are used", async 
   const dir = setup(t);
   const runner = new LocalCleanup(dir);
   t.mock.method(runner, "isInstalled", async () => false);
-  await runner.installFiles();
+  await runner.installFiles(new AbortController().signal);
 
   assert.deepEqual(
     downloads.map(({ file, size, checksum }) => [file, size, checksum]),
@@ -444,9 +444,11 @@ test("downloads are checked and staged in .partial before they are used", async 
     downloads.at(-1).url,
     `https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/${REVISION}/${MODEL}`
   );
-  for (const { target } of downloads) {
-    assert.equal(path.dirname(target), `${runner.directory}.partial`);
-  }
+  assert.deepEqual(
+    downloads.map(({ target }) => path.dirname(target)),
+    [`${runner.directory}.partial`, `${runner.directory}.partial`, runner.directory],
+    "the model goes straight into the folder, where speech may already use the other files"
+  );
   assert.equal(fs.existsSync(`${runner.directory}.partial`), false);
   const files = fs.readdirSync(runner.directory).sort();
   assert.ok(files.includes("llama-server.exe") && files.includes(MODEL));
@@ -618,13 +620,7 @@ test("startup keeps Q4_K_M until IQ4_XS is installed at the same revision", asyn
   assert.ok(fs.existsSync(old), "a failed download keeps the old model");
 
   downloadOverride = null;
-  // The fake model has the right size without writing gigabytes in the test.
-  const stat = fs.promises.stat;
-  t.mock.method(fs.promises, "stat", async (file, ...args) => {
-    const info = await stat(file, ...args);
-    if (file === path.join(runner.directory, MODEL)) info.size = 2477053088;
-    return info;
-  });
+  realModelSize(t, runner);
   const clear = runner.removeOldVersions.bind(runner);
   let oldPresent;
   t.mock.method(runner, "removeOldVersions", async () => {
@@ -710,6 +706,85 @@ test("Remove prevents automatic downloads after restart until Download", async (
   await reopened.install();
   assert.equal(downloads.length, 3);
   assert.equal(fs.existsSync(reopened.preference), false);
+});
+
+// The fake model has the right size without writing gigabytes in the test.
+function realModelSize(t, runner) {
+  const stat = fs.promises.stat;
+  t.mock.method(fs.promises, "stat", async (file, ...args) => {
+    const info = await stat(file, ...args);
+    if (file === path.join(runner.directory, MODEL)) info.size = 2477053088;
+    return info;
+  });
+}
+
+test("Remove keeps the CUDA files while speech uses them", async (t) => {
+  const runner = new LocalCleanup(setup(t));
+  t.mock.method(runner, "start", async () => ({ device: "Test GPU" }));
+  realModelSize(t, runner);
+  runner.speechUsesRuntime = () => true;
+  runner.stopSpeech = t.mock.fn(async () => {});
+  assert.equal((await runner.install({ automatic: true })).installedBytes, 2477053088);
+  runner.stopSpeech.mock.resetCalls();
+  const removed = await runner.remove();
+  assert.equal(await runner.hasRuntime(), true, "speech still has its files");
+  assert.equal(runner.stopSpeech.mock.callCount(), 0, "speech keeps running");
+  assert.equal(fs.existsSync(path.join(runner.directory, MODEL)), false);
+  assert.equal(removed.state, "missing");
+  assert.equal(removed.totalBytes, 2477053088, "only the model is downloaded again");
+  downloads = [];
+  assert.equal((await runner.install()).state, "ready");
+  assert.deepEqual(
+    downloads.map(({ file }) => file),
+    [MODEL]
+  );
+  // Without speech, Remove deletes the whole folder, after speech has closed its files.
+  runner.speechUsesRuntime = () => false;
+  runner.stopSpeech = async () => assert.ok(fs.existsSync(runner.directory));
+  assert.equal((await runner.getStatus()).installedBytes, 3.9e9);
+  await runner.remove();
+  assert.equal(fs.existsSync(runner.directory), false);
+});
+
+test("Remove does not stop a CUDA download that speech needs", async (t) => {
+  const runner = new LocalCleanup(setup(t));
+  runner.speechUsesRuntime = () => true;
+  const started = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  downloadOverride = async (target, onBytes, signal) => {
+    downloadOverride = null;
+    started.resolve(signal);
+    await finish.promise;
+    fs.writeFileSync(target, fakeZip());
+  };
+  const speech = runner.installRuntime();
+  const signal = await started.promise;
+  const cleanup = runner.install({ automatic: true });
+  while (!runner.installing) await new Promise((resolve) => setImmediate(resolve));
+  await runner.remove();
+  assert.equal(signal.aborted, false);
+  assert.ok(fs.existsSync(`${runner.directory}.partial`), "the download keeps its folder");
+  finish.resolve();
+  await Promise.all([speech, cleanup]);
+  assert.equal(await runner.hasRuntime(), true);
+  assert.ok(!downloads.some(({ file }) => file === MODEL), "the model is not downloaded");
+});
+
+test("a repair of the CUDA files stops speech first and keeps the model", async (t) => {
+  const runner = new LocalCleanup(setup(t));
+  t.mock.method(runner, "start", async () => ({ device: "Test GPU" }));
+  realModelSize(t, runner);
+  await runner.install({ automatic: true });
+  const broken = path.join(runner.directory, "ggml-cuda.dll");
+  fs.rmSync(broken);
+  downloads = [];
+  runner.stopSpeech = t.mock.fn(async () => {
+    assert.equal(fs.existsSync(broken), false, "the old folder is still in place");
+  });
+  assert.equal((await runner.install({ automatic: true })).state, "ready");
+  assert.equal(runner.stopSpeech.mock.callCount(), 1);
+  assert.equal(await runner.hasRuntime(), true);
+  assert.ok(fs.existsSync(path.join(runner.directory, MODEL)));
 });
 
 test("the old off switch does not block an installed runner", async (t) => {

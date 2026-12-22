@@ -54,6 +54,7 @@ export interface GpuSpeechStatus extends Omit<LocalModelStatus, "name"> {
 }
 
 export interface LocalCleanupStatus extends GpuSpeechStatus {
+  installedBytes: number;
   problem?: "gpu" | "memory";
   // Found before any download: no NVIDIA GPU, or a driver older than 551.61.
   unsupported?: "gpu" | "driver";

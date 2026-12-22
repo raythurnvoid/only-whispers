@@ -44,7 +44,13 @@ test("local cleanup shows progress, recovery actions and the right fallback", as
   const container = installInteractiveDom(t);
   root = createRoot(container);
   const show = async (state, extra = {}) => {
-    status = { state, totalBytes: 3_246_098_293, downloadedBytes: 750_000_000, ...extra };
+    status = {
+      state,
+      totalBytes: 3_246_098_293,
+      downloadedBytes: 750_000_000,
+      installedBytes: 3.9e9,
+      ...extra,
+    };
     await React.act(async () =>
       root.render(React.createElement(LocalCleanupSettings, { key: JSON.stringify(status) }))
     );
@@ -67,6 +73,9 @@ test("local cleanup shows progress, recovery actions and the right fallback", as
   await show("ready", { runtimeError: true, problem: "memory" });
   assert.match(container.textContent, /localCleanup\.lowMemory/);
   assert.equal(buttons()[0], "common.retry");
+
+  await show("ready", { installedBytes: 2_477_053_088 });
+  assert.deepEqual(buttons(), ["localCleanup.remove 2.5 GB"], "speech keeps the CUDA files");
 
   await show("ready", { starting: true });
   assert.match(container.textContent, /localCleanup\.starting/);
