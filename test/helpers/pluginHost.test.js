@@ -154,6 +154,16 @@ test("Turn off ends the running and the waiting text, and nothing starts again",
   assert.equal(read("pids").length, 1);
 });
 
+test("the plugin ends when the app is gone", async (t) => {
+  const { host, read } = setup(
+    t,
+    `export default () => { setInterval(() => {}, 1000); return { onDictation() {} }; };`
+  );
+  await host.start();
+  host.child.disconnect();
+  await waitForEnd(Number(read("pids")[0]));
+});
+
 test("a plugin that cannot load gives its reason and is tried again", async (t) => {
   const { host, main, say, read } = setup(t, `throw new Error("No settings.\\n  Write them.");`);
   assert.deepEqual(await say("one"), { code: "start", message: "No settings. Write them." });
