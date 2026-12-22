@@ -73,31 +73,28 @@ class LocalSpeechModel {
   }
 
   // Not in the speech queue, so a long first start does not hold a recording.
-  startCuda(install = false) {
-    this.cudaStart ??= this.launchCuda(install).finally(() => {
+  startCuda() {
+    this.cudaStart ??= this.launchCuda().finally(() => {
       this.cudaStart = null;
     });
     return this.cudaStart;
   }
 
-  async launchCuda(install) {
+  async launchCuda() {
     const cuda = this.cuda;
     if (cuda.ready && this.usesCuda) return;
     cuda.starting = true;
     cuda.closing = false;
     cuda.problem = undefined;
     try {
-      if (!install) {
-        if ((await this.cleanup.checkGpu()).unsupported)
-          throw new Error("NVIDIA CUDA 12.4 is required.");
-        await cuda.prepare(false);
-      }
+      if ((await this.cleanup.checkGpu()).unsupported)
+        throw new Error("NVIDIA CUDA 12.4 is required.");
+      await cuda.prepare(false);
       await this.retireWorker(cuda.directory, true);
       this.gpu.resetRetries();
       this.gpu.english.resetRetries();
       await Promise.all([this.gpu.stop(), this.gpu.english.stop(), cuda.stop()]);
       await cuda.start();
-      if (install) await cuda.select("kiita");
     } catch (error) {
       cuda.problem ??= "runtime";
       await cuda.stop();
@@ -116,6 +113,7 @@ class LocalSpeechModel {
     )
       throw new Error("Cannot change speech model.");
     const cuda = this.cuda;
+    const previous = cuda.selected;
     cuda.pending = key;
     cuda.problem = undefined;
     try {
@@ -127,13 +125,18 @@ class LocalSpeechModel {
       }
       const change = this.queue.then(async () => {
         cuda.switching = true;
-        if (key === "kiita") return this.startCuda(true);
         await cuda.select(key);
-        await cuda.close();
+        if (key === "parakeet") await cuda.close();
       });
       this.queue = change.catch(() => {});
       await change;
+      if (key === "kiita") {
+        // The last switch to Parakeet may still be ending an older start.
+        await this.cudaStart?.catch(() => {});
+        await this.startCuda();
+      }
     } catch (error) {
+      await cuda.select(previous);
       cuda.problem ??= cuda.download ? "download" : "runtime";
       throw error;
     } finally {

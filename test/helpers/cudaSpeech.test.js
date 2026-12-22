@@ -89,18 +89,21 @@ test("a download leaves speech free, a failed start keeps Parakeet, and the choi
   assert.equal(new CudaSpeech(model.userDataPath, model.cleanup).selected, "parakeet");
 });
 
-test("Kiita takes the place of Nano only when its model is on the PC", async (t) => {
+test("Kiita takes the place of Nano only when its model and the CUDA files are on the PC", async (t) => {
   const { cuda, cleanup, userDataPath } = await setup(t);
   await cuda.select("nano");
   assert.equal(new CudaSpeech(userDataPath, cleanup).selected, "parakeet");
   await fs.mkdir(path.dirname(cuda.oldModel));
   await fs.writeFile(cuda.oldModel, "model");
-  assert.equal(new CudaSpeech(userDataPath, cleanup).selected, "kiita");
+  assert.equal(new CudaSpeech(userDataPath, cleanup).selected, "parakeet");
   assert.equal(
     (await cuda.status()).downloadBytes,
     RUNTIME_BYTES,
     "the model is not fetched again"
   );
+  await fs.mkdir(cleanup.directory, { recursive: true });
+  await fs.writeFile(cleanup.executable, "");
+  assert.equal(new CudaSpeech(userDataPath, cleanup).selected, "kiita");
 });
 
 test("a download fetches the model and lets cleanup install the shared CUDA files", async (t) => {
@@ -174,6 +177,32 @@ test("a long first start holds a recording for 30 seconds, and a cancel ends the
   assert.equal(start.mock.callCount(), 1, "the same start goes on");
   started.resolve();
   assert.equal(await warm, true);
+});
+
+test("choosing Kiita does not hold a recording longer, also right after a stopped start", async (t) => {
+  const model = await setup(t);
+  const { cuda } = model;
+  const gate = Promise.withResolvers();
+  t.mock.method(cuda, "prepare", async () => {});
+  t.mock.method(cuda, "start", async () => {
+    await gate.promise;
+    if (cuda.closing) throw new Error("GPU speech was stopped.");
+    cuda.ready = true;
+  });
+  await cuda.select("kiita");
+  const stopped = assert.rejects(model.startCuda(), /was stopped/);
+  await model.chooseSpeech("parakeet");
+  const choice = model.chooseSpeech("kiita");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const text = assert.rejects(model.transcribe("file"), /still starting/);
+  await new Promise(setImmediate);
+  t.mock.timers.tick(30000);
+  await text;
+  gate.resolve();
+  await stopped;
+  assert.equal((await choice).cuda.ready, true);
+  assert.equal(cuda.selected, "kiita");
 });
 
 test("a failed recording keeps its worker, and a late text keeps its own ID", async (t) => {

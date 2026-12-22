@@ -46,7 +46,9 @@ class CudaSpeech {
       this.selected = "parakeet";
     }
     // Nano is gone. Kiita takes its place only when no download is needed.
-    if (this.selected === "nano") this.selected = this.hasModel() ? "kiita" : "parakeet";
+    if (this.selected === "nano")
+      this.selected =
+        this.hasModel() && fs.existsSync(this.runtime.executable) ? "kiita" : "parakeet";
   }
 
   hasModel() {
