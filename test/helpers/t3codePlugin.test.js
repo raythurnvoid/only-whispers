@@ -97,7 +97,9 @@ describe("the T3 Code plugin", { concurrency: 4 }, () => {
   });
 
   it("starts a chat with the account and model from settings.json", async (t) => {
-    const { say, world } = await setup(t);
+    const { say, world, settingsFile } = await setup(t);
+    // Some Windows editors write this mark first.
+    fs.writeFileSync(settingsFile, "\uFEFF" + fs.readFileSync(settingsFile, "utf8"));
     await say("one");
     assert.equal(world().chats[0].account, "claudeAgent/test-model");
   });

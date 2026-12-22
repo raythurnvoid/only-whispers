@@ -54,12 +54,12 @@ function t3(args, text = "") {
   });
 }
 
-// null when there is no answer, or when T3 Code renamed a field we need.
+// Gives { chats }, or { message } when there is no answer or T3 Code renamed a field we need.
 async function listChats() {
-  const { ok, data } = await t3(["list", "--project", noProject]);
+  const { ok, data, message } = await t3(["list", "--project", noProject]);
   const good =
     ok && Array.isArray(data) && data.every((chat) => isText(chat.threadId) && isText(chat.title));
-  return good ? data : null;
+  return good ? { chats: data } : { message: message ?? UNREADABLE };
 }
 
 // True only when T3 Code itself shows it. A closed or slow T3 Code gives false.
@@ -67,8 +67,8 @@ async function isGone(id) {
   const shown = await t3(["show", id, "--messages", "0"]);
   if (shown.ok) return shown.data.thread?.archived === true;
   if (shown.late) return false;
-  const chats = await listChats();
-  return chats !== null && !chats.some((chat) => chat.threadId === id);
+  const { chats } = await listChats();
+  return Boolean(chats) && !chats.some((chat) => chat.threadId === id);
 }
 
 export default function (app) {
@@ -85,7 +85,8 @@ export default function (app) {
   function modelFlags() {
     let settings;
     try {
-      settings = JSON.parse(readFileSync(join(app.dataDir, "settings.json"), "utf8"));
+      // trim() also removes the mark (BOM) that some Windows editors write first.
+      settings = JSON.parse(readFileSync(join(app.dataDir, "settings.json"), "utf8").trim());
     } catch {} // Missing or broken: the same message.
     if (!isId(settings?.provider) || !isId(settings?.model))
       throw new Error(
@@ -115,11 +116,8 @@ export default function (app) {
   }
 
   async function findStartedChat({ starting, at }) {
-    const chats = await listChats();
-    if (!chats)
-      throw new Error(
-        "T3 Code did not give its list of chats, so the last new chat cannot be found."
-      );
+    const { chats, message } = await listChats();
+    if (!chats) throw new Error(message);
     const found = chats.find(({ title }) => title === starting);
     if (!found && Date.now() - at < 60_000)
       throw new Error("T3 Code may still be making the chat. Try again in a minute.");

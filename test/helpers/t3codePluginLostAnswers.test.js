@@ -49,11 +49,14 @@ describe("the T3 Code plugin without a clear answer", { concurrency: 4 }, () => 
     ["late", /did not answer in time/],
   ]) {
     it(`finds the chat again when the answer to its start is ${mode}`, async (t) => {
-      const { say, chatCount, timesSent } = await setup(t);
+      const { say, world, chatCount, timesSent } = await setup(t);
       assert.match(await say("one", { start: mode }), message);
       await until(() => chatCount() > 0);
+      // T3 Code gives the newest chat first. This one is not from the plugin.
+      world(({ chats }) => chats.unshift({ threadId: "mcp:x", title: "Other", messages: [] }));
       assert.equal(await say("two"), "Sent");
-      assert.equal(chatCount(), 1);
+      assert.deepEqual(world().chats[0].messages, []);
+      assert.equal(chatCount(), 2);
       assert.equal(timesSent("one"), 1);
       assert.equal(timesSent("two"), 1);
     });
@@ -70,6 +73,15 @@ describe("the T3 Code plugin without a clear answer", { concurrency: 4 }, () => 
     assert.equal(chatCount(), 1);
   });
 
+  it("says each time that T3 Code is closed, and starts the chat when it is open", async (t) => {
+    const { say, chatCount } = await setup(t);
+    for (const text of ["one", "two", "three"]) {
+      assert.match(await say(text, { all: "closed" }), /^error: No running T3 Code/, text);
+    }
+    assert.equal(await say("four"), "New chat");
+    assert.equal(chatCount(), 1);
+  });
+
   it("finds the chat again when the plugin stopped during the start", async (t) => {
     const { say, restart, chatCount } = await setup(t);
     const stopped = say("one", { start: "late" });
@@ -83,7 +95,7 @@ describe("the T3 Code plugin without a clear answer", { concurrency: 4 }, () => 
   it("never makes a second chat when T3 Code renames the chat id", async (t) => {
     const { say, chatCount, timesSent } = await setup(t);
     assert.match(await say("one", { all: "renamed" }), /cannot read/);
-    assert.match(await say("two", { all: "renamed" }), /did not give its list of chats/);
+    assert.match(await say("two", { all: "renamed" }), /cannot read/);
     assert.equal(chatCount(), 1);
     assert.equal(await say("three", { start: "renamed" }), "Sent", "found by its title");
     assert.equal(chatCount(), 1);

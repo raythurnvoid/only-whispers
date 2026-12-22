@@ -12,7 +12,8 @@ Say something with your agent hotkey. The text goes to one chat in T3 Code, in "
    ```
 
    To find the two names, copy the id of a chat that already uses them and run
-   `~/.t3/bin/t3 thread configure <chat id>` (Windows: `%USERPROFILE%\.t3\bin\t3.cmd`). It prints `account/model`.
+   `~/.t3/bin/t3 thread configure <chat id>`. It prints `account/model`. In PowerShell on Windows:
+   `& "$HOME\.t3\bin\t3.cmd" thread configure <chat id>`.
 
 3. Settings > Plugins > Turn on. Then pick a hotkey.
 
