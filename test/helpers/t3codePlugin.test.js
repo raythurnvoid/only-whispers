@@ -2,13 +2,13 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { setupT3Plugin: setup } = require("./harness/t3codePlugin");
+const { otherChat, setupT3Plugin: setup } = require("./harness/t3codePlugin");
 
 // Four at a time: each case has its own folder and processes.
 describe("the T3 Code plugin", { concurrency: 4 }, () => {
   it("sends to one chat, also when it is busy or asks something", async (t) => {
     const { say, world, chatCount, timesSent } = await setup(t);
-    assert.equal(await say("one"), "New chat");
+    assert.equal(await say("one"), "Sent");
     assert.equal(await say("two"), "Sent");
     world((now) => (now.chats[0].delivery = "queued"));
     assert.equal(await say("three"), "Waiting");
@@ -39,8 +39,8 @@ describe("the T3 Code plugin", { concurrency: 4 }, () => {
     await say(text);
     await say(text);
     const [first, second] = world().chats[0].messages;
-    assert.match(first, /^The messages in this chat are spoken/);
-    assert.ok(first.endsWith(`\n\n${text}`));
+    // At the end, because T3 Code names the folder of the chat after its first line.
+    assert.ok(first.startsWith(`${text}\n\n(The messages in this chat are spoken`));
     assert.equal(second, text);
   });
 
@@ -53,21 +53,25 @@ describe("the T3 Code plugin", { concurrency: 4 }, () => {
   });
 
   for (const state of ["archived", "deleted"]) {
-    it(`makes one new chat when the chat is ${state}`, async (t) => {
-      const { say, world, chatCount, timesSent } = await setup(t);
+    it(`makes one new chat in its place when its own chat is ${state}`, async (t) => {
+      const { say, world, chatCount, timesSent, names } = await setup(t);
       await say("one");
       world((now) => (now.chats[0][state] = true));
       assert.equal(await say("two"), "New chat");
       assert.equal(await say("three"), "Sent");
       assert.equal(chatCount(), 2);
       assert.equal(timesSent("two"), 1);
+      assert.deepEqual(names(), ["two", "New chat"]);
     });
   }
 
   it("makes no new chat while T3 Code is closed", async (t) => {
     const { say, world, chatCount, timesSent } = await setup(t);
     await say("one");
-    assert.equal(await say("two", { all: "closed" }), "error: No running T3 Code server.");
+    assert.equal(
+      await say("two", { all: "closed" }),
+      "error: T3 Code is not running. Open it and try again."
+    );
     assert.equal(world().calls.filter((call) => call === "start").length, 1, "it did not try");
     assert.equal(await say("three"), "Sent");
     assert.equal(chatCount(), 1);
@@ -78,7 +82,7 @@ describe("the T3 Code plugin", { concurrency: 4 }, () => {
     const { say, chatCount } = await setup(t);
     assert.match(await say("one", { all: "closed" }), /^error/);
     assert.equal(chatCount(), 0);
-    assert.equal(await say("two"), "New chat");
+    assert.equal(await say("two"), "Sent");
     assert.equal(chatCount(), 1);
   });
 
@@ -103,49 +107,56 @@ describe("the T3 Code plugin", { concurrency: 4 }, () => {
     assert.equal(chatCount(), 1);
   });
 
-  it("makes no new chat when its own file is broken", async (t) => {
-    const { say, chatCount, chatFile } = await setup(t);
+  it("does not load when its own file is broken, so it forgets no chat", async (t) => {
+    const { say, restart, file } = await setup(t);
     await say("one");
-    fs.writeFileSync(chatFile, '{"id":');
-    assert.match(await say("two"), /^error/);
-    assert.equal(chatCount(), 1);
+    fs.writeFileSync(file, '{"chats":');
+    assert.match(await restart(), /JSON/);
+    assert.equal(fs.readFileSync(file, "utf8"), '{"chats":');
   });
 
-  it("starts a chat with the account and model from settings.json", async (t) => {
-    const { say, world, settingsFile } = await setup(t);
-    // Some Windows editors write this mark first.
-    fs.writeFileSync(settingsFile, "\uFEFF" + fs.readFileSync(settingsFile, "utf8"));
+  it("starts a chat with the account that the user picked", async (t) => {
+    const { say, world } = await setup(t);
     await say("one");
-    assert.equal(world().chats[0].account, "claudeAgent/test-model");
+    const { providerInstanceId, model } = world().chats[0];
+    assert.deepEqual([providerInstanceId, model], ["claudeAgent", "test-model"]);
   });
 
-  it("does not load without settings.json", async (t) => {
-    const { say, restart, settingsFile, world } = await setup(t);
-    fs.rmSync(settingsFile);
-    assert.match(await say("one"), /data\/settings\.json/, "removed while it runs");
-    assert.match(await restart(), /data\/settings\.json/);
+  it("asks for an account before a new chat, and goes on with the other ones", async (t) => {
+    const chats = [{ id: "a", name: "A", chat: "mcp:a" }];
+    const { say, world, pick, names } = await setup(t, {
+      "chats.json": JSON.stringify({ account: null, chats, next: "n" }),
+    });
+    world((now) => now.chats.push(otherChat("mcp:a")));
+    pick("New chat");
+    assert.match(await say("one"), /^error: Pick an account for new chats/);
+    assert.deepEqual(names(), ["A", "New chat"]);
     assert.deepEqual(world().calls, []);
-  });
-
-  it("goes on with its chat when settings.json breaks", async (t) => {
-    const { say, world, restart, settingsFile, chatCount } = await setup(t);
-    await say("one");
-    fs.writeFileSync(settingsFile, '{"provider":');
-    assert.equal(await restart(), "loaded");
+    pick("A");
     assert.equal(await say("two"), "Sent");
-    world((now) => (now.chats[0].archived = true));
-    assert.match(await say("three"), /data\/settings\.json/);
-    assert.equal(chatCount(), 1);
   });
 
   it("puts no strange value on the command line", async (t) => {
-    const { say, world, restart, settingsFile, chatFile } = await setup(t);
-    fs.writeFileSync(chatFile, JSON.stringify({ id: "mcp:1 & echo" }));
-    assert.match(await say("one"), /data\/chat\.json/);
-    fs.rmSync(chatFile);
-    for (const model of ['a" & echo x & "', "%PATH%", "-model", "a b", "a\nb"]) {
-      fs.writeFileSync(settingsFile, JSON.stringify({ provider: "claudeAgent", model }));
-      assert.match(await restart(), /data\/settings\.json/, model);
+    const chats = [{ id: "a", name: "A", chat: "mcp:1 & echo" }];
+    const { say, world, page } = await setup(t, {
+      "chats.json": JSON.stringify({ account: null, chats, next: "n" }),
+    });
+    assert.match(await say("one"), /data\/chats\.json/);
+    for (const model of ['a" & echo x & "', "%PATH%", "-model", "a b", "a\nb", undefined]) {
+      const answer = await page({ type: "account", provider: "claudeAgent", model });
+      assert.equal(answer, "error: This account cannot be used.", model);
+    }
+    for (const chat of [
+      "mcp:1 & echo",
+      "mcp:1%22%20%26%20calc",
+      "https://app.t3.codes/threads/pc/mcp%3A1%26calc",
+      "%PATH%",
+      "-x",
+      "",
+      "https://app.t3.codes/",
+    ]) {
+      const answer = await page({ type: "add", chat });
+      assert.equal(answer, "error: This chat cannot be added.", chat);
     }
     assert.deepEqual(world().calls, []);
   });
@@ -155,7 +166,7 @@ describe("the T3 Code plugin", { concurrency: 4 }, () => {
     await say("one");
     world(({ chats }) => {
       chats[0].deleted = true;
-      chats.push({ threadId: "thread:command%3Amcp%3A1", title: "Other", messages: [] });
+      chats.push(otherChat("thread:command%3Amcp%3A1"));
     });
     assert.equal(await say("two"), "New chat");
   });

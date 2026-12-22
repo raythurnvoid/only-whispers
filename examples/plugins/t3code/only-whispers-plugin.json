@@ -1,7 +1,10 @@
 {
-  "api": 1,
+  "api": 2,
   "name": "T3 Code",
   "description": "Talk to an agent in T3 Code.",
   "main": "plugin.mjs",
-  "hotkeys": [{ "id": "talk", "title": "Talk to the agent", "type": "dictation" }]
+  "hotkeys": [
+    { "id": "talk", "title": "Talk to the agent", "type": "dictation" },
+    { "id": "next", "title": "Next chat", "type": "next-target" }
+  ]
 }

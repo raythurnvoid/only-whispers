@@ -13,12 +13,15 @@ function replace(source, from, to) {
   return source.replaceAll(from, () => to);
 }
 
-// The real example plugin in a real plugin process, with its own home folder and a fake T3 Code.
-async function setupT3Plugin(t) {
+// The real plugin in a real plugin process, with its own home folder and a fake T3 Code.
+// files are in its data folder before it starts. The account is picked when there are none.
+async function setupT3Plugin(t, files) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "ow-t3code-"));
   const inHome = (...parts) => path.join(home, ...parts);
-  for (const folder of [".t3/bin", ".t3/scratch", "data"]) {
-    fs.mkdirSync(inHome(folder), { recursive: true });
+  // As in the app: userData/plugin-data/app-t3code.
+  const dataDir = inHome("plugin-data", "app-t3code");
+  for (const folder of [inHome(".t3/bin"), inHome(".t3/scratch"), dataDir]) {
+    fs.mkdirSync(folder, { recursive: true });
   }
   const command = `"${process.execPath}" "${FAKE_T3}" "${inHome("world.json")}"`;
   if (process.platform === "win32") {
@@ -32,8 +35,10 @@ async function setupT3Plugin(t) {
   source = replace(source, "15_000", `Number(readFileSync(${JSON.stringify(limitFile)}, "utf8"))`);
   fs.writeFileSync(inHome("plugin.mjs"), source);
 
-  const settingsFile = inHome("data", "settings.json");
-  fs.writeFileSync(settingsFile, JSON.stringify({ provider: "claudeAgent", model: "test-model" }));
+  for (const [name, content] of Object.entries(files ?? {})) {
+    fs.mkdirSync(path.dirname(path.join(dataDir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dataDir, name), content);
+  }
   fs.writeFileSync(inHome("world.json"), JSON.stringify({ modes: {}, chats: [], calls: [] }));
   const world = (change) => {
     const now = JSON.parse(fs.readFileSync(inHome("world.json"), "utf8"));
@@ -46,13 +51,22 @@ async function setupT3Plugin(t) {
   };
 
   let host;
+  // As the app keeps them, only simpler: when the chosen one is gone, the first one is next.
+  let targets = [];
+  let chosen;
+  const onTargets = (list, wanted) => {
+    targets = list;
+    if (wanted) chosen = wanted;
+    else if (!list.some(({ id }) => id === chosen)) chosen = list[0].id;
+  };
   // Gives "loaded" or why the plugin did not load.
   const restart = async () => {
     await host?.stop();
     host = new PluginHost({
       main: inHome("plugin.mjs"),
-      dataDir: inHome("data"),
+      dataDir,
       verify: async () => {},
+      onTargets,
     });
     return host.start().then(
       () => "loaded",
@@ -63,26 +77,38 @@ async function setupT3Plugin(t) {
     await host.stop();
     await removeFolder(home);
   });
+  fs.writeFileSync(limitFile, "15000");
   assert.equal(await restart(), "loaded");
+  // What the page gets, or "error: ..."
+  const page = async (message) => {
+    const { result, error } = await host.page(message);
+    return error ? `error: ${error}` : result;
+  };
+  if (!files) await page({ type: "account", provider: "claudeAgent", model: "test-model" });
 
   return {
     home,
     world,
     restart,
-    settingsFile,
-    chatFile: inHome("data", "chat.json"),
+    page,
+    dataDir,
+    file: path.join(dataDir, "chats.json"),
+    names: () => targets.map(({ name }) => name),
+    chosen: () => targets.find(({ id }) => id === chosen).name,
+    pick: (name) => (chosen = targets.find((target) => target.name === name).id),
     chatCount: () => world().chats.length,
     // How often this text is in a chat.
     timesSent: (text) =>
       world()
         .chats.flatMap((chat) => chat.messages)
-        .filter((message) => message.endsWith(text)).length,
+        .filter((message) => message === text || message.startsWith(`${text}\n\n(The messages`))
+        .length,
     // The text for the pill, or "error: ..."
     say: async (text, modes = {}, limitMs) => {
       const before = world((now) => (now.modes = modes)).calls.length;
       const slow = Object.keys(modes).filter((command) => /late|never/.test(modes[command]));
       fs.writeFileSync(limitFile, String(limitMs ?? (slow.length ? 2500 : 15000)));
-      const answer = await host.dictate({ hotkey: "talk", text });
+      const answer = await host.dictate({ hotkey: "talk", text, target: chosen });
       // On a slow PC the call can still be starting. It must read its mode before the next one is set.
       await until(() => slow.every((command) => world().calls.includes(command, before)));
       return answer.code ? `${answer.code}: ${answer.message}` : answer.text;
@@ -90,9 +116,21 @@ async function setupT3Plugin(t) {
   };
 }
 
+// A chat in "No project" that the plugin did not make.
+const otherChat = (threadId, changes) => ({
+  threadId,
+  title: "Other",
+  projectId: "p",
+  providerInstanceId: "codex",
+  model: "gpt-6.1",
+  runtimeMode: "full-access",
+  messages: [],
+  ...changes,
+});
+
 // Waits for something that fakeT3 does after the plugin gave up.
 async function until(isTrue) {
   while (!isTrue()) await new Promise((resolve) => setTimeout(resolve, 50));
 }
 
-module.exports = { setupT3Plugin, until };
+module.exports = { otherChat, setupT3Plugin, until };

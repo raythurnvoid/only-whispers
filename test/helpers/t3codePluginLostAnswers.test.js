@@ -1,7 +1,7 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { setupT3Plugin: setup, until } = require("./harness/t3codePlugin");
+const { otherChat, setupT3Plugin: setup, until } = require("./harness/t3codePlugin");
 
 // The rule in each case: never a second chat, and no message sent twice.
 describe("the T3 Code plugin without a clear answer", { concurrency: 4 }, () => {
@@ -29,7 +29,7 @@ describe("the T3 Code plugin without a clear answer", { concurrency: 4 }, () => 
   it("says that a text was not sent when the list of chats is late", async (t) => {
     const { say, timesSent } = await setup(t);
     await say("one", { start: "late" });
-    assert.match(await say("two", { list: "never" }), /your text was not sent/);
+    assert.match(await say("two", { list: "never" }), /Your text was not sent/);
     assert.equal(timesSent("two"), 0);
   });
 
@@ -54,7 +54,7 @@ describe("the T3 Code plugin without a clear answer", { concurrency: 4 }, () => 
     await say("one");
     world(({ chats }) => {
       chats[0].deleted = true;
-      chats.push({ threadId: "mcp:other", title: "Other", messages: [] });
+      chats.push(otherChat("mcp:other"));
     });
     for (const mode of ["closed", "renamed"]) {
       assert.match(await say("two", { list: mode }), /^error: The thread was not found/);
@@ -71,7 +71,7 @@ describe("the T3 Code plugin without a clear answer", { concurrency: 4 }, () => 
       assert.match(await say("one", { start: mode }), message);
       await until(() => chatCount() > 0);
       // T3 Code gives the newest chat first. This one is not from the plugin.
-      world(({ chats }) => chats.unshift({ threadId: "mcp:x", title: "Other", messages: [] }));
+      world(({ chats }) => chats.unshift(otherChat("mcp:x")));
       assert.equal(await say("two"), "Sent");
       assert.deepEqual(world().chats[0].messages, []);
       assert.equal(chatCount(), 2);
@@ -81,22 +81,24 @@ describe("the T3 Code plugin without a clear answer", { concurrency: 4 }, () => 
   }
 
   it("waits a minute before it starts again after a start without an answer", async (t) => {
-    const { say, chatCount, chatFile } = await setup(t);
+    const { say, restart, chatCount, file } = await setup(t);
     assert.match(await say("one", { start: "never" }), /did not answer in time/);
     assert.match(await say("two"), /Try again in a minute/);
     assert.equal(chatCount(), 0);
-    const chat = JSON.parse(fs.readFileSync(chatFile, "utf8"));
-    fs.writeFileSync(chatFile, JSON.stringify({ ...chat, at: chat.at - 60_000 }));
-    assert.equal(await say("three"), "New chat");
+    const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+    saved.chats[0].at -= 60_000;
+    fs.writeFileSync(file, JSON.stringify(saved));
+    await restart();
+    assert.equal(await say("three"), "Sent");
     assert.equal(chatCount(), 1);
   });
 
   it("says each time that T3 Code is closed, and starts the chat when it is open", async (t) => {
     const { say, chatCount } = await setup(t);
     for (const text of ["one", "two", "three"]) {
-      assert.match(await say(text, { all: "closed" }), /^error: No running T3 Code/, text);
+      assert.match(await say(text, { all: "closed" }), /^error: T3 Code is not running/, text);
     }
-    assert.equal(await say("four"), "New chat");
+    assert.equal(await say("four"), "Sent");
     assert.equal(chatCount(), 1);
   });
 
@@ -113,7 +115,7 @@ describe("the T3 Code plugin without a clear answer", { concurrency: 4 }, () => 
   it("never makes a second chat when T3 Code renames the chat id", async (t) => {
     const { say, chatCount, timesSent } = await setup(t);
     assert.match(await say("one", { all: "renamed" }), /cannot read/);
-    assert.match(await say("two", { all: "renamed" }), /your text was not sent/);
+    assert.match(await say("two", { all: "renamed" }), /Your text was not sent/);
     assert.equal(chatCount(), 1);
     assert.equal(await say("three", { start: "renamed" }), "Sent", "found by its title");
     assert.equal(chatCount(), 1);
