@@ -1139,6 +1139,9 @@ Before the fixes: same clips in turns, RTX 4060 Laptop, load read before each cl
 - **Blender alone can push Qwen off too.** With Blender at about 6 GB and no test running, only 91 MiB of Qwen's 2.7 GB stayed on the card. It fits the 6.5 s that Qwen needed at 19:10 UTC, but nothing measured the card at that moment.
 - **Qwen's slow answers do not come from long texts.** Milliseconds per word (median): 63 on 21 Dec (146 runs), 70 on 22 Dec before 16:00 UTC (13), 151 after it (21). It took 3,405 ms for 6 words and 1,359 for 39.
 - **Qwen was slow before Kiita too.** Median / worst: 1,118 / 19,693 ms on 21 Dec (178 runs), 1,731 / 4,084 with Nano on 22 Dec from 16:00 UTC (8), 2,745 / 7,419 in the first dictations with Kiita (7, two of them during our own test), 1,359 / 3,405 in the next ones (5).
+- **Qwen is now the bigger part of the wait.** Dictations with Qwen, 19:48 to 20:37 UTC (6): Kiita 127 to 597 ms, Qwen 950 to 3,405 (median about 1,250), paste 364 to 553, release to paste 1,545 to 4,548.
+- **Does Qwen lack processor time in the same minutes? Not known.** `llama-server` runs at normal priority without its own power throttling setting, like Kiita before the third fix. So the same thing can happen to it. We saw only one real answer up close, and there it used 2.4 s of processor time in 1.0 s, on a quiet PC. No dictation came while Blender filled the processor and we watched.
+- **What happens to Qwen's time when Blender pushes it off the card? Only one case.** With 953 of about 2,720 MiB on the card, Qwen took 1,146 ms for 4 words, and all of it was back on the card within about 5 s. We have no time for an answer at 91 MiB. In 596 looks at the card on that evening, less than 1,000 MiB of Qwen was on it in 135. Our own test programs were loaded in part of them.
 
 ## Known issues to fix later
 
