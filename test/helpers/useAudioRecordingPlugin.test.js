@@ -309,6 +309,18 @@ test("a recording that ends by itself keeps the target of that moment", async (t
   assert.deepEqual(sentTo(app), [["B", "Hello."]]);
 });
 
+// audioManager does this when the chosen mic is gone or the live start failed.
+test("a switch counts also after the recording started again by itself", async (t) => {
+  const app = await mount(t);
+  await app.record(onTarget(A));
+  await app.act(() => app.manager.setState({}));
+  await app.act(() => app.manager.setState({ isRecording: true }));
+  await app.act(() => app.events.target(change(B, "2/3")));
+  await app.stop();
+  await app.finish("Hello.");
+  assert.deepEqual(sentTo(app), [["B", "Hello."]]);
+});
+
 test("a stop before the mic is open fixes the target too", async (t) => {
   const app = await mount(t);
   const opened = Promise.withResolvers();
