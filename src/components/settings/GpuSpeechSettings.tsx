@@ -112,6 +112,14 @@ export default function GpuSpeechSettings() {
               unit: "megabyte",
               maximumFractionDigits: 0,
             }).format(bytes / 1e6);
+            const action =
+              selected && cuda.ready
+                ? "✓ CUDA"
+                : cuda.failedChoice === key || (selected && !cuda.ready)
+                  ? t("common.retry")
+                  : bytes
+                    ? t("localCleanup.download", { size })
+                    : t("localSpeech.use");
             return (
               <SettingsRow
                 key={key}
@@ -122,7 +130,7 @@ export default function GpuSpeechSettings() {
                   type="button"
                   size="sm"
                   variant="outline"
-                  aria-label={label}
+                  aria-label={`${action} · ${label}`}
                   aria-pressed={selected}
                   disabled={busy || !!cuda.unsupported || (selected && cuda.ready)}
                   onClick={() =>
@@ -132,13 +140,7 @@ export default function GpuSpeechSettings() {
                     )
                   }
                 >
-                  {selected && cuda.ready
-                    ? "✓ CUDA"
-                    : cuda.failedChoice === key || (selected && !cuda.ready)
-                      ? t("common.retry")
-                      : bytes
-                        ? t("localCleanup.download", { size })
-                        : t("localSpeech.use")}
+                  {action}
                 </Button>
               </SettingsRow>
             );
