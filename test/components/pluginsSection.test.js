@@ -12,6 +12,7 @@ const row = (changes) => ({
   description: "Talk to an agent.",
   on: false,
   hotkeys: [],
+  page: false,
   problem: null,
   ...changes,
 });
@@ -52,6 +53,8 @@ test("Settings lists the plugins, turns them on and off and sets their hotkeys",
         pick({ activationMode: window.__activationMode });`,
       "/utils/platform":
         "export const getPlatform = () => window.__platform; export const getCachedPlatform = getPlatform;",
+      "/PluginPage": `import { createElement } from "react";
+        export default ({ id, name }) => createElement("i", null, "page:" + id + ":" + name);`,
       // Two buttons in place of the key capture.
       "/ui/HotkeyListInput": `import { createElement, Fragment } from "react";
         export function HotkeyListInput({ value, onChange, onClear, validate, disabled }) {
@@ -147,6 +150,13 @@ test("Settings lists the plugins, turns them on and off and sets their hotkeys",
     assert.deepEqual(api.setPluginHotkey.mock.calls[0].arguments, ["t3code", "talk", ""]);
     assert.deepEqual(alerts(), [], "a good change removes the old error");
     assert.deepEqual(commits, [true, false, false, false, true], "false puts the old key back");
+  });
+
+  await t.test("a plugin with a page shows it above the hotkeys", async () => {
+    assert.doesNotMatch(container.textContent, /page:/);
+    rows = [row({ on: true, hotkeys: [HOTKEY], page: true })];
+    await React.act(async () => onFocus());
+    assert.match(container.textContent, /page:t3code:T3 Code.*Talk to the agent/);
   });
 
   await t.test("Turn off", async () => {

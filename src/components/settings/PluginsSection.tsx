@@ -9,6 +9,7 @@ import { getCachedPlatform } from "../../utils/platform";
 import { Button } from "../ui/button";
 import { HotkeyListInput } from "../ui/HotkeyListInput";
 import { SettingsPanel, SettingsPanelRow, SettingsRow } from "../ui/SettingsSection";
+import PluginPage from "./PluginPage";
 
 export default function PluginsSection() {
   const { t } = useTranslation();
@@ -122,6 +123,11 @@ export default function PluginsSection() {
                   </p>
                 )}
               </SettingsPanelRow>
+              {plugin.page && (
+                <SettingsPanelRow>
+                  <PluginPage id={plugin.id} name={plugin.name} />
+                </SettingsPanelRow>
+              )}
               {plugin.hotkeys.map((hotkey) => (
                 <SettingsPanelRow key={hotkey.id}>
                   <p className="mb-2 text-xs text-muted-foreground/80">{hotkey.title}</p>
