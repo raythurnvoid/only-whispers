@@ -1080,7 +1080,9 @@ The two "busy" rows come from the 12 clips where the load was read before the cl
 
 ## Kiita against Nano (2026-12-22)
 
-**Kiita is 2 to 3 times slower than Nano, at any load.** Same clips in turns, RTX 4060 Laptop, load read before each clip. "New" is the build on b13146, "0.1.57" the shipped one. Median / worst in ms:
+**Before two fixes, Kiita was 2 to 3 times slower than Nano, at any load. Now it is about 1.2 times slower on a busy card, but still 3 to 8 times slower while Blender works on the processor** (see "The two fixes" below).
+
+Before the fixes: same clips in turns, RTX 4060 Laptop, load read before each clip. "New" is the build on b13146, "0.1.57" the shipped one. Median / worst in ms:
 
 | Load before the clip | Clip | Pairs | Nano | Kiita, new | Times slower (median) |
 | --- | --- | --- | --- | --- | --- |
@@ -1093,13 +1095,32 @@ The two "busy" rows come from the 12 clips where the load was read before the cl
 
 - The 0.1.57 Kiita is the same: 2.0 times (65 pairs) and 2.5 times (27 pairs).
 - **Kiita on the CPU** (8 threads), median: 3 s 259, 6 s 473, 10 s 885, 20 s 1,639 ms, worst 1,698. One run of 21 clips.
-- **Why.** Kiita goes to the card once for each piece of a word, and on a busy card each visit waits (20 ms or more). The engine's option for several steps per visit (`CRISPASR_COHERE_V2_KSTEP` 4, 8, 16) gave the same text but no gain.
+- **Why.** Too much work on the processor, not the waits for the card. All CUDA calls of both programs were counted. Clips of 11 and 19 s, medians:
+  - One text step: Nano 1.2 to 2.6 ms, Kiita 5.9 to 6.5 ms. Nano sends a step as one stored card job. Kiita built each step again and sent 150 small jobs. Its 4 waits cost only 0.4 ms on a quiet card and 3 ms on a busy one.
+  - The word times for the Dictionary check: 130 to 400 ms on the processor for each clip, even when no Dictionary word was heard. Nano has no such part.
+  - The old test of several steps per visit (`CRISPASR_COHERE_V2_KSTEP`) could not show a gain: that code still waits for each write and read of each step.
+- **The two fixes** (`kiita.patch`): the card stores the text step and runs it as one job, with one wait. And the word times skip a sum that is the same for all choices. A text step now takes 1.1 to 1.3 ms, the word times under 1 ms. Same clips in turns with Nano, median / worst in ms:
+
+  | Load before and after the clip | Clip | Pairs | Nano | Kiita, fixed | Times slower (median) |
+  | --- | --- | --- | --- | --- | --- |
+  | 90% or more | about 3 s | 14 | 112 / 215 | 183 / 396 | 1.29 |
+  | 90% or more | about 6 s | 10 | 167 / 313 | 210 / 449 | 1.17 |
+  | 90% or more | about 10 s | 7 | 202 / 225 | 251 / 293 | 1.30 |
+  | 90% or more | about 20 s | 8 | 280 / 331 | 343 / 523 | 1.21 |
+  | 90% or more | all | 39 | 175 / 331 | 246 / 523 | 1.22 |
+  | Under 40%, Blender works on the processor | all | 40 | 79 / 559 | 353 / 1,951 | 2.96 |
+  | The same, a later run | all | 19 | 120 / 331 | 907 / 1,784 | 8.10 |
+
+- **While Blender works on the processor, Kiita gets little processor time.** Blender uses 10 to 13 of the 32 threads then, and the whole processor is at about 63%, so it is not full. In one run with both programs in turns (10 clips each), Kiita's thread was on a small core in every phase and got 0.1 to 0.6 billion cycles per second. Nano's was on a large core and got 1.8 to 2.4. In that run Kiita needed 855 to 1,339 ms, Nano 112 to 527. Why Windows places them so differently is not known. Idea, not tested: start Kiita with a higher priority and turn off power saving for it.
+- **Kiita has more work on the processor than Nano:** the sound step (12 to 21 ms, 371 on a small core), the search for Dictionary words (12 to 29 ms, up to 144) and the start of the encoder's 1,800 card jobs. Before the fixes it was 5.7 times slower than Nano in those moments.
+- **Texts.** Same text for all 21 test clips in every run. In 78 pieces of real recordings, 4 texts were different. In 2 the old build ran out of its 1 s for the Dictionary check, and the new one does not. In the other 2 the stored step changes 1 and 2 words (of 21 and 68), also without the Dictionary, and always in the same way. The likely reason is rounding in a step of a fixed size. Nobody checked which text is better.
 - **The strict checks rejected nothing**: 0 of 68 pieces of real recordings, and 0 of the clips above.
 - **The Dictionary check** writes the text a second time in 10 of 68 pieces, and changed the text in 3. On a busy card it added 581 ms (median), 1,016 at worst. It now ends after 1 s, and the first text stays. That happened in 1 of 68 pieces, and that piece lost its Dictionary change.
 - **Real use is worse than these tests.** The user's 8 dictations with Kiita took 394 to 8,667 ms. In 3 of them our own tests ran on the card. The other 5: 1,563, 1,109, 394, 1,312 and 4,665 ms (median 1,312). Nano had a median of 428 ms and a worst case of 5,475 over 39 dictations.
-- **The cause of the slowest ones is not known.** A full card memory is one idea. The 4,665 ms clip had 1.9 s of audio and no Dictionary check, and the card had about 280 MiB free less than a minute before. The same clip took 177 ms at 96% load with memory free. Against the idea: in a later 12-minute watch, Kiita's own 555 MiB never left the card, even with 202 MiB free. No dictation fell into that time.
+- **Too little processor time is the likely cause of the slowest ones**, not proven for the installed app. In such a moment an 11 s clip took 1.6 to 1.8 s in our test with an idle card, against 0.3 to 0.6 s. In the 4,665 ms dictation the steps without the card were slow too: 2.4 s more before the text was ready, and 1.6 s for the paste. Slow cases came before Kiita as well: 12.0 s on 21 Dec, 4.5 s with Nano on 22 Dec.
 - **Do not load several test programs at once.** Four of them (2.4 GB), together with Blender, pushed 1.3 GB of the user's Qwen off the card.
-- **Blender alone can push Qwen off too.** With Blender at about 6 GB and no test running, only 91 MiB of Qwen's 2.7 GB stayed on the card. The effect on the cleanup time was not measured.
+- **Blender alone can push Qwen off too.** With Blender at about 6 GB and no test running, only 91 MiB of Qwen's 2.7 GB stayed on the card. It fits the 6.5 s that Qwen needed at 19:10 UTC, but nothing measured the card at that moment.
+- **Qwen was slow before Kiita too.** Median / worst: 1,118 / 19,693 ms on 21 Dec (178 runs), 1,731 / 4,084 with Nano on 22 Dec from 16:00 UTC (8), 2,745 / 7,419 in the first dictations with Kiita (7, two of them during our own test), 1,359 / 3,405 in the next ones (5).
 
 ## Known issues to fix later
 
