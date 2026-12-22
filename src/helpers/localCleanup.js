@@ -136,6 +136,8 @@ const ignoreMissing = (error) => {
 };
 
 const RETRY_MINUTES = [1, 5, 15];
+// Repairs of the 0.8 GB runtime in one app run. A broken disk damages each new file too.
+const MAX_REPAIRS = 2;
 const SILENT = { info() {}, warn() {} };
 
 class LocalCleanup {
@@ -156,9 +158,12 @@ class LocalCleanup {
     this.downloadedBytes = 0;
     this.runtimeBytes = 0;
     this.damaged = false;
+    this.repairs = 0;
     // Local speech runs on the same llama.cpp and CUDA files (localModel.js sets these).
     this.speechUsesRuntime = () => false;
-    this.stopSpeech = async () => {};
+    // Says if speech was running.
+    this.stopSpeech = async () => false;
+    this.startSpeech = () => {};
   }
 
   // The llama.cpp and CUDA files, without the model.
@@ -176,14 +181,21 @@ class LocalCleanup {
   // downloads the files again.
   checkRuntime() {
     this.runtimeCheck ??= (async () => {
+      if (this.repairs === MAX_REPAIRS) return this.damaged;
       for (const [file, checksum] of Object.entries(RUNTIME_HASHES)) {
         if (this.damaged) break;
         const hash = createHash("sha256");
-        const found = await pipeline(fs.createReadStream(path.join(this.directory, file)), hash)
-          .then(() => true)
-          .catch(ignoreMissing);
-        if (!found || hash.digest("hex") === checksum) continue;
+        // hasRuntime finds a missing file. One that Windows can't read is damaged too.
+        const found = await pipeline(
+          fs.createReadStream(path.join(this.directory, file)),
+          hash
+        ).then(
+          () => hash.digest("hex"),
+          (error) => (error.code === "ENOENT" ? checksum : error.code)
+        );
+        if (found === checksum) continue;
         this.damaged = true;
+        this.repairs++;
         this.logger.warn("A CUDA file is damaged", { file }, "local-cleanup");
       }
       return this.damaged;
@@ -193,9 +205,13 @@ class LocalCleanup {
     return this.runtimeCheck;
   }
 
-  async isInstalled() {
+  async hasModel() {
     const model = await fs.promises.stat(path.join(this.directory, MODEL)).catch(ignoreMissing);
-    return model?.size === MODEL_BYTES && (await this.hasRuntime());
+    return model?.size === MODEL_BYTES;
+  }
+
+  async isInstalled() {
+    return (await this.hasModel()) && (await this.hasRuntime());
   }
 
   async getStatus() {
@@ -203,7 +219,8 @@ class LocalCleanup {
       ? "downloading"
       : this.installError
         ? "error"
-        : (await this.isInstalled())
+        : // A damaged file is still installed until its repair starts.
+          (await this.isInstalled()) || (this.damaged && (await this.hasModel()))
           ? "ready"
           : "missing";
     if (state === "missing") this.needsRuntime = !(await this.hasRuntime());
@@ -217,9 +234,6 @@ class LocalCleanup {
       // "gpu": no dedicated GPU; "memory": not enough free GPU memory.
       problem: this.runtimeError ? this.problem : undefined,
       error: this.installError,
-      retryMinutes: this.retryAt
-        ? Math.max(1, Math.ceil((this.retryAt - Date.now()) / 60000))
-        : undefined,
       totalBytes,
       downloadedBytes:
         state === "ready"
@@ -240,9 +254,14 @@ class LocalCleanup {
     ).then(
       ({ stdout }) => {
         const driver = stdout.trim().split(/\r?\n/)[0];
-        return Number(driver) >= MIN_DRIVER ? {} : { unsupported: "driver", driver };
+        return Number(driver) >= MIN_DRIVER ? {} : { unsupported: "driver" };
       },
-      () => ({ unsupported: "gpu" })
+      (error) => {
+        if (!error.killed) return { unsupported: "gpu" };
+        // Too slow, but the program is there, so the card is too. Ask again next time.
+        this.gpuCheck = null;
+        return {};
+      }
     );
     return this.gpuCheck;
   }
@@ -416,8 +435,9 @@ class LocalCleanup {
     }
     await fs.promises.access(path.join(staging, "llama-server.exe"));
     // Windows can't delete a DLL that a program has open.
-    await this.stopSpeech();
-    const wasRunning = !!this.connection;
+    const speechRan = await this.stopSpeech();
+    // Also one that is still starting.
+    const wasRunning = !!this.controller;
     if (wasRunning) await this.stop();
     signal.throwIfAborted();
     // Repairing the runtime keeps the model, also one that is half downloaded.
@@ -430,6 +450,7 @@ class LocalCleanup {
     await fs.promises.rename(staging, this.directory);
     this.damaged = false;
     if (wasRunning) this.warm();
+    if (speechRan) this.startSpeech();
   }
 
   async removeOldVersions() {

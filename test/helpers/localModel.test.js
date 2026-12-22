@@ -357,9 +357,9 @@ test("a failed model update keeps the old files and can be retried", async (t) =
   assert.equal(downloads.length, 2);
 
   corrupt = true;
-  const update = next.install();
+  const failed = assert.rejects(next.install(), /checksum/);
   assert.equal((await next.getStatus()).state, "downloading");
-  await assert.rejects(update, /checksum/);
+  await failed;
   assert.equal((await next.getStatus()).state, "error");
   assert.equal((await old.getStatus()).state, "ready");
   assert.equal(await next.isInstalled(), false);

@@ -29,7 +29,7 @@ test("Speech shows one status line, and a button only when it helps", async (t) 
     [{ state: "downloading", percent: 42 }, "Downloading · 42%", false],
     [{ state: "starting" }, "Starting… This can take a few minutes the first time.", false],
     [{ state: "ready" }, "Ready", true],
-    [{ state: "missing" }, "Not installed.", false, true],
+    [{ state: "missing" }, "Starting… This can take a few minutes the first time.", false, false],
     [
       { state: "error", problem: "download" },
       "The download stopped. Check your internet connection. Details are in Logs.",

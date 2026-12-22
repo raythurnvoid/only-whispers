@@ -272,7 +272,7 @@
       "signOut": "Cerrar sesión",
       "signedInAs": "Sesión iniciada como {{email}}",
       "expired": "Tu inicio de sesión de ChatGPT dejó de funcionar. Vuelve a iniciar sesión para reactivar la limpieza.",
-      "cleansLong": "Limpia los dictados largos. ChatGPT ve su texto y unas pocas frases alrededor del cursor.",
+      "cleansLong": "Limpia los dictados largos. ChatGPT también puede ver el texto de los cortos y unas pocas frases alrededor del cursor.",
       "cleansAll": "Limpia tus dictados. ChatGPT ve su texto y unas pocas frases alrededor del cursor.",
       "signedOut": "Sin iniciar sesión."
     }
@@ -847,7 +847,7 @@
     "mistralKey": "Clave de Mistral (opcional)",
     "getMistralKey": "Obtener una clave",
     "start": "Empezar a dictar",
-    "canStart": "Ya puedes empezar. La limpieza se activa cuando esté lista."
+    "canStart": "Ya puedes empezar. La limpieza se activará cuando esté lista."
   },
   "microphoneCheck": {
     "description": "Only Whispers necesita un micrófono para oírte.",

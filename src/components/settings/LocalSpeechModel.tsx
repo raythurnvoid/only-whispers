@@ -31,15 +31,15 @@ export default function LocalSpeechModel({
     });
   } else if (status.state === "ready" || (status.state === "starting" && status.usable)) {
     message = t("localSpeech.ready");
-  } else if (status.state === "starting") {
+  } else if (status.state === "starting" || status.state === "missing") {
+    // Missing: the app starts the download by itself.
     message = t("localSpeech.starting");
   } else {
     canRetry = true;
     if (status.usable) message = t("localSpeech.updateStopped");
     else if (status.problem === "memory") message = t("localSpeech.lowMemory");
     else if (status.problem === "runtime") message = t("localSpeech.failed");
-    else if (status.problem === "download") message = t("localSpeech.downloadStopped");
-    else message = t("localCleanup.missing");
+    else message = t("localSpeech.downloadStopped");
   }
 
   return (

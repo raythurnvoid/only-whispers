@@ -272,7 +272,7 @@
       "signOut": "退出登录",
       "signedInAs": "已登录为 {{email}}",
       "expired": "你的 ChatGPT 登录已失效。请重新登录以恢复清理功能。",
-      "cleansLong": "整理较长的听写。ChatGPT 会看到听写文本和光标附近的几句话。",
+      "cleansLong": "整理较长的听写。ChatGPT 也可能看到较短听写的文本，以及光标附近的几句话。",
       "cleansAll": "整理你的听写。ChatGPT 会看到听写文本和光标附近的几句话。",
       "signedOut": "未登录。"
     }

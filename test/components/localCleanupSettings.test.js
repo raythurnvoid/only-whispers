@@ -154,7 +154,7 @@ test("a failed download shows a short message and logs the technical error", asy
     b.textContent.includes("localCleanup.download")
   );
   await React.act(async () => download.dispatchEvent({ type: "click", bubbles: true }));
-  assert.match(container.textContent, /common\.errorSeeLogs/);
+  assert.match(container.textContent, /localCleanup\.missing.*common\.errorSeeLogs/);
   assert.doesNotMatch(container.textContent, /terminated/, "no technical error in the UI");
   assert.ok(
     logs.some((entry) => JSON.stringify(entry.meta).includes("terminated")),

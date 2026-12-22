@@ -311,6 +311,14 @@ test("a start that fails on a damaged CUDA file downloads it once and starts aga
   cuda.problem = "runtime";
   await model.startCuda();
   assert.equal(downloads, 2);
+  // Cleanup found the damage: it stops speech, puts the new files in place and starts it again.
+  assert.equal(await cleanup.stopSpeech(), true);
+  cleanup.damaged = false;
+  cuda.ready = false;
+  cleanup.startSpeech();
+  await model.cudaStart;
+  assert.equal(cuda.ready, true);
+  assert.equal(downloads, 2);
 });
 
 test("a failed recording keeps its worker, and a late text keeps its own ID", async (t) => {

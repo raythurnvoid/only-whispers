@@ -89,12 +89,14 @@ export default function LocalCleanupSettings({
     <ModelRow
       title={t("localCleanup.title")}
       description={t("localCleanup.description")}
-      status={error || failed ? t("common.errorSeeLogs") : message}
+      status={failed ? t("common.errorSeeLogs") : message}
       percent={downloading || stopped ? percent : undefined}
       note={
-        setup?.speechReady && (downloading || (installed && !ready && !status.runtimeError))
-          ? t("appSetup.canStart")
-          : undefined
+        error
+          ? t("common.errorSeeLogs")
+          : setup?.speechReady && (downloading || (installed && !ready && !status.runtimeError))
+            ? t("appSetup.canStart")
+            : undefined
       }
     >
       {action && (

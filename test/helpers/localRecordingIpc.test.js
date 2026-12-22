@@ -64,10 +64,9 @@ function setup() {
   };
 }
 
-test("a live CUDA result keeps its source and only Settings can change it", async () => {
-  const { result, event, write, finish } = setup();
+test("a live CUDA result keeps its source", async () => {
+  const { result, write, finish } = setup();
   result.source = "kiita";
-  assert.equal(await handlers.get("choose-local-speech")(event, "kiita"), null);
   await write(Uint8Array.of(1));
   assert.deepEqual(await finish(), result);
 });

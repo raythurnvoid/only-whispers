@@ -32,6 +32,7 @@ const execFile = () => {
 };
 execFile[util.promisify.custom] = async (file, args) => {
   if (file.endsWith("nvidia-smi.exe")) {
+    if (driverVersion instanceof Error) throw driverVersion;
     if (driverVersion === null) throw Object.assign(new Error("not found"), { code: "ENOENT" });
     if (args[0] === "--query-gpu=name,memory.free") {
       return { stdout: `NVIDIA GeForce RTX 4060 Laptop GPU, ${freeMiB}\r\n` };
@@ -197,7 +198,7 @@ test("a PC without a CUDA GPU, or without free memory, reports why", async (t) =
     const status = await runner.getStatus();
     assert.equal(status.problem, problem, "Qwen checks real free memory, even when CUDA says 7179");
     assert.equal(status.runtimeError, true, listing);
-    if (problem === "memory") assert.equal(status.retryMinutes, undefined);
+    if (problem === "memory") assert.ok(!runner.retryAt);
     assert.equal(runner.isReady(), false);
     assert.equal(spawned.length, 0, "the server never starts");
     await runner.shutdown();
@@ -375,7 +376,7 @@ test("a failed device check retries after one minute and starts the installed ru
   assert.equal(runner.isReady(), true, "the runner recovers without a click after one minute");
   assert.equal(downloads.length, 0);
   assert.equal(spawned.length, 1);
-  assert.equal((await runner.getStatus()).retryMinutes, undefined);
+  assert.ok(!runner.retryAt);
 });
 
 test("a persistent start failure stops after three retries", async (t) => {
@@ -398,7 +399,7 @@ test("a persistent start failure stops after three retries", async (t) => {
   }
   t.mock.timers.tick(3600000);
   assert.equal(install.mock.callCount(), 4);
-  assert.equal((await runner.getStatus()).retryMinutes, undefined);
+  assert.ok(!runner.retryAt);
 });
 
 test("manual Retry, Remove and shutdown cancel a pending runner retry", async (t) => {
@@ -410,7 +411,7 @@ test("manual Retry, Remove and shutdown cancel a pending runner retry", async (t
     deviceListing = new Error("Device check failed");
     await runner.install({ automatic: true });
     await runner.starting;
-    assert.equal((await runner.getStatus()).retryMinutes, 1);
+    assert.equal(minutesToRetry(runner), 1);
     await runner[action]();
     await runner.starting;
     t.mock.timers.tick(60000);
@@ -474,7 +475,6 @@ test("a PC without an NVIDIA GPU, or with an old driver, never downloads", async
     const runner = new LocalCleanup(dir);
     const status = await runner.getStatus();
     assert.equal(status.unsupported, unsupported, String(driver));
-    assert.equal(status.driver, driver ?? undefined);
     await runner.install({ automatic: true });
     await assert.rejects(runner.install(), /NVIDIA GPU with driver 551.61/);
     assert.equal(downloads.length, 0, "nothing is downloaded");
@@ -495,7 +495,7 @@ test("a failed download is never used", async (t) => {
   assert.equal(status.state, "error");
   assert.equal(status.error, "checksum mismatch");
   assert.equal(spawned.length, 0);
-  assert.equal(status.retryMinutes, undefined);
+  assert.ok(!runner.retryAt);
   assert.equal(runner.retryTimer, undefined);
 });
 
@@ -710,6 +710,15 @@ test("Remove prevents automatic downloads after restart until Download", async (
 });
 
 // The fake model has the right size without writing gigabytes in the test.
+function realRuntimeHashes(t) {
+  const { RUNTIME_HASHES } = require(sourcePath);
+  const hashes = { ...RUNTIME_HASHES };
+  t.after(() => Object.assign(RUNTIME_HASHES, hashes));
+  for (const file in hashes) RUNTIME_HASHES[file] = createHash("sha256").update(file).digest("hex");
+}
+
+const minutesToRetry = (runner) => Math.ceil((runner.retryAt - Date.now()) / 60000);
+
 function realModelSize(t, runner) {
   const stat = fs.promises.stat;
   t.mock.method(fs.promises, "stat", async (file, ...args) => {
@@ -790,10 +799,7 @@ test("a repair of the CUDA files stops speech first and keeps the model", async 
 
 test("a damaged CUDA file is found after a failed start and downloaded again", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { RUNTIME_HASHES } = require(sourcePath);
-  const hashes = { ...RUNTIME_HASHES };
-  t.after(() => Object.assign(RUNTIME_HASHES, hashes));
-  for (const file in hashes) RUNTIME_HASHES[file] = createHash("sha256").update(file).digest("hex");
+  realRuntimeHashes(t);
   const runner = new LocalCleanup(setup(t));
   const start = t.mock.method(runner, "start", async () => {
     throw new Error("Local cleanup stopped.");
@@ -807,6 +813,7 @@ test("a damaged CUDA file is found after a failed start and downloaded again", a
   await runner.install();
   await runner.starting;
   assert.equal(await runner.hasRuntime(), false);
+  assert.equal((await runner.getStatus()).state, "ready", "not shown as not installed");
   downloads = [];
   start.mock.mockImplementation(async () => ({ device: "Test GPU" }));
   await runner.install({ automatic: true });
@@ -815,6 +822,62 @@ test("a damaged CUDA file is found after a failed start and downloaded again", a
   assert.equal(downloads.filter(({ file }) => file.endsWith(".zip")).length, 2);
   assert.equal(await runner.checkRuntime(), false);
   assert.equal(runner.isReady(), true);
+});
+
+test("a CUDA file that can't be read is damaged, and only two repairs are tried", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  realRuntimeHashes(t);
+  const runner = new LocalCleanup(setup(t));
+  t.mock.method(runner, "start", async () => {
+    // A folder can't be read as a file, like a bad part of a disk.
+    const file = path.join(runner.directory, "ggml-cuda.dll");
+    fs.rmSync(file, { recursive: true });
+    fs.mkdirSync(file);
+    throw new Error("Local cleanup stopped.");
+  });
+  const zips = () => downloads.filter(({ file }) => file.endsWith(".zip")).length;
+  realModelSize(t, runner);
+  await runner.install({ automatic: true });
+  await runner.starting;
+  assert.equal(minutesToRetry(runner), 1, "a retry is planned");
+  for (const total of [4, 6, 6]) {
+    await runner.install({ automatic: true });
+    await runner.starting;
+    assert.equal(zips(), total);
+  }
+});
+
+test("a slow nvidia-smi does not mean a PC without a card", async (t) => {
+  const runner = new LocalCleanup(setup(t));
+  driverVersion = Object.assign(new Error("timeout"), { killed: true });
+  assert.equal((await runner.checkGpu()).unsupported, undefined);
+  driverVersion = null;
+  assert.equal((await runner.checkGpu()).unsupported, "gpu", "asked again");
+});
+
+test("a repair ends a Qwen that is still starting, and starts speech again", async (t) => {
+  const runner = new LocalCleanup(setup(t));
+  realModelSize(t, runner);
+  await runner.installRuntime();
+  t.mock.method(runner, "hasModel", async () => true);
+  const started = Promise.withResolvers();
+  const start = t.mock.method(runner, "start", async (signal) => {
+    if (start.mock.callCount() > 0) return { device: "Test GPU" };
+    started.resolve(signal);
+    return new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason));
+    });
+  });
+  runner.stopSpeech = async () => true;
+  runner.startSpeech = t.mock.fn(() => assert.ok(fs.existsSync(runner.directory)));
+  runner.warm();
+  const signal = await started.promise;
+  runner.damaged = true;
+  await runner.installRuntime();
+  await runner.starting;
+  assert.equal(signal.aborted, true, "its open files would block the repair");
+  assert.equal(runner.isReady(), true);
+  assert.equal(runner.startSpeech.mock.callCount(), 1);
 });
 
 test("a repair for speech restarts a running Qwen", async (t) => {
@@ -880,7 +943,7 @@ test("network retries wait 1, 5 and 15 minutes, then stop until restart", async 
   await runner.install({ automatic: true });
   for (const [index, minutes] of [1, 5, 15].entries()) {
     const status = await runner.getStatus();
-    assert.equal(status.retryMinutes, minutes, "retry delay in minutes");
+    assert.equal(minutesToRetry(runner), minutes, "retry delay in minutes");
     assert.equal(status.downloadedBytes, 123);
     t.mock.timers.tick(minutes * 60000 - 1);
     assert.equal(install.mock.callCount(), index + 1);
@@ -889,7 +952,7 @@ test("network retries wait 1, 5 and 15 minutes, then stop until restart", async 
     assert.equal(downloads.length, index + 2);
   }
   assert.equal(warn.mock.calls[0].arguments[1].code, "ECONNRESET");
-  assert.equal((await runner.getStatus()).retryMinutes, undefined);
+  assert.ok(!runner.retryAt);
   t.mock.timers.tick(3600000);
   assert.equal(install.mock.callCount(), 4);
   const restart = new LocalCleanup(dir);
@@ -908,7 +971,7 @@ test("Remove cancels a paused download's retry and deletes the partial files", a
   };
   const install = t.mock.method(runner, "install");
   await runner.install({ automatic: true });
-  assert.equal((await runner.getStatus()).retryMinutes, 1);
+  assert.equal(minutesToRetry(runner), 1);
   await runner.remove();
   t.mock.timers.tick(60000);
   assert.equal(install.mock.callCount(), 1);

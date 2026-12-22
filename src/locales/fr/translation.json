@@ -272,7 +272,7 @@
       "signOut": "Se déconnecter",
       "signedInAs": "Connecté en tant que {{email}}",
       "expired": "Votre connexion ChatGPT ne fonctionne plus. Reconnectez-vous pour réactiver le nettoyage.",
-      "cleansLong": "Nettoie les dictées longues. ChatGPT voit leur texte et quelques phrases autour de votre curseur.",
+      "cleansLong": "Nettoie les dictées longues. ChatGPT peut aussi voir le texte des courtes, et quelques phrases autour de votre curseur.",
       "cleansAll": "Nettoie vos dictées. ChatGPT voit leur texte et quelques phrases autour de votre curseur.",
       "signedOut": "Non connecté."
     }
@@ -842,7 +842,7 @@
     "failed": "La reconnaissance vocale ne fonctionne pas. Les détails sont dans Journaux."
   },
   "appSetup": {
-    "description": "Vous pouvez dicter dès que Voix est prêt.",
+    "description": "Vous pouvez dicter dès que Voix est prête.",
     "chatgptOptional": "ChatGPT (facultatif)",
     "mistralKey": "Clé Mistral (facultative)",
     "getMistralKey": "Obtenir une clé",

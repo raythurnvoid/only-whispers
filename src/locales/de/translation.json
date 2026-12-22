@@ -272,7 +272,7 @@
       "signOut": "Abmelden",
       "signedInAs": "Angemeldet als {{email}}",
       "expired": "Ihre ChatGPT-Anmeldung funktioniert nicht mehr. Melden Sie sich erneut an, um die Bereinigung wieder einzuschalten.",
-      "cleansLong": "Bereinigt lange Diktate. ChatGPT sieht ihren Text und ein paar Sätze rund um deinen Cursor.",
+      "cleansLong": "Bereinigt lange Diktate. ChatGPT kann auch den Text von kurzen sehen und ein paar Sätze rund um deinen Cursor.",
       "cleansAll": "Bereinigt deine Diktate. ChatGPT sieht ihren Text und ein paar Sätze rund um deinen Cursor.",
       "signedOut": "Nicht angemeldet."
     }

@@ -53,10 +53,15 @@ class LocalSpeechModel {
       this.cuda = new CudaSpeech(userDataPath, this.cleanup, logger);
       this.cleanup.speechUsesRuntime = () => this.usesCuda || !!this.cudaStart;
       this.cleanup.stopSpeech = () => {
-        const stop = this.queue.then(() => this.cuda.stop());
+        const stop = this.queue.then(async () => {
+          const ran = this.cuda.ready;
+          await this.cuda.stop();
+          return ran;
+        });
         this.queue = stop.catch(() => {});
         return stop;
       };
+      this.cleanup.startSpeech = () => void this.startCuda().catch(() => {});
       this.gpu.canStart = () => !this.usesCuda && !this.cuda.switching;
     }
   }
