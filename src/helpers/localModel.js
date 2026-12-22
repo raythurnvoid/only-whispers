@@ -52,7 +52,7 @@ class LocalSpeechModel {
       this.cuda = new CudaSpeech(userDataPath, this.cleanup, logger);
       this.cleanup.speechUsesRuntime = () => this.usesCuda || this.cuda.pending === "kiita";
       this.cleanup.stopSpeech = () => {
-        const stop = this.queue.then(() => this.cuda.close());
+        const stop = this.queue.then(() => this.cuda.stop());
         this.queue = stop.catch(() => {});
         return stop;
       };
@@ -83,21 +83,32 @@ class LocalSpeechModel {
   async launchCuda() {
     const cuda = this.cuda;
     if (cuda.ready && this.usesCuda) return;
+    const failedBefore = cuda.problem === "runtime";
     cuda.starting = true;
     cuda.closing = false;
     cuda.problem = undefined;
     try {
       if ((await this.cleanup.checkGpu()).unsupported)
         throw new Error("NVIDIA CUDA 12.4 is required.");
-      await cuda.prepare(false);
+      if (failedBefore) await this.cleanup.checkRuntime();
+      await cuda.prepare(this.cleanup.damaged);
       await this.retireWorker(cuda.directory, true);
       this.gpu.resetRetries();
       this.gpu.english.resetRetries();
       await Promise.all([this.gpu.stop(), this.gpu.english.stop(), cuda.stop()]);
       await cuda.start();
     } catch (error) {
-      cuda.problem ??= "runtime";
+      cuda.problem ??= cuda.download ? "download" : "runtime";
+      cuda.download = null;
       await cuda.stop();
+      // A damaged file stops every start, so download it again.
+      if (
+        !failedBefore &&
+        !cuda.closing &&
+        cuda.problem === "runtime" &&
+        (await this.cleanup.checkRuntime())
+      )
+        return this.launchCuda();
       throw error;
     } finally {
       cuda.starting = false;

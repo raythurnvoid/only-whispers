@@ -2693,6 +2693,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (metadata.timing?.recordingId) proxyPayload.recordingId = metadata.timing.recordingId;
     let result = metadata.preferLocal ? await local?.finish() : null;
     if (wasCancelled()) throw new DOMException("Dictation cancelled", "AbortError");
+    if (result?.error) throw errorFromIpcResult(result);
     result ??= await this.requestBatchTranscription(audioBlob, proxyPayload, wasCancelled);
     const provider = result?.source || "mistral";
     if (typeof result?.text !== "string")

@@ -169,6 +169,20 @@ test("a failed or overlapping write falls back without accepting a partial resul
   assert.equal(await finish(undefined, next), null);
 });
 
+test("audio without a text is reported, so the window does not send it again", async () => {
+  const { session, write, finish } = setup();
+  await write(Uint8Array.of(1));
+  session.finish.mock.mockImplementation(async () => {
+    throw Object.assign(new Error("No text."), { code: "NO_TRANSCRIPT" });
+  });
+  assert.deepEqual(await finish(), { error: "No text.", code: "NO_TRANSCRIPT" });
+  await write(Uint8Array.of(1), undefined, 2);
+  session.finish.mock.mockImplementation(async () => {
+    throw new Error("The card failed.");
+  });
+  assert.equal(await finish(undefined, 2), null, "the saved file gets a second try");
+});
+
 test("a late first write cannot reopen an older recording", async () => {
   const { write, finish, cancel, starts } = setup();
   const chunk = Uint8Array.of(1);

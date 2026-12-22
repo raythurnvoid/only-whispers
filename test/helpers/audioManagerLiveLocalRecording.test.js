@@ -394,6 +394,19 @@ test("a real empty local result is handled as no speech", async (t) => {
   assert.deepEqual(results, []);
 });
 
+test("audio without a text fails once and is kept for Retry", async (t) => {
+  const { manager, api, recorder, advance, add, batches, results } = await setup(t);
+  api.finishLocalRecording = async () => ({ error: "No text.", code: "NO_TRANSCRIPT" });
+  const kept = [];
+  manager.saveFailedTranscription = (message) => kept.push(message);
+  advance(24000);
+  add("loop");
+  await recorder.onstop();
+  assert.deepEqual(batches, [], "the saved file is not decoded again");
+  assert.deepEqual(kept, ["No text."]);
+  assert.deepEqual(results, []);
+});
+
 test("a restarted recorder has a fresh ID and ignores the cancelled recorder's late chunk", async (t) => {
   const { manager, advance, add, writes, batches, cancels } = await setup(t);
   advance(24000);

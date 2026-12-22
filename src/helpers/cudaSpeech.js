@@ -211,7 +211,10 @@ class CudaSpeech {
       // The strict checks rejected this audio. The text comes from the model's
       // normal repair, and is empty when it still repeats itself.
       this.logger?.warn("GPU speech was repaired", { seconds, empty: !text }, "gpu-speech");
-      if (!text) throw new Error("The speech model could not write this recording.");
+      if (!text)
+        throw Object.assign(new Error("The speech model could not write this recording."), {
+          code: "NO_TRANSCRIPT",
+        });
     }
     return text;
   }

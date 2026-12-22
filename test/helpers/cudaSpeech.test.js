@@ -205,6 +205,39 @@ test("choosing Kiita does not hold a recording longer, also right after a stoppe
   assert.equal(cuda.selected, "kiita");
 });
 
+test("a start that fails on a damaged CUDA file downloads it once and starts again", async (t) => {
+  const model = await setup(t);
+  const { cuda, cleanup } = model;
+  await cuda.select("kiita");
+  const check = t.mock.method(cleanup, "checkRuntime", async () => cleanup.damaged);
+  const prepare = t.mock.method(cuda, "prepare", async (allowDownload) => {
+    if (!allowDownload) return;
+    // The installer ends the program that uses the old files.
+    await cleanup.stopSpeech();
+    cleanup.damaged = false;
+  });
+  let failures = 2;
+  t.mock.method(cuda, "start", async () => {
+    if (cuda.closing) throw new Error("GPU speech was stopped.");
+    if (failures-- > 0) throw new Error("CUDA speech startup failed.");
+    cuda.ready = true;
+  });
+  const downloads = () => prepare.mock.calls.map((call) => call.arguments[0]);
+  await assert.rejects(model.startCuda(), /startup failed/);
+  assert.deepEqual(downloads(), [false], "good files are not downloaded again");
+  cuda.problem = undefined;
+  check.mock.mockImplementation(async () => (cleanup.damaged = true));
+  await model.startCuda();
+  assert.deepEqual(downloads(), [false, false, true]);
+  assert.equal(cuda.ready, true);
+  assert.equal(cuda.problem, undefined);
+  // The program ended in a recording: look at the files before the next start.
+  cuda.ready = false;
+  cuda.problem = "runtime";
+  await model.startCuda();
+  assert.equal(downloads().at(-1), true);
+});
+
 test("a failed recording keeps its worker, and a late text keeps its own ID", async (t) => {
   const model = await setup(t);
   const late = Promise.withResolvers();
@@ -287,7 +320,7 @@ test("audio that the strict checks reject keeps its repaired text and the progra
   running(t, cuda, "FAIL " + Buffer.from("repaired").toString("hex"));
   assert.equal(await cuda.decode(pcm, Buffer.alloc(0)), "repaired");
   const child = running(t, cuda, "FAIL ");
-  await assert.rejects(cuda.decode(pcm, Buffer.alloc(0)), /could not write/);
+  await assert.rejects(cuda.decode(pcm, Buffer.alloc(0)), { code: "NO_TRANSCRIPT" });
   assert.equal(child.kill.mock.callCount(), 0, "the audio failed, not the card");
   assert.equal(cuda.ready, true);
   assert.equal(cuda.problem, undefined);

@@ -1,7 +1,8 @@
 const fs = require("fs");
 const path = require("path");
-const { randomUUID } = require("crypto");
+const { createHash, randomUUID } = require("crypto");
 const { execFile, spawn } = require("child_process");
+const { pipeline } = require("stream/promises");
 const { setTimeout: delay } = require("timers/promises");
 const { promisify } = require("util");
 const { downloadSpeechFile } = require("./speechModelDownload");
@@ -53,21 +54,37 @@ const RUNTIME_BYTES = TOTAL_BYTES - MODEL_BYTES;
 // On disk, with the unpacked llama.cpp and CUDA files.
 const INSTALLED_BYTES = 3.9e9;
 // What llama-server needs from the zips (checked by starting it from only these
-// files). The other tools are deleted. ggml-cpu-*.dll: one per CPU type.
-const RUNTIME_FILES = [
-  "cublas64_12.dll",
-  "cublasLt64_12.dll",
-  "cudart64_12.dll",
-  "ggml-base.dll",
-  "ggml-cuda.dll",
-  "ggml.dll",
-  "libomp.dll",
-  "llama-common.dll",
-  "llama-server-impl.dll",
-  "llama-server.exe",
-  "llama.dll",
-  "mtmd.dll",
-];
+// files). The other tools are deleted.
+// The hashes find a file that was damaged later. ggml-cpu-*.dll: one per CPU type.
+const RUNTIME_HASHES = {
+  "cublas64_12.dll": "e40202fe4223c1cd2d2dce7beec59e1ed61c7801bd827309183be9b50e358f4c",
+  "cublasLt64_12.dll": "2a896460bef60ed57ef32b0875812f355a6984e671d638bb632f5e8c1d7a831f",
+  "cudart64_12.dll": "d28e42265da7462162a54da6b7a99ea4fa2caf8139d862bb500db875d0b32dfc",
+  "ggml-base.dll": "65fedf7d3d9f40b40f1ad53628229b20f82f42f8819f4e3777f570f69eafa228",
+  "ggml-cpu-alderlake.dll": "3fb5b827faf5e868e53b904bd39450df360f0941d6eb1146d9d54b106a43a3fd",
+  "ggml-cpu-cannonlake.dll": "b580c8fbe4ba17d63a9d15f2a1667ff0f93a3e5dccf9e477a9c01e004f8f1441",
+  "ggml-cpu-cascadelake.dll": "85826db857c7123e6922758428e02a822b5b6d9a960d451fa09a7f433e3056e5",
+  "ggml-cpu-cooperlake.dll": "51c845dc8f585c90316284ee77ddc2a74fa646a4c5d69383a3a50a7371407629",
+  "ggml-cpu-haswell.dll": "da2dc2d33e0016dd25c7ba64636b9d0774b0e31da3c737d99aa8de8e97ac05d8",
+  "ggml-cpu-icelake.dll": "c0eacb789caf529b90534c23e351ca218bf006a3a8f1666eb233e5faba559d31",
+  "ggml-cpu-ivybridge.dll": "0ffccab660bf6102d3de152a9abff934ead270d5e11bba5c45d25796bcf06a0d",
+  "ggml-cpu-piledriver.dll": "edb93eefafc1af6ac66afa6483f1e5569ecf01c0869132d23db943d9e4636865",
+  "ggml-cpu-sandybridge.dll": "520b033304673a93898d61cee00ec94167ab258e65b5c52b219f85157571efbd",
+  "ggml-cpu-sapphirerapids.dll": "4244ee68b7c02a625938c78125a30ae8af00ffd5f7aeb4f80fefdb9b8fcc9cfe",
+  "ggml-cpu-skylakex.dll": "a69e6872178788e03718448d65a214d4e236fcca2031546454fc1b0eecb6edff",
+  "ggml-cpu-sse42.dll": "6eddabed7ad56dd30955098bdeff4336ffdca09da4b320da15517e759fc9506c",
+  "ggml-cpu-x64.dll": "c4f1008793e9d279e66845581d390e18f0d29d48bcd0ab4e666903d5338f9781",
+  "ggml-cpu-zen4.dll": "a9edc20b58a65621185b3209c76345f2705386470055b5ae6a340b0cb4365000",
+  "ggml-cuda.dll": "a12499bcf66134e4d6a71a0ab66ff59160d2033c929d77b59d762d837d83bf99",
+  "ggml.dll": "d05d64b556bb75d3ffd85750e997017f7b1ca00f47e67efa8d318057b1a1d1c6",
+  "libomp.dll": "1e4222f195d84e7355109d778e751dfe3c085e42c947f7fe3d7853181329dd40",
+  "llama-common.dll": "64f369d327f4917c243f9f46d2de19daeb09b775eb83442c9eac149ff0ce60e1",
+  "llama-server-impl.dll": "824f090d9788052feee6cc103a29a84d7e357c31f7c4658c8d3459633b183854",
+  "llama-server.exe": "122d8cb015bf735ab2e6b620209a3f1f154a123b52ba615ecfe4b20fa950c15b",
+  "llama.dll": "90619477d64bd278148f5b0ea02558d5c7e9c4f11f4d9e62895152d95a089f9c",
+  "mtmd.dll": "acc2c97ece62faaf8cda6535a8fccc4a16a8a2b2024da14a5bb7331cb65436b5",
+};
+const RUNTIME_FILES = Object.keys(RUNTIME_HASHES).filter((file) => !file.startsWith("ggml-cpu-"));
 const KEEP = (file) =>
   RUNTIME_FILES.includes(file) || /^ggml-cpu-[\w-]+\.dll$/.test(file) || /^LICENSE/.test(file);
 // IQ4_XS used 2727 MiB on an RTX 4060. Leave room for other GPU work.
@@ -138,6 +155,7 @@ class LocalCleanup {
     this.retries = 0;
     this.downloadedBytes = 0;
     this.runtimeBytes = 0;
+    this.damaged = false;
     // Local speech runs on the same llama.cpp and CUDA files (localModel.js sets these).
     this.speechUsesRuntime = () => false;
     this.stopSpeech = async () => {};
@@ -148,9 +166,31 @@ class LocalCleanup {
     const files = await fs.promises.readdir(this.directory).catch(ignoreMissing);
     return (
       !!files &&
+      !this.damaged &&
       RUNTIME_FILES.every((file) => files.includes(file)) &&
       files.some((file) => file.startsWith("ggml-cpu-"))
     );
+  }
+
+  // Reads 1.4 GB, so only after Cleanup or Speech failed. The next install then
+  // downloads the files again.
+  checkRuntime() {
+    this.runtimeCheck ??= (async () => {
+      for (const [file, checksum] of Object.entries(RUNTIME_HASHES)) {
+        if (this.damaged) break;
+        const hash = createHash("sha256");
+        const found = await pipeline(fs.createReadStream(path.join(this.directory, file)), hash)
+          .then(() => true)
+          .catch(ignoreMissing);
+        if (!found || hash.digest("hex") === checksum) continue;
+        this.damaged = true;
+        this.logger.warn("A CUDA file is damaged", { file }, "local-cleanup");
+      }
+      return this.damaged;
+    })().finally(() => {
+      this.runtimeCheck = null;
+    });
+    return this.runtimeCheck;
   }
 
   async isInstalled() {
@@ -251,12 +291,11 @@ class LocalCleanup {
     if (this.shuttingDown || this.removing || (automatic && this.removed)) return;
     clearTimeout(this.retryTimer);
     this.retryAt = null;
-    if (installed) {
-      if (this.runtimeError) {
-        await this.stop();
-        this.runtimeError = false;
-      }
-    } else if (!this.installing) {
+    if (this.runtimeError) {
+      await this.stop();
+      this.runtimeError = false;
+    }
+    if (!installed && !this.installing) {
       this.downloadController = new AbortController();
       const { signal } = this.downloadController;
       this.installError = undefined;
@@ -378,6 +417,8 @@ class LocalCleanup {
     await fs.promises.access(path.join(staging, "llama-server.exe"));
     // Windows can't delete a DLL that a program has open.
     await this.stopSpeech();
+    const wasRunning = !!this.connection;
+    if (wasRunning) await this.stop();
     signal.throwIfAborted();
     // Repairing the runtime keeps the model, also one that is half downloaded.
     for (const file of MODEL_FILES) {
@@ -387,6 +428,8 @@ class LocalCleanup {
     }
     await fs.promises.rm(this.directory, { recursive: true, force: true });
     await fs.promises.rename(staging, this.directory);
+    this.damaged = false;
+    if (wasRunning) this.warm();
   }
 
   async removeOldVersions() {
@@ -463,11 +506,12 @@ class LocalCleanup {
           );
         }
       })
-      .catch((error) => {
+      .catch(async (error) => {
         if (!controller.signal.aborted) {
           this.problem = error.problem;
           this.runtimeError = true;
           controller.abort();
+          if (!error.problem) await this.checkRuntime();
           if (error.problem !== "memory") this.scheduleRetry();
           this.logger.warn(
             "Local cleanup could not start",
@@ -736,4 +780,4 @@ class LocalCleanup {
   }
 }
 
-module.exports = { LocalCleanup, pickDevice, RUNTIME_BYTES };
+module.exports = { LocalCleanup, pickDevice, RUNTIME_BYTES, RUNTIME_HASHES };

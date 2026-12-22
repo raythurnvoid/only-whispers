@@ -1581,9 +1581,10 @@ class IPCHandlers {
         if (owner.active !== job) return null;
         const result = await job.session.finish();
         return owner.active === job ? { source: "parakeet", ...result } : null;
-      } catch {
+      } catch (error) {
         if (owner.active === job) cancelLocalRecording(owner, id);
-        return null;
+        // The model heard all of it, so the saved file would give the same answer.
+        return error?.code === "NO_TRANSCRIPT" ? ipcErrorFields(error) : null;
       } finally {
         if (owner.active === job) owner.active = null;
       }

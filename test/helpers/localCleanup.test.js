@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
 const { EventEmitter } = require("node:events");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -785,6 +786,48 @@ test("a repair of the CUDA files stops speech first and keeps the model", async 
   assert.equal(runner.stopSpeech.mock.callCount(), 1);
   assert.equal(await runner.hasRuntime(), true);
   assert.ok(fs.existsSync(path.join(runner.directory, MODEL)));
+});
+
+test("a damaged CUDA file is found after a failed start and downloaded again", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { RUNTIME_HASHES } = require(sourcePath);
+  const hashes = { ...RUNTIME_HASHES };
+  t.after(() => Object.assign(RUNTIME_HASHES, hashes));
+  for (const file in hashes) RUNTIME_HASHES[file] = createHash("sha256").update(file).digest("hex");
+  const runner = new LocalCleanup(setup(t));
+  const start = t.mock.method(runner, "start", async () => {
+    throw new Error("Local cleanup stopped.");
+  });
+  realModelSize(t, runner);
+  await runner.install({ automatic: true });
+  await runner.starting;
+  assert.equal(await runner.hasRuntime(), true, "good files stay after a failed start");
+  // The same size as before, so only its content shows the damage.
+  fs.writeFileSync(path.join(runner.directory, "ggml-cuda.dll"), "ggml-cudA.dll");
+  await runner.install();
+  await runner.starting;
+  assert.equal(await runner.hasRuntime(), false);
+  downloads = [];
+  start.mock.mockImplementation(async () => ({ device: "Test GPU" }));
+  await runner.install({ automatic: true });
+  await runner.starting;
+  // The model is asked for too, but a file with the right size is not fetched.
+  assert.equal(downloads.filter(({ file }) => file.endsWith(".zip")).length, 2);
+  assert.equal(await runner.checkRuntime(), false);
+  assert.equal(runner.isReady(), true);
+});
+
+test("a repair for speech restarts a running Qwen", async (t) => {
+  const runner = new LocalCleanup(setup(t));
+  const start = t.mock.method(runner, "start", async () => ({ device: "Test GPU" }));
+  realModelSize(t, runner);
+  await runner.install({ automatic: true });
+  await runner.starting;
+  runner.damaged = true;
+  await runner.installRuntime();
+  await runner.starting;
+  assert.equal(start.mock.callCount(), 2);
+  assert.equal(runner.isReady(), true);
 });
 
 test("the old off switch does not block an installed runner", async (t) => {
