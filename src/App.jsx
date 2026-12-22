@@ -451,30 +451,29 @@ export default function App() {
             activity: t("app.mic.isListening"),
           }
         : null;
-  const dictationStatus =
-    pluginStatus || !dictationPhase
-      ? pluginStatus
-      : dictationPhase === "processing" && isCleaningUp
-        ? {
-            phase: dictationPhase,
-            provider: cleanupProvider === "local" ? "qwen" : "openai",
-            model: cleanupProvider === "local" ? "Qwen 3.5" : "GPT-6 Luna",
-            activity: t("app.mic.isProcessing"),
-          }
-        : {
-            phase: dictationPhase,
-            provider: speechProvider === "mistral" ? "mistral" : "dictation",
-            model:
-              {
-                mistral: "Voxtral",
-                nano: "Cohere Nano",
-                kiita: "Kiita Nano",
-                parakeet: "Parakeet",
-              }[speechProvider] ?? t("localSpeech.title"),
-            activity: t(
-              dictationPhase === "processing" ? "app.mic.isTranscribing" : "app.mic.isListening"
-            ),
-          };
+  const dictationStatus = !dictationPhase
+    ? null
+    : dictationPhase === "processing" && isCleaningUp
+      ? {
+          phase: dictationPhase,
+          provider: cleanupProvider === "local" ? "qwen" : "openai",
+          model: cleanupProvider === "local" ? "Qwen 3.5" : "GPT-6 Luna",
+          activity: t("app.mic.isProcessing"),
+        }
+      : {
+          phase: dictationPhase,
+          provider: speechProvider === "mistral" ? "mistral" : "dictation",
+          model:
+            {
+              mistral: "Voxtral",
+              nano: "Cohere Nano",
+              kiita: "Kiita Nano",
+              parakeet: "Parakeet",
+            }[speechProvider] ?? t("localSpeech.title"),
+          activity: t(
+            dictationPhase === "processing" ? "app.mic.isTranscribing" : "app.mic.isListening"
+          ),
+        };
   const agentModeActive = resolveAgentModeActive({
     isAssistantVoice,
     isRecording,
@@ -617,7 +616,7 @@ export default function App() {
               agentMode={agentModeActive}
               getAudioLevel={getAudioLevel}
               horizontalDirection={voiceHorizontalDirection}
-              dictationStatus={dictationStatus}
+              dictationStatus={pluginStatus ?? dictationStatus}
               handsFree={handsFree}
               role="status"
               aria-label={
