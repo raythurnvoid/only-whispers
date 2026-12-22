@@ -1432,6 +1432,15 @@ class IPCHandlers {
     ipcMain.handle("set-plugin-hotkey", (event, id, hotkeyId, key) =>
       isSettingsFrame(event) ? this.pluginManager.setHotkey(id, hotkeyId, key) : null
     );
+    ipcMain.handle("get-plugin-page", (event, id) =>
+      isSettingsFrame(event) ? this.pluginManager.getPage(id) : null
+    );
+    ipcMain.handle("choose-plugin-target", (event, id, target) =>
+      isSettingsFrame(event) ? this.pluginManager.choose(id, target) : null
+    );
+    ipcMain.handle("call-plugin-page", (event, id, message) =>
+      isSettingsFrame(event) ? this.pluginManager.callPage(id, message) : null
+    );
     ipcMain.handle("open-plugins-folder", async (event) => {
       if (!isSettingsFrame(event)) return;
       fs.mkdirSync(this.pluginManager.root, { recursive: true });

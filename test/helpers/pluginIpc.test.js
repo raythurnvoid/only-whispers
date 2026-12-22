@@ -23,7 +23,8 @@ const TALK = { slot: "plugin:t3code:talk", run: 1, name: "T3 Code", title: "Talk
 function setup() {
   const calls = [];
   const pluginManager = {};
-  for (const name of ["list", "turnOn", "turnOff", "setHotkey", "send"]) {
+  const names = ["list", "turnOn", "turnOff", "setHotkey", "getPage", "choose", "callPage", "send"];
+  for (const name of names) {
     pluginManager[name] = (...args) => calls.push([name, ...args]);
   }
   const pill = { mainFrame: {} };
@@ -45,6 +46,9 @@ const SETTINGS_CALLS = [
   ["turn-on-plugin", "turnOn", "t3code"],
   ["turn-off-plugin", "turnOff", "t3code"],
   ["set-plugin-hotkey", "setHotkey", "t3code", "talk", "F22"],
+  ["get-plugin-page", "getPage", "t3code"],
+  ["choose-plugin-target", "choose", "t3code", "a"],
+  ["call-plugin-page", "callPage", "t3code", { type: "search" }],
 ];
 
 test("only the top frame of Settings changes plugins", async () => {

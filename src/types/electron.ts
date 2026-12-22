@@ -72,6 +72,7 @@ export interface PluginTargetChange {
   id: string;
   name: string;
   target: PluginTarget | null;
+  targets: PluginTarget[];
   place: string;
   pressed: boolean;
 }
@@ -82,7 +83,14 @@ export interface PluginRow {
   description: string;
   on: boolean;
   hotkeys: { id: string; title: string; type: PluginHotkeyType; key: string }[];
+  page: boolean;
   problem: { code: "manifest" | "newer" | "changed" | "failed"; detail?: string } | null;
+}
+
+export interface PluginPageContent {
+  html: string;
+  targets: PluginTarget[];
+  chosen?: string;
 }
 
 export interface PluginAnswer {
@@ -944,6 +952,12 @@ declare global {
         hotkeyId: string,
         key: string
       ) => Promise<{ success: boolean; message?: string }>;
+      getPluginPage: (id: string) => Promise<PluginPageContent | null>;
+      choosePluginTarget: (id: string, target: string) => Promise<void>;
+      callPluginPage: (
+        id: string,
+        message: unknown
+      ) => Promise<{ result?: unknown; error?: string } | null>;
       openPluginsFolder: () => Promise<void>;
       sendToPlugin: (plugin: RecordingPlugin, text: string) => Promise<PluginAnswer | null>;
       onPluginTarget?: (callback: (change: PluginTargetChange) => void) => () => void;

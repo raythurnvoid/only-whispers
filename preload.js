@@ -302,6 +302,9 @@ contextBridge.exposeInMainWorld("electronAPI", {
   turnOffPlugin: (id) => ipcRenderer.invoke("turn-off-plugin", id),
   setPluginHotkey: (id, hotkeyId, key) =>
     ipcRenderer.invoke("set-plugin-hotkey", id, hotkeyId, key),
+  getPluginPage: (id) => ipcRenderer.invoke("get-plugin-page", id),
+  choosePluginTarget: (id, target) => ipcRenderer.invoke("choose-plugin-target", id, target),
+  callPluginPage: (id, message) => ipcRenderer.invoke("call-plugin-page", id, message),
   openPluginsFolder: () => ipcRenderer.invoke("open-plugins-folder"),
   sendToPlugin: (plugin, text) => ipcRenderer.invoke("send-to-plugin", plugin, text),
   onPluginTarget: registerListener(
