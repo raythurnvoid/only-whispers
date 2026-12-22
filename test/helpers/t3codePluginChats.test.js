@@ -30,15 +30,16 @@ describe("the chats of the T3 Code plugin", { concurrency: 4 }, () => {
   it("two tasks for New chat make two chats, also when T3 Code is slow", async (t) => {
     const { say, pick, names, world } = await setup(t);
     const first = say("First task.", { start: "late" }, 15000);
+    const more = say("More words.", { start: "late" }, 15000);
     await until(() => names().length === 2);
     pick("New chat");
     const second = say("Second task.", { start: "late" }, 15000);
-    assert.deepEqual([await first, await second], ["Sent", "Sent"]);
+    assert.deepEqual([await first, await more, await second], ["Sent", "Sent", "Sent"]);
     assert.deepEqual(
       world().chats.map(({ title, messages }) => [title.replace(TIME, ""), messages.length]),
       [
         ["Second task", 1],
-        ["First task", 1],
+        ["First task", 2],
       ]
     );
   });
