@@ -28,6 +28,7 @@ async function loadRouteResolver(t, provider = "test", mode = "providers") {
       "/config/prompts": `
         export const resolvePrompt = () => "route prompt";
         export const appendScreenContextSuffix = (prompt) => prompt;
+        export const getCleanupInstructions = () => "";
         export const wrapCleanupTranscript = (text) => text;
         export const getCleanupSystemPrompt = () => "cleanup prompt";
       `,

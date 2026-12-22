@@ -3,7 +3,8 @@ import { chosenReasoningEffort } from "../models/reasoningEffort";
 import { BaseReasoningService, ReasoningConfig } from "./BaseReasoningService";
 import { SecureCache } from "../utils/SecureCache";
 import logger from "../utils/logger";
-import { assertValidCleanupOutput } from "../utils/cleanupOutput";
+import { getCleanupInstructions } from "../config/prompts";
+import { assertValidCleanupOutput, isShortDictation } from "../utils/cleanupOutput";
 import { withoutEmDashes } from "../helpers/assistantResponseDelivery";
 import { droppedMostWords, fieldContextRejection } from "../utils/localCleanupGuard";
 import { getSettings } from "../stores/settingsStore";
@@ -52,8 +53,12 @@ class ReasoningService extends BaseReasoningService {
   }
 
   // The cleanup prompt, so local cleanup can cache it while the user speaks.
-  cleanupSystemPrompt(agentName: string | null, withFieldContext = false): string {
-    return this.getSystemPrompt(agentName, null, withFieldContext);
+  cleanupSystemPrompt(
+    agentName: string | null,
+    withFieldContext = false,
+    skipInstructions = false
+  ): string {
+    return this.getSystemPrompt(agentName, null, withFieldContext, skipInstructions);
   }
 
   // The OpenAI API key, used only by the assistant panel's chat stream.
@@ -115,6 +120,24 @@ class ReasoningService extends BaseReasoningService {
     const settings = getSettings();
     const isCleanup =
       config.inferenceScope === "dictationCleanup" && !config.systemPrompt && !config.requiresAgent;
+    // One request made Qwen skip normal cleanup or the instructions (FINDINGS,
+    // 2026-12-22), so it cleans the text first and then applies them.
+    if (
+      isCleanup &&
+      config.provider === "local" &&
+      config.applyInstructions === undefined &&
+      getCleanupInstructions()
+    ) {
+      const step = (input: string, applyInstructions: boolean) =>
+        this.processText(input, model, agentName, { ...config, applyInstructions });
+      const cleaned = isShortDictation(text, 3) ? text : await step(text, false);
+      return step(cleaned, true).catch((error) => {
+        throw Object.assign(error, {
+          cleanedText: cleaned,
+          messageKey: "hooks.audioRecording.errorDescriptions.instructionsFailed",
+        });
+      });
+    }
     const validateCleanup = isCleanup && !settings.customPrompts.cleanup;
     const providerId =
       (config.provider ?? settings.cleanupProvider)?.trim() || getModelProvider(trimmedModel);

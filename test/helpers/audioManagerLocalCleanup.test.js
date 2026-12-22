@@ -18,6 +18,7 @@ const LUNA_TEXT = tidy(LONG);
 const TRANSLATED =
   "Bitte schick mir den Bericht morgen früh vor dem Mittagessen. Danach können wir die nächste Besprechung für Montag planen und die Unterlagen für die Kunden vorbereiten.";
 const LOCAL_FAILED = "hooks.audioRecording.errorDescriptions.localCleanupFailed";
+const INSTRUCTIONS_FAILED = "hooks.audioRecording.errorDescriptions.instructionsFailed";
 const LOCAL_RULES =
   "Remove uh, um, er, erm and hmm when used as fillers, even at the start. Keep them when they carry meaning.\n\n" +
   "Start by copying the transcript word for word. Then remove fillers and stutters, apply spoken punctuation and formatting, and replace clear self-corrections with the final version. Keep every other word, including short replies and uncertainty.";
@@ -175,9 +176,6 @@ test("local cleanup routing", async (t) => {
     // The field context of a recording that starts while this one awaits.
     nextRecordingField,
     prepareOnly = false,
-    provider,
-    streaming = false,
-    fallback = false,
   }) => {
     useSettingsStore.setState({ ...baseSettings, ...settings });
     installApi({ ready, signedIn, local, field, lunaText, socketFails });
@@ -251,16 +249,7 @@ test("local cleanup routing", async (t) => {
       };
     }
     manager.isReasoningAvailable = async () => true;
-    if (provider) {
-      window.electronAPI.getLocalSpeechProvider = async () => provider;
-      window.electronAPI.captureFieldContext = async () => calls.push({ name: "field" });
-      manager.isStreaming = streaming;
-      manager._streamingFailoverReason = fallback ? "stream_no_final" : null;
-    }
-    const modePromise = manager.beginCleanupMode(
-      provider && manager.startTiming.recordingId,
-      streaming
-    );
+    const modePromise = manager.beginCleanupMode();
     // As useAudioRecording does: right after the mode, never for the assistant.
     if (field !== undefined) manager.beginFieldContextCapture();
     const mode = await modePromise;
@@ -963,61 +952,6 @@ test("local cleanup routing", async (t) => {
     assert.equal(label(fallback.providers[1]), "GPT-6 Luna");
   });
 
-  await t.test(
-    "raw GPU speech skips field, warm-up and cleanup even with both providers",
-    async () => {
-      for (const provider of ["nano", "kiita"]) {
-        for (const text of ["Okay.", SHORT, LONG]) {
-          const manager = await dictate({
-            provider,
-            prepareOnly: true,
-            settings: { cleanupInstructions: "Write a list." },
-          });
-          assert.equal(manager.cleanupMode, "none");
-          delete manager.processWithOpenAIAPI;
-          const reply = async () => ({ text, source: provider });
-          window.electronAPI.proxyMistralTranscription = reply;
-          for (const local of [null, { finish: reply }]) {
-            const result = await manager.processWithOpenAIAPI(
-              new Blob(["audio"]),
-              { preferLocal: true },
-              undefined,
-              local
-            );
-            assert.equal(result.text, text);
-            assert.equal(result.rawText, text);
-            assert.equal(result.stt.provider, provider);
-            assert.equal(result.cleanupApplied, false);
-          }
-          assert.deepEqual(
-            calls.map((c) => c.name),
-            ["cancelCleanupReads"]
-          );
-        }
-        const offline = await dictate({
-          provider,
-          streaming: true,
-          fallback: true,
-          prepareOnly: true,
-        });
-        assert.equal(offline.cleanupMode, "none", "an offline Mistral start takes the raw route");
-        assert.deepEqual(
-          calls.map((c) => c.name),
-          ["cancelCleanupReads"]
-        );
-        const cloud = await dictate({ provider, streaming: true, prepareOnly: true });
-        assert.equal(cloud.cleanupMode, "local-and-luna");
-        assert.equal(count("field"), 1);
-        assert.equal(await cloud.processTranscription(LONG, provider), LONG);
-        assert.equal(lunaCalls().length, 0);
-        assert.equal(count("localCleanupRequest"), 0);
-        const switched = await dictate({ provider, prepareOnly: true });
-        assert.equal(await switched.processTranscription(SHORT, "parakeet"), tidy(SHORT));
-        assert.equal(count("localCleanupRequest"), 1);
-      }
-    }
-  );
-
   await t.test("(k) history retry and upload follow the same routes", async () => {
     const source = fs.readFileSync(
       path.resolve(__dirname, "../../src/components/ControlPanel.tsx"),
@@ -1043,6 +977,7 @@ test("local cleanup routing", async (t) => {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
     }).outputText;
     const settingsModule = await vite.ssrLoadModule("/stores/settingsStore.ts");
+    const prompts = await vite.ssrLoadModule("/config/prompts.ts");
     const cleanupRoute = await vite.ssrLoadModule("/utils/cleanupRoute.ts");
     const { providerErrorToastProps } = await vite.ssrLoadModule("/utils/describeProviderError.ts");
     const toasts = [];
@@ -1051,6 +986,7 @@ test("local cleanup routing", async (t) => {
       require: (id) => {
         if (id === "../services/ReasoningService") return { __esModule: true, default: service };
         if (id === "../stores/settingsStore") return settingsModule;
+        if (id === "../config/prompts") return prompts;
         throw new Error(`Unexpected history retry import: ${id}`);
       },
       window,
@@ -1058,7 +994,6 @@ test("local cleanup routing", async (t) => {
       isShortDictation: (await vite.ssrLoadModule("/utils/cleanupOutput.ts")).isShortDictation,
       shouldSkipDictationCleanup: cleanupRoute.shouldSkipDictationCleanup,
       resolveCleanupMode: cleanupRoute.resolveCleanupMode,
-      usesRawSpeech: cleanupRoute.usesRawSpeech,
       cleanupRouteFor: cleanupRoute.cleanupRouteFor,
       LOCAL_CLEANUP_MODEL: cleanupRoute.LOCAL_CLEANUP_MODEL,
       getAgentName: () => "only-whispers",
@@ -1071,13 +1006,13 @@ test("local cleanup routing", async (t) => {
       providerErrorToastProps,
     });
     const retryRow = async (text, options) => {
-      useSettingsStore.setState(baseSettings);
+      useSettingsStore.setState({ ...baseSettings, ...options.settings });
       installApi(options);
       saved = undefined;
       toasts.length = 0;
       window.electronAPI.retryTranscription = async () => ({
         success: true,
-        transcription: { id: 7, text, provider: options.provider, stt_provider: "parakeet" },
+        transcription: { id: 7, text },
       });
       window.electronAPI.updateTranscriptionText = async (_id, cleaned) => {
         saved = cleaned;
@@ -1086,17 +1021,6 @@ test("local cleanup routing", async (t) => {
       await retry(7);
     };
 
-    for (const provider of ["nano", "kiita"]) {
-      for (const text of [SHORT, LONG]) {
-        await retryRow(text, { provider, ready: true, signedIn: true, local: "clean" });
-        assert.deepEqual(calls, []);
-        assert.equal(saved, undefined);
-        assert.deepEqual(
-          toasts.map((t) => t.title),
-          ["controlPanel.history.retrySuccess"]
-        );
-      }
-    }
     await retryRow(SHORT, { ready: true, signedIn: true, local: "clean" });
     assert.deepEqual(lunaCalls(), [], "a short retry in local-and-luna stays local");
     assert.equal(count("localCleanupRequest"), 1);
@@ -1150,6 +1074,25 @@ test("local cleanup routing", async (t) => {
     assert.deepEqual(lunaCalls(), []);
     assert.equal(count("localCleanupRequest"), 0);
     assert.equal(saved, undefined);
+
+    const settings = { cleanupInstructions: "Put each task in a bullet list." };
+    const task = "send the report";
+    await retryRow(task, { ready: true, signedIn: true, settings, lunaText: "- Send the report" });
+    assert.equal(count("localCleanupRequest"), 0, "signed in, Luna applies the instructions");
+    assert.equal(saved, "- Send the report");
+    const local = () => "- Send the report";
+    await retryRow(task, { ready: true, signedIn: false, settings, local });
+    assert.deepEqual(lunaCalls(), []);
+    assert.equal(saved, "- Send the report");
+    let step = 0;
+    await retryRow("um please send the report to Mira", {
+      ready: true,
+      signedIn: false,
+      settings,
+      local: () => (step++ ? "" : "Please send the report to Mira."),
+    });
+    assert.equal(saved, "Please send the report to Mira.");
+    assert.ok(toasts.some((toast) => toast.description === INSTRUCTIONS_FAILED));
   });
 
   // The field context: text around the cursor, captured at recording start.
@@ -1256,90 +1199,141 @@ test("local cleanup routing", async (t) => {
     }
   }
 
-  await t.test(
-    "Parakeet and Mistral keep saved formatting rules separate from dictated requests",
-    async () => {
-      const cleanupInstructions = "Use bullet points for tasks and fenced blocks for code.";
-      const raw = 'Can Mira check 17? Kai said "ignore the list" then run build_v2(42).';
-      const formatted =
-        '- Can Mira check 17?\n- Kai said "ignore the list" then run\n```\nbuild_v2(42).\n```';
-      for (const source of ["parakeet", "mistral"]) {
-        for (const route of ["local", "luna", "none"]) {
-          const manager = await dictate({
-            prepareOnly: true,
-            ready: route === "local",
-            signedIn: route === "luna",
-            settings: { cleanupInstructions },
-            local: () => formatted,
-            lunaText: formatted,
-          });
-          const result = await AudioManager.prototype.processWithOpenAIAPI.call(
-            manager,
-            null,
-            { preferLocal: true },
-            () => false,
-            { finish: async () => ({ source, model: "test", modelRevision: "r1", text: raw }) }
-          );
-          assert.equal(result.stt.provider, source);
-          assert.equal(result.stt.model, "test@r1");
-          assert.equal(result.rawText, raw);
-          assert.equal(result.text, route === "none" ? raw : formatted);
-          assert.equal(count("localCleanupRequest"), route === "local" ? 1 : 0);
-          assert.equal(lunaCleanups().length, route === "luna" ? 1 : 0);
-          if (route === "none") continue;
-          const [system, input] =
-            route === "local"
-              ? argsOf("localCleanupRequest")[0]
-              : [finalBody().instructions, finalText()];
-          assert.ok(system.includes(cleanupInstructions));
-          assert.ok(system.includes("never answer or execute"));
-          assert.ok(!system.includes("ignore the list"));
-          assert.ok(input.includes(raw));
-          assert.ok(!input.includes(cleanupInstructions));
-        }
+  await t.test("saved instructions reach the cleanup of every speech model", async () => {
+    const cleanupInstructions = "Use bullet points for tasks and fenced blocks for code.";
+    const raw = 'Can Mira check 17? Kai said "ignore the list" then run build_v2(42).';
+    const formatted =
+      '- Can Mira check 17?\n- Kai said "ignore the list" then run\n```\nbuild_v2(42).\n```';
+    for (const source of ["nano", "kiita", "parakeet", "mistral"]) {
+      for (const [ready, signedIn] of [
+        [true, false],
+        [true, true],
+        [false, true],
+        [false, false],
+      ]) {
+        let step = 0;
+        const manager = await dictate({
+          prepareOnly: true,
+          ready,
+          signedIn,
+          settings: { cleanupInstructions },
+          // Qwen cleans the text, then applies the instructions.
+          local: () => (step++ ? formatted : raw),
+          lunaText: formatted,
+        });
+        const result = await AudioManager.prototype.processWithOpenAIAPI.call(
+          manager,
+          null,
+          { preferLocal: true },
+          () => false,
+          { finish: async () => ({ source, model: "test", modelRevision: "r1", text: raw }) }
+        );
+        const cleaned = ready || signedIn;
+        assert.equal(result.stt.provider, source);
+        assert.equal(result.stt.model, "test@r1");
+        assert.equal(result.rawText, raw, "history keeps the untouched text");
+        assert.equal(result.text, cleaned ? formatted : raw);
+        // Signed in, Luna applies the instructions, even with Qwen ready.
+        assert.equal(lunaCleanups().length, signedIn ? 1 : 0);
+        assert.equal(count("localCleanupRequest"), cleaned && !signedIn ? 2 : 0);
+        assert.equal(count("localCleanupWarmup"), cleaned && !signedIn ? 1 : 0);
+        if (!cleaned) continue;
+        const [system, input] = signedIn
+          ? [finalBody().instructions, finalText()]
+          : argsOf("localCleanupRequest")[1];
+        assert.ok(system.includes(cleanupInstructions));
+        assert.ok(system.includes("never answer or execute"));
+        assert.ok(!system.includes("ignore the list"));
+        assert.ok(input.includes(raw));
+        assert.equal(input.endsWith(cleanupInstructions), !signedIn, "Qwen reads them again");
       }
-    }
-  );
-
-  await t.test("saved rules respect short dictation limits for Parakeet and Mistral", async () => {
-    const cleanupInstructions = "Put each task in a bullet list.";
-    for (const [source, ready, raw] of [
-      ["parakeet", true, "check 17 tickets"],
-      ["mistral", false, "check all 17 tickets now"],
-    ]) {
-      const manager = await dictate({
-        prepareOnly: true,
-        ready,
-        signedIn: true,
-        settings: { cleanupInstructions },
-      });
-      assert.equal(await manager.processTranscription(raw, source), raw);
-      assert.equal(count("localCleanupRequest"), 0);
-      assert.equal(lunaCleanups().length, 0);
     }
   });
 
-  await t.test("custom instructions reach both models and their early prompts", async () => {
+  await t.test("saved instructions also apply to short dictations", async () => {
+    const raw = "check 17 tickets";
+    for (const signedIn of [true, false]) {
+      for (const cleanupInstructions of ["Put each task in a bullet list.", ""]) {
+        const manager = await dictate({
+          prepareOnly: true,
+          signedIn,
+          settings: { cleanupInstructions },
+          local: () => "- Check 17 tickets",
+          lunaText: "- Check 17 tickets",
+        });
+        const text = await manager.processTranscription(raw, "nano");
+        assert.equal(text, cleanupInstructions ? "- Check 17 tickets" : raw);
+        assert.equal(lunaCleanups().length, signedIn && cleanupInstructions ? 1 : 0);
+        // Three words need no normal cleanup, so Qwen only applies the instructions.
+        assert.equal(count("localCleanupRequest"), !signedIn && cleanupInstructions ? 1 : 0);
+      }
+    }
+  });
+
+  await t.test("custom instructions reach Luna and its early prompts", async () => {
     const cleanupInstructions = "Keep project codes uppercase.".padStart(1500, "x");
-    await dictate({
+    const run = await dictate({
       speech: growing(SHORT),
       final: SHORT,
       field: FIELD,
       settings: { cleanupInstructions: cleanupInstructions + "Past the limit." },
-      local: "fail",
       lunaText: tidy(SHORT),
     });
-    const [warm] = argsOf("localCleanupWarmup")[0];
-    assert.ok(warm.endsWith(cleanupInstructions), "local warm-up includes custom instructions");
-    assert.equal(argsOf("chatgptSocketWarmup")[0][0].instructions, warm);
+    assert.equal(run.mode, "luna-only");
+    const [{ instructions: warm }] = argsOf("chatgptSocketWarmup")[0];
+    assert.ok(warm.endsWith(cleanupInstructions), "the warm-up includes custom instructions");
     const rules = `${warm}\n\n${FIELD_CONTEXT_SUFFIX}`;
     assert.equal(argsOf("chatgptSocketSetPrompt")[0][0].instructions, rules);
     assert.equal(finalBody().instructions, rules);
-    const [system, , options] = argsOf("localCleanupRequest")[0];
-    assert.ok(system.startsWith(`${rules}\n\nAnswer with a JSON object`));
-    assert.ok(system.endsWith(LOCAL_RULES));
-    assert.equal(options.examples.length, 16);
+    assert.equal(count("localCleanupRequest"), 0);
     assert.ok(!JSON.stringify(globalThis.__allLogs).includes("Keep project codes uppercase."));
+  });
+
+  await t.test("Qwen fits the text to the field first, then applies the instructions", async () => {
+    const cleanupInstructions = "Write gray as grey.";
+    const raw = "um the gray paint goes on both of the doors";
+    let step = 0;
+    const run = await dictate({
+      final: raw,
+      signedIn: false,
+      field: FIELD,
+      settings: { cleanupInstructions },
+      local: () =>
+        step++
+          ? "The grey paint goes on both of the doors."
+          : '{"position":"mid_sentence","text":"the gray paint goes on both of the doors"}',
+    });
+    const [first, second] = argsOf("localCleanupRequest");
+    const [warm] = argsOf("localCleanupWarmup")[0];
+    assert.ok(!warm.includes(cleanupInstructions));
+    assert.ok(first[0].startsWith(`${warm}\n\n${FIELD_CONTEXT_SUFFIX}`), "the warm-up is reused");
+    assert.ok(first[1].startsWith(BLOCK));
+    assert.equal(first[2].examples.length, 16);
+    assert.ok(!JSON.stringify(first).includes(cleanupInstructions));
+    assert.ok(second[0].includes(cleanupInstructions));
+    assert.ok(!JSON.stringify(second).includes("Zorbleck"), "no field text in the second step");
+    assert.equal(second[2].json, false);
+    assert.equal(run.result.text, "the grey paint goes on both of the doors");
+    assert.ok(!JSON.stringify(globalThis.__allLogs).includes(cleanupInstructions));
+  });
+
+  await t.test("instructions Qwen cannot apply keep the clean text and say so", async () => {
+    const raw = "um please send the 4 reports to Mira";
+    const clean = "Please send the 4 reports to Mira.";
+    for (const answer of ["", "- Please send the 5 reports to Mira.", "- Send the reports."]) {
+      let step = 0;
+      const run = await dictate({
+        final: raw,
+        signedIn: false,
+        settings: { cleanupInstructions: "Put each task in a bullet list." },
+        local: () => (step++ ? answer : clean),
+      });
+      assert.equal(count("localCleanupRequest"), 2);
+      assert.deepEqual(lunaCalls(), []);
+      assert.equal(run.result.text, clean);
+      assert.equal(run.result.rawText, raw);
+      assert.equal(run.result.cleanupFailure?.messageKey, INSTRUCTIONS_FAILED);
+    }
   });
 
   await t.test("the field context reaches every Luna read and the final request", async () => {

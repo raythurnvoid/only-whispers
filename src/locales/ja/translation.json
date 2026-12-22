@@ -307,7 +307,8 @@
         "providerKeyMissing": "{{provider}} のAPIキーが設定されていません。設定 → AIモデル から追加してください。",
         "cleanupDuplicated": "AI クリーンアップが文字起こしを繰り返しました。元のテキストを保持しました。",
         "localCleanupFailed": "ローカルクリーンアップに失敗しました。元のテキストを保持しました。",
-        "cleanupChangedText": "AI クリーンアップでテキストが変わりすぎました。元のテキストを保持しました。"
+        "cleanupChangedText": "AI クリーンアップでテキストが変わりすぎました。元のテキストを保持しました。",
+        "instructionsFailed": "カスタム指示を適用できませんでした。指示なしでテキストを整えました。"
       },
       "pushForceStopped": {
         "title": "文字起こしは貼り付けられませんでした",
@@ -492,14 +493,18 @@
     },
     "aiModels": {
       "customInstructions": "カスタム指示",
-      "customInstructionsHelp": "任意です。標準の整形ルールに指示を追加できます。指示は整形に使う各モデルに送信されます。Nano と Kiita では使われません。",
+      "customInstructionsHelp": "任意です。標準のスタイルより優先され、短い音声入力にも適用されます。ChatGPT にサインインしている場合は、Luna がすべての音声入力に適用します。サインインしていない場合は、ローカルクリーンアップができるだけ従いますが、一部が反映されないことがあります。より確実に適用するには、ChatGPT にサインインしてください。",
       "customInstructionsLimit": "最初の{{max}}文字のみが使われます。",
       "customInstructionsPlaceholder": "段落を短くしてください。",
       "modes": {
         "selfHosted": "セルフホスト"
       },
       "title": "AIモデル",
-      "description": "Mistral のキーを追加すると、まず音声が Mistral に送られます。失敗した場合は、この端末で 選択したローカルモデル が文字起こしを行います。Parakeet と Mistral の文章は ChatGPT プランで整形できます。"
+      "description": "音声入力は2つのステップで処理されます。まず音声モデルが話した内容を文字にし、次にクリーンアップモデルが文章を整えます。",
+      "speechTitle": "ステップ1：音声モデル",
+      "speechDescription": "声を文字に変換します。Mistral のキーがある場合、音声はまず Mistral に送られます。失敗した場合は、選択したローカルモデルがこの端末で文字起こしを行います。",
+      "cleanupTitle": "ステップ2：クリーンアップモデル",
+      "cleanupDescription": "「えーと」などの不要な言葉を取り除き、句読点を直し、カスタム指示を適用します。どの音声モデルでも使えます。"
     },
     "dictionary": {
       "title": "辞書",
@@ -780,7 +785,6 @@
     "ready": "{{device}} で実行中",
     "fallback": "停止中です。すべての音声入力を Luna が整えます。",
     "fallbackNoLuna": "停止中です。音声入力は整えずにそのまま貼り付けられます。",
-    "pausedForSpeech": "Nano または Kiita を選択しているため、一時停止中です。",
     "noGpu": "NVIDIA グラフィックカードが必要です。",
     "oldDriver": "NVIDIA ドライバーを 551.61 以降に更新し、Only Whispers を再起動してください。現在のバージョン：{{driver}}。",
     "lowMemory": "空きグラフィックメモリが不足しています。使用中の他のアプリを閉じてから再試行してください。",
@@ -792,10 +796,9 @@
     "retrying_other": "ダウンロードは {{percent}}% で一時停止中です。{{count}} 分後に再試行します。"
   },
   "localSpeech": {
-    "raw": "Nano と Kiita では、Qwen や Luna で修正せずに元のテキストを使います。",
     "cuda": "NVIDIA で英語のみ対応。CUDA が失敗した場合は Parakeet に戻してください。Mistral が設定済みの場合は優先されます。",
-    "nano": "高速なローカル音声入力。",
-    "kiita": "保存した辞書から音声区間ごとに最大 8 件の候補を使います。一致は保証されません。",
+    "nano": "音声モデル。高速なローカル音声入力。",
+    "kiita": "Cohere Nano をもとにした音声モデルです。保存した辞書を使って言葉を認識します。音声区間ごとに最大 8 件の候補を使いますが、一致は保証されません。文章のクリーンアップは行いません。",
     "use": "使用",
     "cudaError": "GPU 音声認識を開始できません。再試行するか Parakeet を選択してください。",
     "gpuTitle": "GPU 音声認識",

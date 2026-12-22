@@ -8,24 +8,30 @@ export type CleanupRoute = "local" | "luna";
 // The local model id the runner serves (localCleanup.js).
 export const LOCAL_CLEANUP_MODEL = "Qwen3.5-4B-IQ4_XS.gguf";
 
-export function usesRawSpeech(provider?: string | null) {
-  return provider === "nano" || provider === "kiita";
-}
-
-export async function resolveCleanupMode(voiceAgentRequested = false): Promise<CleanupMode> {
+export async function resolveCleanupMode(
+  voiceAgentRequested = false,
+  instructions = ""
+): Promise<CleanupMode> {
   if (voiceAgentRequested) return "none";
   const localReady = !!(await window.electronAPI?.localCleanupReady?.().catch(() => false));
   // The ChatGPT sign-in is optional: signed out, Luna is never used.
   const status = await window.electronAPI?.chatgptStatus?.().catch(() => null);
   if (!status?.signedIn) return localReady ? "local-only" : "none";
-  return localReady ? "local-and-luna" : "luna-only";
+  // Qwen missed rules when the saved instructions had several (FINDINGS, 2026-12-22).
+  return localReady && !instructions ? "local-and-luna" : "luna-only";
 }
 
 // Parakeet can write English in Cyrillic or Greek. Luna recovered words Qwen missed.
 const otherScript = /(?=\p{L})[\p{Script=Cyrillic}\p{Script=Greek}]/u;
 
-export function shouldSkipDictationCleanup(model: string, text: string, mode: CleanupMode | null) {
-  if (model !== "gpt-6-luna") return false;
+export function shouldSkipDictationCleanup(
+  model: string,
+  text: string,
+  mode: CleanupMode | null,
+  instructions = ""
+) {
+  // Saved instructions also apply to short dictations.
+  if (model !== "gpt-6-luna" || instructions) return false;
   if ((mode === "local-and-luna" || mode === "luna-only") && otherScript.test(text)) return false;
   return isShortDictation(text, mode === "local-only" || mode === "local-and-luna" ? 3 : 5);
 }

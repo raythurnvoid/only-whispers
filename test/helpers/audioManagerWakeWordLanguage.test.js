@@ -50,6 +50,7 @@ async function loadAudioManager(t) {
       "/config/prompts": `
         export const resolvePrompt = () => "agent prompt";
         export const appendScreenContextSuffix = (prompt) => prompt;
+        export const getCleanupInstructions = () => "";
       `,
       "/services/ReasoningService": "export default class ReasoningService {};",
       "/services/SyncService.js": "export const syncService = {};",

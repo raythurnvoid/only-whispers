@@ -70,13 +70,8 @@ test("local cleanup shows progress, recovery actions and the right fallback", as
 
   await show("ready", { starting: true });
   assert.match(container.textContent, /localCleanup\.starting/);
-  await show("ready", { pausedForSpeech: true });
-  assert.match(container.textContent, /localCleanup\.pausedForSpeech/);
-  assert.doesNotMatch(container.textContent, /localCleanup\.starting/);
-  // A Mistral key keeps Qwen available, so main reports it as not paused.
-  await show("ready", { pausedForSpeech: false, device: "Test NVIDIA" });
+  await show("ready", { device: "Test NVIDIA" });
   assert.match(container.textContent, /localCleanup\.ready Test NVIDIA/);
-  assert.doesNotMatch(container.textContent, /localCleanup\.pausedForSpeech/);
   assert.deepEqual(buttons(), ["localCleanup.remove 3.9 GB"]);
   await click();
   assert.equal(remove.mock.callCount(), 1);

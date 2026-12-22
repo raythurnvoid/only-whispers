@@ -281,7 +281,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
 
   getLocalModelStatus: () => ipcRenderer.invoke("get-local-model-status"),
   warmLocalModel: (details) => ipcRenderer.invoke("warm-local-model", details),
-  getLocalSpeechProvider: () => ipcRenderer.invoke("get-local-speech-provider"),
   downloadLocalModel: () => ipcRenderer.invoke("download-local-model"),
   getGpuSpeechStatus: () => ipcRenderer.invoke("get-gpu-speech-status"),
   chooseLocalSpeech: (key) => ipcRenderer.invoke("choose-local-speech", key),

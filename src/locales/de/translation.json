@@ -307,7 +307,8 @@
         "providerKeyMissing": "Für {{provider}} ist kein API-Schlüssel hinterlegt. Fügen Sie ihn unter Einstellungen → KI-Modelle hinzu.",
         "cleanupDuplicated": "Die KI-Bereinigung hat das Transkript wiederholt. Der Originaltext wurde beibehalten.",
         "localCleanupFailed": "Die lokale Bereinigung ist fehlgeschlagen. Der Originaltext wurde beibehalten.",
-        "cleanupChangedText": "Die KI-Bereinigung hat den Text zu stark verändert. Der Originaltext wurde beibehalten."
+        "cleanupChangedText": "Die KI-Bereinigung hat den Text zu stark verändert. Der Originaltext wurde beibehalten.",
+        "instructionsFailed": "Deine eigenen Anweisungen konnten nicht angewendet werden. Der Text wurde ohne sie bereinigt."
       },
       "pushForceStopped": {
         "title": "Transkription nicht eingefügt",
@@ -492,14 +493,18 @@
     },
     "aiModels": {
       "customInstructions": "Eigene Anweisungen",
-      "customInstructionsHelp": "Optional. Diese Anweisungen ergänzen die Standardregeln für die Bereinigung. Jedes Modell, das du zur Bereinigung verwendest, erhält sie. Nano und Kiita nutzen sie nicht.",
+      "customInstructionsHelp": "Optional. Sie haben Vorrang vor dem Standardstil und gelten auch für kurze Diktate. Wenn du bei ChatGPT angemeldet bist, wendet Luna sie auf jedes Diktat an. Ohne Anmeldung versucht die lokale Bereinigung, sie zu befolgen, kann aber einzelne übersehen. Melde dich für das beste Ergebnis bei ChatGPT an.",
       "customInstructionsLimit": "Nur die ersten {{max}} Zeichen werden verwendet.",
       "customInstructionsPlaceholder": "Verwende kurze Absätze.",
       "modes": {
         "selfHosted": "Selbst gehostet"
       },
       "title": "KI-Modelle",
-      "description": "Mit einem Mistral-Schlüssel wird Audio zuerst an Mistral gesendet. Bei einem Fehler wandelt das gewählte lokale Modell es auf diesem Gerät in Text um. Dein ChatGPT-Abo kann Text von Parakeet und Mistral bereinigen."
+      "description": "Jedes Diktat läuft in zwei Schritten: Ein Sprachmodell schreibt auf, was du sagst. Danach bereinigt ein zweites Modell den Text.",
+      "speechTitle": "Schritt 1: Sprachmodell",
+      "speechDescription": "Wandelt deine Stimme in Text um. Mit einem Mistral-Schlüssel geht Audio zuerst an Mistral. Bei einem Fehler transkribiert das gewählte lokale Modell es auf diesem Gerät.",
+      "cleanupTitle": "Schritt 2: Bereinigungsmodell",
+      "cleanupDescription": "Entfernt Füllwörter, korrigiert die Zeichensetzung und wendet deine eigenen Anweisungen an. Funktioniert mit jedem Sprachmodell."
     },
     "dictionary": {
       "title": "Wörterbuch",
@@ -780,7 +785,6 @@
     "ready": "Läuft auf {{device}}",
     "fallback": "Läuft nicht. Luna bereinigt alle Diktate.",
     "fallbackNoLuna": "Läuft nicht. Diktate werden ohne Bereinigung eingefügt.",
-    "pausedForSpeech": "Angehalten, solange Nano oder Kiita ausgewählt ist.",
     "noGpu": "Eine NVIDIA-Grafikkarte ist erforderlich.",
     "oldDriver": "Aktualisiere deinen NVIDIA-Treiber auf Version 551.61 oder höher und starte Only Whispers neu. Aktuelle Version: {{driver}}.",
     "lowMemory": "Nicht genug freier Grafikspeicher. Schließe andere Apps, die ihn nutzen, und versuche es erneut.",
@@ -792,10 +796,9 @@
     "retrying_other": "Download bei {{percent}} % angehalten. Neuer Versuch in {{count}} Minuten."
   },
   "localSpeech": {
-    "raw": "Nano und Kiita behalten den Originaltext ohne Korrektur durch Qwen oder Luna bei.",
     "cuda": "Nur Englisch auf NVIDIA. Bei CUDA-Fehlern zurück zu Parakeet wechseln. Mistral hat weiterhin Vorrang, falls eingerichtet.",
-    "nano": "Schnelles lokales Diktieren.",
-    "kiita": "Nutzt dein Wörterbuch mit bis zu 8 Vorschlägen pro Audioabschnitt. Treffer sind nicht garantiert.",
+    "nano": "Sprachmodell. Schnelles lokales Diktieren.",
+    "kiita": "Sprachmodell auf Basis von Cohere Nano. Es nutzt dein Wörterbuch, um deine Wörter zu erkennen, mit bis zu 8 Vorschlägen pro Audioabschnitt. Treffer sind nicht garantiert. Es bereinigt keinen Text.",
     "use": "Verwenden",
     "cudaError": "GPU-Spracherkennung konnte nicht starten. Erneut versuchen oder Parakeet wählen.",
     "gpuTitle": "GPU-Spracherkennung",

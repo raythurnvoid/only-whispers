@@ -206,6 +206,18 @@ function expandWord(word: string): string[] {
 
 const expanded = (list: string[]) => list.flatMap(expandWord);
 
+// A name the cleanup wrote as one word ("nimbus kit" → "NimbusKit") is not lost.
+function joinWords(original: string[], cleaned: string[]) {
+  const joined = new Set(cleaned.filter((word) => !original.includes(word)));
+  const result: string[] = [];
+  for (let i = 0; i < original.length; i++) {
+    const count = [2, 3].find((n) => joined.has(original.slice(i, i + n).join("")));
+    result.push(original.slice(i, i + (count ?? 1)).join(""));
+    if (count) i += count - 1;
+  }
+  return result;
+}
+
 function sharedWords(original: string[], cleaned: string[]) {
   const remaining = new Map<string, number>();
   for (const word of original) remaining.set(word, (remaining.get(word) ?? 0) + 1);
@@ -310,8 +322,8 @@ export function localCleanupRejection(original: string, cleaned: string): string
       if (!containsNumbersInOrder(combined, outputNumbers)) return "number_changed";
     }
   }
-  const originalWords = expanded(words(original));
   const cleanedWords = expanded(words(cleaned));
+  const originalWords = joinWords(expanded(words(original)), cleanedWords);
   if (!originalWords.length || !cleanedWords.length) return "empty";
   // An added negation flips the meaning as surely as a dropped one.
   if (negationCount(originalWords) !== negationCount(cleanedWords)) return "negation_changed";
@@ -375,6 +387,78 @@ export function localCleanupRejection(original: string, cleaned: string): string
     return "dropped_text";
   }
   return null;
+}
+
+/**
+ * Why text with the saved instructions applied may not replace the cleaned text,
+ * or null when it may. Nothing is left to clean here, so lost words are an error.
+ */
+export function instructionsRejection(
+  cleaned: string,
+  output: string,
+  instructions: string
+): string | null {
+  // Numbers that start the lines of a new numbered list were not spoken.
+  let item = 0;
+  const unnumbered = output.replace(/^[ \t]*(\d+)[.)][ \t]+/gm, (marker, number) =>
+    Number(number) === ++item ? "" : marker
+  );
+  if (!/^[ \t]*\d+[.)][ \t]/m.test(cleaned)) output = unnumbered;
+  const rejection = localCleanupRejection(cleaned, output);
+  if (rejection) return rejection;
+  if (losesWords(cleaned, output)) return "dropped_text";
+  // A capital inside a sentence marks a name. Only the instructions may change it.
+  const after = words(output);
+  const before = joinWords(words(cleaned), after);
+  const names = joinWords(
+    words((cleaned.match(/(?<=[\p{L}\p{N},;] )\p{Lu}[\p{L}\p{N}'’]*/gu) ?? []).join(" ")),
+    after
+  );
+  const allowed = words(instructions).join("");
+  const isNew = (word: string) => !before.includes(word);
+  return names.some((name) => !after.includes(name)) &&
+    !after.some((word) => isNew(word) && allowed.includes(word))
+    ? "name_changed"
+    : null;
+}
+
+// True when two or more words in a row are gone, or three or more became fewer
+// words. A new spelling or a short form of a word is fine.
+function losesWords(before: string, after: string): boolean {
+  const output = expanded(words(after));
+  const input = joinWords(expanded(words(before)), output);
+  // Longest common word sequence, from the end.
+  const length = input.map(() => new Array(output.length + 1).fill(0)).concat([[]]);
+  length[input.length] = new Array(output.length + 1).fill(0);
+  for (let i = input.length - 1; i >= 0; i--) {
+    for (let j = output.length - 1; j >= 0; j--) {
+      length[i][j] =
+        input[i] === output[j]
+          ? length[i + 1][j + 1] + 1
+          : Math.max(length[i + 1][j], length[i][j + 1]);
+    }
+  }
+  let i = 0;
+  let j = 0;
+  let lost = 0;
+  let added = 0;
+  const gone = () => (lost >= 2 && added === 0) || lost - added >= 3;
+  while (i < input.length) {
+    if (j < output.length && input[i] === output[j]) {
+      if (gone()) return true;
+      lost = added = 0;
+      i++;
+      j++;
+    } else if (j < output.length && length[i][j + 1] >= length[i + 1][j]) {
+      added++;
+      j++;
+    } else {
+      lost++;
+      i++;
+    }
+  }
+  added += output.length - j;
+  return gone();
 }
 
 // A run of this many answer words found in the field but not in the transcript

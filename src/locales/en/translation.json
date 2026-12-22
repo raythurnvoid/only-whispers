@@ -307,7 +307,8 @@
         "providerKeyMissing": "No API key is set for {{provider}}. Add it in Settings → AI Models.",
         "cleanupDuplicated": "AI cleanup repeated the transcript. The original text was kept.",
         "localCleanupFailed": "Local cleanup failed. The original text was kept.",
-        "cleanupChangedText": "AI cleanup changed the text too much. The original text was kept."
+        "cleanupChangedText": "AI cleanup changed the text too much. The original text was kept.",
+        "instructionsFailed": "Your custom instructions could not be applied. The text was cleaned up without them."
       },
       "pushForceStopped": {
         "title": "Transcription not pasted",
@@ -492,14 +493,18 @@
     },
     "aiModels": {
       "customInstructions": "Custom instructions",
-      "customInstructionsHelp": "Optional. These instructions add to the standard cleanup rules. Each cleanup model you use receives them. Nano and Kiita do not use them.",
+      "customInstructionsHelp": "Optional. They win over the standard style and also apply to short dictations. When you're signed in to ChatGPT, Luna applies them to every dictation. Signed out, local cleanup tries to follow them but can miss some. For the best results, sign in to ChatGPT.",
       "customInstructionsLimit": "Only the first {{max}} characters are used.",
       "customInstructionsPlaceholder": "Use short paragraphs.",
       "modes": {
         "selfHosted": "Self-Hosted"
       },
       "title": "AI Models",
-      "description": "Add a Mistral key to send audio to Mistral first. If it fails, the selected local model transcribes it on this device. Your ChatGPT plan can clean up text from Parakeet and Mistral."
+      "description": "Each dictation takes two steps: a speech model writes what you say, then a cleanup model tidies the text.",
+      "speechTitle": "Step 1: Speech model",
+      "speechDescription": "Turns your voice into text. With a Mistral key, audio goes to Mistral first. If that fails, the selected local model transcribes it on this device.",
+      "cleanupTitle": "Step 2: Cleanup model",
+      "cleanupDescription": "Removes filler words, fixes punctuation and applies your custom instructions. It works with every speech model."
     },
     "dictionary": {
       "title": "Dictionary",
@@ -780,7 +785,6 @@
     "ready": "Running on {{device}}",
     "fallback": "Not running. Luna cleans up all dictations.",
     "fallbackNoLuna": "Not running. Dictations are pasted without cleanup.",
-    "pausedForSpeech": "Paused while Nano or Kiita is selected.",
     "noGpu": "Needs an NVIDIA graphics card.",
     "oldDriver": "Update your NVIDIA driver to 551.61 or later, then restart Only Whispers. Current version: {{driver}}.",
     "lowMemory": "Not enough free graphics memory. Close other apps that use it, then retry.",
@@ -792,10 +796,9 @@
     "retrying_other": "Download paused at {{percent}}%. Retrying in {{count}} minutes."
   },
   "localSpeech": {
-    "raw": "Nano and Kiita keep the original text without Qwen or Luna cleanup.",
     "cuda": "English on NVIDIA only. If CUDA fails, switch back to Parakeet. Mistral still takes priority when configured.",
-    "nano": "Fast local dictation.",
-    "kiita": "Uses your saved Dictionary. It can suggest up to 8 hints per audio segment. Matches are not guaranteed.",
+    "nano": "Speech model. Fast local dictation.",
+    "kiita": "Speech model based on Cohere Nano. It uses your Dictionary to recognize your words, with up to 8 hints per audio segment. Matches are not guaranteed. It does not clean up text.",
     "use": "Use",
     "cudaError": "Could not start GPU speech. Retry or select Parakeet.",
     "gpuTitle": "GPU speech",

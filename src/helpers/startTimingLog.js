@@ -76,7 +76,7 @@ const statuses = {
     "other_language",
   ],
   position: ["empty", "line_start", "sentence_start", "mid_sentence"],
-  route: ["skip", "cleanup", "agent", "raw"],
+  route: ["skip", "cleanup", "agent"],
   cleanup: ["none", "local", "luna"],
   backstop: ["copied_field", "dropped_text", "different_text"],
   early: ["none", "hit", "miss", "failed"],

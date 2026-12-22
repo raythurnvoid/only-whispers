@@ -186,17 +186,19 @@ export const useAudioRecording = (toast, options = {}) => {
         // Fixes which cleanup models this dictation may use and warms them.
         events.cleanupModeAt = performance.now();
         events.awaitedCleanupMode = false;
-        const streaming = audioManagerRef.current.shouldUseStreaming();
-        if (!voiceAgentRequested) events.recordingId = crypto.randomUUID();
-        events.cleanupDone = audioManagerRef.current
-          .beginCleanupMode(events.recordingId, streaming)
-          .then(
-            () => {
-              events.cleanupModeReadyAt = performance.now();
-            },
-            () => {}
-          );
-        const didStart = streaming
+        events.cleanupDone = audioManagerRef.current.beginCleanupMode().then(
+          () => {
+            events.cleanupModeReadyAt = performance.now();
+          },
+          () => {}
+        );
+        // The text around the cursor, so cleanup fits the dictation into it.
+        if (!voiceAgentRequested) {
+          events.recordingId = crypto.randomUUID();
+          audioManagerRef.current.beginFieldContextCapture(events.recordingId);
+        }
+
+        const didStart = audioManagerRef.current.shouldUseStreaming()
           ? await audioManagerRef.current.startStreamingRecording(false, events)
           : await audioManagerRef.current.startRecording(false, wasCancelled, events);
         recordingStarted = didStart;

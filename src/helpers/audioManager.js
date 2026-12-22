@@ -11,7 +11,6 @@ import {
   cleanupRouteFor,
   resolveCleanupMode,
   shouldSkipDictationCleanup,
-  usesRawSpeech,
 } from "../utils/cleanupRoute";
 import { getBaseLanguageCode } from "../utils/languageSupport";
 import {
@@ -70,6 +69,7 @@ import {
   appendScreenContextSuffix,
   cleanupTranscriptStart,
   wrapCleanupTranscript,
+  getCleanupInstructions,
 } from "../config/prompts";
 import { resolveDictationToneStyle } from "../config/toneStyle";
 import { selectionEditToneSentence } from "../config/prompts/toneStyle";
@@ -167,7 +167,8 @@ function resolveReasoningRoute(
 
   const kind = resolveDictationRouteKind({
     cleanupReachable:
-      cleanupReachable && !shouldSkipDictationCleanup(cleanup.model, text, cleanupMode),
+      cleanupReachable &&
+      !shouldSkipDictationCleanup(cleanup.model, text, cleanupMode, getCleanupInstructions()),
     agentReachable: agent.reachable,
     // The assistant is hidden in this release, so "Hey <AgentName>" never routes
     // a dictation to it, even with an agent model saved by an older build.
@@ -2307,28 +2308,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   // the user speaks: the ChatGPT plan socket skips the connect (no text is
   // sent), and the local runner reads the cleanup prompt. Called at recording
   // start, before any other warm-up; the route waits for it.
-  beginCleanupMode(recordingId, streaming = false) {
+  beginCleanupMode() {
     window.electronAPI?.cancelCleanupReads?.();
     this.cleanupMode = null;
     this.cleanupRoute = null;
     this._fieldContext = null;
     const settings = getSettings();
-    const resolveMode = async () => {
-      this.rawSpeech = false;
-      if (recordingId && !this.voiceAgentRequested) {
-        const provider = await window.electronAPI.getLocalSpeechProvider().catch(() => null);
-        const raw = !provider || usesRawSpeech(provider);
-        // A failed Mistral start can keep the mic and go straight to local speech.
-        if (raw && streaming) await this._waitForStreamingStartSettlement();
-        if (this._cleanupModePromise !== promise) return "none";
-        this.rawSpeech =
-          raw && (!streaming || !this.isStreaming || !!this._streamingFailoverReason);
-        if (this.rawSpeech) return "none";
-        this.beginFieldContextCapture(recordingId);
-      }
-      return resolveCleanupMode(this.voiceAgentRequested);
-    };
-    const promise = resolveMode().then((mode) => {
+    const instructions = getCleanupInstructions();
+    const promise = resolveCleanupMode(this.voiceAgentRequested, instructions).then((mode) => {
       if (this._cleanupModePromise === promise) {
         this.cleanupMode = mode;
         if (mode !== "local-and-luna") this.cleanupRoute = cleanupRouteFor(mode, "");
@@ -2344,7 +2331,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         }
         if (mode === "local-and-luna" || mode === "local-only") {
           window.electronAPI?.localCleanupWarmup?.(
-            ReasoningService.cleanupSystemPrompt(getAgentName())
+            ReasoningService.cleanupSystemPrompt(getAgentName(), false, true)
           );
         }
       }
@@ -2431,7 +2418,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         outcome.backstop = error.fieldContextRejection ?? null;
         if (wasCancelled() || short || this.cleanupMode !== "local-and-luna") {
           outcome.cleanupFailed = true;
-          throw error;
+          if (!error.cleanedText || wasCancelled()) throw error;
+          // Clean text, without the saved instructions.
+          this.pendingCleanupFailure = cleanupFailureFromError(error);
+          return error.cleanedText;
         }
         logger.warn("Local cleanup failed, using Luna", { error: error.message }, "notes");
         this.cleanupRoute = "luna";
@@ -2463,12 +2453,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
   async processTranscription(text, source, wasCancelled = neverCancelled, onReasoned, timing) {
     try {
-      // The actual decoder wins over the selection at press time (switch or fallback).
-      if (!this.voiceAgentRequested && usesRawSpeech(source)) {
-        if (timing) timing.outcome = { entry: this._fieldContext, route: "raw", cleanup: "none" };
-        return text;
-      }
-      if (this.rawSpeech) await this.beginCleanupMode();
       const result = await this.processTranscriptionCore(
         text,
         source,

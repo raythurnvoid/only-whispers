@@ -26,7 +26,10 @@ test("cleanup failure details ride the raw result instead of notifying before pa
           provider: "bedrock",
           model: "anthropic.claude-haiku"
         });
-        export const useSettingsStore = { subscribe: () => () => {} };
+        export const useSettingsStore = {
+          subscribe: () => () => {},
+          getState: () => ({ customPrompts: {}, cleanupInstructions: "" }),
+        };
       `,
       "/dictationAgentInference": `
         export const resolveDictationAgentInference = () => ({
@@ -110,7 +113,10 @@ test("a classified provider cleanup failure keeps the fields its toast needs", a
           provider: "gemini",
           model: "gemini-3-flash-preview"
         });
-        export const useSettingsStore = { subscribe: () => () => {} };
+        export const useSettingsStore = {
+          subscribe: () => () => {},
+          getState: () => ({ customPrompts: {}, cleanupInstructions: "" }),
+        };
       `,
       "/dictationAgentInference": `
         export const resolveDictationAgentInference = () => ({
@@ -123,6 +129,7 @@ test("a classified provider cleanup failure keeps the fields its toast needs", a
       "/config/prompts": `
         export const resolvePrompt = () => "cleanup prompt";
         export const appendScreenContextSuffix = (prompt) => prompt;
+        export const getCleanupInstructions = () => "";
         export const wrapCleanupTranscript = (text) => text;
         export const getCleanupSystemPrompt = () => "cleanup prompt";
       `,

@@ -156,7 +156,6 @@ class LocalCleanup {
           : "missing";
     return {
       state,
-      pausedForSpeech: this.pausedForSpeech,
       ...(await this.checkGpu()),
       starting: !!this.starting,
       device: this.connection?.device,
@@ -195,7 +194,6 @@ class LocalCleanup {
   }
 
   scheduleRetry() {
-    if (this.pausedForSpeech) return;
     const minutes = RETRY_MINUTES[this.retries];
     if (!minutes) return;
     this.retries++;
@@ -215,15 +213,6 @@ class LocalCleanup {
     this.gpu.english.warm();
   }
 
-  async setPausedForSpeech(paused) {
-    if (this.pausedForSpeech === paused) return;
-    this.pausedForSpeech = paused;
-    if (!paused) return this.install({ automatic: true });
-    clearTimeout(this.retryTimer);
-    this.retryAt = null;
-    await this.stop();
-  }
-
   async install(options) {
     if (this.gpu) this.gpu.waitForCleanup = true;
     try {
@@ -240,8 +229,7 @@ class LocalCleanup {
       throw new Error(`Local cleanup needs an NVIDIA GPU with driver ${MIN_DRIVER} or newer.`);
     }
     const installed = await this.isInstalled();
-    if (this.shuttingDown || this.removing || (automatic && (this.removed || this.pausedForSpeech)))
-      return;
+    if (this.shuttingDown || this.removing || (automatic && this.removed)) return;
     clearTimeout(this.retryTimer);
     this.retryAt = null;
     if (installed) {
@@ -371,7 +359,6 @@ class LocalCleanup {
 
   warm() {
     if (
-      this.pausedForSpeech ||
       this.shuttingDown ||
       this.removing ||
       this.removed ||

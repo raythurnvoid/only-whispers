@@ -32,9 +32,11 @@ export default class FakeAudioManager {
   shouldUseStreaming() {
     return false;
   }
-  async beginCleanupMode(recordingId) {
-    this.cleanupRecordingId = recordingId;
+  async beginCleanupMode() {
     return "none";
+  }
+  beginFieldContextCapture() {
+    this.fieldCaptures = (this.fieldCaptures || 0) + 1;
   }
   beginSelectionCapture() {}
   isSttConfigStale() {
@@ -307,14 +309,14 @@ test("the two Windows tap cancel events stop a pending streaming start", async (
   assert.equal(cues.length, 1, "lone tap has no stop cue");
 });
 
-test("only dictation passes a recording ID for field capture to cleanup", async (t) => {
+test("a dictation reads the field around the cursor; the voice assistant never does", async (t) => {
   const { api, manager } = await mount(t);
   await React.act(async () => {
     await api.startRecording({ voiceAgentRequested: true });
   });
-  assert.equal(manager.cleanupRecordingId, undefined);
+  assert.equal(manager.fieldCaptures ?? 0, 0);
   await React.act(async () => {
     await api.startRecording();
   });
-  assert.ok(manager.cleanupRecordingId);
+  assert.equal(manager.fieldCaptures, 1);
 });

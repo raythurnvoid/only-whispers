@@ -166,10 +166,14 @@ function LlmsSection() {
   const { t } = useTranslation();
 
   return (
-    <div className="space-y-4">
+    <div>
       <SectionHeader
         title={t("settingsPage.aiModels.title")}
         description={t("settingsPage.aiModels.description")}
+      />
+      <SectionHeader
+        title={t("settingsPage.aiModels.speechTitle")}
+        description={t("settingsPage.aiModels.speechDescription")}
       />
       <SettingsPanel>
         <SettingsPanelRow>
@@ -178,7 +182,13 @@ function LlmsSection() {
         <GpuSpeechSettings />
         <MistralKeyRow />
       </SettingsPanel>
-      <CleanupSection />
+      <div className="mt-6">
+        <SectionHeader
+          title={t("settingsPage.aiModels.cleanupTitle")}
+          description={t("settingsPage.aiModels.cleanupDescription")}
+        />
+        <CleanupSection />
+      </div>
     </div>
   );
 }

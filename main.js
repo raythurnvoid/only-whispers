@@ -428,12 +428,14 @@ async function startApp() {
     localModel.upgradeGpuSpeech().catch((error) => {
       debugLogger.warn("GPU speech upgrade failed", { error: error.message }, "gpu-speech");
     });
+    localModel.startLocalCleanup().catch((error) => {
+      debugLogger.warn("Local cleanup startup failed", { error: error.message }, "local-cleanup");
+    });
   }
 
   // Phase 1: Core managers + IPC handlers before windows
   initializeCoreManagers();
   await environmentManager.init();
-  ipcHandlers.syncLocalCleanup();
 
   await windowManager.setActivationModeCache(environmentManager.getActivationMode());
   windowManager.setPanelStartPosition(environmentManager.getPanelStartPosition());

@@ -29,7 +29,6 @@ import {
   cleanupRouteFor,
   resolveCleanupMode,
   shouldSkipDictationCleanup,
-  usesRawSpeech,
 } from "../utils/cleanupRoute";
 import { applyChineseScript, resolveChineseScriptTarget } from "../utils/chineseScript";
 import { getAgentName } from "../utils/agentName";
@@ -285,19 +284,29 @@ export default function ControlPanel() {
         if (result.success && result.transcription) {
           const rawText = result.transcription.text;
           let finalTranscription = result.transcription;
+          const showCleanupFailed = (error: unknown) =>
+            toast({
+              title: t("app.toasts.cleanupFailed.title"),
+              ...providerErrorToastProps(error, t),
+              variant: "destructive",
+            });
 
           try {
-            const [{ default: ReasoningService }, { getEffectiveCleanupModel, getSettings }] =
-              await Promise.all([
-                import("../services/ReasoningService"),
-                import("../stores/settingsStore"),
-              ]);
+            const [
+              { default: ReasoningService },
+              { getEffectiveCleanupModel, getSettings },
+              { getCleanupInstructions },
+            ] = await Promise.all([
+              import("../services/ReasoningService"),
+              import("../stores/settingsStore"),
+              import("../config/prompts"),
+            ]);
             const model = getEffectiveCleanupModel();
-            // Retry updates provider. stt_provider still names the original recording.
-            const mode = usesRawSpeech(result.transcription.provider)
-              ? "none"
-              : await resolveCleanupMode();
-            if (model && !shouldSkipDictationCleanup(model, rawText, mode)) {
+            const mode = await resolveCleanupMode(false, getCleanupInstructions());
+            if (
+              model &&
+              !shouldSkipDictationCleanup(model, rawText, mode, getCleanupInstructions())
+            ) {
               const agentName = getAgentName();
               // The same models and fallback as dictation (src/utils/cleanupRoute.ts).
               const route = cleanupRouteFor(mode, rawText);
@@ -316,6 +325,11 @@ export default function ControlPanel() {
               const reasonedText =
                 route === "local"
                   ? await clean(true).catch((error) => {
+                      if (error.cleanedText) {
+                        // Clean text, without the saved instructions.
+                        showCleanupFailed(error);
+                        return error.cleanedText as string;
+                      }
                       if (mode !== "local-and-luna" || isShortDictation(rawText)) throw error;
                       return clean(false);
                     })
@@ -336,11 +350,7 @@ export default function ControlPanel() {
           } catch (cleanupError) {
             // The row keeps its raw transcript, so the retry must not look like it
             // cleaned anything — report why, the way dictation does (#2091).
-            toast({
-              title: t("app.toasts.cleanupFailed.title"),
-              ...providerErrorToastProps(cleanupError, t),
-              variant: "destructive",
-            });
+            showCleanupFailed(cleanupError);
           }
 
           // Deterministic Chinese script pass, mirroring dictation (#975). Runs last so

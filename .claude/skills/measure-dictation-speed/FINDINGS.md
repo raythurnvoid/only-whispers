@@ -1029,6 +1029,20 @@ The user wants compression with the smallest loss. The yardstick is Flow's saved
 - The user's history (793 files) on 2026-12-18: 721 stereo files compressed, 71 files that 0.1.38 had made mono left alone, 1 kept (a 0.18 s clip just under the 0.9 correlation check). 173.7 MB → 51.7 MB. All decode, same length (0 ms), same modified time, no orphans. A copy of the originals (173.7 MB) is in `phase7/history/originals-2026-12-18/`.
 - Scripts and results: `only-whispers-+personal/+ai/compress-recordings-2026-12-16/phase7/`.
 
+## Cleanup after Nano, and custom instructions (2026-12-22)
+
+Nano and Kiita text goes through Qwen or Luna again, like Parakeet text. All runs used the app's own path (`audioManager` to the output guard) on the RTX 4060 Laptop with Nano loaded too.
+
+- **Qwen does not make Nano text worse.** 100 saved Nano texts, no custom instructions, changed texts graded blind: 47 changed, 5 clear fixes, 3 new errors, 8 bad on both sides, 31 fine on both sides. The guard rejected none. A Qwen request took 0.53 s (median) and 0.90 s (p90). So the length rules stay.
+- **Custom instructions need two Qwen requests.** Test: 20 invented dictations (lists, code blocks, no final period, British spelling, fixed names, and traps such as quoted commands), rules locked first, 10 kept unseen.
+  - The old wording ("only when they fit") passed 4 of 10. In one request, stronger wording put bullets on single sentences or made Qwen skip its normal cleanup.
+  - Two requests (clean first, then only apply the instructions) passed 9 of 10 unseen cases. The miss kept a final period. No words were lost or added.
+  - With an instruction saved, the second request changed no words in the 100 Nano texts. It took 0.59 s (median).
+  - Several rules at once are too much for Qwen: about 1 of 6 realistic sets came out fully right. It skipped a rule or the guard kept the clean text. So Luna applies the instructions when the user is signed in.
+- **No live drafts for Nano and Kiita.** They decode one window at a time. A decode took about 0.7 s, so a draft still running at release would delay the final text.
+- **GPU memory:** Nano and Qwen together used 4.9–5.1 GB of 8 GB, with 2.8–3.1 GB free.
+- Scripts and results: `only-whispers-+personal/+ai/dictation-selection-2026-12-22/cleanup-step/`.
+
 ## Known issues to fix later
 
 - On a usage-limit (`subscription_sharing_usage_limit_exceeded`) or sign-in error, the socket fails and `chatgptPlan.ts` still tries HTTP, which fails the same way. That adds 1.3–2 s before the raw text is pasted. The user called this an exception, to handle later.

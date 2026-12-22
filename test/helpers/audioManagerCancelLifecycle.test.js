@@ -330,6 +330,7 @@ async function loadCancelGuardManagerClass(t) {
       "/config/prompts": `
         export const resolvePrompt = () => "agent prompt";
         export const appendScreenContextSuffix = (prompt) => prompt;
+        export const getCleanupInstructions = () => "";
       `,
       "/dictationAgentInference": `
         export const resolveDictationAgentInference = () => ({

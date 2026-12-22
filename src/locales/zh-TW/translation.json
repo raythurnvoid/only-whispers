@@ -307,7 +307,8 @@
         "providerKeyMissing": "尚未為 {{provider}} 設定 API 金鑰。請在「設定 → AI 模型」中新增。",
         "cleanupDuplicated": "AI 清理重複了轉錄內容。已保留原始文字。",
         "localCleanupFailed": "本機清理失敗。已保留原始文字。",
-        "cleanupChangedText": "AI 清理變動文字過多。已保留原始文字。"
+        "cleanupChangedText": "AI 清理變動文字過多。已保留原始文字。",
+        "instructionsFailed": "無法套用你的自訂指示。文字已在不使用這些指示的情況下清理。"
       },
       "pushForceStopped": {
         "title": "轉錄內容未貼上",
@@ -492,14 +493,18 @@
     },
     "aiModels": {
       "customInstructions": "自訂指示",
-      "customInstructionsHelp": "選填。這些指示會補充預設的文字整理規則，並傳送給你用來整理文字的每個模型。Nano 和 Kiita 不使用這些指示。",
+      "customInstructionsHelp": "選填。這些指示優先於預設風格，也適用於簡短的聽寫。登入 ChatGPT 後，Luna 會對每次聽寫套用這些指示。未登入時，本機清理會盡量遵循，但可能漏掉一些。若要獲得最佳效果，請登入 ChatGPT。",
       "customInstructionsLimit": "只會使用前 {{max}} 個字元。",
       "customInstructionsPlaceholder": "請使用簡短的段落。",
       "modes": {
         "selfHosted": "自架主機"
       },
       "title": "AI 模型",
-      "description": "新增 Mistral 金鑰後，音訊會先傳送給 Mistral。如果失敗，所選的本機模型 會在此裝置上轉錄。你的 ChatGPT 方案可以整理 Parakeet 和 Mistral 的文字。"
+      "description": "每次聽寫分兩步：先由語音模型寫下你說的話，再由清理模型整理文字。",
+      "speechTitle": "步驟 1：語音模型",
+      "speechDescription": "將你的聲音轉成文字。新增 Mistral 金鑰後，音訊會先傳送給 Mistral。如果失敗，所選的本機模型會在此裝置上轉錄。",
+      "cleanupTitle": "步驟 2：清理模型",
+      "cleanupDescription": "移除口頭禪，修正標點，並套用你的自訂指示。適用於所有語音模型。"
     },
     "dictionary": {
       "title": "字典",
@@ -780,7 +785,6 @@
     "ready": "正在 {{device}} 上執行",
     "fallback": "未執行。所有聽寫內容均由 Luna 潤飾。",
     "fallbackNoLuna": "未執行。聽寫內容將直接貼上，不做潤飾。",
-    "pausedForSpeech": "已暫停，因為選擇了 Nano 或 Kiita。",
     "noGpu": "需要 NVIDIA 顯示卡。",
     "oldDriver": "請將 NVIDIA 驅動程式更新至 551.61 或更新版本，然後重新啟動 Only Whispers。目前版本：{{driver}}。",
     "lowMemory": "可用的顯示記憶體不足。請關閉其他使用顯示記憶體的應用程式，然後重試。",
@@ -792,10 +796,9 @@
     "retrying_other": "下載已暫停，進度為 {{percent}}%。將在 {{count}} 分鐘後重試。"
   },
   "localSpeech": {
-    "raw": "Nano 和 Kiita 會保留原文，不使用 Qwen 或 Luna 修正。",
     "cuda": "僅支援 NVIDIA 上的英文辨識。若 CUDA 失敗，請切換回 Parakeet。已設定的 Mistral 仍優先。",
-    "nano": "快速本機聽寫。",
-    "kiita": "每段音訊最多從已儲存的字典中選取 8 條提示。不保證符合。",
+    "nano": "語音模型。快速本機聽寫。",
+    "kiita": "以 Cohere Nano 為基礎的語音模型。它使用你的字典來辨識詞語，每段音訊最多 8 條提示。不保證符合。它不會清理文字。",
     "use": "使用",
     "cudaError": "無法啟動 GPU 語音辨識。請重試或選擇 Parakeet。",
     "gpuTitle": "GPU 語音辨識",

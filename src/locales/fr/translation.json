@@ -307,7 +307,8 @@
         "providerKeyMissing": "Aucune clé API n’est définie pour {{provider}}. Ajoutez-la dans Réglages → Modèles IA.",
         "cleanupDuplicated": "Le nettoyage par IA a répété la transcription. Le texte original a été conservé.",
         "localCleanupFailed": "Le nettoyage local a échoué. Le texte original a été conservé.",
-        "cleanupChangedText": "Le nettoyage par IA a trop modifié le texte. Le texte original a été conservé."
+        "cleanupChangedText": "Le nettoyage par IA a trop modifié le texte. Le texte original a été conservé.",
+        "instructionsFailed": "Vos instructions personnalisées n’ont pas pu être appliquées. Le texte a été nettoyé sans elles."
       },
       "pushForceStopped": {
         "title": "Transcription non collée",
@@ -492,14 +493,18 @@
     },
     "aiModels": {
       "customInstructions": "Instructions personnalisées",
-      "customInstructionsHelp": "Facultatif. Ces instructions complètent les règles de nettoyage par défaut. Chaque modèle utilisé pour le nettoyage les reçoit. Nano et Kiita ne les utilisent pas.",
+      "customInstructionsHelp": "Facultatif. Elles priment sur le style par défaut et s’appliquent aussi aux dictées courtes. Si vous êtes connecté à ChatGPT, Luna les applique à toutes les dictées. Sinon, le nettoyage local essaie de les suivre, mais peut en oublier. Pour un meilleur résultat, connectez-vous à ChatGPT.",
       "customInstructionsLimit": "Seuls les {{max}} premiers caractères sont utilisés.",
       "customInstructionsPlaceholder": "Utilise des paragraphes courts.",
       "modes": {
         "selfHosted": "Auto-hébergé"
       },
       "title": "Modèles IA",
-      "description": "Ajoutez une clé Mistral pour envoyer d’abord le son à Mistral. En cas d’échec, le modèle local choisi le transcrit sur cet appareil. Votre forfait ChatGPT peut corriger le texte de Parakeet et Mistral."
+      "description": "Chaque dictée se fait en deux étapes : un modèle vocal écrit ce que vous dites, puis un modèle de nettoyage corrige le texte.",
+      "speechTitle": "Étape 1 : Modèle vocal",
+      "speechDescription": "Transforme votre voix en texte. Avec une clé Mistral, le son est d’abord envoyé à Mistral. En cas d’échec, le modèle local choisi le transcrit sur cet appareil.",
+      "cleanupTitle": "Étape 2 : Modèle de nettoyage",
+      "cleanupDescription": "Supprime les mots parasites, corrige la ponctuation et applique vos instructions personnalisées. Fonctionne avec tous les modèles vocaux."
     },
     "dictionary": {
       "title": "Dictionnaire",
@@ -780,7 +785,6 @@
     "ready": "En cours d’exécution sur {{device}}",
     "fallback": "À l’arrêt. Luna nettoie toutes les dictées.",
     "fallbackNoLuna": "À l’arrêt. Les dictées sont collées sans nettoyage.",
-    "pausedForSpeech": "En pause tant que Nano ou Kiita est sélectionné.",
     "noGpu": "Nécessite une carte graphique NVIDIA.",
     "oldDriver": "Installez la version 551.61 ou ultérieure du pilote NVIDIA, puis redémarrez Only Whispers. Version actuelle : {{driver}}.",
     "lowMemory": "Mémoire graphique libre insuffisante. Fermez les autres applications qui l’utilisent, puis réessayez.",
@@ -792,10 +796,9 @@
     "retrying_other": "Téléchargement en pause à {{percent}} %. Nouvel essai dans {{count}} minutes."
   },
   "localSpeech": {
-    "raw": "Nano et Kiita gardent le texte original sans correction par Qwen ou Luna.",
     "cuda": "Anglais sur NVIDIA uniquement. En cas d’échec de CUDA, revenez à Parakeet. Mistral reste prioritaire si configuré.",
-    "nano": "Dictée locale rapide.",
-    "kiita": "Utilise votre dictionnaire avec jusqu’à 8 suggestions par segment audio, sans garantie de résultat.",
+    "nano": "Modèle vocal. Dictée locale rapide.",
+    "kiita": "Modèle vocal basé sur Cohere Nano. Il utilise votre dictionnaire pour reconnaître vos mots, avec jusqu’à 8 suggestions par segment audio, sans garantie de résultat. Il ne nettoie pas le texte.",
     "use": "Utiliser",
     "cudaError": "Impossible de démarrer la transcription sur GPU. Réessayez ou choisissez Parakeet.",
     "gpuTitle": "Reconnaissance vocale sur GPU",

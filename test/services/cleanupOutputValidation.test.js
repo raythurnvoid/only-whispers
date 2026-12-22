@@ -194,13 +194,13 @@ test("cleanup validates completed provider output using the request's prompt set
       require: (id) => {
         if (id === "../services/ReasoningService") return { __esModule: true, default: service };
         if (id === "../stores/settingsStore") return settingsModule;
+        if (id === "../config/prompts") return { getCleanupInstructions: () => "" };
         throw new Error(`Unexpected history retry import: ${id}`);
       },
       window,
       getSettings: settingsModule.getSettings,
       shouldSkipDictationCleanup: cleanupRoute.shouldSkipDictationCleanup,
       resolveCleanupMode: cleanupRoute.resolveCleanupMode,
-      usesRawSpeech: cleanupRoute.usesRawSpeech,
       cleanupRouteFor: cleanupRoute.cleanupRouteFor,
       LOCAL_CLEANUP_MODEL: cleanupRoute.LOCAL_CLEANUP_MODEL,
       getAgentName: () => "only-whispers",

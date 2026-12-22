@@ -13,6 +13,7 @@ const CONNECTOR_NAMES: Readonly<Record<string, string>> = {
 
 export {
   resolvePrompt,
+  getCleanupInstructions,
   getDefaultPromptText,
   appendDictionarySuffix,
   appendScreenContextSuffix,
@@ -29,10 +30,17 @@ export function getCleanupSystemPrompt(
   language?: string,
   uiLanguage?: string,
   toneStyle?: DictationToneStyle | null,
-  withFieldContext = false
+  withFieldContext = false,
+  skipInstructions = false
 ): string {
   const prompt = appendToneStyleSuffix(
-    resolvePrompt("cleanup", { agentName, language, customDictionary, uiLanguage }),
+    resolvePrompt("cleanup", {
+      agentName,
+      language,
+      customDictionary,
+      uiLanguage,
+      skipInstructions,
+    }),
     toneStyle
   );
   return withFieldContext ? `${prompt}\n\n${FIELD_CONTEXT_SUFFIX}` : prompt;

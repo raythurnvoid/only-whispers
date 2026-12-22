@@ -307,7 +307,8 @@
         "providerKeyMissing": "Nenhuma chave de API definida para {{provider}}. Adicione-a em Configurações → Modelos de IA.",
         "cleanupDuplicated": "A limpeza por IA repetiu a transcrição. O texto original foi mantido.",
         "localCleanupFailed": "A limpeza local falhou. O texto original foi mantido.",
-        "cleanupChangedText": "A limpeza com IA mudou demais o texto. O texto original foi mantido."
+        "cleanupChangedText": "A limpeza com IA mudou demais o texto. O texto original foi mantido.",
+        "instructionsFailed": "Não foi possível aplicar suas instruções personalizadas. O texto foi limpo sem elas."
       },
       "pushForceStopped": {
         "title": "Transcrição não colada",
@@ -492,14 +493,18 @@
     },
     "aiModels": {
       "customInstructions": "Instruções personalizadas",
-      "customInstructionsHelp": "Opcional. Estas instruções complementam as regras padrão de revisão. Cada modelo que você usar para revisar o texto vai recebê-las. Nano e Kiita não as usam.",
+      "customInstructionsHelp": "Opcional. Elas têm prioridade sobre o estilo padrão e também valem para ditados curtos. Quando você está conectado ao ChatGPT, o Luna as aplica a todos os ditados. Sem conexão, a limpeza local tenta segui-las, mas pode deixar passar algumas. Para o melhor resultado, entre no ChatGPT.",
       "customInstructionsLimit": "Apenas os primeiros {{max}} caracteres são usados.",
       "customInstructionsPlaceholder": "Use parágrafos curtos.",
       "modes": {
         "selfHosted": "Auto-hospedado"
       },
       "title": "Modelos de IA",
-      "description": "Adicione uma chave da Mistral para enviar o áudio primeiro à Mistral. Em caso de falha, o modelo local selecionado faz a transcrição neste dispositivo. Seu plano do ChatGPT pode revisar o texto do Parakeet e da Mistral."
+      "description": "Cada ditado tem duas etapas: um modelo de voz escreve o que você diz e depois um modelo de limpeza ajusta o texto.",
+      "speechTitle": "Etapa 1: Modelo de voz",
+      "speechDescription": "Transforma sua voz em texto. Com uma chave da Mistral, o áudio vai primeiro para a Mistral. Em caso de falha, o modelo local selecionado faz a transcrição neste dispositivo.",
+      "cleanupTitle": "Etapa 2: Modelo de limpeza",
+      "cleanupDescription": "Remove vícios de linguagem, corrige a pontuação e aplica suas instruções personalizadas. Funciona com todos os modelos de voz."
     },
     "dictionary": {
       "title": "Dicionário",
@@ -780,7 +785,6 @@
     "ready": "Em execução em {{device}}",
     "fallback": "Fora de execução. O Luna limpa todos os ditados.",
     "fallbackNoLuna": "Fora de execução. Os ditados são colados sem limpeza.",
-    "pausedForSpeech": "Em pausa enquanto o Nano ou o Kiita estiver selecionado.",
     "noGpu": "Requer uma placa de vídeo NVIDIA.",
     "oldDriver": "Atualize o driver da NVIDIA para a versão 551.61 ou posterior e reinicie o Only Whispers. Versão atual: {{driver}}.",
     "lowMemory": "Não há memória gráfica livre suficiente. Feche os outros apps que a usam e tente novamente.",
@@ -792,10 +796,9 @@
     "retrying_other": "Download pausado em {{percent}}%. Nova tentativa em {{count}} minutos."
   },
   "localSpeech": {
-    "raw": "Nano e Kiita mantêm o texto original sem correções do Qwen ou Luna.",
     "cuda": "Apenas inglês em NVIDIA. Se o CUDA falhar, volte ao Parakeet. O Mistral tem prioridade se estiver configurado.",
-    "nano": "Ditado local rápido.",
-    "kiita": "Usa seu dicionário com até 8 sugestões por segmento de áudio. Não há garantia de correspondência.",
+    "nano": "Modelo de voz. Ditado local rápido.",
+    "kiita": "Modelo de voz baseado no Cohere Nano. Usa seu dicionário para reconhecer suas palavras, com até 8 sugestões por segmento de áudio. Não há garantia de correspondência. Não limpa o texto.",
     "use": "Usar",
     "cudaError": "Falha ao iniciar a transcrição na GPU. Tente novamente ou escolha Parakeet.",
     "gpuTitle": "Reconhecimento de voz na GPU",

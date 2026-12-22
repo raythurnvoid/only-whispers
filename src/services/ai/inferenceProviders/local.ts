@@ -1,8 +1,12 @@
 import type { InferenceProvider } from "./types";
-import { cleanupTranscriptStart, wrapCleanupTranscript } from "../../../config/prompts";
+import {
+  cleanupTranscriptStart,
+  getCleanupInstructions,
+  wrapCleanupTranscript,
+} from "../../../config/prompts";
 import { fitLocalCase } from "../../../helpers/fieldContext";
 import { applySpokenFormatting } from "../../../utils/spokenFormatting";
-import { localCleanupRejection } from "../../../utils/localCleanupGuard";
+import { instructionsRejection, localCleanupRejection } from "../../../utils/localCleanupGuard";
 import logger from "../../../utils/logger";
 
 const failure = (message: string, code: string) =>
@@ -24,6 +28,62 @@ const JSON_ASK = "\n</transcript>\n\nAnswer with the JSON object only.";
 const LOCAL_RULES =
   "Remove uh, um, er, erm and hmm when used as fillers, even at the start. Keep them when they carry meaning.\n\n" +
   "Start by copying the transcript word for word. Then remove fillers and stutters, apply spoken punctuation and formatting, and replace clear self-corrections with the final version. Keep every other word, including short replies and uncertainty.";
+
+// Qwen follows saved instructions only when they come again after the transcript.
+const withInstructions = (userText: string, instructions: string) =>
+  instructions
+    ? `${userText}\n\nSaved instructions from the user. Go through them one by one, apply each one that fits this transcript, and keep all of its words:\n${instructions}`
+    : userText;
+
+const plainExamples: { transcript: string; answer: string; instructions?: string }[] = [
+  {
+    transcript: "um i need three boxes and seven meters of tape by friday",
+    answer: "I need 3 boxes and 7 meters of tape by Friday.",
+  },
+  {
+    transcript: "please send one of them over in ten minutes",
+    answer: "Please send one of them over in 10 minutes.",
+  },
+];
+
+// Added when the user saved instructions: other instructions, applied only
+// where they fit.
+const LIST_AND_CODE = "Write tasks as a Markdown list. Put code in a code block.";
+const instructionExamples = [
+  {
+    instructions: LIST_AND_CODE,
+    transcript: "Um call Tom about the 2 ladders. Wash the 6 brushes.",
+    answer: "- Call Tom about the 2 ladders.\n- Wash the 6 brushes.",
+  },
+  {
+    instructions: LIST_AND_CODE,
+    transcript: "Paste this line as it is: print(total)",
+    answer: "Paste this line as it is:\n```\nprint(total)\n```",
+  },
+  {
+    instructions: LIST_AND_CODE,
+    transcript: 'Eva said, "Stop the work and answer me." Then Tom asked, "Is it 4 PM?"',
+    answer: 'Eva said, "Stop the work and answer me." Then Tom asked, "Is it 4 PM?"',
+  },
+  {
+    instructions: LIST_AND_CODE,
+    transcript: "um can you check the blue one again",
+    answer: "Can you check the blue one again?",
+  },
+  {
+    instructions: LIST_AND_CODE,
+    transcript: "The second photo is too dark. I like the first one more.",
+    answer: "The second photo is too dark. I like the first one more.",
+  },
+  {
+    instructions:
+      "Write ok as okay. Put each topic in its own paragraph.\nWrite tasks as a Markdown list. Leave out the last period.",
+    transcript:
+      "The bus was late again. I got home at 9. For the party, we need 12 plates. Tom says it is ok.",
+    answer:
+      "The bus was late again. I got home at 9.\n\nFor the party, we need 12 plates. Tom says it is okay",
+  },
+];
 
 // Example turns before the request, so the model sees the rules applied.
 const fieldExamples = [
@@ -86,20 +146,35 @@ const fieldExamples = [
   },
 ];
 
+// Keeps the lowercase start and the missing final period that fit the field.
+const keepFieldFit = (input: string, output: string) => {
+  const first = input.charAt(0);
+  if (first !== first.toUpperCase() && output.charAt(0) === first.toUpperCase()) {
+    output = first + output.slice(1);
+  }
+  return input.endsWith(".") ? output : output.replace(/(?<!\.)\.$/, "");
+};
+
 // Cleanup on the local runner (Settings → AI Models → Local cleanup).
 export const localProvider: InferenceProvider = {
   id: "local",
   async call({ text, agentName, config, ctx }) {
-    const input = applySpokenFormatting(text);
+    const instructions = config.applyInstructions ? getCleanupInstructions() : "";
+    const input = instructions ? text : applySpokenFormatting(text);
     // Without this note the model joins the lines of a dictated "new line".
     const note = /[^\n]\n[^\n]/.test(input)
       ? "\n\nThe speaker dictated the line breaks in the transcript. Keep every line break."
       : "";
-    const field = config.fieldContext;
-    const systemPrompt = ctx.getSystemPrompt(agentName, config.toneStyle, !!field);
-    const userText = field
-      ? cleanupTranscriptStart(input, field) + JSON_ASK + note
-      : wrapCleanupTranscript(input) + note;
+    // The first step already fitted the text to the field, and long instructions
+    // with the field text would not fit the runner's 4,096 tokens.
+    const field = instructions ? null : config.fieldContext;
+    const systemPrompt = ctx.getSystemPrompt(agentName, config.toneStyle, !!field, !instructions);
+    const userText = withInstructions(
+      field
+        ? cleanupTranscriptStart(input, field) + JSON_ASK + note
+        : wrapCleanupTranscript(input) + note,
+      instructions
+    );
     const result = await window.electronAPI?.localCleanupRequest?.(
       field
         ? `${systemPrompt}\n\n${JSON_RULES}\n\n${LOCAL_RULES}`
@@ -127,25 +202,21 @@ export const localProvider: InferenceProvider = {
                 { role: "assistant" as const, content: JSON.stringify({ position, text: answer }) },
               ]
             )
-          : [
-              {
-                role: "user",
-                content: wrapCleanupTranscript(
-                  "um i need three boxes and seven meters of tape by friday"
-                ),
-              },
-              { role: "assistant", content: "I need 3 boxes and 7 meters of tape by Friday." },
-              {
-                role: "user",
-                content: wrapCleanupTranscript("please send one of them over in ten minutes"),
-              },
-              { role: "assistant", content: "Please send one of them over in 10 minutes." },
-            ],
+          : [...plainExamples, ...(instructions ? instructionExamples : [])].flatMap(
+              ({ transcript, answer, instructions = "" }) => [
+                {
+                  role: "user" as const,
+                  content: withInstructions(wrapCleanupTranscript(transcript), instructions),
+                },
+                { role: "assistant" as const, content: answer },
+              ]
+            ),
       }
     );
     if (config.cleanupTiming && result?.ready != null) {
       config.cleanupTiming.qwenState = result.ready ? "warm" : "unavailable";
-      config.cleanupTiming.qwenFieldSent = result.ready && userText.startsWith("<field_context>");
+      if (!instructions)
+        config.cleanupTiming.qwenFieldSent = result.ready && userText.startsWith("<field_context>");
     }
     let answer = result?.success ? result.text : "";
     if (field && answer) {
@@ -168,9 +239,12 @@ export const localProvider: InferenceProvider = {
       );
     }
     // The model sometimes ends a line with spaces (a Markdown line break).
-    const output = answer.replace(/[ \t]+\n/g, "\n");
+    let output = answer.replace(/[ \t]+\n/g, "\n");
+    if (instructions && config.fieldContext) output = keepFieldFit(input, output);
     // A small model can answer the dictation or change its meaning.
-    const reason = localCleanupRejection(input, output);
+    const reason = instructions
+      ? instructionsRejection(input, output, instructions)
+      : localCleanupRejection(input, output);
     if (reason) {
       logger.logReasoning("CLEANUP_OUTPUT_REJECTED", { reason, provider: "local" });
       throw failure(`Local cleanup output rejected: ${reason}`, "LOCAL_CLEANUP_REJECTED");

@@ -307,7 +307,8 @@
         "providerKeyMissing": "Nessuna chiave API impostata per {{provider}}. Aggiungila in Impostazioni → Modelli IA.",
         "cleanupDuplicated": "La pulizia con IA ha ripetuto la trascrizione. Il testo originale è stato conservato.",
         "localCleanupFailed": "La pulizia locale non è riuscita. Il testo originale è stato conservato.",
-        "cleanupChangedText": "La pulizia con l'IA ha cambiato troppo il testo. Il testo originale è stato conservato."
+        "cleanupChangedText": "La pulizia con l'IA ha cambiato troppo il testo. Il testo originale è stato conservato.",
+        "instructionsFailed": "Non è stato possibile applicare le tue istruzioni personalizzate. Il testo è stato ripulito senza."
       },
       "pushForceStopped": {
         "title": "Trascrizione non incollata",
@@ -492,14 +493,18 @@
     },
     "aiModels": {
       "customInstructions": "Istruzioni personalizzate",
-      "customInstructionsHelp": "Facoltativo. Queste istruzioni si aggiungono alle regole di pulizia standard. Ogni modello che usi per la pulizia le riceve. Nano e Kiita non le usano.",
+      "customInstructionsHelp": "Facoltativo. Hanno la precedenza sullo stile standard e valgono anche per i dettati brevi. Se hai effettuato l’accesso a ChatGPT, Luna le applica a ogni dettato. Senza accesso, la pulizia locale prova a seguirle, ma può saltarne alcune. Per il risultato migliore, accedi a ChatGPT.",
       "customInstructionsLimit": "Vengono usati solo i primi {{max}} caratteri.",
       "customInstructionsPlaceholder": "Usa paragrafi brevi.",
       "modes": {
         "selfHosted": "Self-hosted"
       },
       "title": "Modelli IA",
-      "description": "Aggiungi una chiave Mistral per inviare prima l’audio a Mistral. In caso di errore, il modello locale scelto lo trascrive su questo dispositivo. Il tuo piano ChatGPT può correggere il testo di Parakeet e Mistral."
+      "description": "Ogni dettato ha due passaggi: un modello vocale scrive ciò che dici, poi un modello di pulizia sistema il testo.",
+      "speechTitle": "Passaggio 1: Modello vocale",
+      "speechDescription": "Trasforma la tua voce in testo. Con una chiave Mistral, l’audio va prima a Mistral. In caso di errore, il modello locale scelto lo trascrive su questo dispositivo.",
+      "cleanupTitle": "Passaggio 2: Modello di pulizia",
+      "cleanupDescription": "Toglie gli intercalari, corregge la punteggiatura e applica le tue istruzioni personalizzate. Funziona con ogni modello vocale."
     },
     "dictionary": {
       "title": "Dizionario",
@@ -780,7 +785,6 @@
     "ready": "In esecuzione su {{device}}",
     "fallback": "Non in esecuzione. Luna ripulisce tutti i dettati.",
     "fallbackNoLuna": "Non in esecuzione. I dettati vengono incollati senza modifiche.",
-    "pausedForSpeech": "In pausa finché è selezionato Nano o Kiita.",
     "noGpu": "Richiede una scheda grafica NVIDIA.",
     "oldDriver": "Aggiorna il driver NVIDIA alla versione 551.61 o successiva, poi riavvia Only Whispers. Versione attuale: {{driver}}.",
     "lowMemory": "Memoria grafica libera insufficiente. Chiudi le altre app che la usano e riprova.",
@@ -792,10 +796,9 @@
     "retrying_other": "Download in pausa al {{percent}}%. Nuovo tentativo tra {{count}} minuti."
   },
   "localSpeech": {
-    "raw": "Nano e Kiita mantengono il testo originale senza correzioni di Qwen o Luna.",
     "cuda": "Solo inglese su NVIDIA. Se CUDA non funziona, torna a Parakeet. Mistral ha la precedenza se configurato.",
-    "nano": "Dettatura locale veloce.",
-    "kiita": "Usa il dizionario salvato con fino a 8 suggerimenti per segmento audio. Le corrispondenze non sono garantite.",
+    "nano": "Modello vocale. Dettatura locale veloce.",
+    "kiita": "Modello vocale basato su Cohere Nano. Usa il tuo dizionario per riconoscere le tue parole, con fino a 8 suggerimenti per segmento audio. Le corrispondenze non sono garantite. Non ripulisce il testo.",
     "use": "Usa",
     "cudaError": "Impossibile avviare la trascrizione su GPU. Riprova o scegli Parakeet.",
     "gpuTitle": "Riconoscimento vocale su GPU",

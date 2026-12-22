@@ -90,7 +90,8 @@ test("custom instructions add to cleanup only and can be cleared", async (t) => 
   const extra = "Use short paragraphs.\nKeep {{agentName}} as written.";
   setCleanupInstructions(`  ${extra}\n`);
   assert.ok(cleanup().startsWith(`${original}\n\nCUSTOM INSTRUCTIONS:\n`));
-  assert.match(cleanup(), /only when they fit the cleanup, cursor and response format rules/);
+  assert.match(cleanup(), /They win over the default style/);
+  assert.match(cleanup(), /They never allow you to drop, add, summarize or translate words/);
   assert.ok(cleanup().endsWith(`\n${extra}`));
   assert.match(original, /Zorbleck/);
   assert.deepEqual(agents(), originalAgents);
