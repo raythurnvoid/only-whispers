@@ -84,16 +84,15 @@ const MODIFIER_ALIASES = {
   cmd: "super",
 };
 
-// True when one hotkey is only modifiers and the other has all of them, such as
-// Control+Super and Control+Super+Space: pressing the longer one would start both.
+// True when one hotkey has all keys of the other, such as F9 and Control+F9: with Hold on,
+// pressing the longer one would start both.
 function containEachOther(first, second) {
   const keys = (hotkey) =>
     hotkey
       .toLowerCase()
       .split("+")
       .map((key) => MODIFIER_ALIASES[key] ?? key);
-  const isPartOf = (part, whole) =>
-    isModifierOnlyHotkey(part) && keys(part).every((key) => keys(whole).includes(key));
+  const isPartOf = (part, whole) => keys(part).every((key) => keys(whole).includes(key));
   return isPartOf(first, second) || isPartOf(second, first);
 }
 

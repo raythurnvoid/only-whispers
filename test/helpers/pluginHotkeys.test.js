@@ -48,11 +48,11 @@ test("a key that is taken names the other hotkey", async () => {
 
 // Pressing the longer key would also start the shorter one.
 test("keys that contain each other are refused when one is a plugin key", async () => {
-  const short = "Control+Alt";
-  const long = "Alt+Ctrl+N";
   for (const [first, second] of [
-    [short, long],
-    [long, short],
+    ["Control+Alt", "Alt+Ctrl+N"],
+    ["Alt+Ctrl+N", "Control+Alt"],
+    ["F9", "Control+F9"],
+    ["Control+F9", "F9"],
   ]) {
     const { manager, add } = setup(first);
     assert.equal((await add(TALK, second)).conflictSlot, "dictation", "normal key");
@@ -77,6 +77,9 @@ test("other keys with the same modifiers are fine", async () => {
   const { add } = setup("Control+Super");
   assert.equal((await add(TALK, "Control+Alt+N")).success, true);
   assert.equal((await add(NEXT, "Control+Alt+M")).success, true);
+  const others = setup("Control+F9");
+  assert.equal((await others.add(TALK, "Shift+F9")).success, true);
+  assert.equal((await others.add(NEXT, "F10")).success, true);
 });
 
 // GNOME and KDE read the saved dictation hotkey 1 s after startup. Until then the slot holds
