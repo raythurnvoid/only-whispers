@@ -6,16 +6,17 @@ const os = require("node:os");
 const path = require("node:path");
 const { CudaSpeech, MODEL, REVISION } = require("../../src/helpers/cudaSpeech");
 const { LocalSpeechModel } = require("../../src/helpers/localModel");
-const { LocalCleanup } = require("../../src/helpers/localCleanup");
-const { GpuSpeech } = require("../../src/helpers/gpuSpeech");
 
 async function setup(t) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "cuda-speech-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  // Only Windows x64 has these parts. Build them on every system.
+  const { platform, arch } = process;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  Object.defineProperty(process, "arch", { value: "x64" });
   const model = new LocalSpeechModel(dir);
-  model.cleanup ??= new LocalCleanup(dir);
-  model.cuda ??= new CudaSpeech(dir, model.cleanup);
-  model.gpu ??= new GpuSpeech(dir);
+  Object.defineProperty(process, "platform", { value: platform });
+  Object.defineProperty(process, "arch", { value: arch });
   t.mock.method(model.cleanup, "checkGpu", async () => ({}));
   t.mock.method(model.gpu, "warm", () => {});
   model.getDictionary = () => [];
