@@ -416,3 +416,90 @@ test("a normal dictation has no plugin", (t) => {
   for (const { payload } of starts()) assert.equal(payload, undefined);
   for (const { payload } of sent) assert.equal(payload?.plugin, undefined);
 });
+
+for (const [name, options] of [
+  ["our key listener", {}],
+  ["GNOME, KDE and Hyprland", { platform: "linux", nativeShortcut: true }],
+]) {
+  const pressPlugin = (manager) =>
+    options.nativeShortcut
+      ? manager.createPluginHotkeyCallback(TALK)(undefined, "down")
+      : manager.startWindowsPushToTalk("F22", TALK);
+
+  test(`Hold: a normal press does not end a recording for a plugin (${name})`, (t) => {
+    const { manager, channels, record } = makePluginManager(t, { mode: "push", ...options });
+    pressPlugin(manager);
+    t.mock.timers.tick(200);
+    record();
+    if (!options.nativeShortcut) manager.winPushState = null; // Such as a changed setting.
+    const before = channels().length;
+    for (const hold of [100, 1000]) {
+      manager.startWindowsPushToTalk("F21");
+      t.mock.timers.tick(hold);
+      manager.handleWindowsPushKeyUp("F21");
+      t.mock.timers.tick(1000);
+    }
+    assert.deepEqual(channels().slice(before), []);
+  });
+
+  test(`Hold: a plugin press does not end a normal recording (${name})`, (t) => {
+    const { manager, channels, record } = makePluginManager(t, { mode: "push", ...options });
+    manager.startWindowsPushToTalk("F21");
+    t.mock.timers.tick(200);
+    record();
+    t.mock.timers.tick(200);
+    const before = channels().length;
+    pressPlugin(manager);
+    manager.handleWindowsPushKeyUp("F22");
+    t.mock.timers.tick(1000);
+    assert.deepEqual(channels().slice(before), []);
+    manager.handleWindowsPushKeyUp("F21");
+    assert.equal(channels().at(-1), "stop-dictation");
+  });
+
+  test(`Hold: a plugin press ends a locked normal recording (${name})`, (t) => {
+    const { manager, channels, record } = makePluginManager(t, { mode: "push", ...options });
+    manager.startWindowsPushToTalk("F21");
+    t.mock.timers.tick(100);
+    record();
+    manager.handleWindowsPushKeyUp("F21");
+    manager.startWindowsPushToTalk("F21");
+    manager.handleWindowsPushKeyUp("F21");
+    t.mock.timers.tick(1000);
+    assert.equal(manager.winPushState.locked, true);
+    pressPlugin(manager);
+    assert.deepEqual(channels().slice(-2), ["dictation-push-locked", "stop-dictation"]);
+  });
+}
+
+test("Hold on macOS: a normal press does not end a recording for a plugin", (t) => {
+  const { manager, channels, record } = makePluginManager(t, { mode: "push", platform: "darwin" });
+  manager.createPluginHotkeyCallback(TALK)("F8"); // A single key is press to start and stop.
+  record();
+  const before = channels().length;
+  manager.startMacCompoundPushToTalk("Command+D");
+  t.mock.timers.tick(1000);
+  manager.handleMacPushModifierUp("command");
+  manager.sendToggleDictation("F9");
+  assert.deepEqual(channels().slice(before), []);
+  t.mock.timers.tick(1000);
+  manager.createPluginHotkeyCallback(TALK)("F8");
+  assert.equal(channels().at(-1), "toggle-dictation", "its own key ends it");
+});
+
+test("Tap: any dictation hotkey ends a recording", (t) => {
+  const { manager, channels, record } = makePluginManager(t, { mode: "tap" });
+  manager.sendToggleDictation("F22", TALK);
+  record();
+  manager.sendToggleDictation("F21");
+  assert.deepEqual(channels(), ["prepare-dictation", "toggle-dictation", "toggle-dictation"]);
+});
+
+test("a shortcut that starts with a plugin hotkey cancels its recording", (t) => {
+  const { manager, channels, hides } = makePluginManager(t, { mode: "push" });
+  manager.startWindowsPushToTalk("Control+Alt", TALK);
+  t.mock.timers.tick(200);
+  manager.cancelWindowsShortcut("Control+Alt");
+  assert.equal(hides.length, 1);
+  assert.equal(channels().at(-1), "cancel-hotkey-pressed");
+});

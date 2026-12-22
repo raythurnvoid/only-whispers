@@ -85,6 +85,7 @@ class WindowManager {
     this.macCompoundPushState = null;
     this.winPushState = null;
     this._windowsStartKey = null;
+    this._recordingSlot = null; // The plugin hotkey that started the recording.
     this.pluginManager = null; // Set by main.js.
     this._cachedActivationMode = "tap";
     this._panelStartPosition = "bottom-right";
@@ -695,6 +696,7 @@ class WindowManager {
     if (this.macCompoundPushState?.active || this.isDictationProcessing()) {
       return;
     }
+    if (this.isOtherHotkeyRecording(plugin)) return;
 
     const requiredModifiers = this.getMacRequiredModifiers(hotkey);
     if (requiredModifiers.size === 0) {
@@ -866,6 +868,7 @@ class WindowManager {
     if (this.winPushState?.active || this.isDictationProcessing()) {
       return;
     }
+    if (this.isOtherHotkeyRecording(plugin)) return;
 
     // The cue and mic start on key-down. Only the hold check waits.
     const MIN_HOLD_DURATION_MS = 60;
@@ -1086,6 +1089,12 @@ class WindowManager {
     return this._dictationLifecycleState !== DICTATION_LIFECYCLE.IDLE;
   }
 
+  // With Hold on, only the hotkey that started a recording ends it. Without this rule, a
+  // normal press would cut a recording for a plugin, and the other way round.
+  isOtherHotkeyRecording(plugin) {
+    return this.isDictationActive() && this._recordingSlot !== (plugin?.slot ?? null);
+  }
+
   _sendAgentDictationPillState() {
     const pillWindow = this.agentDictationPillWindow;
     if (!pillWindow || pillWindow.isDestroyed() || !this._agentDictationPillReady) return;
@@ -1122,6 +1131,11 @@ class WindowManager {
   }
 
   sendToggleDictation(key, plugin) {
+    if (this.getActivationMode() === "push" && this.isOtherHotkeyRecording(plugin)) {
+      // After a double tap, any dictation hotkey stops the recording.
+      if (this.winPushState?.locked) this.startWindowsPushToTalk(key, plugin);
+      return;
+    }
     this._sendDictationToggle("toggle-dictation", "dictation", key, plugin);
   }
 
@@ -1188,7 +1202,10 @@ class WindowManager {
       return;
     }
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
-      if (this._dictationLifecycleState === DICTATION_LIFECYCLE.IDLE) this._windowsStartKey = key;
+      if (this._dictationLifecycleState === DICTATION_LIFECYCLE.IDLE) {
+        this._windowsStartKey = key;
+        this._recordingSlot = plugin?.slot ?? null;
+      }
       if (plugin) this.pluginManager.warm(plugin);
       this.mainWindow.webContents.send("prepare-dictation", {
         inputKind,
