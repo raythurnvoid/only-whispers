@@ -1,0 +1,6 @@
+{
+  "api": 1,
+  "name": "T3 Code",
+  "main": "plugin.mjs",
+  "hotkeys": [{ "id": "talk", "title": "Talk to the agent", "type": "dictation" }]
+}

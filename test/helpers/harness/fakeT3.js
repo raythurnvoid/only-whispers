@@ -1,0 +1,66 @@
+// Stands in for the "t3 thread" command: node fakeT3.js <world.json> thread <command> ...
+// world.json is { modes, chats, calls }. A mode belongs to a command, or to all of them:
+//   closed   does nothing and fails
+//   never    does nothing, and fails after 6 s
+//   lost     does it, then fails
+//   late     does it, and answers after 6 s
+//   renamed  does it, but "threadId" has another name in the answer
+const fs = require("node:fs");
+
+const [file, , ...args] = process.argv.slice(2);
+const [command, target] = args;
+const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+const text = command === "send" || command === "start" ? fs.readFileSync(0, "utf8") : "";
+const world = JSON.parse(fs.readFileSync(file, "utf8"));
+const save = () => fs.writeFileSync(file, JSON.stringify(world));
+const mode = world.modes[command] ?? world.modes.all ?? "ok";
+world.calls.push(command);
+save();
+
+const chat = world.chats.find(({ threadId, deleted }) => threadId === target && !deleted);
+const run = {
+  start() {
+    // As the real one when "No project" has no default model.
+    if (!flag("--model")) throw new Error("Pass modelSelection: the project has no default model.");
+    const threadId = `mcp:${world.chats.length + 1}`;
+    const account = `${flag("--provider")}/${flag("--model")}`;
+    world.chats.push({ threadId, title: flag("--title"), account, messages: [text] });
+    return { threadId, projectId: "p", runId: "r" };
+  },
+  send() {
+    if (!chat) throw new Error("The thread was not found.");
+    if (chat.archived) throw new Error("The thread is archived and cannot receive messages.");
+    if (chat.question) throw new Error("The thread is waiting on a question.");
+    chat.messages.push(text);
+    return { delivery: chat.delivery ?? "started" };
+  },
+  show() {
+    if (!chat) throw new Error("The thread is no longer available.");
+    return { thread: { archived: Boolean(chat.archived) }, messages: [] };
+  },
+  list: () => world.chats.filter(({ archived, deleted }) => !archived && !deleted),
+};
+
+function finish(error, answer) {
+  if (error) process.stderr.write(error);
+  else process.stdout.write(answer);
+  process.exitCode = error ? 1 : 0;
+}
+
+if (mode === "closed") {
+  finish("No running T3 Code server.");
+} else if (mode === "never") {
+  setTimeout(finish, 6000, "Could not reach the T3 Code server.");
+} else {
+  let error = "";
+  let answer = "";
+  try {
+    answer = JSON.stringify(run[command]());
+    save();
+  } catch (cause) {
+    error = cause.message;
+  }
+  if (mode === "renamed") answer = answer.replaceAll('"threadId"', '"id"');
+  if (mode === "lost") error = "Could not reach the T3 Code server.";
+  setTimeout(finish, mode === "late" ? 6000 : 0, error, answer);
+}

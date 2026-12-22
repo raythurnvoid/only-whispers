@@ -1,0 +1,83 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const PluginHost = require("../../../src/helpers/pluginHost");
+
+const PLUGIN = path.join(__dirname, "../../../examples/plugins/t3code/plugin.mjs");
+const FAKE_T3 = path.join(__dirname, "fakeT3.js");
+
+function replace(source, from, to) {
+  assert.ok(source.includes(from), `the plugin has ${from}`);
+  return source.replaceAll(from, () => to);
+}
+
+// The real example plugin in a real plugin process, with its own home folder and a fake T3 Code.
+async function setupT3Plugin(t, { limitMs } = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ow-t3code-"));
+  const inHome = (...parts) => path.join(home, ...parts);
+  for (const folder of [".t3/bin", ".t3/scratch", "data"]) {
+    fs.mkdirSync(inHome(folder), { recursive: true });
+  }
+  const command = `"${process.execPath}" "${FAKE_T3}" "${inHome("world.json")}"`;
+  if (process.platform === "win32") {
+    fs.writeFileSync(inHome(".t3/bin/t3.cmd"), `@${command} %*\r\n`);
+  } else {
+    fs.writeFileSync(inHome(".t3/bin/t3"), `#!/bin/sh\nexec ${command} "$@"\n`, { mode: 0o755 });
+  }
+  let source = replace(fs.readFileSync(PLUGIN, "utf8"), "homedir()", JSON.stringify(home));
+  if (limitMs) source = replace(source, "15_000", String(limitMs));
+  fs.writeFileSync(inHome("plugin.mjs"), source);
+
+  const settingsFile = inHome("data", "settings.json");
+  fs.writeFileSync(settingsFile, JSON.stringify({ provider: "claudeAgent", model: "test-model" }));
+  fs.writeFileSync(inHome("world.json"), JSON.stringify({ modes: {}, chats: [], calls: [] }));
+  const world = (change) => {
+    const now = JSON.parse(fs.readFileSync(inHome("world.json"), "utf8"));
+    change?.(now);
+    fs.writeFileSync(inHome("world.json"), JSON.stringify(now));
+    return now;
+  };
+
+  let host;
+  // Gives "loaded" or why the plugin did not load.
+  const restart = async () => {
+    await host?.stop();
+    host = new PluginHost({
+      main: inHome("plugin.mjs"),
+      dataDir: inHome("data"),
+      verify: async () => {},
+    });
+    return host.start().then(
+      () => "loaded",
+      (error) => error.message
+    );
+  };
+  t.after(async () => {
+    await host.stop();
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+  });
+  assert.equal(await restart(), "loaded");
+
+  return {
+    home,
+    world,
+    restart,
+    settingsFile,
+    chatFile: inHome("data", "chat.json"),
+    chatCount: () => world().chats.length,
+    // How often this text is in a chat.
+    timesSent: (text) =>
+      world()
+        .chats.flatMap((chat) => chat.messages)
+        .filter((message) => message.endsWith(text)).length,
+    // The text for the pill, or "error: ..."
+    say: async (text, modes = {}) => {
+      world((now) => (now.modes = modes));
+      const answer = await host.dictate({ hotkey: "talk", text });
+      return answer.code ? `${answer.code}: ${answer.message}` : answer.text;
+    },
+  };
+}
+
+module.exports = { setupT3Plugin };
