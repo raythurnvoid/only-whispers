@@ -465,6 +465,9 @@
       },
       "aiModels": {
         "label": "Modelos de IA"
+      },
+      "plugins": {
+        "label": "Complementos"
       }
     },
     "title": "Ajustes"
@@ -638,6 +641,43 @@
         "dictationAgent": "Asistente de voz",
         "chatIntelligence": "Chat"
       }
+    }
+  },
+  "plugins": {
+    "description": "Un complemento es una carpeta con código que se ejecuta en este equipo. El texto que dices con su atajo va al complemento y no se pega.",
+    "openFolder": "Abrir la carpeta de complementos",
+    "empty": "Aún no hay complementos. Copia la carpeta de un complemento en la carpeta de complementos.",
+    "turnOn": "Activar",
+    "turnOff": "Desactivar",
+    "pressToStop": "Aquí, pulsa este atajo para empezar y púlsalo otra vez para parar.",
+    "filesChanged": "{{name}} está desactivado porque sus archivos han cambiado. Vuelve a activarlo en Ajustes.",
+    "problems": {
+      "manifest": "Este complemento tiene un error. {{detail}}",
+      "newer": "Necesita una versión más nueva de Only Whispers.",
+      "changed": "Los archivos han cambiado. Vuelve a activarlo."
+    },
+    "delivery": {
+      "off": "El complemento está desactivado, así que tu texto no se envió.",
+      "stopped": "El complemento se detuvo. Puede que tu mensaje haya llegado, así que mira allí primero.",
+      "inClipboard": "Tu texto está en el portapapeles.",
+      "inHome": "Tu texto está en Inicio."
+    },
+    "dialog": {
+      "title": "¿Activar «{{name}}»?",
+      "rights": "Este complemento es código que Only Whispers no ha revisado. Se ejecuta con tu cuenta. Puede usar internet, y leer y cambiar tus archivos y sesiones guardadas. Actívalo solo si confías en la persona que lo escribió.",
+      "text": "Recibe el texto que dices con sus propios atajos. Se ejecuta mientras Only Whispers está abierto.",
+      "folder": "Carpeta: {{folder}}"
+    },
+    "errors": {
+      "folderName": "El nombre de la carpeta solo puede tener a-z, 0-9 y -.",
+      "api": "\"api\" debe ser un número a partir de 1.",
+      "name": "\"name\" debe tener de 1 a 30 caracteres en una sola línea.",
+      "main": "\"main\" debe ser un archivo de la carpeta del complemento.",
+      "hotkeys": "Cada atajo necesita su propio \"id\", un \"title\" y el \"type\" \"dictation\".",
+      "slow": "El complemento no se cargó a tiempo.",
+      "ended": "El complemento se detuvo mientras se cargaba. Mira data/plugin.log en su carpeta.",
+      "filesChanged": "Los archivos del complemento han cambiado.",
+      "stillRuns": "El complemento aún se está cerrando. Inténtalo de nuevo en un momento."
     }
   },
   "notes": {
@@ -860,6 +900,8 @@
       "isListening": "está escuchando",
       "isProcessing": "está procesando",
       "isTranscribing": "está transcribiendo",
+      "isSending": "está enviando",
+      "isDone": "ha terminado",
       "recording": "Grabando...",
       "processing": "Procesando...",
       "clickToSpeak": "Haz clic para hablar",

@@ -465,6 +465,9 @@
       },
       "aiModels": {
         "label": "AI 模型"
+      },
+      "plugins": {
+        "label": "外掛程式"
       }
     },
     "title": "設定"
@@ -638,6 +641,43 @@
         "dictationAgent": "語音助理",
         "chatIntelligence": "聊天"
       }
+    }
+  },
+  "plugins": {
+    "description": "外掛程式是一個資料夾，其中的程式碼會在這部電腦上執行。使用外掛程式快速鍵說出的文字會傳送給外掛程式，不會貼上。",
+    "openFolder": "開啟外掛程式資料夾",
+    "empty": "還沒有外掛程式。請將外掛程式的資料夾複製到外掛程式資料夾中。",
+    "turnOn": "開啟",
+    "turnOff": "關閉",
+    "pressToStop": "在這裡，按一次此快速鍵開始，再按一次停止。",
+    "filesChanged": "{{name}} 的檔案已變更，因此已關閉。請在設定中重新開啟。",
+    "problems": {
+      "manifest": "此外掛程式有錯誤。{{detail}}",
+      "newer": "需要較新版本的 Only Whispers。",
+      "changed": "檔案已變更。請重新開啟。"
+    },
+    "delivery": {
+      "off": "外掛程式已關閉，因此未傳送您的文字。",
+      "stopped": "外掛程式已停止。您的訊息可能已送達，請先到那邊查看。",
+      "inClipboard": "您的文字在剪貼簿中。",
+      "inHome": "您的文字在首頁中。"
+    },
+    "dialog": {
+      "title": "開啟「{{name}}」？",
+      "rights": "此外掛程式的程式碼未經 Only Whispers 檢查。它以您的帳戶執行，可以使用網際網路，並讀取和變更您的檔案及已儲存的登入資訊。只有在您信任撰寫者時才開啟。",
+      "text": "它會收到您使用其專屬快速鍵說出的文字。Only Whispers 開啟期間它會一直執行。",
+      "folder": "資料夾：{{folder}}"
+    },
+    "errors": {
+      "folderName": "資料夾名稱只能包含 a-z、0-9 和 -。",
+      "api": "\"api\" 必須是從 1 開始的數字。",
+      "name": "\"name\" 必須是一行 1 到 30 個字元。",
+      "main": "\"main\" 必須是外掛程式資料夾中的檔案。",
+      "hotkeys": "每個快速鍵都需要自己的 \"id\"、一個 \"title\" 以及值為 \"dictation\" 的 \"type\"。",
+      "slow": "外掛程式未能及時載入。",
+      "ended": "外掛程式在載入時停止。請查看其資料夾中的 data/plugin.log。",
+      "filesChanged": "外掛程式的檔案已變更。",
+      "stillRuns": "外掛程式仍在關閉。請稍後再試。"
     }
   },
   "notes": {
@@ -860,6 +900,8 @@
       "isListening": "正在聆聽",
       "isProcessing": "正在處理",
       "isTranscribing": "正在轉錄",
+      "isSending": "正在傳送",
+      "isDone": "已完成",
       "recording": "錄音中...",
       "processing": "處理中...",
       "clickToSpeak": "點擊開始說話",

@@ -465,6 +465,9 @@
       },
       "aiModels": {
         "label": "KI-Modelle"
+      },
+      "plugins": {
+        "label": "Plugins"
       }
     },
     "title": "Einstellungen"
@@ -638,6 +641,43 @@
         "dictationAgent": "Sprachassistent",
         "chatIntelligence": "Chat"
       }
+    }
+  },
+  "plugins": {
+    "description": "Ein Plugin ist ein Ordner mit Code, der auf diesem Computer läuft. Der Text, den du mit seinem Hotkey sprichst, geht an das Plugin und wird nicht eingefügt.",
+    "openFolder": "Plugin-Ordner öffnen",
+    "empty": "Noch keine Plugins. Kopiere den Ordner eines Plugins in den Plugin-Ordner.",
+    "turnOn": "Einschalten",
+    "turnOff": "Ausschalten",
+    "pressToStop": "Hier gilt für diesen Hotkey: drücken zum Starten, noch einmal drücken zum Stoppen.",
+    "filesChanged": "{{name}} ist aus, weil sich seine Dateien geändert haben. Schalte es in den Einstellungen wieder ein.",
+    "problems": {
+      "manifest": "Dieses Plugin hat einen Fehler. {{detail}}",
+      "newer": "Braucht ein neueres Only Whispers.",
+      "changed": "Dateien geändert. Schalte es wieder ein."
+    },
+    "delivery": {
+      "off": "Das Plugin ist aus, daher wurde dein Text nicht gesendet.",
+      "stopped": "Das Plugin wurde beendet. Deine Nachricht ist vielleicht angekommen, sieh zuerst dort nach.",
+      "inClipboard": "Dein Text ist in der Zwischenablage.",
+      "inHome": "Dein Text ist auf der Startseite."
+    },
+    "dialog": {
+      "title": "„{{name}}“ einschalten?",
+      "rights": "Dieses Plugin ist Code, den Only Whispers nicht geprüft hat. Es läuft mit deinem Konto. Es kann das Internet nutzen sowie deine Dateien und gespeicherten Anmeldungen lesen und ändern. Schalte es nur ein, wenn du der Person vertraust, die es geschrieben hat.",
+      "text": "Es bekommt den Text, den du mit seinen eigenen Hotkeys sprichst. Es läuft, solange Only Whispers offen ist.",
+      "folder": "Ordner: {{folder}}"
+    },
+    "errors": {
+      "folderName": "Der Ordnername darf nur a-z, 0-9 und - enthalten.",
+      "api": "\"api\" muss eine Zahl ab 1 sein.",
+      "name": "\"name\" muss 1 bis 30 Zeichen in einer Zeile haben.",
+      "main": "\"main\" muss eine Datei im Plugin-Ordner sein.",
+      "hotkeys": "Jeder Hotkey braucht eine eigene \"id\", einen \"title\" und den \"type\" \"dictation\".",
+      "slow": "Das Plugin wurde nicht rechtzeitig geladen.",
+      "ended": "Das Plugin wurde beim Laden beendet. Sieh in data/plugin.log in seinem Ordner nach.",
+      "filesChanged": "Die Dateien des Plugins haben sich geändert.",
+      "stillRuns": "Das Plugin wird noch beendet. Versuche es gleich noch einmal."
     }
   },
   "sidebar": {
@@ -860,6 +900,8 @@
       "isListening": "hört zu",
       "isProcessing": "verarbeitet",
       "isTranscribing": "transkribiert",
+      "isSending": "sendet",
+      "isDone": "ist fertig",
       "recording": "Aufnahme...",
       "processing": "Verarbeitung...",
       "clickToSpeak": "Klicken zum Sprechen",

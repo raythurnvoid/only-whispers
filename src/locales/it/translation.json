@@ -465,6 +465,9 @@
       },
       "aiModels": {
         "label": "Modelli IA"
+      },
+      "plugins": {
+        "label": "Plugin"
       }
     },
     "title": "Impostazioni"
@@ -638,6 +641,43 @@
         "dictationAgent": "Assistente vocale",
         "chatIntelligence": "Chat"
       }
+    }
+  },
+  "plugins": {
+    "description": "Un plugin è una cartella con del codice che viene eseguito su questo computer. Il testo che dici con la sua scorciatoia va al plugin e non viene incollato.",
+    "openFolder": "Apri la cartella dei plugin",
+    "empty": "Ancora nessun plugin. Copia la cartella di un plugin nella cartella dei plugin.",
+    "turnOn": "Attiva",
+    "turnOff": "Disattiva",
+    "pressToStop": "Qui, premi questa scorciatoia per iniziare e premila di nuovo per fermare.",
+    "filesChanged": "{{name}} è disattivato perché i suoi file sono cambiati. Attivalo di nuovo in Impostazioni.",
+    "problems": {
+      "manifest": "Questo plugin ha un errore. {{detail}}",
+      "newer": "Richiede una versione più recente di Only Whispers.",
+      "changed": "I file sono cambiati. Attivalo di nuovo."
+    },
+    "delivery": {
+      "off": "Il plugin è disattivato, quindi il testo non è stato inviato.",
+      "stopped": "Il plugin si è fermato. Il messaggio potrebbe essere arrivato, quindi guarda prima lì.",
+      "inClipboard": "Il testo è negli appunti.",
+      "inHome": "Il testo è in Home."
+    },
+    "dialog": {
+      "title": "Attivare \"{{name}}\"?",
+      "rights": "Questo plugin è codice che Only Whispers non ha controllato. Viene eseguito con il tuo account. Può usare internet, e leggere e modificare i tuoi file e gli accessi salvati. Attivalo solo se ti fidi della persona che lo ha scritto.",
+      "text": "Riceve il testo che dici con le sue scorciatoie. È in esecuzione mentre Only Whispers è aperto.",
+      "folder": "Cartella: {{folder}}"
+    },
+    "errors": {
+      "folderName": "Il nome della cartella può avere solo a-z, 0-9 e -.",
+      "api": "\"api\" deve essere un numero a partire da 1.",
+      "name": "\"name\" deve avere da 1 a 30 caratteri su una sola riga.",
+      "main": "\"main\" deve essere un file nella cartella del plugin.",
+      "hotkeys": "Ogni scorciatoia ha bisogno di un proprio \"id\", di un \"title\" e del \"type\" \"dictation\".",
+      "slow": "Il plugin non si è caricato in tempo.",
+      "ended": "Il plugin si è fermato durante il caricamento. Guarda data/plugin.log nella sua cartella.",
+      "filesChanged": "I file del plugin sono cambiati.",
+      "stillRuns": "Il plugin si sta ancora chiudendo. Riprova tra un momento."
     }
   },
   "notes": {
@@ -860,6 +900,8 @@
       "isListening": "sta ascoltando",
       "isProcessing": "sta elaborando",
       "isTranscribing": "sta trascrivendo",
+      "isSending": "sta inviando",
+      "isDone": "ha finito",
       "recording": "Registrazione...",
       "processing": "Elaborazione...",
       "clickToSpeak": "Clicca per parlare",

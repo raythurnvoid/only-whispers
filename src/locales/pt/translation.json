@@ -465,6 +465,9 @@
       },
       "aiModels": {
         "label": "Modelos de IA"
+      },
+      "plugins": {
+        "label": "Plugins"
       }
     },
     "title": "Configurações"
@@ -638,6 +641,43 @@
         "dictationAgent": "Assistente de voz",
         "chatIntelligence": "Chat"
       }
+    }
+  },
+  "plugins": {
+    "description": "Um plugin é uma pasta com código que roda neste computador. O texto que você diz com o atalho dele vai para o plugin e não é colado.",
+    "openFolder": "Abrir a pasta de plugins",
+    "empty": "Ainda não há plugins. Copie a pasta de um plugin para a pasta de plugins.",
+    "turnOn": "Ativar",
+    "turnOff": "Desativar",
+    "pressToStop": "Aqui, pressione este atalho para começar e pressione de novo para parar.",
+    "filesChanged": "{{name}} está desativado porque os arquivos dele mudaram. Ative-o de novo em Configurações.",
+    "problems": {
+      "manifest": "Este plugin tem um erro. {{detail}}",
+      "newer": "Precisa de uma versão mais nova do Only Whispers.",
+      "changed": "Os arquivos mudaram. Ative-o de novo."
+    },
+    "delivery": {
+      "off": "O plugin está desativado, por isso seu texto não foi enviado.",
+      "stopped": "O plugin parou. Sua mensagem pode ter chegado, então olhe lá primeiro.",
+      "inClipboard": "Seu texto está na área de transferência.",
+      "inHome": "Seu texto está em Início."
+    },
+    "dialog": {
+      "title": "Ativar \"{{name}}\"?",
+      "rights": "Este plugin é um código que o Only Whispers não verificou. Ele roda com a sua conta. Ele pode usar a internet, e ler e alterar seus arquivos e logins salvos. Ative-o apenas se você confia na pessoa que o escreveu.",
+      "text": "Ele recebe o texto que você diz com os atalhos dele. Ele roda enquanto o Only Whispers está aberto.",
+      "folder": "Pasta: {{folder}}"
+    },
+    "errors": {
+      "folderName": "O nome da pasta só pode ter a-z, 0-9 e -.",
+      "api": "\"api\" deve ser um número a partir de 1.",
+      "name": "\"name\" deve ter de 1 a 30 caracteres em uma única linha.",
+      "main": "\"main\" deve ser um arquivo da pasta do plugin.",
+      "hotkeys": "Cada atalho precisa do seu próprio \"id\", de um \"title\" e do \"type\" \"dictation\".",
+      "slow": "O plugin não carregou a tempo.",
+      "ended": "O plugin parou enquanto carregava. Veja data/plugin.log na pasta dele.",
+      "filesChanged": "Os arquivos do plugin mudaram.",
+      "stillRuns": "O plugin ainda está fechando. Tente de novo em instantes."
     }
   },
   "notes": {
@@ -860,6 +900,8 @@
       "isListening": "está ouvindo",
       "isProcessing": "está processando",
       "isTranscribing": "está transcrevendo",
+      "isSending": "está enviando",
+      "isDone": "terminou",
       "recording": "Gravando...",
       "processing": "Processando...",
       "clickToSpeak": "Clique para falar",

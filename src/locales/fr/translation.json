@@ -465,6 +465,9 @@
       },
       "aiModels": {
         "label": "Modèles IA"
+      },
+      "plugins": {
+        "label": "Extensions"
       }
     },
     "title": "Paramètres"
@@ -638,6 +641,43 @@
         "dictationAgent": "Assistant vocal",
         "chatIntelligence": "Chat"
       }
+    }
+  },
+  "plugins": {
+    "description": "Une extension est un dossier contenant du code qui s'exécute sur cet ordinateur. Le texte que vous dictez avec son raccourci va à l'extension et n'est pas collé.",
+    "openFolder": "Ouvrir le dossier des extensions",
+    "empty": "Aucune extension pour l'instant. Copiez le dossier d'une extension dans le dossier des extensions.",
+    "turnOn": "Activer",
+    "turnOff": "Désactiver",
+    "pressToStop": "Ici, appuyez sur ce raccourci pour commencer, puis de nouveau pour arrêter.",
+    "filesChanged": "{{name}} est désactivée car ses fichiers ont changé. Réactivez-la dans Paramètres.",
+    "problems": {
+      "manifest": "Cette extension contient une erreur. {{detail}}",
+      "newer": "Nécessite une version plus récente d'Only Whispers.",
+      "changed": "Les fichiers ont changé. Réactivez l'extension."
+    },
+    "delivery": {
+      "off": "L'extension est désactivée, votre texte n'a donc pas été envoyé.",
+      "stopped": "L'extension s'est arrêtée. Votre message est peut-être arrivé, vérifiez d'abord là-bas.",
+      "inClipboard": "Votre texte est dans le presse-papiers.",
+      "inHome": "Votre texte est dans Accueil."
+    },
+    "dialog": {
+      "title": "Activer « {{name}} » ?",
+      "rights": "Cette extension est du code qu'Only Whispers n'a pas vérifié. Elle s'exécute avec votre compte. Elle peut utiliser Internet, et lire et modifier vos fichiers et vos connexions enregistrées. Activez-la seulement si vous faites confiance à la personne qui l'a écrite.",
+      "text": "Elle reçoit le texte que vous dictez avec ses propres raccourcis. Elle fonctionne tant qu'Only Whispers est ouvert.",
+      "folder": "Dossier : {{folder}}"
+    },
+    "errors": {
+      "folderName": "Le nom du dossier ne peut contenir que a-z, 0-9 et -.",
+      "api": "\"api\" doit être un nombre à partir de 1.",
+      "name": "\"name\" doit contenir de 1 à 30 caractères sur une seule ligne.",
+      "main": "\"main\" doit être un fichier du dossier de l'extension.",
+      "hotkeys": "Chaque raccourci doit avoir son propre \"id\", un \"title\" et le \"type\" \"dictation\".",
+      "slow": "L'extension ne s'est pas chargée à temps.",
+      "ended": "L'extension s'est arrêtée pendant le chargement. Consultez data/plugin.log dans son dossier.",
+      "filesChanged": "Les fichiers de l'extension ont changé.",
+      "stillRuns": "L'extension est encore en train de se fermer. Réessayez dans un instant."
     }
   },
   "sidebar": {
@@ -860,6 +900,8 @@
       "isListening": "écoute",
       "isProcessing": "traite le texte",
       "isTranscribing": "transcrit",
+      "isSending": "envoie",
+      "isDone": "a terminé",
       "recording": "Enregistrement...",
       "processing": "Traitement...",
       "clickToSpeak": "Cliquez pour parler",

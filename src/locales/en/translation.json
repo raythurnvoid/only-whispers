@@ -465,6 +465,9 @@
       },
       "aiModels": {
         "label": "AI Models"
+      },
+      "plugins": {
+        "label": "Plugins"
       }
     },
     "title": "Settings"
@@ -638,6 +641,43 @@
         "dictationAgent": "Voice Assistant",
         "chatIntelligence": "Chat"
       }
+    }
+  },
+  "plugins": {
+    "description": "A plugin is a folder with code that runs on this computer. The text you say with its hotkey goes to the plugin and is not pasted.",
+    "openFolder": "Open plugins folder",
+    "empty": "No plugins yet. Copy a plugin folder into the plugins folder.",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "pressToStop": "Here, this hotkey is press to start, press to stop.",
+    "filesChanged": "{{name}} is off because its files changed. Turn it on again in Settings.",
+    "problems": {
+      "manifest": "This plugin has a mistake. {{detail}}",
+      "newer": "Needs a newer Only Whispers.",
+      "changed": "Files changed. Turn it on again."
+    },
+    "delivery": {
+      "off": "The plugin is off, so your text was not sent.",
+      "stopped": "The plugin stopped. Your message may have arrived, so look there first.",
+      "inClipboard": "Your text is in the clipboard.",
+      "inHome": "Your text is in Home."
+    },
+    "dialog": {
+      "title": "Turn on \"{{name}}\"?",
+      "rights": "This plugin is code that Only Whispers has not checked. It runs with your account. It can use the internet, and read and change your files and saved sign-ins. Only turn it on if you trust the person who wrote it.",
+      "text": "It gets the text you say with its own hotkeys. It runs while Only Whispers is open.",
+      "folder": "Folder: {{folder}}"
+    },
+    "errors": {
+      "folderName": "The folder name can only have a-z, 0-9 and -.",
+      "api": "\"api\" must be a number from 1.",
+      "name": "\"name\" must have 1 to 30 characters on one line.",
+      "main": "\"main\" must be a file in the plugin folder.",
+      "hotkeys": "Each hotkey needs its own \"id\", a \"title\" and the \"type\" \"dictation\".",
+      "slow": "The plugin did not load in time.",
+      "ended": "The plugin stopped while it loaded. See data/plugin.log in its folder.",
+      "filesChanged": "The files of the plugin changed.",
+      "stillRuns": "The plugin is still closing. Try again in a moment."
     }
   },
   "sidebar": {
@@ -860,6 +900,8 @@
       "isListening": "is listening",
       "isProcessing": "is processing",
       "isTranscribing": "is transcribing",
+      "isSending": "is sending",
+      "isDone": "is done",
       "recording": "Recording...",
       "processing": "Processing...",
       "clickToSpeak": "Click to speak",

@@ -2,6 +2,7 @@ const { fork } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const { killProcessGroup } = require("../utils/process");
+const { i18nMain } = require("./i18nMain");
 
 const LOAD_LIMIT_MS = 10000;
 const CALL_LIMIT_MS = 60000;
@@ -88,7 +89,7 @@ class PluginHost {
 
   async _load() {
     // Two processes of one plugin must never write the same files.
-    await withLimit(this.ended, this.loadLimitMs, "The old process of the plugin still runs.");
+    await withLimit(this.ended, this.loadLimitMs, i18nMain.t("plugins.errors.stillRuns"));
     await this.verify();
     if (this.off) throw new Error("The plugin is off.");
 
@@ -121,11 +122,11 @@ class PluginHost {
       child.once("message", (message) =>
         message?.ready ? resolve() : reject(new Error(String(message?.failed)))
       );
-      child.once("exit", () => reject(new Error("The plugin ended. See data/plugin.log.")));
+      child.once("exit", () => reject(new Error(i18nMain.t("plugins.errors.ended"))));
       child.on("error", reject);
     });
     try {
-      await withLimit(loaded, this.loadLimitMs, "The plugin did not load in time.");
+      await withLimit(loaded, this.loadLimitMs, i18nMain.t("plugins.errors.slow"));
     } catch (error) {
       this._kill(child);
       throw error;

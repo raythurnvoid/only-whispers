@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const debugLogger = require("./debugLogger");
+const { i18nMain } = require("./i18nMain");
 const PluginHost = require("./pluginHost");
 
 const PLUGIN_API = 1;
@@ -19,7 +20,7 @@ function manifestError(message, code = "manifest") {
 }
 
 function readManifest(root, id) {
-  if (!isId(id)) throw manifestError("The folder name can only have a-z, 0-9 and -.");
+  if (!isId(id)) throw manifestError(i18nMain.t("plugins.errors.folderName"));
   const folder = path.join(root, id);
   let manifest;
   try {
@@ -28,7 +29,7 @@ function readManifest(root, id) {
     throw manifestError(`${MANIFEST}: ${error.message}`);
   }
   const { api, name, main, hotkeys = [] } = manifest ?? {};
-  if (!Number.isInteger(api) || api < 1) throw manifestError('"api" must be a number from 1.');
+  if (!Number.isInteger(api) || api < 1) throw manifestError(i18nMain.t("plugins.errors.api"));
   // First, because a newer manifest can have other fields.
   if (api > PLUGIN_API) throw manifestError(`"api" is ${api}.`, "newer");
   // The Turn on dialog shows the name, so it cannot have line breaks or hidden characters.
@@ -38,11 +39,11 @@ function readManifest(root, id) {
     name.length > 30 ||
     /\p{C}|\p{Zl}|\p{Zp}/u.test(name)
   ) {
-    throw manifestError('"name" must have 1 to 30 characters on one line.');
+    throw manifestError(i18nMain.t("plugins.errors.name"));
   }
   const file = typeof main === "string" ? path.resolve(folder, main) : "";
   if (!file.startsWith(folder + path.sep) || !fs.existsSync(file)) {
-    throw manifestError('"main" must be a file in the plugin folder.');
+    throw manifestError(i18nMain.t("plugins.errors.main"));
   }
   const ids = new Set();
   const good =
@@ -57,7 +58,7 @@ function readManifest(root, id) {
         hotkey.type === "dictation"
     );
   if (!good) {
-    throw manifestError('Each hotkey needs its own "id", a "title" and the "type" "dictation".');
+    throw manifestError(i18nMain.t("plugins.errors.hotkeys"));
   }
   return {
     name: name.trim(),
@@ -142,7 +143,7 @@ class PluginManager {
         const now = await hashFolder(folder).catch(() => null);
         if (now === hash) return;
         if (this.hosts.get(id) === host) this._turnOffChanged(id);
-        throw new Error("The files of the plugin changed.");
+        throw new Error(i18nMain.t("plugins.errors.filesChanged"));
       },
     });
     host.manifest = manifest;

@@ -465,6 +465,9 @@
       },
       "aiModels": {
         "label": "AI 模型"
+      },
+      "plugins": {
+        "label": "插件"
       }
     },
     "title": "设置"
@@ -638,6 +641,43 @@
         "dictationAgent": "语音助手",
         "chatIntelligence": "聊天"
       }
+    }
+  },
+  "plugins": {
+    "description": "插件是一个文件夹，其中的代码在这台电脑上运行。使用插件快捷键说出的文本会发送给插件，不会被粘贴。",
+    "openFolder": "打开插件文件夹",
+    "empty": "还没有插件。请将插件的文件夹复制到插件文件夹中。",
+    "turnOn": "开启",
+    "turnOff": "关闭",
+    "pressToStop": "在这里，按一次此快捷键开始，再按一次停止。",
+    "filesChanged": "{{name}} 的文件已更改，因此已关闭。请在设置中重新开启。",
+    "problems": {
+      "manifest": "此插件有错误。{{detail}}",
+      "newer": "需要更新版本的 Only Whispers。",
+      "changed": "文件已更改。请重新开启。"
+    },
+    "delivery": {
+      "off": "插件已关闭，因此未发送您的文本。",
+      "stopped": "插件已停止。您的消息可能已送达，请先到那边查看。",
+      "inClipboard": "您的文本在剪贴板中。",
+      "inHome": "您的文本在首页中。"
+    },
+    "dialog": {
+      "title": "开启“{{name}}”？",
+      "rights": "此插件的代码未经 Only Whispers 检查。它以您的账户运行，可以使用互联网，并读取和更改您的文件及已保存的登录信息。只有在您信任编写者时才开启。",
+      "text": "它会收到您使用其专属快捷键说出的文本。Only Whispers 打开期间它会一直运行。",
+      "folder": "文件夹：{{folder}}"
+    },
+    "errors": {
+      "folderName": "文件夹名称只能包含 a-z、0-9 和 -。",
+      "api": "\"api\" 必须是从 1 开始的数字。",
+      "name": "\"name\" 必须是一行 1 到 30 个字符。",
+      "main": "\"main\" 必须是插件文件夹中的文件。",
+      "hotkeys": "每个快捷键都需要自己的 \"id\"、一个 \"title\" 以及值为 \"dictation\" 的 \"type\"。",
+      "slow": "插件未能及时加载。",
+      "ended": "插件在加载时停止。请查看其文件夹中的 data/plugin.log。",
+      "filesChanged": "插件的文件已更改。",
+      "stillRuns": "插件仍在关闭。请稍后再试。"
     }
   },
   "notes": {
@@ -860,6 +900,8 @@
       "isListening": "正在聆听",
       "isProcessing": "正在处理",
       "isTranscribing": "正在转录",
+      "isSending": "正在发送",
+      "isDone": "已完成",
       "recording": "录音中...",
       "processing": "处理中...",
       "clickToSpeak": "点击开始说话",
