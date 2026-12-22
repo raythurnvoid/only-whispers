@@ -14,6 +14,11 @@ const isRunning = (pid) => {
   }
 };
 
+const waitForEnd = async (pid) => {
+  for (let i = 0; i < 50 && isRunning(pid); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(isRunning(pid), false);
+};
+
 // Each plugin notes its process id at load, and if an older process still runs then.
 const HEAD = `
   import fs from "node:fs";
@@ -26,6 +31,10 @@ const HEAD = `
     }
   }
   note("pids", process.pid);
+  const startProgram = () => {
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    note("program", child.pid);
+  };
 `;
 
 function setup(t, source, options) {
@@ -89,8 +98,9 @@ test("a crash ends the running call, and the waiting one goes to a new process",
     t,
     `export default () => ({
       onDictation({ text }) {
-        if (text === "one") process.exit(3);
-        return "Got " + text;
+        if (text === "two") return "Got two";
+        startProgram();
+        process.exit(3);
       },
     })`
   );
@@ -98,6 +108,7 @@ test("a crash ends the running call, and the waiting one goes to a new process",
   assert.deepEqual(answers, [{ code: "stopped" }, { text: "Got two" }]);
   assert.equal(read("pids").length, 2);
   assert.deepEqual(read("two-at-once"), []);
+  await waitForEnd(Number(read("program")[0]));
 });
 
 test("a hang ends with the time limit, with the programs the plugin started", async (t) => {
@@ -106,8 +117,7 @@ test("a hang ends with the time limit, with the programs the plugin started", as
     `export default () => ({
       async onDictation({ text }) {
         if (text === "two") return "Got two";
-        const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
-        note("program", child.pid);
+        startProgram();
         await new Promise(() => {});
       },
     })`,
@@ -120,9 +130,7 @@ test("a hang ends with the time limit, with the programs the plugin started", as
   assert.deepEqual(await second, { text: "Got two" });
   assert.equal(read("pids").length, 2);
   assert.deepEqual(read("two-at-once"), []);
-  const program = Number(read("program")[0]);
-  for (let i = 0; i < 50 && isRunning(program); i++) await new Promise((r) => setTimeout(r, 50));
-  assert.equal(isRunning(program), false);
+  await waitForEnd(Number(read("program")[0]));
 });
 
 test("Turn off ends the running and the waiting text, and nothing starts again", async (t) => {
