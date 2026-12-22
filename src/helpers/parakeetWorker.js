@@ -121,8 +121,7 @@ async function decodeWithGpu(samples, gpu, signal = AbortSignal.timeout(30000)) 
   }
 }
 
-// A draft may still be decoding when the final window arrives. The native
-// pipe accepts one window at a time. Main owns it across recordings.
+// The native pipe accepts one window at a time. Main owns it across recordings.
 let cudaQueue = Promise.resolve();
 function decodeCuda(pcm) {
   const samples = Buffer.from(pcm);

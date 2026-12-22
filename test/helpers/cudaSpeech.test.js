@@ -124,6 +124,7 @@ test("a model switch during a recording never sends Nano or Kiita text to Luna",
   // switchAt: "before" the warm-up answers, or "between" its answer and the first audio.
   const record = async (from, to, switchAt) => {
     const model = await setup(t);
+    model.getDictionary = () => [];
     const { cuda, gpu } = model;
     const loaded = Promise.withResolvers();
     t.mock.method(cuda, "prepare", async () => {});
@@ -191,6 +192,8 @@ test("a model switch during a recording never sends Nano or Kiita text to Luna",
       _captureStart: now - 5000,
       streamingFinalText: "",
       streamingPartialText: "",
+      isReasoningAvailable: async () => true,
+      processWithReasoningModel: async () => "Cleaned.",
     });
     void manager.beginCleanupMode(manager.startTiming.recordingId);
     manager.warmLocalRecording();
@@ -232,8 +235,6 @@ test("a model switch during a recording never sends Nano or Kiita text to Luna",
     const back = await record(to, "parakeet", "between");
     assert.equal(back.selected, "parakeet");
     assert.deepEqual(back.luna, [], "a recording that started raw sends no drafts");
-    back.manager.isReasoningAvailable = async () => true;
-    back.manager.processWithReasoningModel = async () => "Cleaned.";
     assert.equal(
       await back.manager.processTranscription(words("parakeet"), "parakeet"),
       "Cleaned.",

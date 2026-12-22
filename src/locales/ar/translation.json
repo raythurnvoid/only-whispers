@@ -565,7 +565,7 @@
         "selfHosted": "مستضاف ذاتيًا"
       },
       "title": "نماذج الذكاء الاصطناعي",
-      "description": "أضف مفتاح Mistral لإرسال الصوت إلى Mistral أولًا. إذا فشل الطلب، ينسخ النموذج المحلي المحدد الصوت على هذا الجهاز. ينقّح Qwen وLuna نص Parakeet وMistral. يبقى نص Nano وKiita كما هو."
+      "description": "أضف مفتاح Mistral لإرسال الصوت إلى Mistral أولًا. إذا فشل الطلب، ينسخ النموذج المحلي المحدد الصوت على هذا الجهاز. يمكن لخطة ChatGPT تنقيح نص Parakeet وMistral."
     },
     "dictionary": {
       "title": "القاموس",

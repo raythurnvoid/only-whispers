@@ -499,7 +499,7 @@
         "selfHosted": "自架主機"
       },
       "title": "AI 模型",
-      "description": "新增 Mistral 金鑰後，音訊會先傳送給 Mistral。如果失敗，所選的本機模型 會在此裝置上轉錄。Qwen 和 Luna 會整理 Parakeet 和 Mistral 的文字。Nano 和 Kiita 的文字保持原樣。"
+      "description": "新增 Mistral 金鑰後，音訊會先傳送給 Mistral。如果失敗，所選的本機模型 會在此裝置上轉錄。你的 ChatGPT 方案可以整理 Parakeet 和 Mistral 的文字。"
     },
     "dictionary": {
       "title": "字典",
@@ -780,7 +780,7 @@
     "ready": "正在 {{device}} 上執行",
     "fallback": "未執行。所有聽寫內容均由 Luna 潤飾。",
     "fallbackNoLuna": "未執行。聽寫內容將直接貼上，不做潤飾。",
-    "pausedForSpeech": "選擇 Nano 或 Kiita 時暫停。",
+    "pausedForSpeech": "已暫停，因為選擇了 Nano 或 Kiita。",
     "noGpu": "需要 NVIDIA 顯示卡。",
     "oldDriver": "請將 NVIDIA 驅動程式更新至 551.61 或更新版本，然後重新啟動 Only Whispers。目前版本：{{driver}}。",
     "lowMemory": "可用的顯示記憶體不足。請關閉其他使用顯示記憶體的應用程式，然後重試。",

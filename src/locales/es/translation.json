@@ -499,7 +499,7 @@
         "selfHosted": "Autoalojado"
       },
       "title": "Modelos de IA",
-      "description": "Añade una clave de Mistral para enviar el audio primero a Mistral. Si falla, el modelo local seleccionado lo transcribe en este dispositivo. Qwen y Luna corrigen el texto de Parakeet y Mistral. El texto de Nano y Kiita se deja sin corregir."
+      "description": "Añade una clave de Mistral para enviar el audio primero a Mistral. Si falla, el modelo local seleccionado lo transcribe en este dispositivo. Tu plan de ChatGPT puede corregir el texto de Parakeet y Mistral."
     },
     "dictionary": {
       "title": "Diccionario",

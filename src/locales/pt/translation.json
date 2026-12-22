@@ -499,7 +499,7 @@
         "selfHosted": "Auto-hospedado"
       },
       "title": "Modelos de IA",
-      "description": "Adicione uma chave da Mistral para enviar o áudio primeiro à Mistral. Em caso de falha, o modelo local selecionado faz a transcrição neste dispositivo. Qwen e Luna revisam o texto do Parakeet e do Mistral. O texto do Nano e do Kiita fica sem revisão."
+      "description": "Adicione uma chave da Mistral para enviar o áudio primeiro à Mistral. Em caso de falha, o modelo local selecionado faz a transcrição neste dispositivo. Seu plano do ChatGPT pode revisar o texto do Parakeet e da Mistral."
     },
     "dictionary": {
       "title": "Dicionário",

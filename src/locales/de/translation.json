@@ -499,7 +499,7 @@
         "selfHosted": "Selbst gehostet"
       },
       "title": "KI-Modelle",
-      "description": "Mit einem Mistral-Schlüssel wird Audio zuerst an Mistral gesendet. Bei einem Fehler wandelt das gewählte lokale Modell es auf diesem Gerät in Text um. Qwen und Luna bereinigen Text von Parakeet und Mistral. Text von Nano und Kiita bleibt unverändert."
+      "description": "Mit einem Mistral-Schlüssel wird Audio zuerst an Mistral gesendet. Bei einem Fehler wandelt das gewählte lokale Modell es auf diesem Gerät in Text um. Dein ChatGPT-Abo kann Text von Parakeet und Mistral bereinigen."
     },
     "dictionary": {
       "title": "Wörterbuch",
