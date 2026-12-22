@@ -78,11 +78,13 @@ async function setupT3Plugin(t) {
         .chats.flatMap((chat) => chat.messages)
         .filter((message) => message.endsWith(text)).length,
     // The text for the pill, or "error: ..."
-    say: async (text, modes = {}) => {
-      world((now) => (now.modes = modes));
-      const noAnswer = Object.values(modes).some((mode) => mode === "late" || mode === "never");
-      fs.writeFileSync(limitFile, noAnswer ? "2500" : "15000");
+    say: async (text, modes = {}, limitMs) => {
+      const before = world((now) => (now.modes = modes)).calls.length;
+      const slow = Object.keys(modes).filter((command) => /late|never/.test(modes[command]));
+      fs.writeFileSync(limitFile, String(limitMs ?? (slow.length ? 2500 : 15000)));
       const answer = await host.dictate({ hotkey: "talk", text });
+      // On a slow PC the call can still be starting. It must read its mode before the next one is set.
+      await until(() => slow.every((command) => world().calls.includes(command, before)));
       return answer.code ? `${answer.code}: ${answer.message}` : answer.text;
     },
   };

@@ -102,7 +102,7 @@ describe("the T3 Code plugin without a clear answer", { concurrency: 4 }, () => 
 
   it("finds the chat again when the plugin stopped during the start", async (t) => {
     const { say, restart, chatCount } = await setup(t);
-    const stopped = say("one", { start: "late" });
+    const stopped = say("one", { start: "late" }, 15000);
     await until(() => chatCount() > 0);
     await restart();
     assert.match(await stopped, /^stopped/);
