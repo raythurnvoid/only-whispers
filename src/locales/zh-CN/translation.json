@@ -677,7 +677,7 @@
       "hotkeys": "每个快捷键都需要自己的 \"id\"、一个 \"title\" 以及值为 \"dictation\" 或 \"next-target\" 的 \"type\"。",
       "slow": "插件未能及时加载。",
       "noAnswer": "插件没有响应。",
-      "ended": "插件在加载时停止。请查看其文件夹中的 data/plugin.log。",
+      "ended": "插件在加载时停止。请查看 {{file}}",
       "filesChanged": "插件的文件已更改。",
       "stillRuns": "插件仍在关闭。请稍后再试。"
     }

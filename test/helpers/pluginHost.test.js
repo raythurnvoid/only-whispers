@@ -237,7 +237,10 @@ test("the plugin ends when the app is gone", async (t) => {
 });
 
 test("a plugin that cannot load gives its reason and is tried again", async (t) => {
-  const { host, main, say, read } = setup(t, `throw new Error("No settings.\\n  Write them.");`);
+  const { host, main, dataDir, say, read } = setup(
+    t,
+    `throw new Error("No settings.\\n  Write them.");`
+  );
   assert.deepEqual(await say("one"), { code: "start", message: "No settings. Write them." });
   assert.equal(host.error, "No settings. Write them.");
   assert.match(read("plugin.log").join("\n"), /at file:/, "the log has the full error");
@@ -245,7 +248,7 @@ test("a plugin that cannot load gives its reason and is tried again", async (t) 
   fs.writeFileSync(main, "export const other = 1;");
   assert.match((await say("two")).message, /default export/);
   fs.writeFileSync(main, "process.exit(1);");
-  assert.match((await say("three")).message, /plugin\.log/);
+  assert.ok((await say("three")).message.endsWith(` ${path.join(dataDir, "plugin.log")}`));
   fs.writeFileSync(main, "export default () => ({ ondictation() {} });");
   assert.deepEqual(await say("four"), {
     code: "error",

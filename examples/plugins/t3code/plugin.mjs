@@ -278,7 +278,8 @@ export default function (app) {
         await startChat(entry, text);
         return "Sent";
       }
-      if (!isId(entry.chat)) throw new Error("data/chats.json has a chat id that cannot be used.");
+      if (!isId(entry.chat))
+        throw new Error(`This file has a chat id that cannot be used: ${file}`);
 
       let message = text;
       if (entry.needsNote) {

@@ -677,7 +677,7 @@
       "hotkeys": "Chaque raccourci doit avoir son propre \"id\", un \"title\" et le \"type\" \"dictation\" ou \"next-target\".",
       "slow": "L'extension ne s'est pas chargée à temps.",
       "noAnswer": "L'extension n'a pas répondu.",
-      "ended": "L'extension s'est arrêtée pendant le chargement. Consultez data/plugin.log dans son dossier.",
+      "ended": "L'extension s'est arrêtée pendant le chargement. Consultez {{file}}",
       "filesChanged": "Les fichiers de l'extension ont changé.",
       "stillRuns": "L'extension est encore en train de se fermer. Réessayez dans un instant."
     }

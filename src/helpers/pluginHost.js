@@ -145,7 +145,8 @@ class PluginHost {
         else if (message?.targets) this.onTargets(message.targets, message.chosen);
         else this.calls.get(message?.id)?.(message);
       });
-      child.once("exit", () => reject(new Error(i18nMain.t("plugins.errors.ended"))));
+      const file = path.join(this.dataDir, "plugin.log");
+      child.once("exit", () => reject(new Error(i18nMain.t("plugins.errors.ended", { file }))));
       child.on("error", reject);
     });
     try {

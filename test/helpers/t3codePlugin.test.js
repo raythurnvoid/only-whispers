@@ -141,7 +141,10 @@ describe("the T3 Code plugin", { concurrency: 4 }, () => {
     const { say, world, page } = await setup(t, {
       "chats.json": JSON.stringify({ account: null, chats, next: "n" }),
     });
-    assert.match(await say("one"), /data\/chats\.json/);
+    assert.match(
+      await say("one"),
+      /^error: This file has a chat id that cannot be used: .*chats\.json$/
+    );
     for (const model of ['a" & echo x & "', "%PATH%", "-model", "a b", "a\nb", undefined]) {
       const answer = await page({ type: "account", provider: "claudeAgent", model });
       assert.equal(answer, "error: This account cannot be used.", model);

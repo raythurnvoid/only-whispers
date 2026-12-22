@@ -677,7 +677,7 @@
       "hotkeys": "Cada atajo necesita su propio \"id\", un \"title\" y el \"type\" \"dictation\" o \"next-target\".",
       "slow": "El complemento no se cargó a tiempo.",
       "noAnswer": "El complemento no respondió.",
-      "ended": "El complemento se detuvo mientras se cargaba. Mira data/plugin.log en su carpeta.",
+      "ended": "El complemento se detuvo mientras se cargaba. Mira {{file}}",
       "filesChanged": "Los archivos del complemento han cambiado.",
       "stillRuns": "El complemento aún se está cerrando. Inténtalo de nuevo en un momento."
     }
