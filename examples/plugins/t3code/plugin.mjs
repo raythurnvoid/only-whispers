@@ -59,7 +59,13 @@ async function listChats() {
   const { ok, data, message } = await t3(["list", "--project", noProject]);
   const good =
     ok && Array.isArray(data) && data.every((chat) => isText(chat.threadId) && isText(chat.title));
-  return good ? { chats: data } : { message: message ?? UNREADABLE };
+  if (good) return { chats: data };
+  // LATE and UNREADABLE say to look in the chat, but this call sends nothing.
+  const reason = [LATE, UNREADABLE].includes(message) ? "" : message;
+  return {
+    message:
+      reason || "T3 Code did not give its list of chats, so your text was not sent. Try again.",
+  };
 }
 
 // True only when T3 Code itself shows it. A closed or slow T3 Code gives false.

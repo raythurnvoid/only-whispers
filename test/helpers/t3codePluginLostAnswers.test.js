@@ -15,6 +15,24 @@ describe("the T3 Code plugin without a clear answer", { concurrency: 4 }, () => 
     assert.equal(timesSent("two"), 1);
   });
 
+  it("does not send a late message to a new chat, also when the old one is archived", async (t) => {
+    const { say, world, chatCount, timesSent } = await setup(t);
+    await say("one");
+    const sending = say("two", { send: "late" });
+    await until(() => timesSent("two") > 0);
+    world(({ chats }) => (chats[0].archived = true));
+    assert.match(await sending, /did not answer in time/);
+    assert.equal(chatCount(), 1);
+    assert.equal(timesSent("two"), 1);
+  });
+
+  it("says that a text was not sent when the list of chats is late", async (t) => {
+    const { say, timesSent } = await setup(t);
+    await say("one", { start: "late" });
+    assert.match(await say("two", { list: "never" }), /your text was not sent/);
+    assert.equal(timesSent("two"), 0);
+  });
+
   it("does not send again when the answer to a send is lost", async (t) => {
     const { say, chatCount, timesSent } = await setup(t);
     await say("one");
@@ -95,7 +113,7 @@ describe("the T3 Code plugin without a clear answer", { concurrency: 4 }, () => 
   it("never makes a second chat when T3 Code renames the chat id", async (t) => {
     const { say, chatCount, timesSent } = await setup(t);
     assert.match(await say("one", { all: "renamed" }), /cannot read/);
-    assert.match(await say("two", { all: "renamed" }), /cannot read/);
+    assert.match(await say("two", { all: "renamed" }), /your text was not sent/);
     assert.equal(chatCount(), 1);
     assert.equal(await say("three", { start: "renamed" }), "Sent", "found by its title");
     assert.equal(chatCount(), 1);

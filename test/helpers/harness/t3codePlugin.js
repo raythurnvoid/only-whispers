@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const PluginHost = require("../../../src/helpers/pluginHost");
+const removeFolder = require("./removeFolder");
 
 const PLUGIN = path.join(__dirname, "../../../examples/plugins/t3code/plugin.mjs");
 const FAKE_T3 = path.join(__dirname, "fakeT3.js");
@@ -36,8 +37,11 @@ async function setupT3Plugin(t) {
   fs.writeFileSync(inHome("world.json"), JSON.stringify({ modes: {}, chats: [], calls: [] }));
   const world = (change) => {
     const now = JSON.parse(fs.readFileSync(inHome("world.json"), "utf8"));
-    change?.(now);
-    fs.writeFileSync(inHome("world.json"), JSON.stringify(now));
+    // Only with a change: fakeT3 can write the file at the same time.
+    if (change) {
+      change(now);
+      fs.writeFileSync(inHome("world.json"), JSON.stringify(now));
+    }
     return now;
   };
 
@@ -57,7 +61,7 @@ async function setupT3Plugin(t) {
   };
   t.after(async () => {
     await host.stop();
-    await fs.promises.rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+    await removeFolder(home);
   });
   assert.equal(await restart(), "loaded");
 
