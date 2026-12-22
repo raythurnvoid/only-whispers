@@ -14,7 +14,7 @@ const isId = (value) => typeof value === "string" && /^[a-z0-9-]{1,50}$/.test(va
 const FOLDERS_NOT_CHECKED = new Set(["data", ".git", "node_modules"]);
 const FILES_NOT_CHECKED = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 // The plugins that come with the app. An update of the app changes their code, so their files are
-// not checked. Node cannot run a file inside app.asar.
+// not checked. They are outside app.asar, like pluginRunner.mjs.
 const APP_PLUGINS = new Map([
   [
     "app-t3code",
