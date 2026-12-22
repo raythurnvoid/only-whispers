@@ -342,7 +342,9 @@ function initializeCoreManagers() {
       windowManager.reconcileNativeKeyListeners();
       hotkeyManager.emit("plugin-hotkeys-changed");
     },
-    onFilesChanged: (name) => {
+    onFilesChanged: async (name) => {
+      // At a start the pill stays hidden until the page has checked the microphone.
+      while (windowManager._onboardingActive) await new Promise((r) => setTimeout(r, 500));
       if (isLiveWindow(windowManager.mainWindow)) {
         windowManager.mainWindow.webContents.send("plugin-files-changed", name);
       }

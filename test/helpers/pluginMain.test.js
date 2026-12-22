@@ -16,6 +16,25 @@ function runMain(from, to, result, globals) {
   return vm.runInNewContext(`${main.slice(start, end)}\n${result}`, globals);
 }
 
+// What main.js gives to the plugin manager.
+function pluginOptions(globals) {
+  let options;
+  class PluginManager {
+    constructor(_userData, given) {
+      options = given;
+    }
+    stopAll = () => "all stopped";
+  }
+  runMain("pluginManager = new PluginManager(", "// IPC handlers must be registered", "", {
+    PluginManager,
+    pluginManager: null,
+    app: { getPath: () => "" },
+    confirmPluginTurnOn: null,
+    ...globals,
+  });
+  return options;
+}
+
 test("only the Turn on button turns a plugin on", async () => {
   let press;
   const confirm = runMain(
@@ -38,31 +57,41 @@ test("only the Turn on button turns a plugin on", async () => {
   assert.equal(await answer(({ defaultId }) => defaultId), false, "Enter");
 });
 
-test("a plugin change does not cut a normal dictation, and quit ends the plugins", async () => {
+test("a plugin change does not cut a normal dictation, and quit ends the plugins", () => {
   const events = [];
   const hotkeyManager = { emit: (event) => events.push(event) };
   const registered = {};
-  let options;
-  class PluginManager {
-    constructor(_userData, given) {
-      options = given;
-    }
-    stopAll = () => "all stopped";
-  }
-  runMain("pluginManager = new PluginManager(", "// IPC handlers must be registered", "", {
-    PluginManager,
-    pluginManager: null,
-    app: { getPath: () => "" },
+  const options = pluginOptions({
     hotkeyManager,
     windowManager: { reconcileNativeKeyListeners: () => events.push("listeners") },
     // "hotkey-changed" resets the state of the key that is held now.
     ipcMain: hotkeyManager,
-    confirmPluginTurnOn: null,
     sidecarRegistry: { register: (name, stop) => (registered[name] = stop) },
   });
   options.onHotkeysChanged();
   assert.deepEqual(events, ["listeners", "plugin-hotkeys-changed"]);
   assert.equal(registered.plugins(), "all stopped");
+});
+
+test("the message about changed files waits until the pill can show", async () => {
+  const sent = [];
+  const windowManager = {
+    _onboardingActive: true, // At every start, until the page has checked the microphone.
+    mainWindow: { webContents: { send: (...message) => sent.push(message) } },
+  };
+  const { onFilesChanged } = pluginOptions({
+    hotkeyManager: null,
+    windowManager,
+    sidecarRegistry: { register() {} },
+    isLiveWindow: () => true,
+    setTimeout: (run) => setTimeout(run, 5),
+  });
+  const done = onFilesChanged("T3 Code");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(sent, []);
+  windowManager._onboardingActive = false;
+  await done;
+  assert.deepEqual(sent, [["plugin-files-changed", "T3 Code"]]);
 });
 
 test("macOS watches the mouse button of a plugin as soon as it is set", () => {
