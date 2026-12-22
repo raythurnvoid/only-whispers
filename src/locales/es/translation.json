@@ -664,7 +664,7 @@
     },
     "dialog": {
       "title": "¿Activar «{{name}}»?",
-      "rights": "Este complemento es código que Only Whispers no ha revisado. Se ejecuta con tu cuenta. Puede usar internet, y leer y cambiar tus archivos y sesiones guardadas. Actívalo solo si confías en la persona que lo escribió.",
+      "rights": "Este complemento es código que Only Whispers no ha revisado. Se ejecuta con tu cuenta. Puede usar internet y el micrófono, y leer y cambiar tus archivos y sesiones guardadas. Actívalo solo si confías en la persona que lo escribió.",
       "text": "Recibe el texto que dices con sus propios atajos. Se ejecuta mientras Only Whispers está abierto.",
       "folder": "Carpeta: {{folder}}"
     },

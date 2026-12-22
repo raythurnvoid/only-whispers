@@ -82,6 +82,6 @@ An error in the exported function itself, at the start, keeps the plugin off, an
 
 ## Safety
 
-A plugin is not in a sandbox. It runs with the user's account: it can read and change files, use the internet and start programs. The app says so before each Turn on. So only turn on a plugin when you trust its author, and tell the users of your plugin what it does with their text.
+A plugin is not in a sandbox. It runs with the user's account: it can read and change files, use the internet and the microphone, and start programs. The app says so before each Turn on. So only turn on a plugin when you trust its author, and tell the users of your plugin what it does with their text.
 
 A plugin gets only the text said with its own hotkeys. The app does not give it other dictations, the history, the user's word list or the settings.

@@ -664,7 +664,7 @@
     },
     "dialog": {
       "title": "Activer « {{name}} » ?",
-      "rights": "Cette extension est du code qu'Only Whispers n'a pas vérifié. Elle s'exécute avec votre compte. Elle peut utiliser Internet, et lire et modifier vos fichiers et vos connexions enregistrées. Activez-la seulement si vous faites confiance à la personne qui l'a écrite.",
+      "rights": "Cette extension est du code qu'Only Whispers n'a pas vérifié. Elle s'exécute avec votre compte. Elle peut utiliser Internet et le micro, et lire et modifier vos fichiers et vos connexions enregistrées. Activez-la seulement si vous faites confiance à la personne qui l'a écrite.",
       "text": "Elle reçoit le texte que vous dictez avec ses propres raccourcis. Elle fonctionne tant qu'Only Whispers est ouvert.",
       "folder": "Dossier : {{folder}}"
     },

@@ -664,7 +664,7 @@
     },
     "dialog": {
       "title": "„{{name}}“ einschalten?",
-      "rights": "Dieses Plugin ist Code, den Only Whispers nicht geprüft hat. Es läuft mit deinem Konto. Es kann das Internet nutzen sowie deine Dateien und gespeicherten Anmeldungen lesen und ändern. Schalte es nur ein, wenn du der Person vertraust, die es geschrieben hat.",
+      "rights": "Dieses Plugin ist Code, den Only Whispers nicht geprüft hat. Es läuft mit deinem Konto. Es kann das Internet und das Mikrofon nutzen sowie deine Dateien und gespeicherten Anmeldungen lesen und ändern. Schalte es nur ein, wenn du der Person vertraust, die es geschrieben hat.",
       "text": "Es bekommt den Text, den du mit seinen eigenen Hotkeys sprichst. Es läuft, solange Only Whispers offen ist.",
       "folder": "Ordner: {{folder}}"
     },
