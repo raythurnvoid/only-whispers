@@ -434,6 +434,7 @@ test("a slow card gets a short limit for live audio and 60 seconds for saved aud
     t.mock.timers.tick(limit - 1);
     assert.equal(child.kill.mock.callCount(), 0);
     t.mock.timers.tick(1);
+    assert.equal(child.kill.mock.callCount(), 1);
     await assert.rejects(result, /stopped/);
     assert.equal(cuda.ready, false);
   }
