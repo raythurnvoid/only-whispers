@@ -12,6 +12,7 @@ const isId = (value) => typeof value === "string" && /^[a-z0-9-]{1,50}$/.test(va
 const FOLDERS_NOT_CHECKED = new Set(["data", ".git", "node_modules"]);
 const FILES_NOT_CHECKED = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 const REMOVE_HOTKEYS_RETRY_MS = 500;
+const SAVE_RETRY_MS = 1000;
 
 const slotName = (id, hotkeyId) => `plugin:${id}:${hotkeyId}`;
 
@@ -67,14 +68,15 @@ function readManifest(root, id) {
   };
 }
 
-async function hashFolder(folder) {
+async function hashFolder(folder, main) {
   const hash = crypto.createHash("sha256");
   const add = async (directory) => {
     const entries = await fs.promises.readdir(directory, { withFileTypes: true });
     for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
       const file = path.join(directory, entry.name);
       if (FILES_NOT_CHECKED.has(entry.name)) continue;
-      if (directory === folder && FOLDERS_NOT_CHECKED.has(entry.name)) continue;
+      // On Windows and macOS, "Data" is the data folder too.
+      if (directory === folder && FOLDERS_NOT_CHECKED.has(entry.name.toLowerCase())) continue;
       if (entry.isDirectory()) {
         await add(file);
         continue;
@@ -86,6 +88,8 @@ async function hashFolder(folder) {
     }
   };
   await add(folder);
+  // It can be behind a link or in a folder that is not checked.
+  hash.update(await fs.promises.readFile(main));
   return hash.digest("hex");
 }
 
@@ -123,13 +127,21 @@ class PluginManager {
     debugLogger.warn(message, { error: error.message }, "plugins");
   }
 
+  // Another program can hold the file for a moment. That must not stop a Turn off.
   _save() {
+    clearTimeout(this.saveRetry);
     const entries = [...this.state].map(([id, entry]) => [
       id,
       { ...entry, hotkeys: Object.fromEntries(entry.hotkeys) },
     ]);
-    fs.writeFileSync(`${this.stateFile}.new`, JSON.stringify(Object.fromEntries(entries), null, 2));
-    fs.renameSync(`${this.stateFile}.new`, this.stateFile);
+    const content = JSON.stringify(Object.fromEntries(entries), null, 2);
+    try {
+      fs.writeFileSync(`${this.stateFile}.new`, content);
+      fs.renameSync(`${this.stateFile}.new`, this.stateFile);
+    } catch (error) {
+      this._warn("Could not save plugins.json", error);
+      this.saveRetry = setTimeout(() => this._save(), SAVE_RETRY_MS).unref();
+    }
   }
 
   _createHost(id, manifest, hash) {
@@ -140,7 +152,7 @@ class PluginManager {
       ended: this.ended.get(id),
       verify: async () => {
         // A folder that is gone or cannot be read is a change too.
-        const now = await hashFolder(folder).catch(() => null);
+        const now = await hashFolder(folder, manifest.main).catch(() => null);
         if (now === hash) return;
         if (this.hosts.get(id) === host) this._turnOffChanged(id);
         throw new Error(i18nMain.t("plugins.errors.filesChanged"));
@@ -161,8 +173,9 @@ class PluginManager {
         this._turnOffChanged(id);
         continue;
       }
-      void this._start(id);
+      // The start can turn it off, so the hotkeys come first.
       await this._registerHotkeys(id, { restoring: true });
+      void this._start(id);
     }
   }
 
@@ -170,7 +183,7 @@ class PluginManager {
   _start(id) {
     return this.hosts
       .get(id)
-      .start()
+      ?.start()
       .catch((error) => this._warn(`Plugin ${id} did not load`, error));
   }
 
@@ -243,8 +256,9 @@ class PluginManager {
     try {
       const manifest = readManifest(this.root, id);
       const folder = path.join(this.root, id);
+      // Before the question, so the yes is for these files.
+      const hash = await hashFolder(folder, manifest.main);
       if (!(await this.confirmTurnOn({ name: manifest.name, folder }))) return;
-      const hash = await hashFolder(folder);
       const host = this._createHost(id, manifest, hash);
       this.failed.delete(id);
       try {
@@ -320,8 +334,7 @@ class PluginManager {
 
   // A press of the plugin's hotkey: after a crash, the process starts while the user speaks.
   warm({ slot }) {
-    const id = slot.split(":")[1];
-    if (this.hosts.has(id)) void this._start(id);
+    void this._start(slot.split(":")[1]);
   }
 
   // One finished dictation. See PluginHost.dictate for the answer. A Turn off since the

@@ -30,13 +30,22 @@ function setup(t, { code = CODE, manifest = MANIFEST } = {}) {
   write("only-whispers-plugin.json", JSON.stringify(manifest));
   write("plugin.mjs", code);
 
-  const world = { answer: true, recording: false, asked: [], changed: [], slots: new Map() };
+  const world = {
+    answer: true,
+    recording: false,
+    asked: [],
+    changed: [],
+    slots: new Map(),
+    whileAsking: () => {},
+    registerMs: 0,
+  };
   const managers = [];
   const create = () => {
     const manager = new PluginManager(userData, {
       hotkeyManager: {
         registerSlot: async (slot, key, _callback, { plugin }) => {
           if (key === "F21") return { success: false, error: "taken" };
+          if (world.registerMs) await new Promise((r) => setTimeout(r, world.registerMs));
           world.slots.set(slot, { key, plugin });
           return { success: true };
         },
@@ -49,6 +58,7 @@ function setup(t, { code = CODE, manifest = MANIFEST } = {}) {
       },
       confirmTurnOn: async (question) => {
         world.asked.push(question);
+        world.whileAsking();
         return world.answer;
       },
       onHotkeysChanged: () => {},
@@ -174,6 +184,84 @@ test("changed files turn the plugin off before its code runs again", async (t) =
   assert.deepEqual((await next.list())[0].hotkeys[0].key, "F22", "the key is remembered");
   next.turnOff("t3code");
   assert.equal((await next.list())[0].problem, null);
+});
+
+for (const main of ["data/plugin.mjs", "linked/plugin.mjs"]) {
+  test(`a changed main file is noticed in ${main}`, async (t) => {
+    const { userData, folder, write, manager } = setup(t, { manifest: { ...MANIFEST, main } });
+    if (main.startsWith("linked")) {
+      fs.mkdirSync(path.join(userData, "elsewhere"));
+      fs.symlinkSync(path.join(userData, "elsewhere"), path.join(folder, "linked"), "junction");
+    } else {
+      fs.mkdirSync(path.join(folder, path.dirname(main)));
+    }
+    write(main, CODE);
+    await manager.turnOn("t3code");
+    assert.equal((await manager.list())[0].on, true);
+    write(main, `${CODE}// new`);
+    assert.deepEqual((await manager.list())[0].problem, { code: "changed" });
+  });
+}
+
+test("code that changes while the dialog is open does not run", async (t) => {
+  const { write, world, manager } = setup(t);
+  world.whileAsking = () => write("plugin.mjs", `${CODE}// new`);
+  await manager.turnOn("t3code");
+  const row = (await manager.list())[0];
+  assert.deepEqual([row.on, row.problem.code], [false, "failed"]);
+});
+
+test("a folder named Data is the plugin's own data on Windows and macOS", async (t) => {
+  const { folder, manager } = setup(t);
+  fs.mkdirSync(path.join(folder, "Data"));
+  await manager.turnOn("t3code");
+  assert.equal((await manager.list())[0].on, true, "its log file is not a change");
+});
+
+test("Turn off works when plugins.json cannot be saved, and it is saved later", async (t) => {
+  const { userData, world, manager, got } = setup(t);
+  await manager.turnOn("t3code");
+  await manager.setHotkey("t3code", "talk", "F22");
+  const onItsWay = manager.send(plugin(world), "slow");
+  const waiting = manager.send(plugin(world), "waiting");
+  await until(() => got().length === 1);
+
+  // A folder in the way fails like a file that another program holds.
+  const inTheWay = path.join(userData, "plugins.json.new");
+  fs.mkdirSync(inTheWay);
+  manager.turnOff("t3code");
+  assert.deepEqual([await onItsWay, await waiting], [{ code: "stopped" }, { code: "off" }]);
+  assert.equal(world.slots.size, 0);
+  const isOnAtTheNextStart = () =>
+    Boolean(JSON.parse(fs.readFileSync(path.join(userData, "plugins.json"), "utf8")).t3code.hash);
+  assert.equal(isOnAtTheNextStart(), true);
+  fs.rmdirSync(inTheWay);
+  await until(() => !isOnAtTheNextStart());
+});
+
+test("a changed plugin does not stop the start of the next one", async (t) => {
+  const hotkeys = ["one", "two"].map((id) => ({ id, title: id, type: "dictation" }));
+  const { folder, write, world, manager, create } = setup(t, {
+    manifest: { ...MANIFEST, hotkeys },
+  });
+  fs.cpSync(folder, path.join(path.dirname(folder), "z-next"), { recursive: true });
+  for (const id of ["t3code", "z-next"]) await manager.turnOn(id);
+  await manager.setHotkey("t3code", "one", "F22");
+  await manager.setHotkey("t3code", "two", "F23");
+  await manager.setHotkey("z-next", "one", "F24");
+  await manager.stopAll();
+  world.slots.clear();
+
+  write("extra.mjs", "");
+  world.registerMs = 60; // As on KDE.
+  const next = create();
+  await next.restore();
+  await until(() => world.changed.length === 1);
+  assert.deepEqual([...world.slots.keys()], ["plugin:z-next:one"]);
+  assert.deepEqual(
+    (await next.list()).map(({ on }) => on),
+    [false, true]
+  );
 });
 
 test("a plugin that cannot load stays off with its reason", async (t) => {
