@@ -2186,7 +2186,8 @@ class WindowManager {
   sendToControlPanel(channel, data) {
     const win = this.controlPanelWindow;
     if (!win || win.isDestroyed()) return;
-    if (win.webContents.isLoading()) {
+    // Not isLoading(): that is also true while a plugin's page loads, and then did-finish-load never comes.
+    if (win.webContents.isLoadingMainFrame()) {
       win.webContents.once("did-finish-load", () => {
         if (!win.isDestroyed()) win.webContents.send(channel, data);
       });

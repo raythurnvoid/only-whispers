@@ -209,3 +209,27 @@ test("Edit on the dictionary toast opens the panel and hands it the word once", 
   assert.equal(WindowManager.prototype.consumePendingDictionaryWord.call(fake), "qwen");
   assert.equal(WindowManager.prototype.consumePendingDictionaryWord.call(fake), null);
 });
+
+test("a message for the panel waits for the panel, not for a frame in it", () => {
+  const sent = [];
+  let finish;
+  let panelLoads = true;
+  const webContents = {
+    isLoading: () => true, // Also true while only a plugin's page loads.
+    isLoadingMainFrame: () => panelLoads,
+    once: (event, run) => event === "did-finish-load" && (finish = run),
+    send: (...message) => sent.push(message),
+  };
+  const fake = { controlPanelWindow: { isDestroyed: () => false, webContents } };
+  const send = (data) =>
+    WindowManager.prototype.sendToControlPanel.call(fake, "plugin-files-changed", data);
+
+  send("first");
+  assert.deepEqual(sent, []);
+  finish();
+  assert.deepEqual(sent, [["plugin-files-changed", "first"]]);
+
+  panelLoads = false;
+  send("second");
+  assert.deepEqual(sent[1], ["plugin-files-changed", "second"]);
+});
