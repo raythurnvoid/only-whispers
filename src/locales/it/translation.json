@@ -673,7 +673,7 @@
       "folderName": "Il nome della cartella può avere solo a-z, 0-9 e -.",
       "api": "\"api\" deve essere un numero a partire da 1.",
       "name": "\"name\" deve avere da 1 a 30 caratteri su una sola riga.",
-      "main": "\"main\" deve essere un file nella cartella del plugin.",
+      "file": "\"{{field}}\" deve essere un file nella cartella del plugin.",
       "hotkeys": "Ogni scorciatoia ha bisogno di un proprio \"id\", di un \"title\" e del \"type\" \"dictation\" o \"next-target\".",
       "slow": "Il plugin non si è caricato in tempo.",
       "noAnswer": "Il plugin non ha risposto.",

@@ -673,7 +673,7 @@
       "folderName": "文件夹名称只能包含 a-z、0-9 和 -。",
       "api": "\"api\" 必须是从 1 开始的数字。",
       "name": "\"name\" 必须是一行 1 到 30 个字符。",
-      "main": "\"main\" 必须是插件文件夹中的文件。",
+      "file": "\"{{field}}\" 必须是插件文件夹中的文件。",
       "hotkeys": "每个快捷键都需要自己的 \"id\"、一个 \"title\" 以及值为 \"dictation\" 或 \"next-target\" 的 \"type\"。",
       "slow": "插件未能及时加载。",
       "noAnswer": "插件没有响应。",

@@ -673,7 +673,7 @@
       "folderName": "El nombre de la carpeta solo puede tener a-z, 0-9 y -.",
       "api": "\"api\" debe ser un número a partir de 1.",
       "name": "\"name\" debe tener de 1 a 30 caracteres en una sola línea.",
-      "main": "\"main\" debe ser un archivo de la carpeta del complemento.",
+      "file": "\"{{field}}\" debe ser un archivo de la carpeta del complemento.",
       "hotkeys": "Cada atajo necesita su propio \"id\", un \"title\" y el \"type\" \"dictation\" o \"next-target\".",
       "slow": "El complemento no se cargó a tiempo.",
       "noAnswer": "El complemento no respondió.",

@@ -673,7 +673,7 @@
       "folderName": "O nome da pasta só pode ter a-z, 0-9 e -.",
       "api": "\"api\" deve ser um número a partir de 1.",
       "name": "\"name\" deve ter de 1 a 30 caracteres em uma única linha.",
-      "main": "\"main\" deve ser um arquivo da pasta do plugin.",
+      "file": "\"{{field}}\" deve ser um arquivo da pasta do plugin.",
       "hotkeys": "Cada atalho precisa do seu próprio \"id\", de um \"title\" e do \"type\" \"dictation\" ou \"next-target\".",
       "slow": "O plugin não carregou a tempo.",
       "noAnswer": "O plugin não respondeu.",

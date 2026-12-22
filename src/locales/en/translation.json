@@ -673,7 +673,7 @@
       "folderName": "The folder name can only have a-z, 0-9 and -.",
       "api": "\"api\" must be a number from 1.",
       "name": "\"name\" must have 1 to 30 characters on one line.",
-      "main": "\"main\" must be a file in the plugin folder.",
+      "file": "\"{{field}}\" must be a file in the plugin folder.",
       "hotkeys": "Each hotkey needs its own \"id\", a \"title\" and the \"type\" \"dictation\" or \"next-target\".",
       "slow": "The plugin did not load in time.",
       "noAnswer": "The plugin did not answer.",

@@ -673,7 +673,7 @@
       "folderName": "Le nom du dossier ne peut contenir que a-z, 0-9 et -.",
       "api": "\"api\" doit être un nombre à partir de 1.",
       "name": "\"name\" doit contenir de 1 à 30 caractères sur une seule ligne.",
-      "main": "\"main\" doit être un fichier du dossier de l'extension.",
+      "file": "\"{{field}}\" doit être un fichier du dossier de l'extension.",
       "hotkeys": "Chaque raccourci doit avoir son propre \"id\", un \"title\" et le \"type\" \"dictation\" ou \"next-target\".",
       "slow": "L'extension ne s'est pas chargée à temps.",
       "noAnswer": "L'extension n'a pas répondu.",
