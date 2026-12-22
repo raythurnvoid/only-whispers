@@ -304,6 +304,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("set-plugin-hotkey", id, hotkeyId, key),
   openPluginsFolder: () => ipcRenderer.invoke("open-plugins-folder"),
   sendToPlugin: (plugin, text) => ipcRenderer.invoke("send-to-plugin", plugin, text),
+  onPluginTarget: registerListener(
+    "plugin-target",
+    (callback) => (_event, change) => callback(change)
+  ),
   onPluginFilesChanged: registerListener(
     "plugin-files-changed",
     (callback) => (_event, name) => callback(name)

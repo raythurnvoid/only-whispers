@@ -49,12 +49,31 @@ export interface LocalCleanupStatus {
   unsupported?: "gpu" | "driver";
 }
 
+export type PluginHotkeyType = "dictation" | "next-target";
+
+// A place where a text of a plugin can go.
+export interface PluginTarget {
+  id: string;
+  name: string;
+}
+
 // Goes with a recording from the plugin's hotkey to sendToPlugin.
 export interface RecordingPlugin {
   slot: string;
   run: number;
   name: string;
   title: string;
+  type: PluginHotkeyType;
+  target: PluginTarget | null;
+}
+
+// The chosen target of a plugin changed. place is "2/3".
+export interface PluginTargetChange {
+  id: string;
+  name: string;
+  target: PluginTarget | null;
+  place: string;
+  pressed: boolean;
 }
 
 export interface PluginRow {
@@ -62,7 +81,7 @@ export interface PluginRow {
   name: string;
   description: string;
   on: boolean;
-  hotkeys: { id: string; title: string; key: string }[];
+  hotkeys: { id: string; title: string; type: PluginHotkeyType; key: string }[];
   problem: { code: "manifest" | "newer" | "changed" | "failed"; detail?: string } | null;
 }
 
@@ -927,6 +946,7 @@ declare global {
       ) => Promise<{ success: boolean; message?: string }>;
       openPluginsFolder: () => Promise<void>;
       sendToPlugin: (plugin: RecordingPlugin, text: string) => Promise<PluginAnswer | null>;
+      onPluginTarget?: (callback: (change: PluginTargetChange) => void) => () => void;
       onPluginFilesChanged?: (callback: (name: string) => void) => () => void;
 
       getLocalCleanupStatus: () => Promise<LocalCleanupStatus | null>;

@@ -101,11 +101,13 @@ test("a start forwards the plugin of its hotkey without the Electron event", () 
   api.onToggleDictation((...args) => received.push(args));
   api.onStartDictation((...args) => received.push(args));
   api.onPluginFilesChanged((...args) => received.push(args));
+  api.onPluginTarget((...args) => received.push(args));
   const plugin = { slot: "plugin:t3code:talk" };
   listeners.get("toggle-dictation")({ senderId: 1 }, plugin);
   listeners.get("start-dictation")({ senderId: 1 }, plugin);
   listeners.get("plugin-files-changed")({ senderId: 1 }, "T3 Code");
-  assert.deepEqual(received, [[plugin], [plugin], ["T3 Code"]]);
+  listeners.get("plugin-target")({ senderId: 1 }, { id: "t3code" });
+  assert.deepEqual(received, [[plugin], [plugin], ["T3 Code"], [{ id: "t3code" }]]);
 });
 
 test("shortcut cancellation forwards the history choice without the Electron event", () => {
