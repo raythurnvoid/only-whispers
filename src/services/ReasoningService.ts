@@ -11,6 +11,7 @@ import { getSettings } from "../stores/settingsStore";
 import { streamText, stepCountIs } from "ai";
 import { getAIModel } from "./ai/providers";
 import { PROVIDER_REGISTRY, type ProviderContext } from "./ai/inferenceProviders";
+import { warmLocalCleanup } from "./ai/inferenceProviders/local";
 import {
   PROVIDER_ERROR_CODES,
   asProviderError,
@@ -52,7 +53,13 @@ class ReasoningService extends BaseReasoningService {
     }
   }
 
-  // The cleanup prompt, so local cleanup can cache it while the user speaks.
+  // Local cleanup reads its rules and examples while the user speaks. The first
+  // request never holds the saved instructions.
+  warmLocalCleanup(agentName: string | null, withFieldContext: boolean) {
+    warmLocalCleanup(this.cleanupSystemPrompt(agentName, withFieldContext, true), withFieldContext);
+  }
+
+  // The cleanup prompt, so Luna can read it while the user speaks.
   cleanupSystemPrompt(
     agentName: string | null,
     withFieldContext = false,

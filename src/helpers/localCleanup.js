@@ -568,16 +568,16 @@ class LocalCleanup {
     return { ...choices?.[0], timings };
   }
 
-  // Fills the prompt cache with the cleanup prompt while the user speaks.
-  prime(systemPrompt) {
+  // Fills the prompt cache with the start of the next request while the user
+  // speaks. Each kind of request has its own system prompt, so that names it.
+  prime(systemPrompt, examples) {
     const connection = this.isReady() && this.connection;
     if (!connection || this.primedPrompt === systemPrompt) return;
     this.primedPrompt = systemPrompt;
-    this.complete(connection, systemPrompt, "ok", 1, REQUEST_MS, this.controller.signal).catch(
-      () => {
-        this.primedPrompt = null;
-      }
-    );
+    const { signal } = this.controller;
+    this.complete(connection, systemPrompt, "ok", 1, REQUEST_MS, signal, examples).catch(() => {
+      this.primedPrompt = null;
+    });
   }
 
   // budgetText: the text the answer's length is measured against (the user

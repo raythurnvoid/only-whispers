@@ -111,12 +111,14 @@ test("only the pill and the control panel main frames clean up locally", async (
       text: "Cleaned.",
     });
   }
-  await call("local-cleanup-warmup", frame(pill), "prompt");
-  await call("local-cleanup-warmup", frame(pill), "x".repeat(65537));
-  await call("local-cleanup-warmup", frame(pill), 42);
+  const examples = [{ role: "user", content: "an example" }];
+  await call("local-cleanup-warmup", frame(pill), "prompt", examples);
+  await call("local-cleanup-warmup", frame(pill), "x".repeat(65537), []);
+  await call("local-cleanup-warmup", frame(pill), 42, []);
+  await call("local-cleanup-warmup", frame(pill), "prompt", [{ role: "system", content: "x" }]);
   assert.deepEqual(
     model.warmLocalCleanup.mock.calls.map((c) => c.arguments),
-    [["prompt"], [null], [null]],
+    [["prompt", examples], [null], [null], [null]],
     "a bad prompt only starts the runner"
   );
 });

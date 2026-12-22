@@ -1289,6 +1289,29 @@ test("local cleanup routing", async (t) => {
     assert.ok(!JSON.stringify(globalThis.__allLogs).includes("Keep project codes uppercase."));
   });
 
+  await t.test("Qwen reads the start of the real request while the user speaks", async () => {
+    let answer;
+    const late = () => new Promise((resolve) => (answer = resolve));
+    for (const [field, warms] of [
+      [undefined, 1],
+      [{ status: "no-focus" }, 1],
+      [FIELD, 1],
+      // The request went out without the field text, so nothing is left to warm.
+      [late, 0],
+    ]) {
+      await dictate({ final: SHORT, field });
+      answer?.(FIELD);
+      await new Promise((resolve) => setImmediate(resolve));
+      const [[systemPrompt, , { examples }]] = argsOf("localCleanupRequest");
+      assert.equal(examples.length, field === FIELD ? 16 : 4);
+      assert.deepEqual(
+        argsOf("localCleanupWarmup"),
+        warms ? [[systemPrompt, examples]] : [],
+        JSON.stringify(field)
+      );
+    }
+  });
+
   await t.test("Qwen fits the text to the field first, then applies the instructions", async () => {
     const cleanupInstructions = "Write gray as grey.";
     const raw = "um the gray paint goes on both of the doors";
@@ -1304,9 +1327,7 @@ test("local cleanup routing", async (t) => {
           : '{"position":"mid_sentence","text":"the gray paint goes on both of the doors"}',
     });
     const [first, second] = argsOf("localCleanupRequest");
-    const [warm] = argsOf("localCleanupWarmup")[0];
-    assert.ok(!warm.includes(cleanupInstructions));
-    assert.ok(first[0].startsWith(`${warm}\n\n${FIELD_CONTEXT_SUFFIX}`), "the warm-up is reused");
+    assert.deepEqual(argsOf("localCleanupWarmup"), [[first[0], first[2].examples]]);
     assert.ok(first[1].startsWith(BLOCK));
     assert.equal(first[2].examples.length, 16);
     assert.ok(!JSON.stringify(first).includes(cleanupInstructions));

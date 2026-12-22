@@ -2334,9 +2334,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           );
         }
         if (mode === "local-and-luna" || mode === "local-only") {
-          window.electronAPI?.localCleanupWarmup?.(
-            ReasoningService.cleanupSystemPrompt(getAgentName(), false, true)
-          );
+          void this._warmLocalCleanup(promise);
         }
       }
       return mode;
@@ -2345,12 +2343,21 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     return promise;
   }
 
+  // The request with field text has other rules and examples, so this waits for
+  // the field read. It only looks at the result and never fixes it.
+  async _warmLocalCleanup(modePromise) {
+    const entry = this._fieldContext;
+    await entry?.read;
+    if (this._cleanupModePromise !== modePromise || entry?.status === "late") return;
+    ReasoningService.warmLocalCleanup(getAgentName(), !!entry?.value);
+  }
+
   // Reads the text around the cursor while the user speaks (dictation only,
   // after beginCleanupMode). Never waited for: see _fieldContextNow.
   beginFieldContextCapture(recordingId) {
     const entry = { value: null, status: "pending", frozen: false };
     this._fieldContext = entry;
-    Promise.resolve(window.electronAPI?.captureFieldContext?.(recordingId)).then(
+    entry.read = Promise.resolve(window.electronAPI?.captureFieldContext?.(recordingId)).then(
       (context) => {
         if (entry.frozen) return;
         entry.status = context?.status || "unknown";

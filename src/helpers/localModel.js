@@ -700,10 +700,10 @@ module.exports = {
   removeLocalCleanup: () => getModel().cleanup?.remove() ?? null,
   isLocalCleanupReady: () => !!getModel().cleanup?.isReady(),
   startLocalCleanup: () => getModel().cleanup.install({ automatic: true }),
-  warmLocalCleanup: (systemPrompt) => {
+  warmLocalCleanup: (systemPrompt, examples) => {
     const cleanup = getModel().cleanup;
     cleanup?.warm();
-    if (systemPrompt) cleanup?.prime(systemPrompt);
+    if (systemPrompt) cleanup?.prime(systemPrompt, examples);
   },
   cleanLocally: (systemPrompt, text, options) =>
     getModel().cleanup.clean(systemPrompt, text, options),

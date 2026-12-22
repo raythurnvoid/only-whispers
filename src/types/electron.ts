@@ -948,7 +948,10 @@ declare global {
       downloadLocalCleanup: () => Promise<LocalCleanupStatus | null>;
       removeLocalCleanup: () => Promise<LocalCleanupStatus | null>;
       localCleanupReady: () => Promise<boolean>;
-      localCleanupWarmup: (systemPrompt?: string) => Promise<void>;
+      localCleanupWarmup: (
+        systemPrompt: string,
+        examples: { role: "user" | "assistant"; content: string }[]
+      ) => Promise<void>;
       localCleanupRequest: (
         systemPrompt: string,
         text: string,

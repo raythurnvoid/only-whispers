@@ -552,6 +552,18 @@ test("the runner is ready only when a request without its key gets 401", async (
     { role: "user", content: "send the report" },
   ]);
   assert.equal(JSON.parse(requests.at(-1).body).response_format, undefined);
+  // The early load sends the same start, and only when the cache holds another one.
+  const sent = requests.length;
+  runner.prime("Clean up.", examples);
+  assert.equal(requests.length, sent, "the last request already left it in the cache");
+  runner.prime("Clean up with field text.", examples);
+  runner.prime("Clean up with field text.", examples);
+  assert.equal(requests.length, sent + 1);
+  assert.deepEqual(JSON.parse(requests.at(-1).body).messages, [
+    { role: "system", content: "Clean up with field text." },
+    ...examples,
+    { role: "user", content: "ok" },
+  ]);
   // A JSON request asks for the position first, then the text.
   await runner.clean("Clean up.", "send the report", { json: true });
   const format = JSON.parse(requests.at(-1).body).response_format;
@@ -563,6 +575,7 @@ test("the runner is ready only when a request without its key gets 401", async (
     15000 + 77 * 30,
     15000 + 71 * 30,
     15000 + 71 * 30,
+    15000,
     15000 + 71 * 30,
   ]);
 

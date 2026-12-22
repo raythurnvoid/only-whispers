@@ -296,7 +296,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   downloadLocalCleanup: () => ipcRenderer.invoke("download-local-cleanup"),
   removeLocalCleanup: () => ipcRenderer.invoke("remove-local-cleanup"),
   localCleanupReady: () => ipcRenderer.invoke("local-cleanup-ready"),
-  localCleanupWarmup: (systemPrompt) => ipcRenderer.invoke("local-cleanup-warmup", systemPrompt),
+  localCleanupWarmup: (systemPrompt, examples) =>
+    ipcRenderer.invoke("local-cleanup-warmup", systemPrompt, examples),
   localCleanupRequest: (systemPrompt, text, options) =>
     ipcRenderer.invoke("local-cleanup-request", systemPrompt, text, options),
 

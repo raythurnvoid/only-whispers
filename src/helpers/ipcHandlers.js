@@ -1447,11 +1447,25 @@ class IPCHandlers {
     ipcMain.handle("local-cleanup-ready", (event) =>
       isCleanupFrame(event) ? localModel.isLocalCleanupReady() : false
     );
-    ipcMain.handle("local-cleanup-warmup", (event, systemPrompt) => {
-      if (isCleanupFrame(event)) {
-        localModel.warmLocalCleanup(
-          typeof systemPrompt === "string" && systemPrompt.length <= 65536 ? systemPrompt : null
-        );
+    const isCleanupPrompt = (systemPrompt, text, examples) =>
+      typeof systemPrompt === "string" &&
+      typeof text === "string" &&
+      Array.isArray(examples) &&
+      examples.every(
+        (turn) =>
+          (turn?.role === "user" || turn?.role === "assistant") && typeof turn.content === "string"
+      ) &&
+      systemPrompt.length +
+        text.length +
+        examples.reduce((n, turn) => n + turn.content.length, 0) <=
+        65536;
+    const cleanTurns = (examples) => examples.map(({ role, content }) => ({ role, content }));
+    ipcMain.handle("local-cleanup-warmup", (event, systemPrompt, examples = []) => {
+      if (!isCleanupFrame(event)) return;
+      if (isCleanupPrompt(systemPrompt, "", examples)) {
+        localModel.warmLocalCleanup(systemPrompt, cleanTurns(examples));
+      } else {
+        localModel.warmLocalCleanup(null);
       }
     });
     ipcMain.handle("local-cleanup-request", async (event, systemPrompt, text, options) => {
@@ -1459,19 +1473,8 @@ class IPCHandlers {
       const examples = options?.examples ?? [];
       if (
         !isCleanupFrame(event) ||
-        typeof systemPrompt !== "string" ||
-        typeof text !== "string" ||
-        (budgetText !== undefined && typeof budgetText !== "string") ||
-        !Array.isArray(examples) ||
-        !examples.every(
-          (turn) =>
-            (turn?.role === "user" || turn?.role === "assistant") &&
-            typeof turn.content === "string"
-        ) ||
-        systemPrompt.length +
-          text.length +
-          examples.reduce((n, turn) => n + turn.content.length, 0) >
-          65536
+        !isCleanupPrompt(systemPrompt, text, examples) ||
+        (budgetText !== undefined && typeof budgetText !== "string")
       ) {
         return { success: false, error: "Local cleanup request refused." };
       }
@@ -1483,7 +1486,7 @@ class IPCHandlers {
           text: await localModel.cleanLocally(systemPrompt, text, {
             ...recording(options),
             budgetText,
-            examples: examples.map(({ role, content }) => ({ role, content })),
+            examples: cleanTurns(examples),
             json: options?.json === true,
           }),
         };

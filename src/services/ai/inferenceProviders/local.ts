@@ -36,7 +36,7 @@ const withInstructions = (userText: string, instructions: string) =>
     ? `${userText}\n\nSaved instructions from the user. Go through them one by one, apply each one that fits this transcript, and keep all of its words:\n${instructions}`
     : userText;
 
-const plainExamples: { transcript: string; answer: string; instructions?: string }[] = [
+const plainExamples = [
   {
     transcript: "um i need three boxes and seven meters of tape by friday",
     answer: "I need 3 boxes and 7 meters of tape by Friday.",
@@ -85,6 +85,15 @@ const instructionExamples = [
       "The bus was late again. I got home at 9.\n\nFor the party, we need 12 plates. Tom says it is okay",
   },
 ];
+
+const exampleTurns = (examples: { transcript: string; answer: string; instructions?: string }[]) =>
+  examples.flatMap(({ transcript, answer, instructions = "" }) => [
+    {
+      role: "user" as const,
+      content: withInstructions(wrapCleanupTranscript(transcript), instructions),
+    },
+    { role: "assistant" as const, content: answer },
+  ]);
 
 // Example turns before the request, so the model sees the rules applied.
 const fieldExamples = [
@@ -160,6 +169,36 @@ const keepFieldFit = (input: string, output: string, field: FieldContext) => {
   return input.endsWith(".") || !field.after.trim() ? output : output.replace(/(?<!\.)\.$/, "");
 };
 
+// The part of a request before the transcript. Only the field text changes it.
+const requestStart = (cleanupPrompt: string, hasField: boolean) => ({
+  systemPrompt: hasField
+    ? `${cleanupPrompt}\n\n${JSON_RULES}\n\n${LOCAL_RULES}`
+    : `${cleanupPrompt}\n\n${LOCAL_RULES}`,
+  examples: hasField
+    ? fieldExamples.flatMap(({ before, selected = "", after, transcript, answer, position }) => [
+        {
+          role: "user" as const,
+          content:
+            cleanupTranscriptStart(transcript, {
+              before,
+              selected,
+              after,
+              atStart: true,
+              atEnd: true,
+            }) + JSON_ASK,
+        },
+        { role: "assistant" as const, content: JSON.stringify({ position, text: answer }) },
+      ])
+    : exampleTurns(plainExamples),
+});
+
+// Lets the runner read that part while the user speaks. It must be exactly what
+// the request sends, or the runner reads all of it again after the release.
+export const warmLocalCleanup = (cleanupPrompt: string, hasField: boolean) => {
+  const { systemPrompt, examples } = requestStart(cleanupPrompt, hasField);
+  void window.electronAPI?.localCleanupWarmup?.(systemPrompt, examples);
+};
+
 // Cleanup on the local runner (Settings → AI Models → Local cleanup).
 export const localProvider: InferenceProvider = {
   id: "local",
@@ -180,42 +219,18 @@ export const localProvider: InferenceProvider = {
         : wrapCleanupTranscript(input) + note,
       instructions
     );
+    const start = requestStart(systemPrompt, !!field);
     const result = await window.electronAPI?.localCleanupRequest?.(
-      field
-        ? `${systemPrompt}\n\n${JSON_RULES}\n\n${LOCAL_RULES}`
-        : `${systemPrompt}\n\n${LOCAL_RULES}`,
+      start.systemPrompt,
       userText,
       // The answer's length limit counts the transcript, not the field text.
       {
         budgetText: wrapCleanupTranscript(input) + note,
         recordingId: config.cleanupTiming?.recordingId,
         json: !!field,
-        examples: field
-          ? fieldExamples.flatMap(
-              ({ before, selected = "", after, transcript, answer, position }) => [
-                {
-                  role: "user" as const,
-                  content:
-                    cleanupTranscriptStart(transcript, {
-                      before,
-                      selected,
-                      after,
-                      atStart: true,
-                      atEnd: true,
-                    }) + JSON_ASK,
-                },
-                { role: "assistant" as const, content: JSON.stringify({ position, text: answer }) },
-              ]
-            )
-          : [...plainExamples, ...(instructions ? instructionExamples : [])].flatMap(
-              ({ transcript, answer, instructions = "" }) => [
-                {
-                  role: "user" as const,
-                  content: withInstructions(wrapCleanupTranscript(transcript), instructions),
-                },
-                { role: "assistant" as const, content: answer },
-              ]
-            ),
+        examples: instructions
+          ? [...start.examples, ...exampleTurns(instructionExamples)]
+          : start.examples,
       }
     );
     if (config.cleanupTiming && result?.ready != null) {

@@ -2,6 +2,19 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## Qwen's early load (2026-12-22)
+
+The early load sent the cleanup prompt without the local rules and examples, so Qwen read them after the release. Now it sends the exact start of the real request, with `ok` as the text.
+
+Saved cleanup cases on an RTX 4060 that Blender kept at 63–99%. Each case ran with the old load, the new load and the old load again. Medians.
+
+| Cases | Same answer | Tokens read after release | Cleanup, old → new |
+| --- | --- | --- | --- |
+| No field text (38) | 38 of 38 | 492 → 44 | 991 → 668 ms |
+| Field text (50) | 50 of 50 | 1630 → 81 | 1094 → 872 ms |
+
+An earlier test with a free card gave 395 → 258 ms without field text and 812 → 381 ms with it. Scripts: `only-whispers-+personal/+ai/kiita-only-2026-12-22/early-check.cjs`.
+
 ## Numbers in cleanup (2026-12-21)
 
 Use an isolated decimal in the shared prompt. A full speed example matched an invented number in a saved paste. The new local guard rejected that paste. It also rejected extra multipliers in two old answers. It can reject a decimal when the transcript lacks a decimal point.
