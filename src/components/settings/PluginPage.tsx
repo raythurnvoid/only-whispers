@@ -20,7 +20,7 @@ export default function PluginPage({ id, name }: { id: string; name: string }) {
       // Any frame can send messages to this window. Only this one counts.
       if (!source || source !== frame.current?.contentWindow) return;
       if (data?.type === "ready") sendTargets();
-      if (data?.type === "height") setHeight(data.height);
+      if (data?.type === "height" && typeof data.height === "number") setHeight(data.height);
       if (data?.type === "choose") void window.electronAPI.choosePluginTarget(id, data.id);
       if (data?.type === "call") {
         void window.electronAPI

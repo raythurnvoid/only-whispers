@@ -155,6 +155,8 @@ test("a plugin's page and the app talk only through the messages of its frame", 
     assert.equal(frame().style.height, "200px");
     await fromPage({ type: "height", height: 900 });
     assert.equal(frame().style.height, "900px");
+    await fromPage({ type: "height", height: { toString: 1 } });
+    assert.equal(frame().style.height, "900px", "a wrong one cannot break Settings");
   });
 
   await t.test("a message from another window or frame counts as nothing", async () => {
