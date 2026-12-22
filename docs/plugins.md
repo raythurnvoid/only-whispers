@@ -73,7 +73,7 @@ An error in the exported function itself stops the start of the plugin, and Sett
 - **`data` stays** when the plugin is turned off or gets new code. The app never deletes it.
 - **When you change your code,** go back to Settings. The plugin shows "Files changed". Turn it on again to load the new code.
 - **`console.log` and errors** go to `data/plugin.log`. It starts empty each time the plugin starts.
-- **Time limits:** 10 seconds to start and 60 seconds for each dictation. After that the app ends the process of the plugin, with the programs it started. The plugin stays on, and the next dictation starts it again.
+- **Time limits:** 10 seconds to start and 60 seconds for each dictation. After that the app ends the process of the plugin, with the programs it started. The plugin stays on, and the next dictation starts it again. Only at Turn on, a plugin that needs more than 10 seconds stays off.
 - **One at a time.** Dictations come in the order they were said. The next one waits until the last one is done, also after a crash.
 - **The plugin keeps running** while the app is open, so variables keep their values. After a crash, the next dictation starts it again. Save what must stay in `app.dataDir`.
 - **Settings of your own:** read a file such as `data/settings.json`, and say in your README what to write in it.

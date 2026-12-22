@@ -108,7 +108,8 @@ class PluginHost {
     this.child = child;
     this.ended = new Promise((resolve) => {
       const end = () => {
-        // Programs that it started can go on after a crash. Windows ends them itself.
+        // Programs that it started can go on after a crash. Windows ends them itself, but not
+        // the ones behind a shell.
         if (process.platform !== "win32") {
           try {
             process.kill(-child.pid, "SIGKILL");
