@@ -1,0 +1,232 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const PluginManager = require("../../src/helpers/pluginManager");
+
+const MANIFEST = {
+  api: 1,
+  name: "T3 Code",
+  main: "plugin.mjs",
+  hotkeys: [{ id: "talk", title: "Talk to the agent", type: "dictation" }],
+};
+const CODE = `
+  import fs from "node:fs";
+  export default () => ({
+    async onDictation({ hotkey, text }) {
+      fs.appendFileSync("got", hotkey + " " + text + "\\n");
+      if (text === "slow") await new Promise((resolve) => setTimeout(resolve, 60000));
+      return "Got it";
+    },
+  });
+`;
+
+function setup(t, { code = CODE, manifest = MANIFEST } = {}) {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "ow-plugins-"));
+  const folder = path.join(userData, "plugins", "t3code");
+  fs.mkdirSync(folder, { recursive: true });
+  const write = (name, content) => fs.writeFileSync(path.join(folder, name), content);
+  write("only-whispers-plugin.json", JSON.stringify(manifest));
+  write("plugin.mjs", code);
+
+  const world = { answer: true, recording: false, asked: [], changed: [], slots: new Map() };
+  const managers = [];
+  const create = () => {
+    const manager = new PluginManager(userData, {
+      hotkeyManager: {
+        registerSlot: async (slot, key, _callback, { plugin }) => {
+          if (key === "F21") return { success: false, error: "taken" };
+          world.slots.set(slot, { key, plugin });
+          return { success: true };
+        },
+        unregisterSlot: (slot) => void world.slots.delete(slot),
+        notifyRestoreFailures: () => {},
+      },
+      windowManager: {
+        createPluginHotkeyCallback: () => () => {},
+        isDictationActive: () => world.recording,
+      },
+      confirmTurnOn: async (question) => {
+        world.asked.push(question);
+        return world.answer;
+      },
+      onHotkeysChanged: () => {},
+      onFilesChanged: (name) => world.changed.push(name),
+    });
+    managers.push(manager);
+    return manager;
+  };
+  t.after(async () => {
+    await Promise.all(managers.map((manager) => manager.stopAll()));
+    fs.rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  const got = () => {
+    const file = path.join(folder, "data", "got");
+    return fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split("\n") : [];
+  };
+  return { userData, folder, write, world, create, manager: create(), got };
+}
+
+const until = async (check) => {
+  for (let i = 0; i < 400 && !check(); i++) await new Promise((r) => setTimeout(r, 25));
+  assert.ok(check());
+};
+const SLOT = "plugin:t3code:talk";
+const plugin = (world) => world.slots.get(SLOT).plugin;
+
+test("Turn on asks first, then the hotkey sends text, also after a restart", async (t) => {
+  const { folder, world, manager, create, got } = setup(t);
+  assert.deepEqual(await manager.list(), [
+    { id: "t3code", name: "T3 Code", on: false, hotkeys: [], problem: null },
+  ]);
+  world.answer = false;
+  await manager.turnOn("t3code");
+  assert.deepEqual(world.asked, [{ name: "T3 Code", folder }]);
+  assert.equal((await manager.list())[0].on, false);
+  assert.ok(!fs.existsSync(path.join(folder, "data")), "nothing ran before the yes");
+
+  world.answer = true;
+  await manager.turnOn("t3code");
+  assert.deepEqual(await manager.setHotkey("t3code", "talk", "F21"), {
+    success: false,
+    message: "taken",
+  });
+  assert.deepEqual(await manager.setHotkey("t3code", "talk", "F22"), { success: true });
+  assert.deepEqual((await manager.list())[0], {
+    id: "t3code",
+    name: "T3 Code",
+    on: true,
+    hotkeys: [{ id: "talk", title: "Talk to the agent", key: "F22" }],
+    problem: null,
+  });
+  assert.deepEqual(await manager.send(plugin(world), "hello"), { text: "Got it" });
+  await manager.stopAll();
+
+  world.slots.clear();
+  const next = create();
+  await next.restore();
+  assert.equal(world.slots.get(SLOT).key, "F22");
+  assert.deepEqual(await next.send(plugin(world), "again"), { text: "Got it" });
+  assert.deepEqual(got(), ["talk hello", "talk again"]);
+
+  await next.setHotkey("t3code", "talk", "");
+  assert.equal(world.slots.size, 0);
+});
+
+// Rule A: Turn off with one text on its way, one that waits and one still being spoken.
+for (const how of ["Turn off", "changed files"]) {
+  test(`${how} ends every text of the plugin, and none is sent later`, async (t) => {
+    const { write, world, manager, got } = setup(t);
+    await manager.turnOn("t3code");
+    await manager.setHotkey("t3code", "talk", "F22");
+    const before = plugin(world);
+    const onItsWay = manager.send(before, "slow");
+    const waiting = manager.send(before, "waiting");
+    await until(() => got().length === 1);
+
+    world.recording = true;
+    if (how === "Turn off") {
+      manager.turnOff("t3code");
+    } else {
+      write("plugin.mjs", `${CODE}// new`);
+      assert.deepEqual((await manager.list())[0].problem, { code: "changed" });
+      assert.deepEqual(world.changed, ["T3 Code"]);
+    }
+    assert.deepEqual(await onItsWay, { code: "stopped" }, "it may have arrived");
+    assert.deepEqual(await waiting, { code: "off" });
+    assert.ok(world.slots.has(SLOT), "the recording can still end with its key");
+
+    await manager.turnOn("t3code");
+    assert.deepEqual(await manager.send(before, "still spoken"), { code: "off" });
+    assert.deepEqual(await manager.send(plugin(world), "new"), { text: "Got it" });
+    assert.deepEqual(got(), ["talk slow", "talk new"]);
+
+    manager.turnOff("t3code");
+    world.recording = false;
+    await until(() => !world.slots.has(SLOT));
+  });
+}
+
+test("changed files turn the plugin off before its code runs again", async (t) => {
+  const { folder, write, world, manager, create, got } = setup(t);
+  await manager.turnOn("t3code");
+  await manager.setHotkey("t3code", "talk", "F22");
+  // The plugin's own data and files that the system writes are not a change.
+  write(".DS_Store", "x");
+  fs.mkdirSync(path.join(folder, "node_modules"));
+  write(path.join("node_modules", "x.js"), "x");
+  write(path.join("data", "settings.json"), "{}");
+  assert.equal((await manager.list())[0].on, true);
+  await manager.stopAll();
+
+  write("extra.mjs", "");
+  const next = create();
+  const restored = plugin(world);
+  await next.restore();
+  assert.deepEqual(await next.send(restored, "hello"), { code: "off" });
+  await until(() => world.changed.length === 1);
+  const row = (await next.list())[0];
+  assert.deepEqual([row.on, row.problem], [false, { code: "changed" }]);
+  assert.deepEqual(got(), []);
+
+  await next.turnOn("t3code");
+  assert.deepEqual((await next.list())[0].hotkeys[0].key, "F22", "the key is remembered");
+  next.turnOff("t3code");
+  assert.equal((await next.list())[0].problem, null);
+});
+
+test("a plugin that cannot load stays off with its reason", async (t) => {
+  const { write, manager } = setup(t, { code: 'throw new Error("Write settings.json first.");' });
+  await manager.turnOn("t3code");
+  const row = (await manager.list())[0];
+  assert.equal(row.on, false);
+  assert.deepEqual(row.problem, { code: "failed", detail: "Write settings.json first." });
+  write("plugin.mjs", CODE);
+  await manager.turnOn("t3code");
+  assert.equal((await manager.list())[0].on, true);
+});
+
+test("a removed folder turns the plugin off without a message", async (t) => {
+  const { folder, manager, create, world } = setup(t);
+  await manager.turnOn("t3code");
+  await manager.stopAll();
+  fs.rmSync(folder, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  const next = create();
+  await next.restore();
+  assert.deepEqual(await next.list(), []);
+  assert.deepEqual(world.changed, []);
+});
+
+test("bad manifests show a reason and cannot be turned on", async (t) => {
+  const { userData, folder, write, manager, world } = setup(t);
+  const problem = async () => (await manager.list())[0].problem;
+  const talk = MANIFEST.hotkeys[0];
+  fs.writeFileSync(path.join(userData, "outside.mjs"), CODE);
+  for (const [change, reason] of [
+    [{ api: undefined }, /"api"/],
+    [{ name: "" }, /"name"/],
+    [{ name: "x".repeat(31) }, /"name"/],
+    [{ main: "missing.mjs" }, /"main"/],
+    [{ main: "../../outside.mjs" }, /"main"/],
+    [{ main: path.join(userData, "outside.mjs") }, /"main"/],
+    [{ hotkeys: [{ ...talk, id: "Talk!" }] }, /"id"/],
+    [{ hotkeys: [{ ...talk, id: undefined }] }, /"id"/],
+    [{ hotkeys: [talk, talk] }, /its own "id"/],
+    [{ hotkeys: [{ ...talk, type: "press" }] }, /"type"/],
+    [{ hotkeys: {} }, /hotkey/],
+  ]) {
+    write("only-whispers-plugin.json", JSON.stringify({ ...MANIFEST, ...change }));
+    const { code, detail } = await problem();
+    assert.equal(code, "manifest");
+    assert.match(detail, reason, JSON.stringify(change));
+    await assert.rejects(manager.turnOn("t3code"));
+  }
+  write("only-whispers-plugin.json", JSON.stringify({ api: 2, page: "page.html" }));
+  assert.equal((await problem()).code, "newer");
+  write("only-whispers-plugin.json", "{");
+  assert.equal((await problem()).code, "manifest");
+  fs.renameSync(folder, path.join(userData, "plugins", "T3 Code"));
+  assert.match((await problem()).detail, /folder name/);
+  assert.deepEqual(world.asked, []);
+});

@@ -1,0 +1,337 @@
+const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
+const debugLogger = require("./debugLogger");
+const PluginHost = require("./pluginHost");
+
+const PLUGIN_API = 1;
+const MANIFEST = "only-whispers-plugin.json";
+const isId = (value) => typeof value === "string" && /^[a-z0-9-]{1,50}$/.test(value);
+// The plugin's own data, and folders and files that git, pnpm, macOS and Windows write.
+const FOLDERS_NOT_CHECKED = new Set(["data", ".git", "node_modules"]);
+const FILES_NOT_CHECKED = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
+const REMOVE_HOTKEYS_RETRY_MS = 500;
+
+const slotName = (id, hotkeyId) => `plugin:${id}:${hotkeyId}`;
+
+function manifestError(message, code = "manifest") {
+  return Object.assign(new Error(message), { code });
+}
+
+function readManifest(folder) {
+  if (!isId(path.basename(folder))) {
+    throw manifestError("The folder name can only have a-z, 0-9 and -.");
+  }
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(path.join(folder, MANIFEST), "utf8"));
+  } catch (error) {
+    throw manifestError(`${MANIFEST}: ${error.message}`);
+  }
+  const { api, name, main, hotkeys = [] } = manifest ?? {};
+  if (!Number.isInteger(api) || api < 1) throw manifestError('"api" must be a number from 1.');
+  // First, because a newer manifest can have other fields.
+  if (api > PLUGIN_API) throw manifestError(`"api" is ${api}.`, "newer");
+  if (typeof name !== "string" || !name.trim() || name.length > 30) {
+    throw manifestError('"name" must have 1 to 30 characters.');
+  }
+  const file = typeof main === "string" ? path.resolve(folder, main) : "";
+  if (!file.startsWith(folder + path.sep) || !fs.existsSync(file)) {
+    throw manifestError('"main" must be a file in the plugin folder.');
+  }
+  const ids = new Set();
+  const good =
+    Array.isArray(hotkeys) &&
+    hotkeys.every(
+      (hotkey) =>
+        isId(hotkey?.id) &&
+        !ids.has(hotkey.id) &&
+        ids.add(hotkey.id) &&
+        typeof hotkey.title === "string" &&
+        hotkey.title.trim() &&
+        hotkey.type === "dictation"
+    );
+  if (!good) {
+    throw manifestError('Each hotkey needs its own "id", a "title" and the "type" "dictation".');
+  }
+  return {
+    name: name.trim(),
+    main: file,
+    hotkeys: hotkeys.map(({ id, title }) => ({ id, title: title.trim().slice(0, 60) })),
+  };
+}
+
+async function hashFolder(folder) {
+  const hash = crypto.createHash("sha256");
+  const add = async (directory) => {
+    const entries = await fs.promises.readdir(directory, { withFileTypes: true });
+    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const file = path.join(directory, entry.name);
+      if (FILES_NOT_CHECKED.has(entry.name)) continue;
+      if (directory === folder && FOLDERS_NOT_CHECKED.has(entry.name)) continue;
+      if (entry.isDirectory()) {
+        await add(file);
+        continue;
+      }
+      const content = entry.isSymbolicLink()
+        ? await fs.promises.readlink(file)
+        : await fs.promises.readFile(file);
+      hash.update(JSON.stringify([path.relative(folder, file), content.length])).update(content);
+    }
+  };
+  await add(folder);
+  return hash.digest("hex");
+}
+
+// Plugins are folders with code in userData/plugins. The user turns each one on.
+class PluginManager {
+  constructor(
+    userDataPath,
+    { hotkeyManager, windowManager, confirmTurnOn, onHotkeysChanged, onFilesChanged }
+  ) {
+    this.root = path.join(userDataPath, "plugins");
+    this.stateFile = path.join(userDataPath, "plugins.json");
+    this.hotkeyManager = hotkeyManager;
+    this.windowManager = windowManager;
+    this.confirmTurnOn = confirmTurnOn;
+    this.onHotkeysChanged = onHotkeysChanged;
+    this.onFilesChanged = onFilesChanged;
+    this.hosts = new Map(); // The plugins that are on.
+    this.ended = new Map(); // The end of the last process of a plugin that was turned off.
+    this.failed = new Map(); // Why the last Turn on did not work.
+    this.turningOn = new Set();
+    this.lastRun = 0;
+    // Per plugin: hotkeys (id to key), hash of the files while it is on, changed.
+    this.state = new Map();
+    try {
+      const saved = JSON.parse(fs.readFileSync(this.stateFile, "utf8"));
+      for (const [id, entry] of Object.entries(saved)) {
+        this.state.set(id, { ...entry, hotkeys: new Map(Object.entries(entry.hotkeys)) });
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT") this._warn("Could not read plugins.json", error);
+    }
+  }
+
+  _warn(message, error) {
+    debugLogger.warn(message, { error: error.message }, "plugins");
+  }
+
+  _save() {
+    const entries = [...this.state].map(([id, entry]) => [
+      id,
+      { ...entry, hotkeys: Object.fromEntries(entry.hotkeys) },
+    ]);
+    fs.writeFileSync(`${this.stateFile}.new`, JSON.stringify(Object.fromEntries(entries), null, 2));
+    fs.renameSync(`${this.stateFile}.new`, this.stateFile);
+  }
+
+  _createHost(id, manifest, hash) {
+    const folder = path.join(this.root, id);
+    const host = new PluginHost({
+      main: manifest.main,
+      dataDir: path.join(folder, "data"),
+      ended: this.ended.get(id),
+      verify: async () => {
+        // A folder that is gone or cannot be read is a change too.
+        const now = await hashFolder(folder).catch(() => null);
+        if (now === hash) return;
+        if (this.hosts.get(id) === host) this._turnOffChanged(id);
+        throw new Error("The files of the plugin changed.");
+      },
+    });
+    host.manifest = manifest;
+    host.run = ++this.lastRun;
+    return host;
+  }
+
+  // Startup. The app does not wait for a plugin to load.
+  async restore() {
+    for (const [id, saved] of this.state) {
+      if (!saved.hash) continue;
+      try {
+        this.hosts.set(
+          id,
+          this._createHost(id, readManifest(path.join(this.root, id)), saved.hash)
+        );
+      } catch {
+        this._turnOffChanged(id);
+        continue;
+      }
+      void this._start(id);
+      await this._registerHotkeys(id, { restoring: true });
+    }
+  }
+
+  // Loads the plugin in the background, so it is ready when the text is.
+  _start(id) {
+    return this.hosts
+      .get(id)
+      .start()
+      .catch((error) => this._warn(`Plugin ${id} did not load`, error));
+  }
+
+  async _registerHotkeys(id, options) {
+    const { hotkeys } = this.state.get(id);
+    for (const [hotkeyId, key] of hotkeys) {
+      const result = await this._registerHotkey(id, hotkeyId, key, options);
+      if (result && !result.success) this.hotkeyManager.notifyRestoreFailures(key, result);
+    }
+    this.onHotkeysChanged();
+  }
+
+  async _registerHotkey(id, hotkeyId, key, options) {
+    const { manifest, run } = this.hosts.get(id);
+    const hotkey = manifest.hotkeys.find((entry) => entry.id === hotkeyId);
+    if (!hotkey) return null; // A new version of the plugin has no such hotkey.
+    // This goes with each recording that the hotkey starts, up to send().
+    const plugin = { slot: slotName(id, hotkeyId), run, name: manifest.name, title: hotkey.title };
+    return this.hotkeyManager.registerSlot(
+      plugin.slot,
+      key,
+      this.windowManager.createPluginHotkeyCallback(plugin),
+      { atomic: true, plugin, ...options }
+    );
+  }
+
+  // The rows in Settings. Also finds changed files, so an author sees them at once.
+  async list() {
+    const entries = await fs.promises.readdir(this.root, { withFileTypes: true }).catch(() => []);
+    const ids = entries
+      .filter((entry) => !entry.isFile() && !entry.name.startsWith("."))
+      .map((entry) => entry.name);
+    return Promise.all(ids.map((id) => this._row(id)));
+  }
+
+  async _row(id) {
+    await this.hosts
+      .get(id)
+      ?.verify()
+      .catch(() => {});
+    const host = this.hosts.get(id);
+    const saved = this.state.get(id);
+    if (host) {
+      return {
+        id,
+        name: host.manifest.name,
+        on: true,
+        hotkeys: host.manifest.hotkeys.map((hotkey) => ({
+          ...hotkey,
+          key: saved.hotkeys.get(hotkey.id) ?? "",
+        })),
+        problem: host.error ? { code: "failed", detail: host.error } : null,
+      };
+    }
+    const row = { id, name: id, on: false, hotkeys: [], problem: null };
+    try {
+      row.name = readManifest(path.join(this.root, id)).name;
+      if (this.failed.has(id)) row.problem = { code: "failed", detail: this.failed.get(id) };
+      else if (saved?.changed) row.problem = { code: "changed" };
+    } catch (error) {
+      row.problem = { code: error.code, detail: error.message };
+    }
+    return row;
+  }
+
+  // Asks the user, then loads the plugin. It is on only when it could load.
+  async turnOn(id) {
+    if (this.hosts.has(id) || this.turningOn.has(id)) return;
+    this.turningOn.add(id);
+    try {
+      const folder = path.join(this.root, id);
+      const manifest = readManifest(folder);
+      if (!(await this.confirmTurnOn({ name: manifest.name, folder }))) return;
+      const hash = await hashFolder(folder);
+      const host = this._createHost(id, manifest, hash);
+      this.failed.delete(id);
+      try {
+        await host.start();
+      } catch (error) {
+        this.failed.set(id, host.error);
+        this._warn(`Plugin ${id} did not load`, error);
+        this.ended.set(id, host.stop());
+        return;
+      }
+      this.hosts.set(id, host);
+      this.state.set(id, { hotkeys: this.state.get(id)?.hotkeys ?? new Map(), hash });
+      this._save();
+      await this._registerHotkeys(id);
+    } finally {
+      this.turningOn.delete(id);
+    }
+  }
+
+  // Ends the texts of this plugin: the one being sent and the ones that wait.
+  turnOff(id, changed = false) {
+    const saved = this.state.get(id);
+    if (!saved?.hash) return;
+    const host = this.hosts.get(id);
+    this.hosts.delete(id);
+    this.state.set(id, { hotkeys: saved.hotkeys, ...(changed && { changed }) });
+    this._save();
+    if (host) this.ended.set(id, host.stop());
+    this._removeHotkeys(id);
+  }
+
+  _turnOffChanged(id) {
+    const name = this.hosts.get(id)?.manifest.name ?? id;
+    // A folder that the user removed needs no message.
+    const exists = fs.existsSync(path.join(this.root, id));
+    this.turnOff(id, exists);
+    if (exists) this.onFilesChanged(name);
+  }
+
+  _removeHotkeys(id) {
+    if (this.hosts.has(id)) return; // It was turned on again.
+    // A running recording must still see its key go up, so its hotkey ends later.
+    if (this.windowManager.isDictationActive()) {
+      setTimeout(() => this._removeHotkeys(id), REMOVE_HOTKEYS_RETRY_MS).unref();
+      return;
+    }
+    for (const hotkeyId of this.state.get(id).hotkeys.keys()) {
+      this.hotkeyManager.unregisterSlot(slotName(id, hotkeyId));
+    }
+    this.onHotkeysChanged();
+  }
+
+  // An empty key removes the hotkey.
+  async setHotkey(id, hotkeyId, key) {
+    const saved = this.state.get(id);
+    if (!this.hosts.has(id)) return { success: false };
+    if (!key) {
+      const removed = await this.hotkeyManager.unregisterSlot(slotName(id, hotkeyId));
+      if (removed === false) return { success: false };
+      saved.hotkeys.delete(hotkeyId);
+    } else {
+      const result = await this._registerHotkey(id, hotkeyId, key);
+      if (!result?.success) {
+        this.onHotkeysChanged();
+        return { success: false, message: result?.error };
+      }
+      saved.hotkeys.set(hotkeyId, key);
+    }
+    this._save();
+    this.onHotkeysChanged();
+    return { success: true };
+  }
+
+  // A press of the plugin's hotkey: after a crash, the process starts while the user speaks.
+  warm({ slot }) {
+    const id = slot.split(":")[1];
+    if (this.hosts.has(id)) void this._start(id);
+  }
+
+  // One finished dictation. See PluginHost.dictate for the answer. A Turn off since the
+  // hotkey was pressed ends this text too, also when the plugin is on again.
+  async send({ slot, run }, text) {
+    const [, id, hotkey] = slot.split(":");
+    const host = this.hosts.get(id);
+    return host?.run === run ? host.dictate({ hotkey, text }) : { code: "off" };
+  }
+
+  stopAll() {
+    return Promise.all([...this.hosts.values()].map((host) => host.stop()));
+  }
+}
+
+module.exports = PluginManager;

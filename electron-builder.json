@@ -90,6 +90,7 @@
   ],
   "asarUnpack": [
     "src/helpers/parakeetWorker.js",
+    "src/helpers/pluginRunner.mjs",
     "src/helpers/recordedDictationCue.js",
     "src/config/dictationCues.json",
     "**/node_modules/sherpa-onnx-*/**/*",
