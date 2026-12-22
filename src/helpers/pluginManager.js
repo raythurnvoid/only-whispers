@@ -41,7 +41,7 @@ function readManifest(folder) {
   } catch (error) {
     throw manifestError(`${MANIFEST}: ${error.message}`);
   }
-  const { api, name, description, main, hotkeys = [] } = manifest ?? {};
+  const { api, name, description, main, page, hotkeys = [] } = manifest ?? {};
   if (!Number.isInteger(api) || api < 1) throw manifestError(i18nMain.t("plugins.errors.api"));
   // First, because a newer manifest can have other fields.
   if (api > PLUGIN_API) throw manifestError(`"api" is ${api}.`, "newer");
@@ -54,13 +54,18 @@ function readManifest(folder) {
   ) {
     throw manifestError(i18nMain.t("plugins.errors.name"));
   }
-  const file = typeof main === "string" ? path.resolve(folder, main) : "";
-  if (
-    !file.startsWith(folder + path.sep) ||
-    !fs.statSync(file, { throwIfNoEntry: false })?.isFile()
-  ) {
-    throw manifestError(i18nMain.t("plugins.errors.main"));
-  }
+  const findFile = (field, value) => {
+    const file = typeof value === "string" ? path.resolve(folder, value) : "";
+    if (
+      !file.startsWith(folder + path.sep) ||
+      !fs.statSync(file, { throwIfNoEntry: false })?.isFile()
+    ) {
+      throw manifestError(i18nMain.t("plugins.errors.file", { field }));
+    }
+    return file;
+  };
+  const mainFile = findFile("main", main);
+  const pageFile = page === undefined ? null : findFile("page", page);
   const ids = new Set();
   const good =
     Array.isArray(hotkeys) &&
@@ -79,7 +84,8 @@ function readManifest(folder) {
   return {
     name: name.trim(),
     description: shorten(description, 80),
-    main: file,
+    main: mainFile,
+    page: pageFile,
     hotkeys: hotkeys.map(({ id, title, type }) => ({
       id,
       title: title.trim().slice(0, 60),
@@ -88,7 +94,7 @@ function readManifest(folder) {
   };
 }
 
-async function hashFolder(folder, main) {
+async function hashFolder(folder, { main, page }) {
   const hash = crypto.createHash("sha256");
   const add = async (directory) => {
     const entries = await fs.promises.readdir(directory, { withFileTypes: true });
@@ -108,8 +114,9 @@ async function hashFolder(folder, main) {
     }
   };
   await add(folder);
-  // It can be behind a link or in a folder that is not checked.
+  // They can be behind a link or in a folder that is not checked.
   hash.update(await fs.promises.readFile(main));
+  if (page) hash.update(await fs.promises.readFile(page));
   return hash.digest("hex");
 }
 
@@ -202,7 +209,7 @@ class PluginManager {
       onTargets: (targets, chosen) => this._setTargets(id, targets, chosen),
       verify: async () => {
         if (fromApp) return;
-        const read = () => hashFolder(folder, manifest.main);
+        const read = () => hashFolder(folder, manifest);
         // Another program can hold a file for a moment. After that, a folder that is gone or
         // cannot be read is a change too.
         const now = await read()
@@ -311,10 +318,19 @@ class PluginManager {
           ...hotkey,
           key: saved.hotkeys.get(hotkey.id) ?? "",
         })),
+        page: Boolean(host.manifest.page),
         problem: host.error ? { code: "failed", detail: host.error } : null,
       };
     }
-    const row = { id, name: id, description: "", on: false, hotkeys: [], problem: null };
+    const row = {
+      id,
+      name: id,
+      description: "",
+      on: false,
+      hotkeys: [],
+      page: false,
+      problem: null,
+    };
     try {
       const { name, description } = this._readManifest(id);
       Object.assign(row, { name, description });
@@ -335,7 +351,7 @@ class PluginManager {
       const folder = this._folder(id);
       const fromApp = this.appPlugins.has(id);
       // Before the question, so the yes is for these files.
-      const hash = fromApp ? "not checked" : await hashFolder(folder, manifest.main);
+      const hash = fromApp ? "not checked" : await hashFolder(folder, manifest);
       if (!(await this.confirmTurnOn({ name: manifest.name, folder, fromApp }))) return;
       const host = this._createHost(id, manifest, hash);
       this.turningOn.set(id, host);
@@ -436,11 +452,30 @@ class PluginManager {
   next({ slot }) {
     const [, id] = slot.split(":");
     const { targets = [], chosen } = this.state.get(id);
-    if (!this.hosts.has(id) || !targets.length) return;
     const index = targets.findIndex((target) => target.id === chosen);
-    this.state.get(id).chosen = targets[(index + 1) % targets.length].id;
+    this.choose(id, targets[(index + 1) % targets.length]?.id, { pressed: true });
+  }
+
+  choose(id, chosen, options) {
+    const saved = this.state.get(id);
+    if (!this.hosts.has(id) || !saved.targets?.some((target) => target.id === chosen)) return;
+    saved.chosen = chosen;
     this._save();
-    this._showTarget(id, { pressed: true });
+    this._showTarget(id, options);
+  }
+
+  // The plugin's page, and the targets that it shows first. Null when there is none.
+  async getPage(id) {
+    const file = this.hosts.get(id)?.manifest.page;
+    if (!file) return null;
+    const html = await fs.promises.readFile(file, "utf8");
+    const { targets = [], chosen } = this.state.get(id);
+    return { html, targets, chosen };
+  }
+
+  // A message from the plugin's page. See PluginHost.page for the answer.
+  async callPage(id, message) {
+    return this.hosts.get(id)?.page(message) ?? null;
   }
 
   // Where a text of this plugin goes now, or null.
@@ -458,6 +493,7 @@ class PluginManager {
       id,
       name: host.manifest.name,
       target: targets[index] ?? null,
+      targets,
       place: `${index + 1}/${targets.length}`,
       pressed,
     });

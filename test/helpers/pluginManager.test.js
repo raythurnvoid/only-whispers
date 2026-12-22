@@ -39,6 +39,17 @@ const TARGETS_CODE = `
     };
   };
 `;
+const PAGE_CODE = `
+  export default (app) => {
+    app.setTargets([{ id: "a", name: "A" }, { id: "b", name: "B" }]);
+    return {
+      onPage(message) {
+        if (message === "bad") throw new Error("Not this one.");
+        return { got: message };
+      },
+    };
+  };
+`;
 const NEXT = { id: "next", title: "Next chat", type: "next-target" };
 const targets = (ids) => [...ids].map((id) => ({ id, name: id.toUpperCase() }));
 
@@ -127,8 +138,9 @@ const plugin = (world) => world.slots.get(SLOT).plugin;
 describe("the plugin manager", { concurrency: 4 }, () => {
   test("Turn on asks first, then the hotkey sends text, also after a restart", async (t) => {
     const { folder, world, manager, create, got } = setup(t);
+    const off = { on: false, hotkeys: [], page: false, problem: null };
     assert.deepEqual(await manager.list(), [
-      { id: "t3code", name: "T3 Code", description: "", on: false, hotkeys: [], problem: null },
+      { id: "t3code", name: "T3 Code", description: "", ...off },
     ]);
     world.answer = false;
     await manager.turnOn("t3code");
@@ -151,6 +163,7 @@ describe("the plugin manager", { concurrency: 4 }, () => {
       description: "",
       on: true,
       hotkeys: [{ id: "talk", title: "Talk to the agent", type: "dictation", key: "F22" }],
+      page: false,
       problem: null,
     });
     assert.deepEqual(await manager.send(plugin(world), "hello"), { text: "Got it" });
@@ -188,6 +201,7 @@ describe("the plugin manager", { concurrency: 4 }, () => {
         id: "t3code",
         name: "T3 Code",
         target: { id: "b", name: "B" },
+        targets: targets("abc"),
         place: "2/3",
         pressed: true,
       },
@@ -237,6 +251,42 @@ describe("the plugin manager", { concurrency: 4 }, () => {
       JSON.stringify([[{ id: "a", name: ` a\n${"b".repeat(99)}` }]])
     );
     assert.equal(world.shown.at(-1).target.name, `a ${"b".repeat(78)}`, "one line of 80");
+  });
+
+  test("the page gets its file and targets, picks a target and calls the plugin", async (t) => {
+    const manifest = { ...MANIFEST, page: "page.html" };
+    const { write, world, manager } = setup(t, { code: PAGE_CODE, manifest });
+    write("page.html", "<p>Hi</p>");
+    assert.equal((await manager.list())[0].page, false, "it shows only while the plugin is on");
+    assert.equal(await manager.getPage("t3code"), null);
+    assert.equal(await manager.callPage("t3code", "hello"), null);
+    manager.choose("t3code", "b");
+
+    await manager.turnOn("t3code");
+    assert.equal((await manager.list())[0].page, true);
+    const page = { html: "<p>Hi</p>", targets: targets("ab"), chosen: "a" };
+    assert.deepEqual(await manager.getPage("t3code"), page);
+    manager.choose("t3code", "b");
+    const { target, targets: all, pressed } = world.shown.at(-1);
+    assert.deepEqual([target.id, all, pressed], ["b", targets("ab"), false]);
+    manager.choose("t3code", "gone");
+    assert.equal(world.shown.length, 1);
+    assert.deepEqual(await manager.getPage("t3code"), { ...page, chosen: "b" });
+
+    assert.deepEqual(await manager.callPage("t3code", { n: 1 }), { result: { got: { n: 1 } } });
+    assert.deepEqual(await manager.callPage("t3code", "bad"), { error: "Not this one." });
+  });
+
+  test("a changed page turns the plugin off, also in the data folder", async (t) => {
+    for (const page of ["page.html", "data/page.html"]) {
+      const { folder, write, manager } = setup(t, { manifest: { ...MANIFEST, page } });
+      fs.mkdirSync(path.join(folder, "data"));
+      write(page, "old");
+      await manager.turnOn("t3code");
+      assert.equal((await manager.list())[0].on, true);
+      write(page, "new");
+      assert.deepEqual((await manager.list())[0].problem, { code: "changed" }, page);
+    }
   });
 
   test("a switch works while the plugin sends a text and after a crash", async (t) => {
@@ -716,6 +766,9 @@ describe("the plugin manager", { concurrency: 4 }, () => {
       [{ main: "src" }, /"main"/],
       [{ main: "../../outside.mjs" }, /"main"/],
       [{ main: path.join(userData, "outside.mjs") }, /"main"/],
+      [{ page: "missing.html" }, /"page"/],
+      [{ page: "../../outside.mjs" }, /"page"/],
+      [{ page: null }, /"page"/],
       [{ hotkeys: [{ ...talk, id: "Talk!" }] }, /"id"/],
       [{ hotkeys: [{ ...talk, id: undefined }] }, /"id"/],
       [{ hotkeys: [talk, talk] }, /its own "id"/],
