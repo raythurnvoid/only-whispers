@@ -10,6 +10,7 @@ import ChatGPTSignIn from "./ChatGPTSignIn";
 import LocalSpeechModel from "./settings/LocalSpeechModel";
 import GpuSpeechSettings from "./settings/GpuSpeechSettings";
 import LocalCleanupSettings from "./settings/LocalCleanupSettings";
+import PluginsSection from "./settings/PluginsSection";
 import {
   AlertDialog,
   Dialog,
@@ -44,7 +45,7 @@ import { FieldLabel, ProviderCheckField } from "./ui/ProviderCheckField";
 import { useSettingsStore } from "../stores/settingsStore";
 import { MAX_CLEANUP_INSTRUCTIONS } from "../config/prompts/registry";
 
-export type SettingsSectionType = "general" | "hotkeys" | "llms";
+export type SettingsSectionType = "general" | "hotkeys" | "llms" | "plugins";
 
 interface SettingsPageProps {
   activeSection?: SettingsSectionType;
@@ -1020,6 +1021,9 @@ EOF`,
 
       case "llms":
         return <LlmsSection />;
+
+      case "plugins":
+        return <PluginsSection />;
 
       default:
         return null;

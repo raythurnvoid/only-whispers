@@ -6,8 +6,8 @@ import { providerErrorActions } from "../utils/describeProviderError";
 
 /**
  * Surfaces main-process notifications (hotkey fallback/failure, learned
- * dictionary corrections, a ChatGPT sign-in that stopped working) as toasts in
- * the dictation window.
+ * dictionary corrections, a ChatGPT sign-in that stopped working, a plugin whose
+ * files changed) as toasts in the dictation window.
  */
 export function useMainProcessNotifications({
   toast,
@@ -99,11 +99,17 @@ export function useMainProcessNotifications({
       });
     });
 
+    const unsubscribePlugin = window.electronAPI?.onPluginFilesChanged?.((name) => {
+      void window.electronAPI.showDictationPanel();
+      toast({ title: t("plugins.filesChanged", { name }), duration: 10000 });
+    });
+
     return () => {
       unsubscribeFallback?.();
       unsubscribeFailed?.();
       unsubscribeCorrections?.();
       unsubscribeChatGPT?.();
+      unsubscribePlugin?.();
     };
   }, [toast, dismiss, t]);
 }
