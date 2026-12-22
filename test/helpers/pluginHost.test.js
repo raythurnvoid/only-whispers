@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const PluginHost = require("../../src/helpers/pluginHost");
+const removeFolder = require("./harness/removeFolder");
 
 const isRunning = (pid) => {
   try {
@@ -46,7 +47,7 @@ function setup(t, source, options) {
   const host = new PluginHost({ main, dataDir, verify: async () => {}, ...options });
   t.after(async () => {
     await host.stop();
-    await fs.promises.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await removeFolder(folder);
   });
   const read = (name) => {
     const file = path.join(dataDir, name);

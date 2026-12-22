@@ -109,7 +109,7 @@ class PluginManager {
     this.hosts = new Map(); // The plugins that are on.
     this.ended = new Map(); // The end of the last process of a plugin that was turned off.
     this.failed = new Map(); // Why the last Turn on did not work.
-    this.turningOn = new Set();
+    this.turningOn = new Map(); // The host while it loads.
     this.lastRun = 0;
     // Per plugin: hotkeys (id to key), hash of the files while it is on, changed.
     this.state = new Map();
@@ -166,8 +166,15 @@ class PluginManager {
 
   // Startup. The app does not wait for a plugin to load.
   async restore() {
+    if (![...this.state.values()].some((saved) => saved.hash)) return;
+    // The user can pick the key of a plugin for the normal hotkey while the plugin could not
+    // get it. GNOME and KDE set the normal hotkey after this, so the plugin would take the key.
+    const normalKey = await this.hotkeyManager.getSavedDictationHotkey();
     for (const [id, saved] of this.state) {
       if (!saved.hash) continue;
+      for (const [hotkeyId, key] of saved.hotkeys) {
+        if (key === normalKey) saved.hotkeys.delete(hotkeyId);
+      }
       try {
         this.hosts.set(id, this._createHost(id, readManifest(this.root, id), saved.hash));
       } catch {
@@ -262,7 +269,7 @@ class PluginManager {
   // Asks the user, then loads the plugin. It is on only when it could load.
   async turnOn(id) {
     if (this.hosts.has(id) || this.turningOn.has(id)) return;
-    this.turningOn.add(id);
+    this.turningOn.set(id, null);
     try {
       const manifest = readManifest(this.root, id);
       const folder = path.join(this.root, id);
@@ -270,6 +277,7 @@ class PluginManager {
       const hash = await hashFolder(folder, manifest.main);
       if (!(await this.confirmTurnOn({ name: manifest.name, folder }))) return;
       const host = this._createHost(id, manifest, hash);
+      this.turningOn.set(id, host);
       this.failed.delete(id);
       try {
         await host.start();
@@ -362,7 +370,8 @@ class PluginManager {
 
   stopAll() {
     if (this.saveRetry) this._save();
-    return Promise.all([...this.hosts.values()].map((host) => host.stop()));
+    const hosts = [...this.hosts.values(), ...this.turningOn.values()];
+    return Promise.all(hosts.map((host) => host?.stop()));
   }
 }
 
