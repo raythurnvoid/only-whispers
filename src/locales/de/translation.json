@@ -499,7 +499,7 @@
         "selfHosted": "Selbst gehostet"
       },
       "title": "KI-Modelle",
-      "description": "Mit einem Mistral-Schlüssel wird Audio zuerst an Mistral gesendet. Bei einem Fehler wandelt Parakeet es auf diesem Gerät in Text um. Dein ChatGPT-Abo übernimmt die Textkorrektur."
+      "description": "Mit einem Mistral-Schlüssel wird Audio zuerst an Mistral gesendet. Bei einem Fehler wandelt das gewählte lokale Modell es auf diesem Gerät in Text um. Dein ChatGPT-Abo übernimmt die Textkorrektur."
     },
     "dictionary": {
       "title": "Wörterbuch",
@@ -791,6 +791,11 @@
     "retrying_other": "Download bei {{percent}} % angehalten. Neuer Versuch in {{count}} Minuten."
   },
   "localSpeech": {
+    "cuda": "Nur Englisch auf NVIDIA. Bei CUDA-Fehlern zurück zu Parakeet wechseln. Mistral hat weiterhin Vorrang, falls eingerichtet.",
+    "nano": "Schnelles lokales Diktieren.",
+    "kiita": "Nutzt dein Wörterbuch mit bis zu 8 Vorschlägen pro Audioabschnitt. Treffer sind nicht garantiert.",
+    "use": "Verwenden",
+    "cudaError": "GPU-Spracherkennung konnte nicht starten. Erneut versuchen oder Parakeet wählen.",
     "gpuTitle": "GPU-Spracherkennung",
     "gpuDescription": "Nutze deine Grafikkarte für lokale Diktate. Ist die GPU nicht verfügbar, übernimmt die CPU.",
     "gpuDownload": "GPU-Modell herunterladen ({{size}})",

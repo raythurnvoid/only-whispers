@@ -131,7 +131,7 @@ export const useAudioRecording = (toast, options = {}) => {
         const events = (startEventsRef.current ??= {});
         setIsStopping(false);
         setIsPreparing(true);
-        setSpeechProvider(audioManagerRef.current.shouldUseStreaming() ? "mistral" : "parakeet");
+        setSpeechProvider(audioManagerRef.current.shouldUseStreaming() ? "mistral" : "local");
         // Preserve the requested identity while Windows is still opening the
         // microphone; AudioManager confirms the same value once recording.
         setIsAssistantVoice(voiceAgentRequested);
@@ -839,7 +839,7 @@ export const useAudioRecording = (toast, options = {}) => {
       events.cueDone = playStartCue(events, () => generation !== preparationGenerationRef.current);
       setIsAssistantVoice(false);
       setIsPreparing(true);
-      setSpeechProvider(audioManagerRef.current.shouldUseStreaming() ? "mistral" : "parakeet");
+      setSpeechProvider(audioManagerRef.current.shouldUseStreaming() ? "mistral" : "local");
       // The prepare event precedes the flag-setting start, so the kind must come
       // from the payload — the audioManager flags still describe the PREVIOUS
       // recording at this point.

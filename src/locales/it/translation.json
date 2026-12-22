@@ -499,7 +499,7 @@
         "selfHosted": "Self-hosted"
       },
       "title": "Modelli IA",
-      "description": "Aggiungi una chiave Mistral per inviare prima l’audio a Mistral. In caso di errore, Parakeet lo trascrive su questo dispositivo. Il tuo piano ChatGPT serve per correggere il testo."
+      "description": "Aggiungi una chiave Mistral per inviare prima l’audio a Mistral. In caso di errore, il modello locale scelto lo trascrive su questo dispositivo. Il tuo piano ChatGPT serve per correggere il testo."
     },
     "dictionary": {
       "title": "Dizionario",
@@ -791,6 +791,11 @@
     "retrying_other": "Download in pausa al {{percent}}%. Nuovo tentativo tra {{count}} minuti."
   },
   "localSpeech": {
+    "cuda": "Solo inglese su NVIDIA. Se CUDA non funziona, torna a Parakeet. Mistral ha la precedenza se configurato.",
+    "nano": "Dettatura locale veloce.",
+    "kiita": "Usa il dizionario salvato con fino a 8 suggerimenti per segmento audio. Le corrispondenze non sono garantite.",
+    "use": "Usa",
+    "cudaError": "Impossibile avviare la trascrizione su GPU. Riprova o scegli Parakeet.",
     "gpuTitle": "Riconoscimento vocale su GPU",
     "gpuDescription": "Usa la scheda grafica per la dettatura locale. Se la GPU non è disponibile, viene usata la CPU.",
     "gpuDownload": "Scarica il modello per GPU ({{size}})",

@@ -442,7 +442,13 @@ export default function App() {
       : {
           phase: dictationPhase,
           provider: speechProvider === "mistral" ? "mistral" : "dictation",
-          model: speechProvider === "mistral" ? "Voxtral" : "Parakeet",
+          model:
+            {
+              mistral: "Voxtral",
+              nano: "Cohere Nano · CUDA",
+              kiita: "Kiita Nano · CUDA",
+              parakeet: "Parakeet",
+            }[speechProvider] ?? t("localSpeech.title"),
           activity: t(
             dictationPhase === "processing" ? "app.mic.isTranscribing" : "app.mic.isListening"
           ),

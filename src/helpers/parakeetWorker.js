@@ -121,9 +121,31 @@ async function decodeWithGpu(samples, gpu, signal = AbortSignal.timeout(30000)) 
   }
 }
 
+// A draft may still be decoding when the final window arrives. The native
+// pipe accepts one window at a time. Main owns it across recordings.
+let cudaQueue = Promise.resolve();
+function decodeCuda(pcm) {
+  const samples = Buffer.from(pcm);
+  const request = cudaQueue.then(
+    () =>
+      new Promise((resolve) => {
+        const receive = (reply) => {
+          if (!reply.cudaResult) return;
+          process.off("message", receive);
+          resolve(reply.text);
+        };
+        process.on("message", receive);
+        process.send({ cudaPcm: samples });
+      })
+  );
+  cudaQueue = request.catch(() => {});
+  return request;
+}
+
 function decode(pcm, isStart, isEnd, gpu, timing, isDraft = false) {
   if (!pcm.length) return "";
   const samples = new Float32Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.length / 4));
+  if (gpu?.cuda && samples.length < 320) throw new Error("Recording too short for GPU speech.");
   removeRecordedDictationCues(samples, isStart, isEnd);
   if (gpu) {
     const start = performance.now();
@@ -131,7 +153,8 @@ function decode(pcm, isStart, isEnd, gpu, timing, isDraft = false) {
       timing.lastGpuStartEpochMs = Date.now();
       timing.gpuStartEpochMs ??= timing.lastGpuStartEpochMs;
     }
-    return decodeWithGpu(samples, gpu).finally(() => {
+    const result = gpu.cuda ? decodeCuda(pcm) : decodeWithGpu(samples, gpu);
+    return result.finally(() => {
       const ms = Math.round(performance.now() - start);
       if (isDraft) {
         timing.draftMs = (timing.draftMs ?? 0) + ms;
@@ -309,7 +332,7 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
     if (live && !liveInput.writableEnded) throw new Error("The live audio stream ended early.");
     let text = await finalWindow(pcm.subarray(0, used), true);
     let cpuRetry = false;
-    if (gpu && !words.length && used <= SECOND_TRY_BYTES && OTHER_SCRIPT.test(text)) {
+    if (gpu && !gpu.cuda && !words.length && used <= SECOND_TRY_BYTES && OTHER_SCRIPT.test(text)) {
       // Main keeps this text if the CPU model takes the worker down.
       timing.retryReason = /\p{Script=Cyrillic}/u.test(text) ? "cyrillic" : "greek";
       timing.retryCount = (timing.retryCount ?? 0) + 1;
@@ -366,7 +389,8 @@ if (isWorker) {
   process.on("disconnect", () => process.exit());
   process.on(
     "message",
-    async ({ input, ffmpeg, live, chunk, finish, gpu, draftId, queuedEpochMs }) => {
+    async ({ input, ffmpeg, live, chunk, finish, gpu, draftId, queuedEpochMs, cudaResult }) => {
+      if (cudaResult) return;
       if (draftId) {
         process.send({ draftId, draft: (await draft?.()) ?? null });
         return;

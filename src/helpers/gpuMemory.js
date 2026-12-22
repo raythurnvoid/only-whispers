@@ -4,10 +4,10 @@ const execFileAsync = require("util").promisify(execFile);
 
 // On Windows, a fresh CUDA process can miss memory held by other runners.
 // CUDA and Vulkan can number the same cards differently. Match their names.
-async function nvidiaMemory(signal) {
+async function nvidiaMemory(signal, id = "name") {
   const { stdout } = await execFileAsync(
     path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "nvidia-smi.exe"),
-    ["--query-gpu=name,memory.free", "--format=csv,noheader,nounits"],
+    [`--query-gpu=${id},memory.free`, "--format=csv,noheader,nounits"],
     { windowsHide: true, timeout: 10000, signal }
   );
   const free = new Map();

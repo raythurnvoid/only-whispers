@@ -1,0 +1,106 @@
+--- a/src/cohere_v2.cpp
++++ b/src/cohere_v2.cpp
+@@ -11,1 +11,2 @@
++#include "kiita-placement.h"
+ #include "cohere_v2.h"
+@@ -800,2 +801,3 @@
+         }
++    kiita::placement(c->sched, gf, c->backend, false);
+     if (!ggml_backend_sched_alloc_graph(c->sched, gf)) {
+@@ -812,2 +814,3 @@
+ bool run(cohere_v2_context* c, ggml_cgraph* gf, const char* what) {
++    kiita::placement(c->sched, gf, c->backend, true);
+     // CRISPASR_SCHED_PROFILE=1: per-node wall-clock profile of every graph (relative hotspots only).
+@@ -999,3 +1002,3 @@
+         if (c->fused_glu) {
+-            h = ggml_siglu_swapped(g, h); // first half * sigmoid(second half)
++            std::exit(2); // b13581 uses the unfused CUDA path.
+         } else {
+@@ -1637,2 +1640,3 @@
+         ggml_backend_sched_reset(dc.sched);
++        kiita::placement(dc.sched, dc.gf, c->backend, false);
+         if (!ggml_backend_sched_alloc_graph(dc.sched, dc.gf)) {
+@@ -1647,2 +1651,3 @@
+     set_decoder_inputs(dc.gf, {tok}, n_past, lk);
++    kiita::placement(dc.sched, dc.gf, c->backend, true);
+     if (core_sched_prof::compute(dc.sched, dc.gf, "decoder-cached") != GGML_STATUS_SUCCESS)
+@@ -2180,2 +2185,3 @@
+             bool reuse_cross = false, float* eos_lp_out = nullptr, bool* ended_eos_out = nullptr) {
++    require(++kiita::generations <= 2);
+     if (eos_lp_out)
+@@ -2328,4 +2334,3 @@
+             logprobs->push_back(log_softmax_at(logits, t));
+-        if (step + 1 == limit)
+-            break;
++        require(step + 1 < limit); // No end token. Do not return a partial transcript.
+         // the block's next row is valid only if it was computed from this token
+@@ -2961,2 +2966,3 @@
+                              std::vector<int32_t>& ids, std::vector<float>& logprobs) {
++    require(!excessive_repetition(ids)); // No beam retry.
+     const int requested_beam = c->params.beam_size;
+@@ -3376,5 +3382,4 @@
+     core_cpu_backend::set_n_threads(c->backend_cpu, params.n_threads > 0 ? params.n_threads : 4);
+-    c->backend = params.use_gpu ? crispasr_init_gpu_backend() : nullptr;
+-    if (!c->backend)
+-        c->backend = c->backend_cpu;
++    c->backend = ggml_backend_init_by_name("CUDA0", nullptr);
++    require(c->backend_cpu && c->backend && !strcmp(ggml_backend_name(c->backend), "CUDA0"));
+     c->compute_meta.resize(ggml_tensor_overhead() * kGraphNodes + ggml_graph_overhead_custom(kGraphNodes, false));
+@@ -3404,3 +3409,3 @@
+     const bool cuda = !cpu && bn && std::strncmp(bn, "CUDA", 4) == 0;
+-    c->direct_conv = env_or("CRISPASR_COHERE_V2_DIRECT_CONV", metal || cpu);
++    c->direct_conv = true;
+     c->gqa_broadcast = env_or("CRISPASR_COHERE_V2_GQA_BROADCAST", metal);
+@@ -3465,2 +3470,8 @@
+     }
++    require(!c->step_cache.enabled && c->kstep <= 1 && !c->kpipe);
++    for (const auto& weight : c->m.tensors) {
++        auto buf = weight.second->buffer;
++        require(buf && !ggml_backend_buffer_is_host(buf) &&
++                ggml_backend_buft_get_device(ggml_backend_buffer_get_type(buf)) == ggml_backend_get_device(c->backend));
++    }
+     auto& max_clip_s = c->m.hp.max_clip_s;
+@@ -4087,2 +4098,4 @@
+             if (spot_verified) {
++                require(spot_use_rec && chunk_sr && !kiita::verified);
++                kiita::verified = true;
+                 const auto t_dec = clk::now();
+@@ -4142,3 +4155,3 @@
+                                             nullptr, nullptr, true))
+-                                    return {};
++                                    std::exit(2);
+                                 return detok(c->m, p_ids);
+@@ -4325,2 +4338,3 @@
+     auto* r = (cohere_v2_result*)calloc(1, sizeof(cohere_v2_result));
++    require(text.find('\0') == std::string::npos);
+     r->text = strdup(text.c_str());
+--- a/src/core/ggml_cpu_backend.h
++++ b/src/core/ggml_cpu_backend.h
+@@ -146,19 +146,4 @@
+ //
+-// The registry is empty until ggml_backend_load_all() has dlopen'd the modules.
+-// Relying on the entry points to have done that first is exactly the kind of
+-// ordering assumption that holds until it doesn't: nothing enforces it, and the
+-// failure is silent — cpu_device() returns null, every wrapper takes its
+-// null-guard, and compute() quietly returns GGML_STATUS_FAILED instead of
+-// computing. test-cpu-backend-shim hit precisely that, failing 5 of 7 cases
+-// under DL while passing all 7 without it.
+-//
+-// So load here instead, on first use. The function-local static makes it exactly
+-// once and thread-safe, and it is idempotent with the entry points' own call —
+-// whichever runs first wins and the other is a no-op.
+-inline ggml_backend_dev_t cpu_device() {
+-    static const bool loaded = [] {
+-        ggml_backend_load_all();
+-        return true;
+-    }();
+-    (void)loaded;
++// Only Whispers loads the two verified backends before creating the context.
++inline ggml_backend_dev_t cpu_device() {
+     ggml_backend_dev_t dev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
+--- a/src/core/gguf_loader.cpp
++++ b/src/core/gguf_loader.cpp
+@@ -47,1 +47,3 @@
++// b13581 has no CPU repacking hints. This helper only loads CUDA weights.
++constexpr int GGML_TENSOR_FLAG_WEIGHT_MATMUL_ONLY = 0, GGML_TENSOR_FLAG_WEIGHT_GENERAL = 0;
+ void apply_weight_usage(ggml_tensor* tensor, WeightUsagePolicy policy) {

@@ -8,6 +8,7 @@ const { getSafeTempDir } = require("./safeTempDir");
 const { downloadSpeechFile } = require("./speechModelDownload");
 const { GpuSpeech, GPU_REVISION, V2_REVISION } = require("./gpuSpeech");
 const { LocalCleanup } = require("./localCleanup");
+const { CudaSpeech, MODELS } = require("./cudaSpeech");
 const { writeDictationTiming } = require("./startTimingLog");
 
 // NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0), quantized by the sherpa-onnx project.
@@ -46,7 +47,100 @@ class LocalSpeechModel {
       const logger = process.versions.electron ? require("./debugLogger") : undefined;
       this.gpu = new GpuSpeech(userDataPath, logger, () => this.preloadGpuWorker());
       this.cleanup = new LocalCleanup(userDataPath, logger, this.gpu);
+      this.cuda = new CudaSpeech(userDataPath);
+      this.gpu.canStart = () => !this.usesCuda && !this.cuda.switching;
     }
+  }
+
+  get usesCuda() {
+    return this.cuda && this.cuda.selected !== "parakeet";
+  }
+
+  async gpuStatus() {
+    if (!this.gpu) return null;
+    return {
+      ...(await this.gpu.getStatus()),
+      cuda: { ...(await this.cuda.status()), ...(await this.cleanup.checkGpu()) },
+    };
+  }
+
+  async startCuda(key, install) {
+    const cuda = this.cuda;
+    if (cuda.ready === key && cuda.selected === key) return;
+    cuda.starting = true;
+    cuda.problem = undefined;
+    cuda.failedChoice = undefined;
+    try {
+      if (!install) {
+        if ((await this.cleanup.checkGpu()).unsupported)
+          throw new Error("NVIDIA CUDA 12.4 is required.");
+        await cuda.prepare(key, false);
+      }
+      await this.retireWorker(cuda.directory, true);
+      this.gpu.resetRetries();
+      this.gpu.english.resetRetries();
+      await Promise.all([this.gpu.stop(), this.gpu.english.stop(), cuda.stop()]);
+      await cuda.start(key);
+      if (install) await cuda.select(key);
+    } catch (error) {
+      cuda.problem ??= "runtime";
+      await cuda.stop();
+      throw error;
+    } finally {
+      cuda.starting = false;
+    }
+  }
+
+  async chooseSpeech(key) {
+    if (
+      !this.cuda ||
+      this.cuda.pending ||
+      this.gpu.installing ||
+      (key !== "parakeet" && !Object.hasOwn(MODELS, key))
+    )
+      throw new Error("Cannot change speech model.");
+    const cuda = this.cuda;
+    cuda.pending = key;
+    cuda.problem = undefined;
+    cuda.failedChoice = undefined;
+    try {
+      // Keep using the selected model while its replacement downloads.
+      if (key !== "parakeet") {
+        if ((await this.cleanup.checkGpu()).unsupported)
+          throw new Error("NVIDIA CUDA 12.4 is required.");
+        await cuda.prepare(key, true);
+      }
+      const change = this.queue.then(async () => {
+        cuda.switching = true;
+        if (key !== "parakeet") {
+          try {
+            await this.startCuda(key, true);
+          } catch (error) {
+            if (this.usesCuda && cuda.selected !== key && !cuda.controller.signal.aborted) {
+              const problem = cuda.problem;
+              await this.startCuda(cuda.selected, false);
+              cuda.problem = problem;
+            }
+            throw error;
+          }
+          return;
+        }
+        await cuda.select(key);
+        await cuda.stop();
+      });
+      this.queue = change.catch(() => {});
+      await change;
+    } catch (error) {
+      cuda.problem ??= cuda.progress != null ? "download" : "runtime";
+      cuda.failedChoice = key;
+      throw error;
+    } finally {
+      cuda.switching = false;
+      cuda.pending = undefined;
+      cuda.progress = undefined;
+      if (!this.usesCuda) this.gpu.warm();
+    }
+    return this.gpuStatus();
   }
 
   async isInstalled(directory = this.directory, files = this.release.files) {
@@ -149,7 +243,8 @@ class LocalSpeechModel {
   }
 
   async retireWorker(directory, usesGpu = false) {
-    const gpuOnly = usesGpu && !!this.gpu?.english?.connection;
+    const gpuOnly =
+      usesGpu && (directory === this.cuda?.directory || !!this.gpu?.english?.connection);
     if (
       this.worker &&
       (this.workerDirectory !== directory ||
@@ -183,7 +278,8 @@ class LocalSpeechModel {
       path.dirname(require.resolve(`sherpa-onnx-${platform}-${process.arch}/package.json`))
     );
     const libPath = process.platform === "darwin" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH";
-    const gpuOnly = usesGpu && !!this.gpu?.english?.connection;
+    const gpuOnly =
+      usesGpu && (directory === this.cuda?.directory || !!this.gpu?.english?.connection);
     const args = usesGpu ? [directory, gpuOnly ? "--gpu-only" : "--gpu"] : [directory];
     const worker = fork(unpack(path.join(__dirname, "parakeetWorker.js")), args, {
       execArgv: [],
@@ -224,12 +320,17 @@ class LocalSpeechModel {
 
   warm(details = false) {
     if (details === "waitForGpu") {
+      if (this.usesCuda) return Promise.resolve(!!this.cuda.ready);
       return Promise.resolve(this.gpu?.starting).then(() => !!this.gpu?.connection);
     }
     // The child loads its weights while the mic records. The first clip can
     // reach the same worker as soon as the key is released.
     this.gpu?.warm({ forRecording: true });
     const result = this.queue.then(async () => {
+      if (this.usesCuda) {
+        await this.startCuda(this.cuda.selected, false);
+        return details ? { gpuReady: true, starting: false, provider: this.cuda.selected } : true;
+      }
       const installed = await this.installedModel();
       if (!installed) return false;
       const usesGpu = !!this.gpu?.connection;
@@ -248,7 +349,7 @@ class LocalSpeechModel {
       queuedEpochMs: Date.now(),
       speech: audio instanceof PassThrough ? "live" : "batch",
     };
-    const gpuReady = !!this.gpu?.connection;
+    const gpuReady = this.usesCuda ? !!this.cuda.ready : !!this.gpu?.connection;
     this.gpu?.warm({ forRecording: true });
     const result = this.queue.then(async () => {
       if (timing) {
@@ -329,7 +430,8 @@ class LocalSpeechModel {
 
   async run(audio, signal, timing, gpuReady) {
     signal?.throwIfAborted();
-    const installed = await this.installedModel();
+    const cuda = this.usesCuda ? this.cuda : null;
+    const installed = cuda ? MODELS[cuda.selected] : await this.installedModel();
     if (!installed) throw new Error("Download the local speech model in Settings.");
     const ffmpeg = getFFmpegPath();
     if (!ffmpeg) throw new Error("FFmpeg is missing. Reinstall Only Whispers.");
@@ -341,6 +443,43 @@ class LocalSpeechModel {
     try {
       if (temp) await fs.promises.writeFile(temp, audio, { mode: 0o600 });
       const input = temp || audio;
+      if (cuda) {
+        if (timing) {
+          timing.speechModel = installed.model;
+          timing.speechRevision = installed.revision;
+          timing.gpuState = gpuReady ? "warm" : "cold";
+        }
+        try {
+          await this.startCuda(cuda.selected, false);
+          const terms =
+            cuda.selected === "kiita"
+              ? Buffer.from(
+                  this.getDictionary()
+                    .map((word) => word.replace(/[\r\n\0]/g, " "))
+                    .join("\n")
+                )
+              : Buffer.alloc(0);
+          const reply = await this.decode(
+            input,
+            ffmpeg,
+            live,
+            signal,
+            cuda.directory,
+            { cuda: true },
+            timing,
+            terms
+          );
+          return {
+            text: reply.text,
+            source: cuda.selected,
+            model: installed.model,
+            modelRevision: installed.revision,
+          };
+        } catch (error) {
+          if (timing && !signal?.aborted && !cuda.ready) timing.gpuFailed = true;
+          throw error;
+        }
+      }
       let gpu = this.gpu?.connection;
       if (timing && gpu) timing.gpuState = gpuReady ? "warm" : "cold";
       // The runner can exit between warm-up and the first queued write.
@@ -373,13 +512,13 @@ class LocalSpeechModel {
     }
   }
 
-  async decode(input, ffmpeg, live, signal, directory, gpu, timing) {
+  async decode(input, ffmpeg, live, signal, directory, gpu, timing, terms) {
     const usesGpu = !!gpu;
     await this.retireWorker(directory, usesGpu);
     signal?.throwIfAborted();
     if (timing && !usesGpu) timing.cpuState = "unknown";
     const worker = this.getWorker(directory, usesGpu);
-    const english = gpu && this.gpu.english?.connection;
+    const english = gpu && !gpu.cuda && this.gpu.english?.connection;
     return new Promise((resolve, reject) => {
       worker.ref();
       worker.channel.ref();
@@ -387,6 +526,7 @@ class LocalSpeechModel {
       let written;
       let pending;
       let gpuText;
+      let decoding = false;
       if (live && usesGpu) {
         input.dropDraft = () => {
           pending?.resolve(null);
@@ -404,6 +544,19 @@ class LocalSpeechModel {
         };
       }
       const onMessage = (reply) => {
+        if (reply.cudaPcm && gpu?.cuda) {
+          decoding = true;
+          this.cuda.decode(reply.cudaPcm, terms).then(
+            (text) => {
+              decoding = false;
+              if (!settled) worker.send({ cudaResult: true, text }, onSend);
+            },
+            (error) => {
+              if (!settled) onError(error);
+            }
+          );
+          return;
+        }
         if (timing && reply.timing) Object.assign(timing, reply.timing);
         if (reply.progress) return;
         if (reply.draftId) {
@@ -431,6 +584,8 @@ class LocalSpeechModel {
           void this.gpu.english.stop();
           this.preloadGpuWorker();
         }
+        // A failed FFmpeg stream can strand a draft waiting for a reply.
+        if (reply.error && decoding) return onError(new Error(reply.error));
         cleanup();
         if (reply.error)
           reject(Object.assign(new Error(reply.error), { gpuFailure: reply.gpuFailure }));
@@ -458,12 +613,19 @@ class LocalSpeechModel {
       };
       const onError = (error) => {
         if (settled) return;
+        if (decoding) {
+          if (!signal?.aborted) {
+            this.cuda.failedChoice = this.cuda.selected;
+            this.cuda.problem = "runtime";
+          }
+          void this.cuda.stop();
+        }
         cleanup();
         // A broken pipe or a cancelled input may leave FFmpeg waiting for bytes.
         if (this.worker === worker) {
           this.worker = null;
           worker.kill();
-          if (usesGpu && signal?.aborted) this.preloadGpuWorker();
+          if (usesGpu && !gpu.cuda && signal?.aborted) this.preloadGpuWorker();
         }
         reject(error);
       };
@@ -511,15 +673,24 @@ function getModel() {
 module.exports = {
   LocalSpeechModel,
   getLocalModelStatus: () => getModel().getStatus(),
-  canTranscribeLocalAudio: async () => !!(await getModel().installedModel()),
+  canTranscribeLocalAudio: async () => getModel().usesCuda || !!(await getModel().installedModel()),
+  localProvider: () => model?.cuda?.selected ?? "parakeet",
+  setSpeechDictionary: (read) => {
+    getModel().getDictionary = read;
+  },
   warmLocalModel: (details) => getModel().warm(details),
   startLocalRecording: (early, recordingId) => getModel().startRecording(early, recordingId),
   downloadLocalModel: () => getModel().install(),
-  getGpuSpeechStatus: () => getModel().gpu?.getStatus() ?? null,
+  getGpuSpeechStatus: () => getModel().gpuStatus(),
+  chooseSpeech: (key) => getModel().chooseSpeech(key),
   downloadGpuSpeech: () => getModel().gpu?.install() ?? null,
   removeGpuSpeech: () => getModel().removeGpuSpeech(),
-  upgradeGpuSpeech: () => getModel().gpu?.upgrade(),
-  stopGpuSpeech: () => getModel().gpu?.shutdown(),
+  upgradeGpuSpeech: () => (getModel().usesCuda ? getModel().warm() : getModel().gpu?.upgrade()),
+  stopGpuSpeech: async () => {
+    const local = getModel();
+    local.cuda?.controller.abort();
+    await Promise.all([local.cuda?.stop(), local.gpu?.shutdown()]);
+  },
   stopEnglishGpuSpeech: () => getModel().gpu?.english.shutdown(),
   transcribeLocalAudio: (audio, options) => getModel().transcribe(audio, options),
   getLocalCleanupStatus: () => getModel().cleanup?.getStatus() ?? null,

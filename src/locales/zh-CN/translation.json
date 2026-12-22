@@ -499,7 +499,7 @@
         "selfHosted": "自托管"
       },
       "title": "AI 模型",
-      "description": "添加 Mistral 密钥后，音频会先发送给 Mistral。如果失败，Parakeet 会在此设备上转写。文字整理由你的 ChatGPT 套餐提供。"
+      "description": "添加 Mistral 密钥后，音频会先发送给 Mistral。如果失败，所选本地模型 会在此设备上转写。文字整理由你的 ChatGPT 套餐提供。"
     },
     "dictionary": {
       "title": "词典",
@@ -791,6 +791,11 @@
     "retrying_other": "下载已暂停，进度为 {{percent}}%。将在 {{count}} 分钟后重试。"
   },
   "localSpeech": {
+    "cuda": "仅支持 NVIDIA 上的英语识别。若 CUDA 失败，请切换回 Parakeet。已配置的 Mistral 仍优先。",
+    "nano": "快速本地听写。",
+    "kiita": "每段音频最多从已保存的词典中选取 8 条提示。不保证匹配。",
+    "use": "使用",
+    "cudaError": "无法启动 GPU 语音识别。请重试或选择 Parakeet。",
     "gpuTitle": "GPU 语音识别",
     "gpuDescription": "使用显卡在本机听写。GPU 不可用时会改用 CPU。",
     "gpuDownload": "下载 GPU 模型（{{size}}）",

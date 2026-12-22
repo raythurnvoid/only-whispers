@@ -33,7 +33,20 @@ export interface LocalModelStatus {
   error?: string;
 }
 
+export type LocalSpeechProvider = "parakeet" | "nano" | "kiita";
 export interface GpuSpeechStatus extends Omit<LocalModelStatus, "name"> {
+  cuda?: {
+    selected: LocalSpeechProvider;
+    models: Record<"nano" | "kiita", number>;
+    pending?: LocalSpeechProvider;
+    failedChoice?: LocalSpeechProvider;
+    starting: boolean;
+    progress?: number;
+    ready: boolean;
+    problem?: "memory" | "runtime" | "download";
+    unsupported?: "gpu" | "driver";
+    driver?: string;
+  };
   installed?: boolean;
   starting: boolean;
   device?: string;
@@ -117,7 +130,13 @@ export interface IpcErrorFields {
  * rejection, so these handlers resolve with a serialized error instead of throwing.
  */
 export type ProxyTranscriptionResult =
-  | { text: string; source: "mistral" | "parakeet"; model: string; error?: undefined }
+  | {
+      text: string;
+      source: "mistral" | LocalSpeechProvider;
+      model: string;
+      modelRevision?: string;
+      error?: undefined;
+    }
   | (IpcErrorFields & { text?: undefined });
 
 export interface TranscriptionItem {
@@ -788,7 +807,7 @@ declare global {
       saveMistralKey: (key: string) => Promise<void>;
       cancelBatchDictation: (requestId: string) => Promise<void>;
       onBatchDictationProvider: (
-        callback: (requestId: string, provider: "mistral" | "parakeet") => void
+        callback: (requestId: string, provider: "mistral" | LocalSpeechProvider) => void
       ) => () => void;
       proxyMistralTranscription: (data: {
         recordingId?: string;
@@ -887,6 +906,7 @@ declare global {
       getLocalModelStatus: () => Promise<LocalModelStatus>;
       downloadLocalModel: () => Promise<LocalModelStatus>;
       getGpuSpeechStatus: () => Promise<GpuSpeechStatus | null>;
+      chooseLocalSpeech: (key: LocalSpeechProvider) => Promise<GpuSpeechStatus | null>;
       downloadGpuSpeech: () => Promise<GpuSpeechStatus | null>;
       removeGpuSpeech: () => Promise<GpuSpeechStatus | null>;
       getLocalCleanupStatus: () => Promise<LocalCleanupStatus | null>;
@@ -907,7 +927,11 @@ declare global {
       warmLocalModel: {
         (): Promise<boolean>;
         (details: "waitForGpu"): Promise<boolean>;
-        (details: true): Promise<false | { gpuReady: boolean; starting: boolean }>;
+        (
+          details: true
+        ): Promise<
+          false | { gpuReady: boolean; starting: boolean; provider?: LocalSpeechProvider }
+        >;
       };
       transcribeLiveText: (
         id: number
@@ -922,7 +946,7 @@ declare global {
         text: string;
         model: string;
         modelRevision: string;
-        source: "parakeet";
+        source: LocalSpeechProvider;
       } | null>;
       cancelLocalRecording: (id: number) => Promise<void>;
 

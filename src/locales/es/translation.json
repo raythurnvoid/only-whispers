@@ -499,7 +499,7 @@
         "selfHosted": "Autoalojado"
       },
       "title": "Modelos de IA",
-      "description": "Añade una clave de Mistral para enviar el audio primero a Mistral. Si falla, Parakeet lo transcribe en este dispositivo. Tu plan de ChatGPT corrige el texto."
+      "description": "Añade una clave de Mistral para enviar el audio primero a Mistral. Si falla, el modelo local seleccionado lo transcribe en este dispositivo. Tu plan de ChatGPT corrige el texto."
     },
     "dictionary": {
       "title": "Diccionario",
@@ -791,6 +791,11 @@
     "retrying_other": "Descarga en pausa al {{percent}} %. Se reintentará en {{count}} minutos."
   },
   "localSpeech": {
+    "cuda": "Solo inglés en NVIDIA. Si CUDA falla, vuelve a Parakeet. Mistral tiene prioridad si está configurado.",
+    "nano": "Dictado local rápido.",
+    "kiita": "Usa tu diccionario con hasta 8 sugerencias por segmento de audio. No se garantizan las coincidencias.",
+    "use": "Usar",
+    "cudaError": "No se pudo iniciar el reconocimiento por GPU. Reintenta o elige Parakeet.",
     "gpuTitle": "Reconocimiento con GPU",
     "gpuDescription": "Usa tu tarjeta gráfica para dictar en este dispositivo. Si la GPU no está disponible, se usa la CPU.",
     "gpuDownload": "Descargar modelo para GPU ({{size}})",

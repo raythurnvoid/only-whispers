@@ -190,6 +190,22 @@ test("retry without a key runs locally without sending audio to Mistral", async 
   assert.equal(fetches.length, 0);
 });
 
+test("retry saves the actual CUDA model and revision", async (t) => {
+  t.mock.method(fakeThis.environmentManager, "getMistralKey", () => "");
+  const saved = t.mock.method(fakeThis.databaseManager, "updateTranscriptionAudio");
+  const local = require("../../src/helpers/localModel");
+  t.mock.method(local, "transcribeLocalAudio", async () => ({
+    text: "test",
+    source: "kiita",
+    model: "kiita-test",
+    modelRevision: "r2",
+  }));
+  assert.equal((await invoke({})).success, true);
+  const [, row] = saved.mock.calls[0].arguments;
+  assert.equal(row.provider, "kiita");
+  assert.equal(row.model, "kiita-test@r2");
+});
+
 test("a rate-limited dictation transcribes the same audio locally", async (t) => {
   const original = fetchResponse;
   t.after(() => {

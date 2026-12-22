@@ -68,7 +68,14 @@ export default function GpuSpeechSettings() {
     }
   }
 
-  const title = t("localSpeech.gpuTitle");
+  const cuda = status.cuda;
+  const labels = {
+    nano: "Cohere Nano 2.0 · Clean Q8",
+    kiita: "Kiita Nano 1.7 r2 · Strict Q5",
+    parakeet: "Parakeet",
+  };
+  const parakeet = !cuda || cuda.selected === "parakeet";
+  const title = "Parakeet · " + t("localSpeech.gpuTitle");
   const ready = status.state === "ready";
   const downloading = status.state === "downloading";
   const size = new Intl.NumberFormat(i18n.language, {
@@ -79,71 +86,165 @@ export default function GpuSpeechSettings() {
   const percent = Math.floor((status.downloadedBytes / status.totalBytes) * 100);
   const download = t("localSpeech.gpuDownload", { size });
 
+  const busy = pending || downloading || !!cuda?.pending;
   return (
-    <SettingsPanelRow className="space-y-2">
-      <SettingsRow label={title} description={t("localSpeech.gpuDescription")}>
-        {ready || status.installed ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={pending}
-            onClick={() => void change(() => window.electronAPI.removeGpuSpeech())}
-          >
-            {t("common.remove")}
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={pending || downloading}
-            onClick={() =>
-              void change(
-                () => window.electronAPI.downloadGpuSpeech(),
-                "localSpeech.downloadFailed"
-              )
-            }
-          >
-            {download}
-          </Button>
-        )}
-      </SettingsRow>
-      {downloading && (
-        <progress
-          className="w-full accent-primary"
-          aria-label={download}
-          max={100}
-          value={percent}
-        />
+    <>
+      {cuda && (
+        <SettingsPanelRow className="space-y-3">
+          <SettingsRow label={t("localSpeech.title")} description={t("localSpeech.cuda")}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-pressed={parakeet}
+              disabled={busy || parakeet}
+              onClick={() => void change(() => window.electronAPI.chooseLocalSpeech("parakeet"))}
+            >
+              {parakeet ? "✓ Parakeet" : "Parakeet"}
+            </Button>
+          </SettingsRow>
+          {(["nano", "kiita"] as const).map((key) => {
+            const label = labels[key];
+            const selected = cuda.selected === key;
+            const bytes = cuda.models[key];
+            const size = new Intl.NumberFormat(i18n.language, {
+              style: "unit",
+              unit: "megabyte",
+              maximumFractionDigits: 0,
+            }).format(bytes / 1e6);
+            return (
+              <SettingsRow
+                key={key}
+                label={label}
+                description={t(key === "nano" ? "localSpeech.nano" : "localSpeech.kiita")}
+              >
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  aria-label={label}
+                  aria-pressed={selected}
+                  disabled={busy || !!cuda.unsupported || (selected && cuda.ready)}
+                  onClick={() =>
+                    void change(
+                      () => window.electronAPI.chooseLocalSpeech(key),
+                      "localSpeech.cudaError"
+                    )
+                  }
+                >
+                  {selected && cuda.ready
+                    ? "✓ CUDA"
+                    : cuda.failedChoice === key || (selected && !cuda.ready)
+                      ? t("common.retry")
+                      : bytes
+                        ? t("localCleanup.download", { size })
+                        : t("localSpeech.use")}
+                </Button>
+              </SettingsRow>
+            );
+          })}
+          {cuda.progress != null && (
+            <progress
+              className="w-full accent-primary"
+              aria-label={t("localSpeech.download")}
+              max={100}
+              value={cuda.progress}
+            />
+          )}
+          <p role="status" className="text-sm text-muted-foreground">
+            {cuda.problem &&
+              cuda.failedChoice &&
+              !cuda.pending &&
+              !cuda.unsupported &&
+              labels[cuda.failedChoice] + " · "}
+            {cuda.unsupported === "gpu"
+              ? t("localCleanup.noGpu")
+              : cuda.unsupported === "driver"
+                ? t("localCleanup.oldDriver", { driver: cuda.driver })
+                : cuda.progress != null
+                  ? t("localSpeech.downloading", { percent: cuda.progress })
+                  : cuda.pending
+                    ? t("localSpeech.gpuStarting")
+                    : cuda.problem === "memory"
+                      ? t("localCleanup.lowMemory")
+                      : cuda.problem === "download"
+                        ? t("localSpeech.downloadFailed")
+                        : cuda.problem
+                          ? t("localSpeech.cudaError")
+                          : cuda.starting
+                            ? t("localSpeech.gpuStarting")
+                            : null}
+          </p>
+        </SettingsPanelRow>
       )}
-      <p role="status" className="text-sm text-muted-foreground">
-        {downloading
-          ? t("localSpeech.downloading", { percent })
-          : status.starting
-            ? t("localSpeech.gpuStarting")
-            : status.device
-              ? t("localSpeech.gpuReady", { device: status.device })
-              : status.runtimeError
-                ? t("localSpeech.gpuFallback")
-                : null}
-      </p>
-      {(status.runtimeError || status.error) && ready && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={pending}
-          onClick={() => void change(() => window.electronAPI.downloadGpuSpeech())}
-        >
-          {t("common.retry")}
-        </Button>
+      {parakeet && (
+        <SettingsPanelRow className="space-y-2">
+          <SettingsRow label={title} description={t("localSpeech.gpuDescription")}>
+            {ready || status.installed ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => void change(() => window.electronAPI.removeGpuSpeech())}
+              >
+                {t("common.remove")}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void change(
+                    () => window.electronAPI.downloadGpuSpeech(),
+                    "localSpeech.downloadFailed"
+                  )
+                }
+              >
+                {download}
+              </Button>
+            )}
+          </SettingsRow>
+          {downloading && (
+            <progress
+              className="w-full accent-primary"
+              aria-label={download}
+              max={100}
+              value={percent}
+            />
+          )}
+          <p role="status" className="text-sm text-muted-foreground">
+            {downloading
+              ? t("localSpeech.downloading", { percent })
+              : status.starting
+                ? t("localSpeech.gpuStarting")
+                : status.device
+                  ? t("localSpeech.gpuReady", { device: status.device })
+                  : status.runtimeError
+                    ? t("localSpeech.gpuFallback")
+                    : null}
+          </p>
+          {(status.runtimeError || status.error) && ready && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => void change(() => window.electronAPI.downloadGpuSpeech())}
+            >
+              {t("common.retry")}
+            </Button>
+          )}
+          {((error && error !== "localSpeech.cudaError") || status.error || statusError) &&
+            !downloading && (
+              <p role="alert" className="break-words text-xs text-destructive">
+                {t(error || (status.error ? "localSpeech.downloadFailed" : statusError))}
+              </p>
+            )}
+        </SettingsPanelRow>
       )}
-      {(error || status.error || statusError) && !downloading && (
-        <p role="alert" className="break-words text-xs text-destructive">
-          {t(error || (status.error ? "localSpeech.downloadFailed" : statusError))}
-        </p>
-      )}
-    </SettingsPanelRow>
+    </>
   );
 }

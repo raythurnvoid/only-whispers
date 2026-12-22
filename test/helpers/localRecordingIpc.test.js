@@ -64,6 +64,14 @@ function setup() {
   };
 }
 
+test("a live CUDA result keeps its source and only Settings can change it", async () => {
+  const { result, event, write, finish } = setup();
+  result.source = "nano";
+  assert.equal(await handlers.get("choose-local-speech")(event, "kiita"), null);
+  await write(Uint8Array.of(1));
+  assert.deepEqual(await finish(), result);
+});
+
 test("the first live chunk binds the speech job to one recording", async () => {
   const { event, id, finish } = setup();
   const recordingId = crypto.randomUUID();

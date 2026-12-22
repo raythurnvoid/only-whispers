@@ -88,7 +88,7 @@ export default function LocalSpeechModel({
 
   return (
     <section className="space-y-2">
-      <h4 className="font-medium text-foreground">{t("localSpeech.title")}</h4>
+      <h4 className="font-medium text-foreground">Parakeet · CPU</h4>
       <p className="text-sm text-muted-foreground">{t("localSpeech.description")}</p>
       {status && (
         <p className="text-sm">

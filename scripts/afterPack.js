@@ -262,6 +262,21 @@ function verifyUnpackedBinaries(context) {
       );
     }
     verifyWindowsKeyListener(path.join(resolveResourcesDir(context), "bin"));
+    if (arch === "x64") {
+      const speech = path.join(resolveResourcesDir(context), "bin/cuda-speech");
+      for (const file of [
+        "nano.exe",
+        "kiita.exe",
+        "NATIVE-NOTICES.txt",
+        "msvcp140.dll",
+        "vcruntime140.dll",
+        "vcruntime140_1.dll",
+      ]) {
+        if (!fs.existsSync(path.join(speech, file))) {
+          throw new Error(`afterPack: missing ${file}. Run pnpm run compile:cuda-speech.`);
+        }
+      }
+    }
   }
 
   console.log("  afterPack: verified unpacked bundled binaries");

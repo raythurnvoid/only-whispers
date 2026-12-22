@@ -499,7 +499,7 @@
         "selfHosted": "セルフホスト"
       },
       "title": "AIモデル",
-      "description": "Mistral のキーを追加すると、まず音声が Mistral に送られます。失敗した場合は、この端末で Parakeet が文字起こしを行います。文章の整形には ChatGPT プランを使います。"
+      "description": "Mistral のキーを追加すると、まず音声が Mistral に送られます。失敗した場合は、この端末で 選択したローカルモデル が文字起こしを行います。文章の整形には ChatGPT プランを使います。"
     },
     "dictionary": {
       "title": "辞書",
@@ -791,6 +791,11 @@
     "retrying_other": "ダウンロードは {{percent}}% で一時停止中です。{{count}} 分後に再試行します。"
   },
   "localSpeech": {
+    "cuda": "NVIDIA で英語のみ対応。CUDA が失敗した場合は Parakeet に戻してください。Mistral が設定済みの場合は優先されます。",
+    "nano": "高速なローカル音声入力。",
+    "kiita": "保存した辞書から音声区間ごとに最大 8 件の候補を使います。一致は保証されません。",
+    "use": "使用",
+    "cudaError": "GPU 音声認識を開始できません。再試行するか Parakeet を選択してください。",
     "gpuTitle": "GPU 音声認識",
     "gpuDescription": "グラフィックカードで端末上の音声を認識します。GPU が使えない場合は CPU を使います。",
     "gpuDownload": "GPU モデルをダウンロード（{{size}}）",

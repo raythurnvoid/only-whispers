@@ -20,7 +20,7 @@
 2. Let go.
 3. Clean text appears where your cursor is, in any app.
 
-For long local dictations, Parakeet transcribes on your computer while you speak. When you let go, Parakeet finishes the last part. If cleanup is on, the app then sends the transcript to the cleanup model. If the microphone changes or early processing fails, the app uses the saved recording.
+For long local dictations, the selected model transcribes on your computer while you speak. When you let go, it finishes the last part. If cleanup is on, the app then sends the transcript to the cleanup model. If the microphone changes or early processing fails, the app uses the saved recording.
 
 ## Install
 
@@ -30,11 +30,20 @@ For long local dictations, Parakeet transcribes on your computer while you speak
    - Click **Sign in with ChatGPT**.
 
 Open **Settings → Preferences → Updates** to see your installed version and check for an update. When an update is ready, choose **Restart to update** or let it install the next time you quit. When a release changes the local model, the app downloads the new version.
-For live transcription, you can add a paid Mistral API key in Settings. If Mistral reaches its limit, the app uses Parakeet.
+For live transcription, you can add a paid Mistral API key in Settings. Mistral takes priority while configured. If it reaches its limit, the app uses your selected local model.
 
-The local model is [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Only Whispers downloads the [8-bit sherpa-onnx conversion](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8).
+The default local model is [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Only Whispers downloads the [8-bit sherpa-onnx conversion](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8).
 
-On Windows x64, open **Settings → AI Models → GPU speech** for the optional 1,437 MB download. It includes the [Vulkan runner](https://github.com/NVIDIA/NeMo-Speech.cpp/releases/tag/v0.3.1), Parakeet v3 and a [Q8 conversion](https://huggingface.co/opragmatico/parakeet-tdt-0.6b-v2-nemo-speech-gguf) of [NVIDIA Parakeet v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2). v3 handles dictation. If it writes Cyrillic or Greek letters, v2 retries that part in English. Existing GPU installs download the extra 700 MB in the background. Remove deletes both models. The CPU takes over when the GPU is unavailable.
+On Windows x64, open **Settings → AI Models → GPU speech** for the optional 1,437 MB download. It includes the [Vulkan runner](https://github.com/NVIDIA/NeMo-Speech.cpp/releases/tag/v0.3.1), Parakeet v3 and a [Q8 conversion](https://huggingface.co/opragmatico/parakeet-tdt-0.6b-v2-nemo-speech-gguf) of [NVIDIA Parakeet v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2). v3 handles dictation. If it writes Cyrillic or Greek letters, v2 retries that part in English. Existing GPU installs download the extra 700 MB in the background. Remove deletes both models. Parakeet can use the CPU if the GPU is unavailable.
+
+On Windows x64 with an NVIDIA card and a CUDA 12.4 compatible driver, **Settings → AI Models** also offers two English speech models.
+
+- [Cohere Nano 2.0 Clean Q8](https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF) is the fast option.
+- [Kiita Nano 1.7 r2 Strict Q5](https://huggingface.co/cattworks/kiita-nano-gguf) checks your saved Dictionary for words that sound like your speech. It can suggest up to eight matches for each part of a recording. Long recordings split near a pause every 26 to 30 seconds. A match does not guarantee a spelling.
+
+Choose a model to download and start it. The two models share the CUDA files. Switching keeps the files for later. If one fails, retry it or select Parakeet. Your cleanup settings still apply after transcription.
+
+For development on Windows x64, install the Visual Studio 2022 C++ tools and run `pnpm run compile:cuda-speech` before using these models. The Windows package build runs this step automatically.
 
 **macOS** (preview, Apple Silicon only): open the `.dmg` and drag the app to Applications. The app is not checked by Apple, so macOS blocks the first open: go to System Settings → Privacy & Security and click **Open Anyway**. You do this once; updates open normally.
 
@@ -43,7 +52,7 @@ On Windows x64, open **Settings → AI Models → GPU speech** for the optional 
 Your words stay yours.
 
 - We never see your voice or your text. There is no account with us.
-- Parakeet processes audio on your computer. Adding a Mistral key sends audio to Mistral for transcription.
+- Parakeet, Cohere Nano and Kiita process audio on your computer. Adding a Mistral key sends audio to Mistral for transcription.
 - When cleanup is enabled, ChatGPT receives the transcript.
 - Your history stays on your computer.
 

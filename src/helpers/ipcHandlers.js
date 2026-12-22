@@ -111,10 +111,10 @@ async function transcribeRecording(
   recordingId
 ) {
   const local = async () => {
-    onProvider?.("parakeet");
+    onProvider?.(localModel.localProvider());
     return {
-      ...(await localModel.transcribeLocalAudio(audio, { signal, recordingId })),
       source: "parakeet",
+      ...(await localModel.transcribeLocalAudio(audio, { signal, recordingId })),
     };
   };
   const { hasMistralKey, resolveMistralModel, MISTRAL_FILE_SIZE_LIMIT } =
@@ -195,6 +195,7 @@ class IPCHandlers {
   constructor(managers) {
     this.environmentManager = managers.environmentManager;
     this.databaseManager = managers.databaseManager;
+    localModel.setSpeechDictionary(() => this._getDictionarySafe());
     this.clipboardManager = managers.clipboardManager;
     this.windowManager = managers.windowManager;
     this.updateManager = managers.updateManager;
@@ -1396,6 +1397,9 @@ class IPCHandlers {
     ipcMain.handle("get-gpu-speech-status", (event) =>
       isSettingsFrame(event) ? localModel.getGpuSpeechStatus() : null
     );
+    ipcMain.handle("choose-local-speech", (event, key) =>
+      isSettingsFrame(event) ? localModel.chooseSpeech(key) : null
+    );
     ipcMain.handle("download-gpu-speech", (event) =>
       isSettingsFrame(event) ? localModel.downloadGpuSpeech() : null
     );
@@ -1550,7 +1554,7 @@ class IPCHandlers {
         await job.pending;
         if (owner.active !== job) return null;
         const result = await job.session.finish();
-        return owner.active === job ? { ...result, source: "parakeet" } : null;
+        return owner.active === job ? { source: "parakeet", ...result } : null;
       } catch {
         if (owner.active === job) cancelLocalRecording(owner, id);
         return null;
@@ -1938,7 +1942,9 @@ class IPCHandlers {
         this.databaseManager.updateTranscriptionText(id, result.text, result.text);
         this.databaseManager.updateTranscriptionStatus(id, "completed");
         const providerName = result.source || "local";
-        const modelName = result.model || null;
+        const modelName = result.modelRevision
+          ? `${result.model}@${result.modelRevision}`
+          : result.model || null;
         const existingRow = this.databaseManager.getTranscriptionById(id);
         this.databaseManager.updateTranscriptionAudio(id, {
           hasAudio: 1,
