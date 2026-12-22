@@ -741,6 +741,20 @@ test("the Next key does nothing during setup and while a hotkey is picked", (t) 
   assert.deepEqual(switches, []);
 });
 
+test("the plugin's page in Settings gets a new target too, also without the pill window", (t) => {
+  const { manager } = makePluginManager(t, { mode: "tap" });
+  const got = [];
+  const webContents = { send: (...args) => got.push(args) };
+  let closed = false;
+  manager.controlPanelWindow = { isDestroyed: () => closed, webContents };
+  manager.mainWindow = null;
+  const change = { id: "t3code", pressed: true };
+  manager.sendPluginTarget(change);
+  closed = true;
+  manager.sendPluginTarget(change);
+  assert.deepEqual(got, [["plugin-target", change]]);
+});
+
 test("a press shows the pill window, and a new name of the target does not", (t) => {
   const { manager, sent, record } = makePluginManager(t, { mode: "tap" });
   const shows = [];

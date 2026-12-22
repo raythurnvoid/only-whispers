@@ -706,7 +706,11 @@ class WindowManager {
   }
 
   // The pill shows where the words go. A press shows it for a moment, also with no recording.
+  // Goes to the pill and to the plugin's page in Settings.
   sendPluginTarget(change) {
+    if (this.controlPanelWindow && !this.controlPanelWindow.isDestroyed()) {
+      this.controlPanelWindow.webContents.send("plugin-target", change);
+    }
     if (!this.mainWindow || this.mainWindow.isDestroyed()) return;
     if (change.pressed) this.showDictationPanel({ reposition: !this.isDictationActive() });
     this.mainWindow.webContents.send("plugin-target", change);
@@ -1419,6 +1423,11 @@ class WindowManager {
       } else {
         debugLogger.debug("Blocked untrusted navigation", { url }, "window");
       }
+    });
+
+    // The page of a plugin is in a frame. It must stay that page and never show a website.
+    window.webContents.on("will-frame-navigate", (event) => {
+      if (!event.isMainFrame && event.url !== "about:srcdoc") event.preventDefault();
     });
 
     window.webContents.setWindowOpenHandler(({ url }) => {

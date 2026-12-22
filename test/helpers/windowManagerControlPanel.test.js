@@ -102,6 +102,34 @@ test.beforeEach(() => {
   dockVisibilityCalls.length = 0;
 });
 
+test("the page of a plugin cannot turn into a website", () => {
+  const handlers = new Map();
+  const webContents = { on: (name, run) => handlers.set(name, run), setWindowOpenHandler() {} };
+  new WindowManager().registerExternalLinkHandlers({ webContents }, true);
+  const isBlocked = (url, isMainFrame = false) => {
+    let blocked = false;
+    handlers.get("will-frame-navigate")({
+      url,
+      isMainFrame,
+      preventDefault: () => (blocked = true),
+    });
+    return blocked;
+  };
+  for (const url of [
+    "https://example.com/",
+    "file:///C:/secret.txt",
+    "about:blank",
+    "data:text/html,x",
+  ])
+    assert.equal(isBlocked(url), true, url);
+  assert.equal(isBlocked("about:srcdoc"), false, "the page itself");
+  assert.equal(
+    isBlocked("https://example.com/", true),
+    false,
+    "will-navigate has the rule for the app"
+  );
+});
+
 test("initial restore still reveals the renderer-sized control panel", () => {
   const { manager, calls, isVisible } = createManager({ visible: false });
   manager._controlPanelVisibilityTimer = 1;
