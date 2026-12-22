@@ -53,6 +53,8 @@ test("keys that contain each other are refused when one is a plugin key", async 
     ["Alt+Ctrl+N", "Control+Alt"],
     ["F9", "Control+F9"],
     ["Control+F9", "F9"],
+    ["RightControl", "Control+F9"],
+    ["Alt+J", "RightAlt"],
   ]) {
     const { manager, add } = setup(first);
     assert.equal((await add(TALK, second)).conflictSlot, "dictation", "normal key");
@@ -80,6 +82,34 @@ test("other keys with the same modifiers are fine", async () => {
   const others = setup("Control+F9");
   assert.equal((await others.add(TALK, "Shift+F9")).success, true);
   assert.equal((await others.add(NEXT, "F10")).success, true);
+  // The default dictation key is Control+Super.
+  assert.equal((await setup("Control+Super").add(TALK, "RightControl")).success, true);
+});
+
+test("GNOME and Hyprland get the key of a plugin through their own shortcuts", async () => {
+  const gnome = setup();
+  const calls = [];
+  gnome.manager.useGnome = true;
+  gnome.manager.gnomeManager = {
+    pluginCallbacks: new Map(),
+    registerKeybinding: async (...args) => !!calls.push(args),
+    unregisterKeybinding: async (slot) => !!calls.push([slot]),
+  };
+  assert.equal((await gnome.add(TALK, "Control+Alt+N")).success, true);
+  assert.equal(typeof gnome.manager.gnomeManager.pluginCallbacks.get(TALK.slot), "function");
+  await gnome.manager.unregisterSlot(TALK.slot);
+  assert.deepEqual(calls, [["<Control><Alt>n", TALK.slot], [TALK.slot]]);
+
+  const hyprland = setup();
+  const keys = [];
+  hyprland.manager.useHyprland = true;
+  hyprland.manager.hyprlandManager = {
+    registerSlotKeybinding: async (key, slot) => !!keys.push([key, slot]),
+    unregisterKeybinding: async (slot) => !!keys.push([slot]),
+  };
+  assert.equal((await hyprland.add(TALK, "Control+Alt+N")).success, true);
+  await hyprland.manager.unregisterSlot(TALK.slot);
+  assert.deepEqual(keys, [["Control+Alt+N", TALK.slot], [TALK.slot]]);
 });
 
 // GNOME and KDE read the saved dictation hotkey 1 s after startup. Until then the slot holds

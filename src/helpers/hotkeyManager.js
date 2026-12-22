@@ -85,10 +85,13 @@ const MODIFIER_ALIASES = {
 };
 
 // True when one hotkey has all keys of the other, such as F9 and Control+F9: with Hold on,
-// pressing the longer one would start both.
+// pressing the longer one would start both. RightControl and Control+F9 too, but RightControl
+// may stay beside a hotkey of modifiers only, such as the default Control+Super.
 function containEachOther(first, second) {
+  const hasNormalKey = (hotkey) => !isRightSideModifier(hotkey) && !isModifierOnlyHotkey(hotkey);
+  const anySide = hasNormalKey(first) || hasNormalKey(second);
   const keys = (hotkey) =>
-    hotkey
+    (anySide && isRightSideModifier(hotkey) ? hotkey.slice("Right".length) : hotkey)
       .toLowerCase()
       .split("+")
       .map((key) => MODIFIER_ALIASES[key] ?? key);
