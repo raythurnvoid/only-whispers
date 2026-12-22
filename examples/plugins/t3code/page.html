@@ -1,0 +1,272 @@
+<!-- Shown in Settings > Plugins. Only Whispers adds its font, its colors and window.plugin. -->
+<style>
+  .chat {
+    display: flex;
+    align-items: center;
+    border: 1px solid transparent;
+    border-radius: 2px;
+  }
+  .chat.chosen {
+    border-color: var(--color-primary);
+    background: color-mix(in oklab, var(--color-primary) 14%, transparent);
+  }
+  .chat button,
+  #found > div {
+    border: 0;
+    background: none;
+    padding: 6px 10px;
+    text-align: start;
+    cursor: pointer;
+  }
+  .pick,
+  #found > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .chat:not(.chosen):hover,
+  #found > [aria-selected="true"] {
+    background: color-mix(in oklab, var(--color-primary) 8%, transparent);
+  }
+  .name,
+  .line {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .line {
+    min-height: 1.5em;
+  }
+  .line,
+  p,
+  label {
+    color: var(--color-muted-foreground);
+    font-size: 14px;
+  }
+  #field {
+    width: 100%;
+    margin-top: 8px;
+    padding: 6px 10px;
+  }
+  #found {
+    max-height: 190px;
+    overflow: auto;
+    border: 1px solid var(--color-border);
+    border-top: 0;
+  }
+  p {
+    margin: 6px 0 0;
+  }
+  #problem {
+    color: var(--color-destructive);
+  }
+  p:empty,
+  #found:empty {
+    display: none;
+  }
+  label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+    margin-top: 10px;
+  }
+  select {
+    max-width: 100%;
+    padding: 4px 8px;
+  }
+</style>
+
+<main lang="en">
+  <div id="chats"></div>
+  <input
+    id="field"
+    role="combobox"
+    aria-controls="found"
+    aria-label="Add a chat from T3 Code"
+    placeholder="Add a chat from T3 Code…"
+    autocomplete="off"
+    spellcheck="false"
+  />
+  <div id="found" role="listbox" aria-label="Chats in T3 Code"></div>
+  <p id="note"></p>
+  <p id="problem" role="alert"></p>
+  <label
+    >New chats use
+    <select id="account"></select
+  ></label>
+</main>
+
+<script>
+  const [chatList, field, foundList, note, problem, accountList] = [
+    "chats",
+    "field",
+    "found",
+    "note",
+    "problem",
+    "account",
+  ].map((id) => document.getElementById(id));
+
+  let targets = []; // The chats in the order of the "Next chat" key. The last one is New chat.
+  let chosen;
+  let known = { chats: [] }; // What the plugin says: { account, chats }.
+  let t3; // The chats and accounts in T3 Code, as of the last look: { accounts, found }.
+  let open = false; // The list under the field.
+  let marked = 0; // The chat in that list that Enter adds.
+
+  function make(tag, props, ...children) {
+    const element = Object.assign(document.createElement(tag), props);
+    element.append(...children);
+    return element;
+  }
+
+  // dir="auto" cuts a long Arabic or Hebrew name at its end, not at its start.
+  const describe = (name, line) => [
+    make("span", { className: "name", dir: "auto", textContent: name }),
+    make("span", { className: "line", textContent: line }),
+  ];
+
+  const account = ({ provider, model }) => `${provider} · ${model}`;
+
+  function lineOf({ provider, model, access }) {
+    return [provider, model, access?.replaceAll("-", " ")].filter(Boolean).join(" · ");
+  }
+
+  function drawChats() {
+    const focused = document.activeElement?.id;
+    chatList.replaceChildren(
+      ...targets.map(({ id, name }, index) => {
+        const isNewChat = index === targets.length - 1;
+        const chat = known.chats.find((entry) => entry.id === id);
+        const pick = make(
+          "button",
+          { id: `pick-${id}`, className: "pick", onclick: () => plugin.choose(id) },
+          ...describe(
+            name,
+            isNewChat ? "Always here. Starts with your next words" : lineOf(chat ?? {})
+          )
+        );
+        pick.ariaPressed = String(id === chosen);
+        const row = make("div", { className: id === chosen ? "chat chosen" : "chat" }, pick);
+        if (!isNewChat) {
+          const title = `Take "${name}" off this list`;
+          const remove = make("button", { title, textContent: "×" });
+          remove.ariaLabel = title;
+          remove.onclick = () => ask({ type: "remove", id });
+          row.append(remove);
+        }
+        return row;
+      })
+    );
+    // The buttons are new, so a user of the keyboard would lose the place.
+    if (focused?.startsWith("pick-")) document.getElementById(focused)?.focus();
+  }
+
+  // The chats in T3 Code that have the typed words. A long text without spaces is a link.
+  function matches() {
+    const text = field.value.trim();
+    const words = text.toLowerCase();
+    const found = (t3?.found ?? []).filter(({ name }) => name.toLowerCase().includes(words));
+    if (!found.length && /^\S{20,}$/.test(text)) found.push({ chat: text, name: "Add this link" });
+    return found;
+  }
+
+  function drawFound() {
+    const found = open ? matches() : [];
+    const isOpening = found.length && !foundList.children.length;
+    marked = Math.max(0, Math.min(marked, found.length - 1));
+    foundList.replaceChildren(
+      ...found.map((chat, index) => {
+        const option = make("div", { id: `found-${index}`, onclick: () => add(chat) });
+        option.append(...describe(chat.name, chat.provider ? lineOf(chat) : chat.chat));
+        option.role = "option";
+        option.ariaSelected = String(index === marked);
+        return option;
+      })
+    );
+    field.ariaExpanded = String(found.length > 0);
+    field.setAttribute("aria-activedescendant", found.length ? `found-${marked}` : "");
+    if (isOpening) foundList.scrollIntoView({ block: "nearest" });
+    note.textContent = "";
+    if (open && !found.length && !problem.textContent)
+      note.textContent = t3 ? "No chat has this name." : "Looking in T3 Code…";
+  }
+
+  function drawAccounts() {
+    const accounts = [...(t3?.accounts ?? [])];
+    const now = known.account && account(known.account);
+    if (now && !accounts.some((entry) => account(entry) === now)) accounts.unshift(known.account);
+    const options = accounts.map((entry) => make("option", { textContent: account(entry) }));
+    if (!now) options.unshift(make("option", { textContent: "Pick an account", value: "" }));
+    accountList.replaceChildren(...options);
+    accountList.value = now ?? "";
+    accountList.onchange = () => {
+      const picked = accounts.find((entry) => account(entry) === accountList.value);
+      if (picked) ask({ type: "account", ...picked });
+    };
+  }
+
+  function draw() {
+    drawChats();
+    drawAccounts();
+    drawFound();
+  }
+
+  async function ask(message) {
+    problem.textContent = "";
+    try {
+      const answer = await plugin.call(message);
+      known = answer;
+      if (answer.found) {
+        t3 = answer;
+        if (!answer.account && !answer.accounts.length)
+          problem.textContent = 'Make one "No project" chat in T3 Code first.';
+      }
+    } catch (error) {
+      problem.textContent = error.message;
+    }
+    draw();
+  }
+
+  function add({ chat }) {
+    field.value = "";
+    show(false);
+    ask({ type: "add", chat });
+  }
+
+  function show(isOpen) {
+    open = isOpen;
+    marked = 0;
+    drawFound();
+  }
+
+  field.onclick = () => {
+    if (open) return;
+    show(true);
+    ask({ type: "search" });
+  };
+  field.oninput = () => show(true);
+  field.onblur = () => show(false);
+  field.onkeydown = (event) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (step) {
+      event.preventDefault(); // The cursor stays.
+      open = true;
+      marked += step;
+      drawFound();
+      foundList.children[marked]?.scrollIntoView({ block: "nearest" });
+    }
+    if (event.key === "Enter" && open && matches().length) add(matches()[marked]);
+    if (event.key === "Escape") show(false);
+  };
+  // A click in the list must not close it first.
+  foundList.onmousedown = (event) => event.preventDefault();
+
+  plugin.onTargets((now) => {
+    ({ targets, chosen } = now);
+    drawChats();
+  });
+  ask({}); // At once, without T3 Code.
+  ask({ type: "search" });
+</script>

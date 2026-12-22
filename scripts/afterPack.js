@@ -222,7 +222,7 @@ function verifyWindowsKeyListener(binDir) {
 
 // The T3 Code plugin that comes with the app. Node cannot run it inside app.asar.
 function verifyAppPlugin(unpackedDir) {
-  for (const file of ["only-whispers-plugin.json", "plugin.mjs"]) {
+  for (const file of ["only-whispers-plugin.json", "plugin.mjs", "page.html"]) {
     if (!fs.existsSync(path.join(unpackedDir, "examples/plugins/t3code", file))) {
       throw new Error(`afterPack: the T3 Code plugin is missing ${file}`);
     }

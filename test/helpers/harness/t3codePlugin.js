@@ -54,10 +54,12 @@ async function setupT3Plugin(t, files) {
   // As the app keeps them, only simpler: when the chosen one is gone, the first one is next.
   let targets = [];
   let chosen;
+  let showTargets = () => {};
   const onTargets = (list, wanted) => {
     targets = list;
     if (wanted) chosen = wanted;
     else if (!list.some(({ id }) => id === chosen)) chosen = list[0].id;
+    showTargets({ targets, chosen });
   };
   // Gives "loaded" or why the plugin did not load.
   const restart = async () => {
@@ -96,6 +98,22 @@ async function setupT3Plugin(t, files) {
     names: () => targets.map(({ name }) => name),
     chosen: () => targets.find(({ id }) => id === chosen).name,
     pick: (name) => (chosen = targets.find((target) => target.name === name).id),
+    // window.plugin of the page.
+    bridge: {
+      onTargets(listener) {
+        showTargets = listener;
+        listener({ targets, chosen });
+      },
+      choose(id) {
+        chosen = id;
+        showTargets({ targets, chosen });
+      },
+      async call(message) {
+        const { result, error } = await host.page(message);
+        if (error) throw new Error(error);
+        return result;
+      },
+    },
     chatCount: () => world().chats.length,
     // How often this text is in a chat.
     timesSent: (text) =>

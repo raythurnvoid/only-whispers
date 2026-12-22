@@ -13,7 +13,7 @@ test("a build without a file of the T3 Code plugin stops", (t) => {
   const to = path.join(unpacked, "examples/plugins/t3code");
   fs.cpSync(from, to, { recursive: true });
   assert.doesNotThrow(() => verifyAppPlugin(unpacked));
-  for (const file of ["only-whispers-plugin.json", "plugin.mjs"]) {
+  for (const file of ["only-whispers-plugin.json", "plugin.mjs", "page.html"]) {
     fs.renameSync(path.join(to, file), path.join(to, "away"));
     assert.throws(() => verifyAppPlugin(unpacked), new RegExp(`missing ${file}`));
     fs.renameSync(path.join(to, "away"), path.join(to, file));
