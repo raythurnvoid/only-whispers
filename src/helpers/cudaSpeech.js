@@ -181,7 +181,7 @@ class CudaSpeech {
   }
 
   // A final request stops a running draft, which then gives null.
-  async decode(pcm, terms, isDraft = false) {
+  async decode(pcm, terms, isDraft = false, live = false) {
     const child = this.child;
     if (!this.ready) throw new Error("GPU speech is not running.");
     const header = Buffer.alloc(8);
@@ -190,8 +190,10 @@ class CudaSpeech {
     const start = performance.now();
     child.stdin.write(Buffer.concat([header, terms, pcm]));
     // On a full card, 27 s of audio took up to 3.3 s, or 8.7 s with every repair.
+    // A live recording that fails is decoded again from its saved audio, which gets
+    // more time. The live one gives up 15 s after the release (liveLocalRecording.js).
     const seconds = pcm.length / 64000;
-    const line = await this.read(10000 + 500 * seconds);
+    const line = await this.read(live ? Math.max(14000, 10000 + 500 * seconds) : 60000);
     if (isDraft && line === "STOP") return null;
     this.slow = performance.now() - start > 1000;
     const [, kind, hex] = /^(OUT|FAIL) ((?:[0-9a-fA-F]{2})*)$/.exec(line) ?? [];

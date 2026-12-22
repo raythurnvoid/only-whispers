@@ -449,7 +449,12 @@ class LocalSpeechModel {
     );
     signal?.addEventListener("abort", cancel, { once: true });
     try {
-      await Promise.race([this.startCuda(), stopped.promise]);
+      // A cancelled recording can still run on the card. If it ends the program, start it again.
+      const start = async () => {
+        await this.cudaCall;
+        await this.startCuda();
+      };
+      await Promise.race([start(), stopped.promise]);
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", cancel);
@@ -588,8 +593,9 @@ class LocalSpeechModel {
       const onMessage = (reply) => {
         if (reply.cudaPcm && gpu?.cuda) {
           const { cudaId, isDraft } = reply;
-          this.cuda
-            .decode(reply.cudaPcm, terms, isDraft)
+          const call = this.cuda.decode(reply.cudaPcm, terms, isDraft, live);
+          if (!isDraft) this.cudaCall = call.catch(() => {});
+          call
             .catch((error) => {
               if (!isDraft) throw error;
               return null;
