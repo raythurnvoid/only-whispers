@@ -1097,8 +1097,9 @@ The two "busy" rows come from the 12 clips where the load was read before the cl
 - **The strict checks rejected nothing**: 0 of 68 pieces of real recordings, and 0 of the clips above.
 - **The Dictionary check** writes the text a second time in 10 of 68 pieces, and changed the text in 3. On a busy card it added 581 ms (median), 1,016 at worst. It now ends after 1 s, and the first text stays. That happened in 1 of 68 pieces, and that piece lost its Dictionary change.
 - **Real use is worse than these tests.** The user's 8 dictations with Kiita took 394 to 8,667 ms. In 3 of them our own tests ran on the card. The other 5: 1,563, 1,109, 394, 1,312 and 4,665 ms (median 1,312). Nano had a median of 428 ms and a worst case of 5,475 over 39 dictations.
-- **A full card memory is the likely reason**, not proven. The 4,665 ms clip had 1.9 s of audio and no Dictionary check, and the card had about 280 MiB free less than a minute before. The same clip took 177 ms at 96% load with memory free.
+- **The cause of the slowest ones is not known.** A full card memory is one idea. The 4,665 ms clip had 1.9 s of audio and no Dictionary check, and the card had about 280 MiB free less than a minute before. The same clip took 177 ms at 96% load with memory free. Against the idea: in a later 12-minute watch, Kiita's own 555 MiB never left the card, even with 202 MiB free. No dictation fell into that time.
 - **Do not load several test programs at once.** Four of them (2.4 GB), together with Blender, pushed 1.3 GB of the user's Qwen off the card.
+- **Blender alone can push Qwen off too.** With Blender at about 6 GB and no test running, only 91 MiB of Qwen's 2.7 GB stayed on the card. The effect on the cleanup time was not measured.
 
 ## Known issues to fix later
 
