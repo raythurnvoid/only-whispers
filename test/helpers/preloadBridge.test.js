@@ -95,6 +95,19 @@ test("prepare-dictation forwards the input kind without the Electron event", () 
   assert.equal(listeners.has("prepare-dictation"), false);
 });
 
+test("a start forwards the plugin of its hotkey without the Electron event", () => {
+  const { api, listeners } = loadPreloadApi();
+  const received = [];
+  api.onToggleDictation((...args) => received.push(args));
+  api.onStartDictation((...args) => received.push(args));
+  api.onPluginFilesChanged((...args) => received.push(args));
+  const plugin = { slot: "plugin:t3code:talk" };
+  listeners.get("toggle-dictation")({ senderId: 1 }, plugin);
+  listeners.get("start-dictation")({ senderId: 1 }, plugin);
+  listeners.get("plugin-files-changed")({ senderId: 1 }, "T3 Code");
+  assert.deepEqual(received, [[plugin], [plugin], ["T3 Code"]]);
+});
+
 test("shortcut cancellation forwards the history choice without the Electron event", () => {
   const { api, listeners } = loadPreloadApi();
   const received = [];

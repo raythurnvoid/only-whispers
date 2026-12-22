@@ -207,6 +207,7 @@ test("bad manifests show a reason and cannot be turned on", async (t) => {
     [{ api: undefined }, /"api"/],
     [{ name: "" }, /"name"/],
     [{ name: "x".repeat(31) }, /"name"/],
+    [{ name: 'Safe"?\n\nChecked' }, /"name"/],
     [{ main: "missing.mjs" }, /"main"/],
     [{ main: "../../outside.mjs" }, /"main"/],
     [{ main: path.join(userData, "outside.mjs") }, /"main"/],
@@ -228,5 +229,6 @@ test("bad manifests show a reason and cannot be turned on", async (t) => {
   assert.equal((await problem()).code, "manifest");
   fs.renameSync(folder, path.join(userData, "plugins", "T3 Code"));
   assert.match((await problem()).detail, /folder name/);
+  await assert.rejects(manager.turnOn("../plugins/t3code"), /folder name/);
   assert.deepEqual(world.asked, []);
 });

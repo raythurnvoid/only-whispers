@@ -172,6 +172,7 @@ const WindowManager = require("./src/helpers/windowManager");
 const DatabaseManager = require("./src/helpers/database");
 const ClipboardManager = require("./src/helpers/clipboard");
 const TrayManager = require("./src/helpers/tray");
+const PluginManager = require("./src/helpers/pluginManager");
 const dockManager = require("./src/helpers/dockManager");
 const autoStart = require("./src/helpers/autoStart");
 const IPCHandlers = require("./src/helpers/ipcHandlers");
@@ -201,6 +202,7 @@ let windowsKeyManager = null;
 let linuxKeyManager = null;
 let textEditMonitor = null;
 let selectionManager = null;
+let pluginManager = null;
 let ipcHandlers = null;
 let globeKeyAlertShown = false;
 let macAccessibilityFeaturesReady = false;
@@ -261,6 +263,24 @@ function wasLaunchedAtLoginHidden() {
   }
 }
 
+// Native, so no page can click it.
+async function confirmPluginTurnOn({ name, folder }) {
+  const { response } = await dialog.showMessageBox(windowManager.controlPanelWindow, {
+    type: "warning",
+    buttons: [i18nMain.t("common.cancel"), i18nMain.t("plugins.turnOn")],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+    message: i18nMain.t("plugins.dialog.title", { name }),
+    detail: [
+      i18nMain.t("plugins.dialog.rights"),
+      i18nMain.t("plugins.dialog.text"),
+      i18nMain.t("plugins.dialog.folder", { folder }),
+    ].join("\n\n"),
+  });
+  return response === 1;
+}
+
 function initializeCoreManagers() {
   setupProductionPath();
 
@@ -313,6 +333,24 @@ function initializeCoreManagers() {
     windowManager.hotkeyManager.nativeListenerProbe = () => windowsKeyManager.checkAvailability();
   }
 
+  pluginManager = new PluginManager(app.getPath("userData"), {
+    hotkeyManager,
+    windowManager,
+    confirmTurnOn: confirmPluginTurnOn,
+    // Not "hotkey-changed": that would cut a normal dictation that runs now.
+    onHotkeysChanged: () => {
+      windowManager.reconcileNativeKeyListeners();
+      hotkeyManager.emit("plugin-hotkeys-changed");
+    },
+    onFilesChanged: (name) => {
+      if (isLiveWindow(windowManager.mainWindow)) {
+        windowManager.mainWindow.webContents.send("plugin-files-changed", name);
+      }
+    },
+  });
+  windowManager.pluginManager = pluginManager;
+  sidecarRegistry.register("plugins", () => pluginManager.stopAll());
+
   // IPC handlers must be registered before window content loads
   ipcHandlers = new IPCHandlers({
     environmentManager,
@@ -324,6 +362,7 @@ function initializeCoreManagers() {
     linuxKeyManager,
     textEditMonitor,
     selectionManager,
+    pluginManager,
     getTrayManager: () => trayManager,
   });
 }
@@ -528,6 +567,10 @@ async function startApp() {
     }
     hotkeyManager.notifyRestoreFailures(savedPasteLastKey, result);
   }
+
+  pluginManager.restore().catch((error) => {
+    debugLogger.warn("Failed to restore plugins", { error: error.message }, "plugins");
+  });
 
   // Phase 2: Initialize remaining managers after windows are visible
   initializeDeferredManagers();
@@ -893,6 +936,7 @@ async function startApp() {
     }
 
     hotkeyManager.on("hotkey-loaded", syncMacNativeHotkeyConfiguration);
+    hotkeyManager.on("plugin-hotkeys-changed", syncMacNativeHotkeyConfiguration);
 
     ipcMain.on("hotkey-listening-mode-changed", (_event, enabled) => {
       if (enabled) {

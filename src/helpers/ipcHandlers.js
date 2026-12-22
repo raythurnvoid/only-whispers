@@ -203,6 +203,7 @@ class IPCHandlers {
     this.linuxKeyManager = managers.linuxKeyManager;
     this.textEditMonitor = managers.textEditMonitor;
     this.selectionManager = managers.selectionManager;
+    this.pluginManager = managers.pluginManager;
     this.getTrayManager = managers.getTrayManager;
     this.sessionId = crypto.randomUUID();
     this._dictationStreaming = null;
@@ -1415,12 +1416,34 @@ class IPCHandlers {
     ipcMain.handle("remove-local-cleanup", (event) =>
       isSettingsFrame(event) ? localModel.removeLocalCleanup() : null
     );
+
+    ipcMain.handle("get-plugins", (event) =>
+      isSettingsFrame(event) ? this.pluginManager.list() : null
+    );
+    ipcMain.handle("turn-on-plugin", (event, id) =>
+      isSettingsFrame(event) ? this.pluginManager.turnOn(id) : null
+    );
+    ipcMain.handle("turn-off-plugin", (event, id) =>
+      isSettingsFrame(event) ? this.pluginManager.turnOff(id) : null
+    );
+    ipcMain.handle("set-plugin-hotkey", (event, id, hotkeyId, key) =>
+      isSettingsFrame(event) ? this.pluginManager.setHotkey(id, hotkeyId, key) : null
+    );
+    ipcMain.handle("open-plugins-folder", async (event) => {
+      if (!isSettingsFrame(event)) return;
+      fs.mkdirSync(this.pluginManager.root, { recursive: true });
+      await shell.openPath(this.pluginManager.root);
+    });
+    const isPillFrame = (event) =>
+      event.sender === this.windowManager.mainWindow?.webContents &&
+      event.senderFrame &&
+      event.senderFrame === event.sender.mainFrame;
+    ipcMain.handle("send-to-plugin", (event, plugin, text) =>
+      isPillFrame(event) ? this.pluginManager.send(plugin, text) : null
+    );
+
     // Dictation (the pill window) and Retry or upload (the control panel) clean up locally.
-    const isCleanupFrame = (event) =>
-      isSettingsFrame(event) ||
-      (event.sender === this.windowManager.mainWindow?.webContents &&
-        event.senderFrame &&
-        event.senderFrame === event.sender.mainFrame);
+    const isCleanupFrame = (event) => isSettingsFrame(event) || isPillFrame(event);
     ipcMain.handle("local-cleanup-ready", (event) =>
       isCleanupFrame(event) ? localModel.isLocalCleanupReady() : false
     );

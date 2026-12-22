@@ -69,11 +69,17 @@ contextBridge.exposeInMainWorld("electronAPI", {
   openSettingsSection: (section) => ipcRenderer.invoke("open-settings-section", section),
   captureDictationTarget: () => ipcRenderer.invoke("capture-dictation-target"),
   captureDictationAppCategory: () => ipcRenderer.invoke("capture-dictation-app-category"),
-  onToggleDictation: registerListener("toggle-dictation", (callback) => () => callback()),
+  onToggleDictation: registerListener(
+    "toggle-dictation",
+    (callback) => (_event, plugin) => callback(plugin)
+  ),
   onToggleVoiceAgent: registerListener("toggle-voice-agent", (callback) => () => callback()),
   onPasteLastTranscript: registerListener("paste-last-transcript", (callback) => () => callback()),
   onOpenAssistantPanel: registerListener("open-assistant-panel", (callback) => () => callback()),
-  onStartDictation: registerListener("start-dictation", (callback) => () => callback()),
+  onStartDictation: registerListener(
+    "start-dictation",
+    (callback) => (_event, plugin) => callback(plugin)
+  ),
   onStopDictation: registerListener("stop-dictation", (callback) => () => callback()),
   onPrepareDictation: registerListener(
     "prepare-dictation",
@@ -293,6 +299,19 @@ contextBridge.exposeInMainWorld("electronAPI", {
   localCleanupWarmup: (systemPrompt) => ipcRenderer.invoke("local-cleanup-warmup", systemPrompt),
   localCleanupRequest: (systemPrompt, text, options) =>
     ipcRenderer.invoke("local-cleanup-request", systemPrompt, text, options),
+
+  getPlugins: () => ipcRenderer.invoke("get-plugins"),
+  turnOnPlugin: (id) => ipcRenderer.invoke("turn-on-plugin", id),
+  turnOffPlugin: (id) => ipcRenderer.invoke("turn-off-plugin", id),
+  setPluginHotkey: (id, hotkeyId, key) =>
+    ipcRenderer.invoke("set-plugin-hotkey", id, hotkeyId, key),
+  openPluginsFolder: () => ipcRenderer.invoke("open-plugins-folder"),
+  sendToPlugin: (plugin, text) => ipcRenderer.invoke("send-to-plugin", plugin, text),
+  onPluginFilesChanged: registerListener(
+    "plugin-files-changed",
+    (callback) => (_event, name) => callback(name)
+  ),
+
   writeLocalRecordingChunk: (id, bytes, early, recordingId) =>
     ipcRenderer.invoke("write-local-recording-chunk", id, bytes, early, recordingId),
   finishLocalRecording: (id) => ipcRenderer.invoke("finish-local-recording", id),

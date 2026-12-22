@@ -61,6 +61,28 @@ export interface LocalCleanupStatus extends GpuSpeechStatus {
   retryMinutes?: number;
 }
 
+// Goes with a recording from the plugin's hotkey to sendToPlugin.
+export interface RecordingPlugin {
+  slot: string;
+  run: number;
+  name: string;
+  title: string;
+}
+
+export interface PluginRow {
+  id: string;
+  name: string;
+  on: boolean;
+  hotkeys: { id: string; title: string; key: string }[];
+  problem: { code: "manifest" | "newer" | "changed" | "failed"; detail?: string } | null;
+}
+
+export interface PluginAnswer {
+  text?: string;
+  code?: "error" | "start" | "off" | "stopped";
+  message?: string;
+}
+
 export type TranscriptionStatus = "completed" | "failed" | "pending" | "discarded";
 
 export interface PolicyFailureMetadata {
@@ -464,17 +486,18 @@ declare global {
       openSettingsSection?: (section: ProviderSettingsTarget) => Promise<{ success: boolean }>;
       captureDictationTarget?: () => Promise<{ success: boolean; pid: number | null }>;
       captureDictationAppCategory?: () => Promise<ToneAppCategory>;
-      onToggleDictation: (callback: () => void) => () => void;
+      onToggleDictation: (callback: (plugin?: RecordingPlugin) => void) => () => void;
       onToggleVoiceAgent?: (callback: () => void) => () => void;
       onPasteLastTranscript?: (callback: () => void) => () => void;
       onOpenAssistantPanel?: (callback: () => void) => () => void;
-      onStartDictation?: (callback: () => void) => () => void;
+      onStartDictation?: (callback: (plugin?: RecordingPlugin) => void) => () => void;
       onStopDictation?: (callback: () => void) => () => void;
       onPrepareDictation?: (
         callback: (options?: {
           inputKind?: "dictation" | "assistant";
           hotkeyAt?: number;
           pillShownAt?: number;
+          plugin?: RecordingPlugin;
         }) => void
       ) => () => void;
       onCancelDictationPreparation?: (callback: () => void) => () => void;
@@ -909,6 +932,18 @@ declare global {
       chooseLocalSpeech: (key: LocalSpeechProvider) => Promise<GpuSpeechStatus | null>;
       downloadGpuSpeech: () => Promise<GpuSpeechStatus | null>;
       removeGpuSpeech: () => Promise<GpuSpeechStatus | null>;
+      getPlugins: () => Promise<PluginRow[] | null>;
+      turnOnPlugin: (id: string) => Promise<void>;
+      turnOffPlugin: (id: string) => Promise<void>;
+      setPluginHotkey: (
+        id: string,
+        hotkeyId: string,
+        key: string
+      ) => Promise<{ success: boolean; message?: string }>;
+      openPluginsFolder: () => Promise<void>;
+      sendToPlugin: (plugin: RecordingPlugin, text: string) => Promise<PluginAnswer | null>;
+      onPluginFilesChanged?: (callback: (name: string) => void) => () => void;
+
       getLocalCleanupStatus: () => Promise<LocalCleanupStatus | null>;
       downloadLocalCleanup: () => Promise<LocalCleanupStatus | null>;
       removeLocalCleanup: () => Promise<LocalCleanupStatus | null>;

@@ -18,10 +18,9 @@ function manifestError(message, code = "manifest") {
   return Object.assign(new Error(message), { code });
 }
 
-function readManifest(folder) {
-  if (!isId(path.basename(folder))) {
-    throw manifestError("The folder name can only have a-z, 0-9 and -.");
-  }
+function readManifest(root, id) {
+  if (!isId(id)) throw manifestError("The folder name can only have a-z, 0-9 and -.");
+  const folder = path.join(root, id);
   let manifest;
   try {
     manifest = JSON.parse(fs.readFileSync(path.join(folder, MANIFEST), "utf8"));
@@ -32,8 +31,14 @@ function readManifest(folder) {
   if (!Number.isInteger(api) || api < 1) throw manifestError('"api" must be a number from 1.');
   // First, because a newer manifest can have other fields.
   if (api > PLUGIN_API) throw manifestError(`"api" is ${api}.`, "newer");
-  if (typeof name !== "string" || !name.trim() || name.length > 30) {
-    throw manifestError('"name" must have 1 to 30 characters.');
+  // The Turn on dialog shows the name, so it cannot have line breaks or hidden characters.
+  if (
+    typeof name !== "string" ||
+    !name.trim() ||
+    name.length > 30 ||
+    /\p{C}|\p{Zl}|\p{Zp}/u.test(name)
+  ) {
+    throw manifestError('"name" must have 1 to 30 characters on one line.');
   }
   const file = typeof main === "string" ? path.resolve(folder, main) : "";
   if (!file.startsWith(folder + path.sep) || !fs.existsSync(file)) {
@@ -150,10 +155,7 @@ class PluginManager {
     for (const [id, saved] of this.state) {
       if (!saved.hash) continue;
       try {
-        this.hosts.set(
-          id,
-          this._createHost(id, readManifest(path.join(this.root, id)), saved.hash)
-        );
+        this.hosts.set(id, this._createHost(id, readManifest(this.root, id), saved.hash));
       } catch {
         this._turnOffChanged(id);
         continue;
@@ -224,7 +226,7 @@ class PluginManager {
     }
     const row = { id, name: id, on: false, hotkeys: [], problem: null };
     try {
-      row.name = readManifest(path.join(this.root, id)).name;
+      row.name = readManifest(this.root, id).name;
       if (this.failed.has(id)) row.problem = { code: "failed", detail: this.failed.get(id) };
       else if (saved?.changed) row.problem = { code: "changed" };
     } catch (error) {
@@ -238,8 +240,8 @@ class PluginManager {
     if (this.hosts.has(id) || this.turningOn.has(id)) return;
     this.turningOn.add(id);
     try {
+      const manifest = readManifest(this.root, id);
       const folder = path.join(this.root, id);
-      const manifest = readManifest(folder);
       if (!(await this.confirmTurnOn({ name: manifest.name, folder }))) return;
       const hash = await hashFolder(folder);
       const host = this._createHost(id, manifest, hash);
