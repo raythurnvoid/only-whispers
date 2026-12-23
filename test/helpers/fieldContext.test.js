@@ -21,7 +21,7 @@ function read(field, { selected = "", atStart = true, atEnd = true } = {}) {
 async function fit(field, text) {
   const { normalizeFieldContext, fitToField } = await load();
   const ctx = normalizeFieldContext(read(field), { checkLanguage: false });
-  return fitToField(text, ctx);
+  return fitToField(text, ctx, isEnglishWord);
 }
 
 test("a long read is cut at word edges and cleaned", async () => {
@@ -144,6 +144,115 @@ test("fitToField drops one period before a lowercase continuation and keeps case
   assert.equal(await fit("I need |\tbefore noon", "a copy."), "a copy");
 });
 
+test("fitToField joins short lowercase words and keeps short forms", async () => {
+  for (const word of ["a", "it", "go", "map", "bus", "you", "box", "now"]) {
+    assert.equal(await fit("Send | before lunch", word + "."), word);
+  }
+  for (const word of [
+    "A",
+    "Dr",
+    "dr",
+    "vs",
+    "etc",
+    "lb",
+    "lbs",
+    "oz",
+    "ft",
+    "mr",
+    "mrs",
+    "ms",
+    "jr",
+    "sr",
+    "st",
+    "inc",
+    "ltd",
+    "fig",
+    "v2",
+    "12",
+    "U.S",
+    "e.g",
+  ]) {
+    assert.equal(await fit("Send | before lunch", word + "."), word + ".");
+  }
+});
+
+test("fitToField joins a single short capitalized word without changing its case", async () => {
+  for (const word of ["It", "Go", "Me", "Up", "You"]) {
+    assert.equal(await fit("Send | before lunch", word + "."), word);
+  }
+  for (const text of ["Call Jo.", "Ask Sam.", "A.", "U.S.", "NASA.", "v2.", "12.", "Yes.", "No."]) {
+    assert.equal(await fit("Send | before lunch", text), text);
+  }
+});
+
+test("fitToField keeps periods on short forms and calendar abbreviations", async () => {
+  const words =
+    "Dr Mr Mrs Ms St Ave Rd Rev Mon Tue Wed Thu Fri Sat Sun Jan Feb Mar Apr Jun Jul Aug Sep Oct Nov Dec";
+  for (const word of words.split(" ")) {
+    assert.equal(await fit("Send | before lunch", word + "."), word + ".");
+  }
+});
+
+test("fitToField keeps joining before a link at the start of a sentence", async () => {
+  for (const before of ["", "We agreed. "]) {
+    assert.equal(
+      await fit(before + "|because the design is not ready.", "We should move the call."),
+      "We should move the call "
+    );
+    assert.equal(await fit(before + "| before noon.", "We should leave."), "We should leave");
+    assert.equal(await fit(before + "|\nwhen it rains.", "We should leave."), "We should leave.");
+  }
+});
+
+test("fitToField joins text before punctuation and inside a sentence", async () => {
+  for (const mark of [",", ";", ":", "."]) {
+    assert.equal(await fit("Send |" + mark, "the parcel."), "the parcel");
+  }
+  assert.equal(await fit("Say | , later", "Hello."), "Hello");
+  assert.equal(await fit('The label reads "|".', "keep away from water."), "keep away from water");
+  assert.equal(await fit("The box (|) was wet.", "the green parcel."), "the green parcel");
+  assert.equal(await fit("We should | tomorrow.", "finish the repairs."), "finish the repairs");
+  assert.equal(await fit("Wait for| 2 days", "Maybe."), " Maybe");
+  assert.equal(await fit("We picked | yesterday.", "the red blanket."), "the red blanket");
+});
+
+test("fitToField joins only a whole lead-in before a capital", async () => {
+  for (const text of [
+    "I think",
+    "I believe",
+    "I guess that",
+    "I suppose",
+    "I hope that",
+    "Maybe",
+    "Perhaps",
+    "I am quite sure",
+    "I'm sure",
+    "I'm very sure that",
+    "I’m not sure if",
+    "I wonder if",
+    "I wonder whether",
+  ]) {
+    assert.equal(await fit("|We should go.", text + "."), text + " ");
+  }
+  for (const text of [
+    "I know.",
+    "I think so.",
+    "It is late.",
+    "I think the wait is over.",
+    "I hope so.",
+    "Perhaps tomorrow.",
+  ]) {
+    assert.equal(await fit("|We should go.", text), text + " ");
+  }
+  assert.equal(await fit("|I can help.", "Maybe."), "Maybe ");
+  assert.equal(await fit("|Do we need it?", "I'm not sure."), "I'm not sure. ");
+  assert.equal(await fit("|We should go. Is it late?", "I believe."), "I believe ");
+  assert.equal(await fit("|Zavri is home.", "I wonder if."), "I wonder if ");
+  assert.equal(await fit("|Wir gehen heute.", "I think."), "I think. ");
+  assert.equal(await fit("Wir warten auf | 2 Tage", "Maybe."), "Maybe.");
+  assert.equal(await fit("Wir warten | morgen.", "outside."), "outside");
+});
+
 test("fitToField keeps uncertain endings and other punctuation", async () => {
   for (const ending of [
     "Wait...",
@@ -177,7 +286,6 @@ test("fitToField keeps uncertain endings and other punctuation", async () => {
     " i think so.",
     " another sentence.",
     " 2 days",
-    " , later",
     "\nthen",
     " \r\nthen",
     " https://example.org",
@@ -186,7 +294,18 @@ test("fitToField keeps uncertain endings and other punctuation", async () => {
   ]) {
     assert.equal(await fit("Say |" + after, "Hello."), "Hello.");
   }
-  assert.equal(await fit("Wait for| 2 days", "Maybe."), " Maybe.");
+  for (const reply of ["Hello.", "Yes.", "Thanks."]) {
+    assert.equal(await fit("Say | before lunch", reply), reply);
+  }
+  assert.equal(await fit("We should | i agree.", "finish the repairs."), "finish the repairs.");
+  for (const right of ["example.com", "user_name", "getValue", "2.4.1", "2FA"]) {
+    assert.equal(await fit("Wait for | " + right, "the release."), "the release.");
+  }
+  assert.equal(await fit('He said, "|"', "We should leave."), "We should leave.");
+  assert.equal(await fit("He left. (|) Next.", "It was late."), "It was late.");
+  assert.equal(await fit("We need | 2 days", "another blanket."), "another blanket.");
+  assert.equal(await fit("We need |\nmore time", "another blanket."), "another blanket.");
+  assert.equal(await fit("|We.shouldGo()", "I think."), "I think. ");
   assert.equal(
     await fit("// TODO: |", "Handle the empty list case first"),
     "Handle the empty list case first "

@@ -1035,7 +1035,7 @@ class IPCHandlers {
       let textToPaste = applySmartSpacing(text);
       if (withContext && focus.context) {
         const context = normalizeFieldContext(focus.context, { checkLanguage: false });
-        textToPaste = fitToField(text, context);
+        textToPaste = fitToField(text, context, fieldWordChecks()?.isEnglishWord);
       }
 
       let pasteResult;

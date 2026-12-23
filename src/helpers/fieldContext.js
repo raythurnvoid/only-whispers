@@ -150,23 +150,50 @@ export function fitLocalCase(text, before, position) {
   return word.toLowerCase() + text.slice(word.length);
 }
 
-export function fitToField(text, ctx) {
-  let out = text;
-  // Only a plain word before a lowercase word on the same line. Keep short
-  // endings, initials, numbers and common longer abbreviations.
-  const lastWord = /(?:^|\s)([A-Za-z][a-z]{3,})\.$/.exec(text)?.[1];
-  const nextWord = /^[ \t]*([a-z]+)(?=[ \t,;!?]|\.(?:\s|$)|$)/.exec(ctx.after)?.[1];
-  if (
+// A short capitalized word must be the whole dictation. Keep initials and short forms.
+function plainPeriod(text) {
+  const lastWord = /(?:^|\s)([a-z]{1,3}|^[A-Z][a-z]{1,2}|[A-Za-z][a-z]{3,})\.$/.exec(text)?.[1];
+  return (
     lastWord &&
-    !/^(?:approx|appt|chap|corp|dept|incl|intl|misc|prof|sept|thurs)$/i.test(lastWord) &&
-    nextWord &&
-    (/^(?:after|and|as|at|before|because|between|by|during|for|from|if|in|into|of|on|or|than|that|through|to|until|when|which|while|with|without)$/.test(
-      nextWord
-    ) ||
-      /\b(?:the|an?|their|our|your|my|his|her|its)[ \t]*$/i.test(ctx.before))
-  ) {
-    out = text.slice(0, -1);
+    !/^(?:ave|dr|etc|fig|ft|inc|jr|lbs?|ltd|mr|mrs|ms|oz|rd|rev|sr|st|vs|mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec|approx|appt|chap|corp|dept|incl|intl|misc|prof|sept|thurs)$/i.test(
+      lastWord
+    )
+  );
+}
+
+function joinsField(text, ctx, isEnglishWord) {
+  const after = ctx.after.replace(/^[ \t]+/, "");
+  const next = /^([a-z]+)(?=[ \t,;!?]|\.(?:\s|$)|$)/i.exec(after)?.[1];
+  if (next && /^[A-Z]/.test(next)) {
+    // “I'm not sure. Do we need it?” can be two sentences.
+    if (/^[^.!?\n]*\?/.test(after)) return false;
+    return (
+      /^(?:I (?:think|believe|guess|suppose|hope)(?: that)?|I(?: am|['’]m)(?: [a-z]+)? sure(?: that| if)?|I wonder (?:if|whether)|maybe|perhaps)\.$/i.test(
+        text
+      ) && fieldLanguage(ctx, isEnglishWord) === "english"
+    );
   }
+  if (!plainPeriod(text)) return false;
+  if (/^[,;:.]/.test(after)) return true;
+  // A full sentence inside quotes or brackets can have its own period.
+  if (/^[)\]}"'”’][ \t]*(?:[.,;:]|[a-z])/.test(after)) return true;
+  if (/^\d+(?=[ \t,;!?]|\.(?:\s|$)|$)/.test(after)) {
+    return (
+      /\b(?:for|the)[ \t]*$/i.test(ctx.before) && fieldLanguage(ctx, isEnglishWord) === "english"
+    );
+  }
+  if (!next || /[A-Z]/.test(next) || next === "i" || /^(?:hello|yes|no|thanks)\.$/i.test(text))
+    return false;
+  return (
+    cursorPosition(ctx) === "mid_sentence" ||
+    /^(?:after|and|as|at|before|because|between|by|during|for|from|if|in|into|of|on|or|than|that|through|to|until|when|which|while|with|without)$/.test(
+      next
+    )
+  );
+}
+
+export function fitToField(text, ctx, isEnglishWord) {
+  let out = joinsField(text, ctx, isEnglishWord) ? text.slice(0, -1) : text;
   const prev = Array.from(ctx.before).at(-1) || "";
   const beforePrev = Array.from(ctx.before).at(-2) || "";
   const next = ctx.after.charAt(0);
