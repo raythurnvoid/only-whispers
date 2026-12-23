@@ -985,6 +985,7 @@ export const useAudioRecording = (toast, options = {}) => {
     async (options) => {
       if (audioManagerRef.current) {
         startEventsRef.current = null;
+        openPluginRef.current = null;
         preparationGenerationRef.current += 1;
         setIsPreparing(false);
         setIsStopping(false);

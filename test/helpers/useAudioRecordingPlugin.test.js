@@ -47,6 +47,10 @@ export default class FakeAudioManager {
     this.setState({ isProcessing: true });
     return true;
   }
+  cancelRecording() {
+    this.setState({});
+    return true;
+  }
   async saveTranscription(...args) {
     return globalThis.window.__history(...args);
   }
@@ -96,6 +100,7 @@ async function mount(t) {
       onStartDictation: listen("start"),
       onPrepareDictation: listen("prepare"),
       onStopDictation: listen("stop"),
+      onCancelHotkeyPressed: listen("cancel"),
       onPluginTarget: (listener) => {
         targetListeners.add(listener);
         return () => targetListeners.delete(listener);
@@ -171,7 +176,8 @@ async function mount(t) {
     pillText: () => pill().textContent,
     pillShows: () => /opacity-100/.test(pill().getAttribute("class")),
     pillButtons: () => count((node) => node.localName === "button"),
-    pillHasWave: () => count((node) => /first:ms-auto/.test(node.getAttribute?.("class"))) > 0,
+    pillHasWave: () =>
+      count((node) => /transition-\[height\]/.test(node.getAttribute?.("class"))) > 0,
     record: (plugin) => act(() => events.toggle(plugin)),
     stop: () => act(() => manager.stopRecording()),
     // The recorder settles first, as the real one does.
@@ -353,18 +359,29 @@ test("a start that failed leaves no plugin for the next recording", async (t) =>
   assert.doesNotMatch(app.pillText(), /T3 Code/);
 });
 
+test("a cancelled recording leaves no plugin for the next recording", async (t) => {
+  const app = await mount(t);
+  await app.record(onTarget(A));
+  await app.act(() => app.events.cancel());
+  await app.act(() => app.events.prepare({}));
+  await app.act(() => app.events.target(change(B, "2/3", false)));
+  assert.doesNotMatch(app.pillText(), /T3 Code/);
+});
+
 test("a switch of another plugin shows, and the recording keeps its target", async (t) => {
   const app = await mount(t);
   await app.record(onTarget(A));
-  await app.act(() =>
-    app.events.target({ ...change(B, "2/3"), id: "other", name: "Other plugin" })
-  );
+  const other = { id: "other", name: "Other plugin" };
+  await app.act(() => app.events.target({ ...change(B, "2/3"), ...other }));
   assert.match(app.pillText(), /^Other plugin 2\/3 B$/);
   await app.act(() => t.mock.timers.tick(2000));
   assert.match(app.pillText(), /^T3 Code A$/);
+  await app.act(() => app.events.target(change(B, "2/3")));
+  await app.act(() => app.events.target({ ...change(C, "3/3", false), ...other }));
+  assert.match(app.pillText(), /^T3 Code 2\/3 B$/);
   await app.stop();
   await app.finish("Hello.");
-  assert.deepEqual(sentTo(app), [["A", "Hello."]]);
+  assert.deepEqual(sentTo(app), [["B", "Hello."]]);
 });
 
 test("a press with no recording shows the pill for 2 seconds after the last one", async (t) => {

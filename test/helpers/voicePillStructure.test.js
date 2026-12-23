@@ -129,6 +129,11 @@ test("a long name of a plugin's target is cut by itself, in its own direction", 
   });
   assert.match(pill, /<span dir="auto" class="[^"]*\btruncate\b[^"]*">בדוק/);
   assert.match(pill, /\bmin-w-7\.5\b.*<div class="shrink-0 /, "the wave stays visible next to it");
+  assert.match(
+    pill,
+    /\bjustify-end\b[^>]*><div class="[^"]*\bfirst:ms-auto last:me-auto\b/,
+    "a cut wave shows the newest sound, also from right to left"
+  );
 });
 
 test("local dictation shows Parakeet with the app's microphone", async () => {
