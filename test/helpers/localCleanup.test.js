@@ -1203,7 +1203,7 @@ test("a runner that keeps failing waits longer each time, then needs the user", 
 });
 
 test("a full card is checked every 5 minutes until the runner fits again", async (t) => {
-  const { runner, retry, crash } = await slowRunner(t);
+  const { runner, warn, retry, crash } = await slowRunner(t);
   await crash();
   freeMiB = 491;
   await retry(1);
@@ -1212,6 +1212,8 @@ test("a full card is checked every 5 minutes until the runner fits again", async
     assert.deepEqual([status.problem, status.retrying], ["memory", true]);
     await retry(5);
   }
+  const lines = warn.mock.calls.filter(({ arguments: [m] }) => m.includes("could not start"));
+  assert.equal(lines.length, 1, "one line in Logs");
   freeMiB = 4135;
   await retry(5);
   assert.equal(runner.isReady(), true);

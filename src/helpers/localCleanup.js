@@ -521,6 +521,7 @@ class LocalCleanup {
     }
     const controller = new AbortController();
     this.controller = controller;
+    const lastProblem = this.problem;
     this.problem = undefined;
     if (this.gpu) this.gpu.waitForCleanup = true;
     const startedAt = Date.now();
@@ -544,7 +545,9 @@ class LocalCleanup {
           this.scheduleRetry();
           controller.abort();
           if (!error.problem) await this.checkRuntime();
-          this.logger.warn(
+          // A card can stay full for hours. One line in Logs is enough.
+          const known = error.problem === "memory" && lastProblem === "memory";
+          this.logger[known ? "info" : "warn"](
             "Local cleanup could not start",
             {
               problem: error.problem,

@@ -832,6 +832,8 @@
     "cantRunSignedIn": "No funciona en este equipo. ChatGPT limpia tu texto.",
     "restarting": "Se detuvo. Volverá a iniciarse sola.",
     "restartingSignedIn": "Se detuvo. Volverá a iniciarse sola. Mientras tanto, ChatGPT limpia tu texto.",
+    "lowMemory": "No hay suficiente memoria gráfica libre. Se iniciará sola cuando haya suficiente.",
+    "lowMemorySignedIn": "No hay suficiente memoria gráfica libre. Se iniciará sola cuando haya suficiente. Mientras tanto, ChatGPT limpia tu texto.",
     "failed": "La limpieza no funciona. Los detalles están en Registros."
   },
   "localSpeech": {

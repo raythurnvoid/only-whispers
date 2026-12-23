@@ -75,8 +75,8 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
   assert.match(container.textContent, /localCleanup\.restarting(?!SignedIn)/);
 
   await show("ready", { runtimeError: true, retrying: true, problem: "memory" });
-  assert.match(container.textContent, /localSpeech\.lowMemory/);
-  assert.equal(buttons()[0], "common.tryAgain");
+  assert.match(container.textContent, /localCleanup\.lowMemorySignedIn/);
+  assert.deepEqual(buttons(), ["localCleanup.remove 3.9 GB"]);
 
   await show("ready", { installedBytes: 2_477_053_088 });
   assert.deepEqual(buttons(), ["localCleanup.remove 2.5 GB"], "speech keeps the CUDA files");

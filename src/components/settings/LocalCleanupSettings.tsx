@@ -78,10 +78,11 @@ export default function LocalCleanupSettings({
   } else if (!installed) {
     message = t("localCleanup.missing");
     action = t("localCleanup.download", { size: size.format(status.totalBytes / 1e9) });
-  } else if (status.retrying && status.problem !== "memory") {
-    message = t(signedIn ? "localCleanup.restartingSignedIn" : "localCleanup.restarting");
+  } else if (status.retrying) {
+    const key = status.problem === "memory" ? "lowMemory" : "restarting";
+    message = t(`localCleanup.${key}${signedIn ? "SignedIn" : ""}`);
   } else if (status.runtimeError) {
-    message = t(status.problem === "memory" ? "localSpeech.lowMemory" : "localCleanup.failed");
+    message = t("localCleanup.failed");
     action = t("common.tryAgain");
   } else {
     message = t(ready ? "localSpeech.ready" : "localSpeech.starting");
