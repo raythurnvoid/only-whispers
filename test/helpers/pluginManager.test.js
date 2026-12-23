@@ -1029,6 +1029,7 @@ describe("the app's own plugin when a step fails", () => {
     fs.mkdirSync(path.join(all.folder, "data"));
     all.write(path.join("data", "chats.json"), '{"chats":[1,2]}');
     all.ship("plugin.mjs", NEW_CODE);
+    all.ship("new.txt", "");
   }
 
   // Stops the app at each step that changes files: the step does not run and nothing comes after
@@ -1065,11 +1066,10 @@ describe("the app's own plugin when a step fails", () => {
       for (; ; step++) {
         const all = setupApp(t);
         await prepare(all);
+        const files = () => (fs.existsSync(all.folder) ? all.read(all.folder) : "no folder");
+        const whole = [files(), all.read(all.app), "no folder"].map((v) => JSON.stringify(v));
         if (!(await cutAt(t, step, all.start))) break;
-        // Whole or not there, never a half-written plugin.
-        if (fs.existsSync(all.folder)) {
-          assert.deepEqual(Object.keys(all.read(all.folder)).length, 2, `step ${step}`);
-        }
+        assert.ok(whole.includes(JSON.stringify(files())), `half-written at step ${step}`);
         assert.deepEqual(await all.start(), [["t3code", true, undefined]], `step ${step}`);
         assert.deepEqual(all.read(all.folder), all.read(all.app), `step ${step}`);
         const chats = fs.readFileSync(path.join(all.folder, "data", "chats.json"), "utf8");
