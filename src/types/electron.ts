@@ -1024,7 +1024,10 @@ declare global {
         early?: boolean,
         recordingId?: string
       ) => Promise<boolean>;
-      finishLocalRecording: (id: number) => Promise<{
+      finishLocalRecording: (
+        id: number,
+        stopEpochMs?: number
+      ) => Promise<{
         text: string;
         model: string;
         modelRevision: string;

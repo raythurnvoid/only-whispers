@@ -194,8 +194,10 @@ test("drafts decode only a copy of the tail and never change either quiet cut", 
   assert.deepEqual(calls, expected, "same cuts and samples");
 
   // Kiita answers through main, by ID.
-  worker.emit("message", { live: true, ffmpeg: "fake", gpu: { cuda: true } });
-  await more(0, 3);
+  worker.emit("message", { live: true, ffmpeg: "fake", gpu: { cuda: true }, queuedEpochMs: 1 });
+  assert.equal((await ask({ chunk: samples.subarray(0, 3 * 64000) })).writtenAt, now + 1000);
+  await new Promise(setImmediate);
+  now += 60;
   const stopped = await ask({ draftId: 5 });
   assert.equal(stopped.isDraft, true);
   const none = await ask({ cudaResult: stopped.cudaId, text: null });
@@ -205,7 +207,12 @@ test("drafts decode only a copy of the tail and never change either quiet cut", 
   assert.equal(last.isDraft, false, "the final does not wait for the draft");
   assert.equal(last.cudaPcm.length, 3 * 64000);
   const texts = [];
-  replies.on("reply", ({ text }) => text && texts.push(text));
+  replies.on("reply", ({ text, timing }) => {
+    if (text) {
+      assert.equal(timing.ffmpegClosedEpochMs, now + 1000);
+      texts.push(text);
+    }
+  });
   for (const [{ cudaId }, text] of [
     [running, "Draft"],
     [last, "Final"],

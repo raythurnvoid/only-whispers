@@ -104,7 +104,7 @@ class CudaSpeech {
     this.download = null;
   }
 
-  async start() {
+  async start(step = () => {}) {
     const { signal } = this.controller;
     // Give the helper one visible GPU, so CUDA0 is the card we checked.
     const free = await nvidiaMemory(signal, "uuid");
@@ -113,6 +113,7 @@ class CudaSpeech {
       this.problem = "memory";
       throw new Error("Not enough free NVIDIA memory for speech.");
     }
+    step("copyMs");
     const bin = path.join(
       process.versions.electron && require("electron").app.isPackaged
         ? path.join(process.resourcesPath, "bin")
@@ -130,6 +131,7 @@ class CudaSpeech {
     }
     signal.throwIfAborted();
     if (this.closing) throw new Error("GPU speech was stopped.");
+    step("readyMs");
     const child = spawn(exe, [this.model], {
       cwd,
       windowsHide: true,
@@ -160,20 +162,25 @@ class CudaSpeech {
     this.problem = undefined;
   }
 
-  // The program ended, hangs or sent something wrong. The next recording starts it again.
-  fail(child) {
-    child.kill();
+  fail(child, reason = "exit") {
     if (this.child !== child) return;
+    const wasReady = this.ready;
     this.ready = false;
+    child.kill();
+    if (!wasReady) return;
     this.problem = "runtime";
+    this.onLoss?.(reason);
   }
 
   async read(timeout) {
     const child = this.child;
-    const timer = setTimeout(() => this.fail(child), timeout);
+    const timer = setTimeout(() => this.fail(child, "timeout"), timeout);
     try {
       const { value } = await this.lines.next();
-      if (value === undefined) throw new Error("CUDA speech stopped. Retry in Settings.");
+      if (value === undefined) {
+        this.fail(child);
+        throw new Error("CUDA speech stopped. Retry in Settings.");
+      }
       return value;
     } finally {
       clearTimeout(timer);
@@ -198,7 +205,7 @@ class CudaSpeech {
     this.slow = performance.now() - start > 1000;
     const [, kind, hex] = /^(OUT|FAIL) ((?:[0-9a-fA-F]{2})*)$/.exec(line) ?? [];
     if (!kind) {
-      this.fail(child);
+      this.fail(child, "bad-reply");
       throw new Error("Invalid GPU speech response.");
     }
     const text = Buffer.from(hex, "hex").toString("utf8").trim();
@@ -212,6 +219,7 @@ class CudaSpeech {
           code: "NO_TRANSCRIPT",
         });
     }
+    if (text && !isDraft && this.child === child && this.ready) this.retried = false;
     return text;
   }
 

@@ -411,6 +411,231 @@ function running(t, cuda, line) {
   return child;
 }
 
+async function recovery(t, line) {
+  const model = await setup(t);
+  const { cuda, cleanup } = model;
+  cuda.selected = "kiita";
+  running(t, cuda, line);
+  t.mock.method(model, "retireWorker", async () => {});
+  t.mock.method(cleanup, "checkRuntime", async () => false);
+  t.mock.method(cuda, "prepare", async () => {});
+  t.mock.method(cuda, "hasModel", () => true);
+  t.mock.method(cuda, "start", async (step) => {
+    step("copyMs");
+    step("readyMs");
+    running(t, cuda, "OUT 6f6b");
+  });
+  return model;
+}
+
+test("idle loss starts once and waits for close outside the speech queue", async (t) => {
+  const model = await recovery(t);
+  const { cuda, cleanup } = model;
+  const old = cuda.child;
+  model.queue = new Promise(() => {});
+  model.logger = { warn: t.mock.fn() };
+  const closed = Promise.withResolvers();
+  cuda.closed = closed.promise;
+  cuda.fail(old);
+  cuda.fail(old);
+  assert.ok(model.cudaStart, "idle loss starts recovery at once");
+  await new Promise(setImmediate);
+  assert.equal(cuda.start.mock.callCount(), 0, "wait for the old process");
+  closed.resolve();
+  await model.cudaStart;
+  cuda.fail(old);
+  assert.equal(cuda.ready, true, "late close cannot stop the new process");
+  assert.equal(cuda.start.mock.callCount(), 1);
+  assert.equal(cleanup.checkRuntime.mock.callCount(), 0, "skip the shared hash on recovery");
+  const log = model.logger.warn.mock.calls;
+  assert.equal(log.length, 1);
+  const data = log[0].arguments[1];
+  assert.equal(data.reason, "exit");
+  for (const key of ["filesMs", "closeMs", "memoryMs", "copyMs", "readyMs", "ms"])
+    assert.ok(Number.isFinite(data[key]), key);
+});
+
+test("a normal start logs only if it takes over five seconds", async (t) => {
+  const model = await recovery(t);
+  const { cuda } = model;
+  const warn = t.mock.fn();
+  model.logger = { warn };
+  let now = 0;
+  t.mock.method(Date, "now", () => now);
+  for (const ms of [5000, 5001]) {
+    await cuda.stop();
+    cuda.prepare.mock.mockImplementation(async () => {
+      now += ms;
+    });
+    await model.startCuda();
+  }
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(warn.mock.calls[0].arguments[1].reason, "slow");
+  assert.equal(warn.mock.calls[0].arguments[1].filesMs, 5001);
+});
+
+test("a broken draft starts recovery and only a final text allows another restart", async (t) => {
+  const model = await recovery(t, "bad");
+  const { cuda } = model;
+  const pcm = Buffer.alloc(1280);
+  const terms = Buffer.alloc(0);
+  await assert.rejects(cuda.decode(pcm, terms, true), /Invalid/);
+  await model.cudaStart;
+  assert.equal(cuda.start.mock.callCount(), 1, "bad draft starts recovery");
+  await cuda.decode(pcm, terms, true);
+  cuda.lines.next = async () => ({ value: "OUT " });
+  await cuda.decode(pcm, terms);
+  cuda.fail(cuda.child);
+  assert.equal(model.cudaStart, null, "draft and silence do not allow another restart");
+  await model.startCuda();
+  await cuda.decode(pcm, terms);
+  cuda.fail(cuda.child);
+  assert.ok(model.cudaStart, "speech allows recovery again");
+  await model.cudaStart;
+});
+
+test("a final timeout starts recovery and a failed start still checks the shared files", async (t) => {
+  const model = await recovery(t);
+  const { cuda, cleanup } = model;
+  model.logger = { warn: t.mock.fn() };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const ended = Promise.withResolvers();
+  cuda.lines.next = () => ended.promise;
+  cuda.child.kill.mock.mockImplementation(() => ended.resolve({}));
+  cuda.start.mock.mockImplementationOnce(async () => {
+    throw Error("private path");
+  });
+  const final = cuda.decode(Buffer.alloc(1280), Buffer.alloc(0), false, true);
+  t.mock.timers.tick(14000);
+  const restart = model.cudaStart;
+  await assert.rejects(final, /stopped/);
+  await assert.rejects(restart, /private path/);
+  assert.equal(cuda.start.mock.callCount(), 1);
+  assert.equal(cleanup.checkRuntime.mock.callCount(), 1);
+  const data = model.logger.warn.mock.calls[0].arguments[1];
+  assert.equal(data.reason, "timeout");
+  assert.equal(data.failedAt, "memoryMs");
+  assert.ok(!JSON.stringify(data).includes("private path"));
+});
+
+test("planned stops, quit, trial, repair, model switch and startup failure do not restart", async (t) => {
+  for (const action of ["stop", "close", "quit", "trial", "repair", "switch", "startup"]) {
+    const model = await recovery(t);
+    const { cuda, cleanup } = model;
+    const old = cuda.child;
+    if (action === "stop") await cuda.stop();
+    if (action === "close") await cuda.close();
+    if (action === "quit") cuda.controller.abort();
+    if (action === "trial") cuda.trial = true;
+    if (action === "repair") cleanup.runtimeInstall = Promise.resolve();
+    if (action === "switch") cuda.selected = "parakeet";
+    if (action === "startup") cuda.ready = false;
+    cuda.fail(old);
+    assert.ok(!model.cudaStart, action);
+  }
+});
+
+for (const cancel of [false, true]) {
+  test(`file retry shares the live restart, cancel = ${cancel}`, async (t) => {
+    const model = await recovery(t);
+    const { cuda } = model;
+    const closed = Promise.withResolvers();
+    cuda.closed = closed.promise;
+    fakeWorker(t, model, (worker, { finish, live, cudaResult, text }) => {
+      if (cudaResult) worker.emit("message", { text });
+      else if (finish || !live) worker.emit("message", { cudaPcm: Buffer.alloc(1280), cudaId: 1 });
+    });
+    await assert.rejects(model.startRecording().finish(), /stopped/);
+    const restart = model.cudaStart;
+    assert.ok(restart, "live loss started recovery before the file retry");
+    const controller = new AbortController();
+    const deliver = t.mock.fn();
+    const saved = model.transcribe("file", { signal: controller.signal }).then(deliver);
+    await new Promise(setImmediate);
+    assert.equal(model.cudaStart, restart);
+    if (cancel) {
+      controller.abort();
+      await assert.rejects(saved, { name: "AbortError" });
+    }
+    closed.resolve();
+    await restart;
+    if (!cancel) await saved;
+    assert.equal(cuda.start.mock.callCount(), 1);
+    assert.equal(cuda.child.stdin.write.mock.callCount(), cancel ? 0 : 1);
+    assert.equal(deliver.mock.callCount(), cancel ? 0 : 1);
+  });
+}
+
+test("live timing only logs the three offsets from release", async (t) => {
+  const model = await recovery(t, "OUT 6f6b");
+  const { writeDictationTiming } = require("../../src/helpers/startTimingLog");
+  t.mock.method(Date, "now", () => 1100);
+  fakeWorker(t, model, (worker, { chunk, finish, cudaResult, text }) => {
+    if (chunk) worker.emit("message", { written: true, writtenAt: 990 });
+    if (finish) worker.emit("message", { cudaPcm: Buffer.alloc(1280), cudaId: 1 });
+    if (cudaResult) worker.emit("message", { text, timing: { ffmpegClosedEpochMs: 1020 } });
+  });
+  const recordingId = crypto.randomUUID();
+  const live = model.startRecording(true, recordingId);
+  await live.write(Buffer.alloc(1280));
+  await live.finish(1000);
+  // Wait for the log queue to finish the first row.
+  await writeDictationTiming(model.userDataPath, { recordingId, speech: "batch" });
+  const log = path.join(model.userDataPath, "logs", "dictation-timing.jsonl");
+  const row = JSON.parse((await fs.readFile(log, "utf8")).split("\n")[0]);
+  assert.equal(row.lastAudioMs, -10);
+  assert.equal(row.ffmpegClosedMs, 20);
+  assert.equal(row.sentToKiitaMs, 100);
+  assert.equal(row.lastAudioEpochMs, undefined);
+  assert.equal(row.ffmpegClosedEpochMs, undefined);
+});
+
+test("only the next Qwen prime checks a lost card and hard failure schedules retry", async (t) => {
+  const model = await recovery(t);
+  const { cuda, cleanup } = model;
+  cleanup.controller = new AbortController();
+  cleanup.connection = { slow: 0 };
+  const complete = t.mock.method(cleanup, "complete", async () => {});
+  await cleanup.prime("rules");
+  await cleanup.prime("rules");
+  assert.equal(complete.mock.callCount(), 1, "no extra call on a healthy card");
+  cuda.fail(cuda.child);
+  await model.cudaStart;
+  const checking = cleanup.prime("rules");
+  assert.equal(complete.mock.callCount(), 2, "one check even with the same rules");
+  assert.equal(cleanup.isReady(), false, "do not wait behind the check");
+  await checking;
+  await cleanup.prime("rules");
+  assert.equal(cleanup.isReady(), true);
+  assert.equal(complete.mock.callCount(), 2);
+  cuda.fail(cuda.child);
+  complete.mock.mockImplementation(async () => {
+    throw Error("offline");
+  });
+  await cleanup.prime("rules");
+  assert.equal(cleanup.connection, null, "hard failure stops Qwen");
+  assert.equal(cleanup.retries, 1, "normal retry is scheduled");
+  await cleanup.shutdown();
+});
+
+test("a cancelled, old or rejected Qwen check never stops the runner", async (t) => {
+  for (const reason of ["abort", "shutdown", "400", "changed"]) {
+    const { cleanup } = await setup(t);
+    cleanup.controller = new AbortController();
+    cleanup.connection = { slow: 0, checkAfterLoss: true };
+    const stop = t.mock.method(cleanup, "stop");
+    t.mock.method(cleanup, "complete", async () => {
+      if (reason === "abort") cleanup.controller.abort();
+      if (reason === "shutdown") cleanup.shuttingDown = true;
+      if (reason === "changed") cleanup.connection = { slow: 0 };
+      throw Object.assign(Error(reason), { runnerFailure: reason !== "400" });
+    });
+    await cleanup.prime("rules");
+    assert.equal(stop.mock.callCount(), 0, reason);
+    assert.equal(cleanup.retries, 0, reason);
+  }
+});
+
 test("GPU protocol keeps UTF-8 bytes intact and rejects a malformed reply", async (t) => {
   const { cuda } = await setup(t);
   const { stdin } = running(t, cuda, "OUT c3a9");

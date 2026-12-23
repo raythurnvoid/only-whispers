@@ -221,9 +221,10 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
   }
   const closed = new Promise((resolve) => {
     child.once("error", (error) => resolve(error.message));
-    child.once("close", (code) =>
-      resolve(code === 0 ? null : "FFmpeg could not read this recording.")
-    );
+    child.once("close", (code) => {
+      if (live && gpu?.cuda) timing.ffmpegClosedEpochMs = Date.now();
+      resolve(code === 0 ? null : "FFmpeg could not read this recording.");
+    });
   });
   const pcm = Buffer.alloc(30 * BYTES_PER_SECOND);
   let used = 0;
@@ -392,7 +393,7 @@ if (isWorker) {
       }
       if (chunk) {
         liveInput?.write(chunk, (error) => {
-          if (!error) process.send({ written: true });
+          if (!error) process.send({ written: true, writtenAt: Date.now() });
         });
         return;
       }

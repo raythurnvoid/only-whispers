@@ -1088,16 +1088,34 @@ class LocalCleanup {
     });
   }
 
-  primePrompt(systemPrompt, examples) {
+  async primePrompt(systemPrompt, examples) {
     const connection = this.isReady() && this.connection;
-    if (!connection || this.primedPrompt === systemPrompt) return;
+    if (!connection) return;
+    const check = connection.checkAfterLoss;
+    if (!check && this.primedPrompt === systemPrompt) return;
+    // A recording must not wait behind a check of a broken runner.
+    if (check) {
+      connection.checkAfterLoss = false;
+      connection.slow++;
+    }
     this.primedPrompt = systemPrompt;
     const { signal } = this.controller;
-    return this.complete(connection, systemPrompt, "ok", 1, REQUEST_MS, signal, examples).catch(
-      () => {
-        this.primedPrompt = null;
-      }
-    );
+    try {
+      await this.complete(connection, systemPrompt, "ok", 1, REQUEST_MS, signal, examples);
+    } catch (error) {
+      if (this.connection === connection) this.primedPrompt = null;
+      if (check) this.runnerFailed(connection, signal, error);
+    } finally {
+      if (check) connection.slow--;
+    }
+  }
+
+  runnerFailed(connection, signal, error) {
+    if (signal?.aborted || this.shuttingDown || error.runnerFailure === false) return;
+    if (this.connection !== connection) return;
+    this.runtimeError = true;
+    this.scheduleRetry();
+    void this.stop();
   }
 
   async clean(systemPrompt, userText, options = {}) {
@@ -1249,11 +1267,7 @@ class LocalCleanup {
             error: error.message,
           });
           // A runner that does not answer is not used again until it is restarted.
-          if (!signal?.aborted && error.runnerFailure !== false && this.connection === connection) {
-            this.runtimeError = true;
-            this.scheduleRetry();
-            void this.stop();
-          }
+          this.runnerFailed(connection, signal, error);
           throw error;
         }
       );

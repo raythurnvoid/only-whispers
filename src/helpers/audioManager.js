@@ -2692,7 +2692,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     });
     if (metadata.preferLocal) proxyPayload.preferLocal = true;
     if (metadata.timing?.recordingId) proxyPayload.recordingId = metadata.timing.recordingId;
-    let result = metadata.preferLocal ? await local?.finish() : null;
+    let result = metadata.preferLocal
+      ? await local?.finish(Math.round(performance.timeOrigin + metadata.stopRequestedAt))
+      : null;
     if (wasCancelled()) throw new DOMException("Dictation cancelled", "AbortError");
     if (result?.error) throw errorFromIpcResult(result);
     result ??= await this.requestBatchTranscription(audioBlob, proxyPayload, wasCancelled);

@@ -52,6 +52,15 @@ class LocalSpeechModel {
       this.gpu = new GpuSpeech(userDataPath, logger, () => this.preloadGpuWorker());
       this.cleanup = new LocalCleanup(userDataPath, logger, this.gpu);
       this.cuda = new CudaSpeech(userDataPath, this.cleanup, logger);
+      this.cuda.onLoss = (reason) => {
+        const { cuda, cleanup } = this;
+        if (!this.usesCuda || cuda.trial || cuda.closing || cuda.controller.signal.aborted) return;
+        if (cleanup.runtimeInstall) return;
+        if (cleanup.connection) cleanup.connection.checkAfterLoss = true;
+        if (cuda.retried) return;
+        cuda.retried = true;
+        void this.startCuda(reason).catch(() => {});
+      };
       this.cleanup.speechUsesRuntime = () => this.usesCuda || !!this.cudaStart;
       this.cleanup.stopSpeech = () => {
         const stop = this.queue.then(async () => {
@@ -96,18 +105,30 @@ class LocalSpeechModel {
   }
 
   // Not in the speech queue, so a long first start does not hold a recording.
-  startCuda() {
-    this.cudaStart ??= this.launchCuda().finally(() => {
+  startCuda(reason) {
+    this.cudaStart ??= this.launchCuda(reason).finally(() => {
       this.cudaStart = null;
     });
     return this.cudaStart;
   }
 
   // Also moves an older install to Kiita. The old model works until Kiita gave its first text.
-  async launchCuda() {
+  async launchCuda(reason) {
     const cuda = this.cuda;
     if (cuda.ready && this.usesCuda) return;
-    const failedBefore = cuda.problem === "runtime";
+    // A working runner already loaded these files. Check them if the restart fails.
+    const failedBefore = !reason && cuda.problem === "runtime";
+    const started = Date.now();
+    const times = {};
+    let since = started;
+    let stage = "filesMs";
+    let failedAt;
+    const step = (next) => {
+      const now = Date.now();
+      times[stage] = (times[stage] ?? 0) + now - since;
+      since = now;
+      stage = next;
+    };
     cuda.closing = false;
     cuda.problem = undefined;
     try {
@@ -128,17 +149,23 @@ class LocalSpeechModel {
         this.queue = stopped.catch(() => {});
         await stopped;
       }
+      step("closeMs");
       await cuda.stop();
-      await cuda.start();
+      step("memoryMs");
+      await cuda.start(step);
       if (!this.usesCuda) {
         cuda.trial = true;
         cuda.selected = "kiita";
       }
     } catch (error) {
+      failedAt = stage;
       // A full disk can stop it before the download starts.
       cuda.problem ??= cuda.download || !cuda.hasModel() ? "download" : "runtime";
+      reason ??= cuda.problem;
       cuda.download = null;
+      step("closeMs");
       await cuda.stop();
+      step("filesMs");
       // A damaged file stops every start, so download it again.
       if (
         !failedBefore &&
@@ -147,15 +174,17 @@ class LocalSpeechModel {
         (await this.cleanup.checkRuntime())
       )
         return this.launchCuda();
-      if (!cuda.closing) {
+      throw error;
+    } finally {
+      step();
+      const ms = since - started;
+      if (reason || failedAt || ms > 5000) {
         this.logger?.warn(
-          "Speech could not start",
-          { problem: cuda.problem, error: error.message },
+          "Kiita start",
+          { reason: reason ?? "slow", failedAt, ms, ...times },
           "gpu-speech"
         );
       }
-      throw error;
-    } finally {
       cuda.switching = false;
       if (!this.usesCuda) this.gpu.warm();
     }
@@ -458,7 +487,8 @@ class LocalSpeechModel {
           });
         });
       },
-      finish() {
+      finish(stopEpochMs) {
+        if (Number.isFinite(stopEpochMs)) input.stopEpochMs = stopEpochMs;
         input.dropDraft?.();
         input.end();
         return result;
@@ -623,6 +653,8 @@ class LocalSpeechModel {
       const onMessage = (reply) => {
         if (reply.cudaPcm && gpu?.cuda) {
           const { cudaId, isDraft } = reply;
+          if (!isDraft && timing && input.stopEpochMs)
+            timing.sentToKiitaMs = Date.now() - input.stopEpochMs;
           const call = this.cuda.decode(reply.cudaPcm, terms, isDraft, live);
           if (!isDraft) this.cudaCall = call.catch(() => {});
           call
@@ -634,7 +666,13 @@ class LocalSpeechModel {
             .catch(onError);
           return;
         }
-        if (timing && reply.timing) Object.assign(timing, reply.timing);
+        if (timing && reply.timing) {
+          Object.assign(timing, reply.timing);
+          if (gpu?.cuda && input.stopEpochMs) {
+            timing.lastAudioMs = timing.lastAudioEpochMs - input.stopEpochMs;
+            timing.ffmpegClosedMs = timing.ffmpegClosedEpochMs - input.stopEpochMs;
+          }
+        }
         if (reply.progress) return;
         if (reply.draftId) {
           if (pending?.draftId === reply.draftId) {
@@ -644,6 +682,7 @@ class LocalSpeechModel {
           return;
         }
         if (reply.written) {
+          if (timing) timing.lastAudioEpochMs = reply.writtenAt;
           written?.();
           return;
         }
