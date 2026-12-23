@@ -502,15 +502,29 @@ const fieldAt = (before, after) => ({
   atEnd: true,
 });
 
-test("paste-text fits spacing and a final period to the current field", async (t) => {
+test("paste-text fits the first letter, spacing and a final period to the current field", async (t) => {
   const { pasted, checks } = await pasteFitted(
     t,
     "Design.",
     { fitToField: true },
     fieldAt("Send it to the", " team.")
   );
-  assert.equal(pasted, " Design");
+  assert.equal(pasted, " design");
   assert.deepEqual(checks, [{ withContext: true }]);
+});
+
+test("paste-text starts small only inside an English sentence", async (t) => {
+  const paste = async (text, before, after = "") =>
+    (await pasteFitted(t, text, { fitToField: true }, fieldAt(before, after))).pasted;
+  assert.equal(await paste("But it is late.", "I sent the mail,"), " but it is late. ");
+  assert.equal(await paste("But it is late.", "I sent the mail. "), "But it is late. ");
+  assert.equal(await paste("Anna is late.", "I sent the mail, "), "Anna is late. ");
+  assert.equal(await paste("But it is late.", "Ich habe das nicht gesehen, "), "But it is late. ");
+
+  const { databaseManager } = target;
+  t.after(() => (target.databaseManager = databaseManager));
+  target.databaseManager = { getDictionary: () => ["Slack"] };
+  assert.equal(await paste("Slack is down.", "I sent the mail, "), "Slack is down. ");
 });
 
 test("paste-text spaces from the field at paste time, not from record start", async (t) => {

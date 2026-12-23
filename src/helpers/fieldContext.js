@@ -79,10 +79,11 @@ export function normalizeFieldContext(raw, { isEnglishWord, checkLanguage = true
 // "empty" | "line_start" | "sentence_start" | "mid_sentence".
 export function cursorPosition(ctx) {
   if (!ctx.before.trim() && !ctx.after.trim()) return "empty";
-  const before = ctx.before.replace(/[ \t]+$/, "");
+  // Web editors end a line with a no-break space.
+  const before = ctx.before.replace(/[^\S\n]+$/, "");
   // A list marker alone on its line ("- ", "2. ") starts a line too.
   if (!before || /(^|\n)[ \t]*([-*•]|\d+[.)])?$/.test(before)) return "line_start";
-  if (/[.!?…]["'”’)\]]*$/.test(before)) return "sentence_start";
+  if (/[.!?…。！？]["'”’»)\]*_`~]*$/.test(before)) return "sentence_start";
   return "mid_sentence";
 }
 

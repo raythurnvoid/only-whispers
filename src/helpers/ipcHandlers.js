@@ -45,6 +45,7 @@ const { MistralRealtimeStreaming, MISTRAL_REALTIME_MODEL } = require("./mistralR
 const AudioStorageManager = require("./audioStorage");
 const { applySmartSpacing } = require("./smartSpacing");
 const { normalizeFieldContext, fitToField, cursorPosition } = require("./fieldContext");
+const { fitFirstLetter } = require("./firstLetter");
 const { fieldWordChecks } = require("../utils/correctionLearner");
 const { applyAutoLearnSetting } = require("./autoLearnSetting");
 const {
@@ -1044,13 +1045,18 @@ class IPCHandlers {
       }
       const pasteStart = Date.now();
 
-      // Fit spacing and the final period to the field. Without that text,
+      // Fit the first letter, spacing and the final period to the field. Without that text,
       // smart spacing (#856) appends a trailing space so the next paste's
       // leading space self-corrects the gap.
       let textToPaste = applySmartSpacing(text);
       if (withContext && focus.context) {
+        const isEnglishWord = fieldWordChecks()?.isEnglishWord ?? null;
         const context = normalizeFieldContext(focus.context, { checkLanguage: false });
-        textToPaste = fitToField(text, context, fieldWordChecks()?.isEnglishWord);
+        const english = normalizeFieldContext(focus.context, { isEnglishWord }).status === "ok";
+        const fitted = english
+          ? fitFirstLetter(text, context, isEnglishWord, this._getDictionarySafe())
+          : text;
+        textToPaste = fitToField(fitted, context, isEnglishWord);
       }
 
       let pasteResult;
