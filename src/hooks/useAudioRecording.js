@@ -276,7 +276,6 @@ export const useAudioRecording = (toast, options = {}) => {
         if (stopRequestedDuringStartRef.current !== null && !recordingStarted) setIsStopping(false);
         stopRequestedDuringStartRef.current = null;
         if (!recordingStarted) {
-          openPluginRef.current = null;
           preparationGenerationRef.current += 1;
           setIsPreparing(false);
           setIsAssistantVoice(false);

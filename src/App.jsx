@@ -440,7 +440,7 @@ export default function App() {
   const dictationPhase = activeDictationPhase ?? (autoHideIdle ? heldDictationPhase : null);
   // For a plugin, the pill shows the plugin's name instead of the model's.
   const pluginStatus =
-    dictationPhase && pluginSwitch && (isSwitching || !activeDictationPhase)
+    dictationPhase && pluginSwitch
       ? {
           phase: dictationPhase === "listening" ? "listening" : "done",
           provider: "dictation",

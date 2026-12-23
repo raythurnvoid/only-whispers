@@ -156,6 +156,9 @@ async function mount(t) {
   const act = (work) => React.act(async () => void (await work()));
   const manager = globalThis.__pluginTestManager;
   const pill = () => container.firstChild.firstChild;
+  const count = (isIt, node = pill()) =>
+    (isIt(node) ? 1 : 0) +
+    (node.childNodes ?? []).reduce((sum, child) => sum + count(isIt, child), 0);
   return {
     act,
     clipboard,
@@ -167,12 +170,8 @@ async function mount(t) {
     api: window.electronAPI,
     pillText: () => pill().textContent,
     pillShows: () => /opacity-100/.test(pill().getAttribute("class")),
-    pillButtons: () => {
-      const count = (node) =>
-        (node.localName === "button" ? 1 : 0) +
-        (node.childNodes ?? []).reduce((sum, child) => sum + count(child), 0);
-      return count(pill());
-    },
+    pillButtons: () => count((node) => node.localName === "button"),
+    pillHasWave: () => count((node) => /first:ml-auto/.test(node.getAttribute?.("class"))) > 0,
     record: (plugin) => act(() => events.toggle(plugin)),
     stop: () => act(() => manager.stopRecording()),
     // The recorder settles first, as the real one does.
@@ -280,6 +279,7 @@ test("a switch while speaking counts for this recording, and a later one does no
   await app.act(() => app.events.start(onTarget(A)));
   await app.act(() => app.events.target(change(B, "2/3")));
   assert.match(app.pillText(), /^T3 Code 2\/3 B$/);
+  assert.ok(app.pillHasWave(), "the app still listens");
   await app.act(() => t.mock.timers.tick(2000));
   assert.match(app.pillText(), /^T3 Code B$/);
   // A new name for the chat, such as after its first text.
@@ -293,6 +293,7 @@ test("a switch while speaking counts for this recording, and a later one does no
   });
   await app.stop();
   assert.match(app.pillText(), /^T3 Code 3\/3 C$/);
+  assert.ok(!app.pillHasWave());
   await app.act(() => t.mock.timers.tick(2000));
   assert.match(app.pillText(), /app\.mic\.isTranscribing/);
   await app.finish("Hello.");
