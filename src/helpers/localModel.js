@@ -115,7 +115,7 @@ class LocalSpeechModel {
   }
 
   // Also moves an older install to Kiita. The old model works until Kiita gave its first text.
-  async launchCuda(reason) {
+  async launchCuda(reason, repairing = false) {
     const cuda = this.cuda;
     if (cuda.ready && this.usesCuda) return;
     // A working runner already loaded these files. Check them if the restart fails.
@@ -124,12 +124,17 @@ class LocalSpeechModel {
     const times = {};
     let since = started;
     let stage = "filesMs";
-    let failedAt;
     const step = (next) => {
       const now = Date.now();
       times[stage] = (times[stage] ?? 0) + now - since;
       since = now;
       stage = next;
+    };
+    const report = (message, details) => {
+      if (cuda.closing) return;
+      step();
+      const data = { reason: reason ?? cuda.problem ?? "slow", ...details, ms: since - started };
+      this.logger?.warn(message, { ...data, ...times }, "gpu-speech");
     };
     cuda.closing = false;
     cuda.problem = undefined;
@@ -159,34 +164,27 @@ class LocalSpeechModel {
         cuda.trial = true;
         cuda.selected = "kiita";
       }
+      if (reason) report("Speech stopped and was started again");
+      else if (Date.now() - started > 5000) report("Speech took long to start");
     } catch (error) {
-      failedAt = stage;
+      const failedAt = stage;
       // A full disk can stop it before the download starts.
       cuda.problem ??= cuda.download || !cuda.hasModel() ? "download" : "runtime";
-      reason ??= cuda.problem;
       cuda.download = null;
       step("closeMs");
       await cuda.stop();
       step("filesMs");
       // A damaged file stops every start, so download it again.
-      if (
+      const repair =
+        !repairing &&
         !failedBefore &&
         !cuda.closing &&
         cuda.problem === "runtime" &&
-        (await this.cleanup.checkRuntime())
-      )
-        return this.launchCuda();
+        (await this.cleanup.checkRuntime());
+      if (repair && !cuda.closing) return this.launchCuda(reason, true);
+      report("Speech could not start", { problem: cuda.problem, error: error.message, failedAt });
       throw error;
     } finally {
-      step();
-      const ms = since - started;
-      if (reason || failedAt || ms > 5000) {
-        this.logger?.warn(
-          "Kiita start",
-          { reason: reason ?? "slow", failedAt, ms, ...times },
-          "gpu-speech"
-        );
-      }
       cuda.switching = false;
       if (!this.usesCuda) this.gpu.warm();
     }

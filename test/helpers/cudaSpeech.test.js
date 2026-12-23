@@ -449,6 +449,7 @@ test("idle loss starts once and waits for close outside the speech queue", async
   assert.equal(cleanup.checkRuntime.mock.callCount(), 0, "skip the shared hash on recovery");
   const log = model.logger.warn.mock.calls;
   assert.equal(log.length, 1);
+  assert.equal(log[0].arguments[0], "Speech stopped and was started again");
   const data = log[0].arguments[1];
   assert.equal(data.reason, "exit");
   for (const key of ["filesMs", "closeMs", "memoryMs", "copyMs", "readyMs", "ms"])
@@ -470,8 +471,40 @@ test("a normal start logs only if it takes over five seconds", async (t) => {
     await model.startCuda();
   }
   assert.equal(warn.mock.callCount(), 1);
+  assert.equal(warn.mock.calls[0].arguments[0], "Speech took long to start");
   assert.equal(warn.mock.calls[0].arguments[1].reason, "slow");
   assert.equal(warn.mock.calls[0].arguments[1].filesMs, 5001);
+});
+
+test("closing during recovery leaves the log quiet", async (t) => {
+  const model = await recovery(t);
+  const { cuda } = model;
+  model.logger = { warn: t.mock.fn() };
+  cuda.start.mock.mockImplementation(async () => {
+    await cuda.close();
+    throw Error("GPU speech was stopped.");
+  });
+  cuda.fail(cuda.child);
+  await assert.rejects(model.cudaStart, /stopped/);
+  assert.equal(model.logger.warn.mock.callCount(), 0, "no warning on close");
+});
+
+test("quit during a file check cannot start a repair or log a failure", async (t) => {
+  const model = await recovery(t);
+  const { cuda, cleanup } = model;
+  model.logger = { warn: t.mock.fn() };
+  cuda.start.mock.mockImplementationOnce(async () => {
+    throw Error("GPU unavailable");
+  });
+  cleanup.checkRuntime.mock.mockImplementation(async () => {
+    cuda.controller.abort();
+    await cuda.close();
+    return true;
+  });
+  cuda.fail(cuda.child);
+  await model.cudaStart.catch(() => {});
+  assert.equal(cuda.prepare.mock.callCount(), 1, "quit prevents a second start");
+  assert.equal(model.logger.warn.mock.callCount(), 0);
 });
 
 test("a broken draft starts recovery and only a final text allows another restart", async (t) => {
@@ -503,19 +536,23 @@ test("a final timeout starts recovery and a failed start still checks the shared
   cuda.lines.next = () => ended.promise;
   cuda.child.kill.mock.mockImplementation(() => ended.resolve({}));
   cuda.start.mock.mockImplementationOnce(async () => {
-    throw Error("private path");
+    throw Error("GPU unavailable");
   });
   const final = cuda.decode(Buffer.alloc(1280), Buffer.alloc(0), false, true);
   t.mock.timers.tick(14000);
   const restart = model.cudaStart;
   await assert.rejects(final, /stopped/);
-  await assert.rejects(restart, /private path/);
+  await assert.rejects(restart, /GPU unavailable/);
   assert.equal(cuda.start.mock.callCount(), 1);
   assert.equal(cleanup.checkRuntime.mock.callCount(), 1);
-  const data = model.logger.warn.mock.calls[0].arguments[1];
+  assert.equal(model.logger.warn.mock.callCount(), 1);
+  const [message, data] = model.logger.warn.mock.calls[0].arguments;
+  assert.equal(message, "Speech could not start");
+  assert.equal(data.problem, "runtime");
+  assert.equal(data.error, "GPU unavailable");
+  assert.ok(Number.isFinite(data.ms));
   assert.equal(data.reason, "timeout");
   assert.equal(data.failedAt, "memoryMs");
-  assert.ok(!JSON.stringify(data).includes("private path"));
 });
 
 test("planned stops, quit, trial, repair, model switch and startup failure do not restart", async (t) => {
@@ -569,6 +606,7 @@ for (const cancel of [false, true]) {
 test("a saved retry cannot hold up the repair it needs", async (t) => {
   const model = await recovery(t);
   const { cuda, cleanup } = model;
+  model.logger = { warn: t.mock.fn() };
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const queued = Promise.withResolvers();
   const wait = model.waitForCuda.bind(model);
@@ -595,6 +633,11 @@ test("a saved retry cannot hold up the repair it needs", async (t) => {
   const result = await saved.catch(() => null);
   await model.cudaStart;
   assert.equal(result?.text, "ok", "repair finishes before the saved retry times out");
+  assert.equal(model.logger.warn.mock.callCount(), 1);
+  assert.equal(
+    model.logger.warn.mock.calls[0].arguments[0],
+    "Speech stopped and was started again"
+  );
 });
 
 for (const fail of [false, true]) {
