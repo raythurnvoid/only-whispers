@@ -18,7 +18,7 @@ function installMediaRecorder(t) {
   });
 }
 
-async function setup(t) {
+async function setup(t, gpuReady = true) {
   const { window, createManager } = await loadAudioManager(t, {
     cachePrefix: "only-whispers-live-local-test-",
     settingsKey: "__liveLocalSettings",
@@ -31,7 +31,7 @@ async function setup(t) {
     cancels = [],
     results = [];
   const api = Object.assign(window.electronAPI, {
-    warmLocalModel: async () => true,
+    warmLocalModel: async () => ({ gpuReady }),
     writeLocalRecordingChunk: async (id, bytes) => {
       writes.push([id, new TextDecoder().decode(bytes)]);
       return true;
@@ -80,13 +80,12 @@ async function setup(t) {
 
 test("a long local recording uses the same pre-roll and chunks for recognition and history", async (t) => {
   const { manager, api, recorder, advance, add, writes, batches, results } = await setup(t);
+  assert.equal(writes.length, 1, "FFmpeg starts with the recording");
+  assert.equal(writes[0][0], 1);
   add("early");
-  assert.equal(writes.length, 0);
-  advance(24000);
   add("middle");
   await tick();
-  assert.equal(writes.length, 1, "the first write starts before release");
-  assert.equal(writes[0][0], 1);
+  assert.equal(writes.length, 3, "each chunk goes out while the user speaks");
   advance(-1000); // The clock can move back while the microphone is still open.
   add("last");
   let finished;
@@ -121,17 +120,24 @@ test("late GPU readiness opens one stream before 3 s, with the original capture 
   manager.warmLocalRecording();
   add("first");
   await tick();
-  assert.equal(writes.length, 0);
+  assert.equal(writes.length, 1, "wait for the GPU");
   start.resolve(true);
   await tick();
-  assert.equal(writes.length, 1, "GPU starts the stream early");
+  assert.equal(writes.length, 2, "GPU starts the stream early");
   const id = manager.liveLocalRecording.draftId;
-  assert.equal(id, writes[0][0]);
+  assert.equal(id, writes[1][0]);
   add("second");
   manager._localLive = null;
   await recorder.onstop();
   const expected = (await header.text()) + "firstsecond";
-  assert.equal(writes.map((r) => r[1]).join(""), expected, "each chunk sent once");
+  assert.equal(
+    writes
+      .filter(([key]) => key === id)
+      .map((r) => r[1])
+      .join(""),
+    expected,
+    "each chunk sent once"
+  );
   assert.equal(await manager.lastAudioBlob.text(), expected, "saved bytes unchanged");
   installMediaRecorder(t);
   manager.createBatchRecorder(stream, { recorder: {}, chunks: [], captureStart: 123 });
@@ -142,7 +148,7 @@ test("late GPU readiness opens one stream before 3 s, with the original capture 
 
 test("a draft uses one id above 16 MiB and a slow write keeps its place", async (t) => {
   const { manager, api, writes, add } = await setup(t);
-  const local = manager.liveLocalRecording;
+  manager.cancelLiveLocalRecording();
   const first = Promise.withResolvers();
   const ids = new Set();
   let bytes = 0;
@@ -152,8 +158,10 @@ test("a draft uses one id above 16 MiB and a slow write keeps its place", async 
     await first.promise;
     return true;
   };
-  local.enableDrafts();
+  manager.warmLocalRecording();
   await tick();
+  const local = manager.liveLocalRecording;
+  local.enableDrafts();
   const id = local.draftId;
   add("second");
   await tick();
@@ -167,17 +175,74 @@ test("a draft uses one id above 16 MiB and a slow write keeps its place", async 
   assert.equal(local.draftId, id);
   assert.deepEqual([...ids], [id], "all chunks use the draft id");
   assert.equal(bytes, header.size + 6 + 65 * chunk.length);
-  assert.deepEqual(writes, []);
+  assert.equal(writes.length, 1, "only the first recording used the old writer");
   local.cancel();
   assert.equal(local.draftId, null);
 });
 
-test("a short recording runs once using the saved audio", async (t) => {
-  const { recorder, add, writes, batches } = await setup(t);
+test("short CPU recordings go straight to the saved file", async (t) => {
+  const { recorder, add, writes, batches } = await setup(t, false);
+  add("short");
+  await tick();
+  assert.equal(writes.length, 0, "no live worker to wait for on CPU");
+  await recorder.onstop();
+  assert.deepEqual(batches, [(await header.text()) + "short"]);
+});
+
+test("a stalled CPU write keeps the old four second limit", async (t) => {
+  const { api, recorder, advance, add, batches, cancels } = await setup(t, false);
+  const blocked = Promise.withResolvers();
+  api.writeLocalRecordingChunk = () => blocked.promise;
+  advance(24000);
+  add("a");
+  await tick();
+  for (let i = 0; i < 16; i++) {
+    advance(250);
+    add("b");
+  }
+  assert.equal(cancels.length, 1, "cancel after 16 pending CPU writes");
+  await recorder.onstop();
+  blocked.resolve(true);
+  assert.equal(batches.length, 1);
+});
+
+test("a long CPU recording still starts at 24 seconds", async (t) => {
+  const { add, advance, writes } = await setup(t, false);
+  advance(24000);
+  add("more");
+  await tick();
+  assert.deepEqual(
+    writes.map(([, text]) => text),
+    [(await header.text()) + "more"]
+  );
+});
+
+test("a short recording is written live, also when signed out", async (t) => {
+  const { manager, recorder, add, writes, batches, results } = await setup(t);
+  manager._lunaMayClean = () => false;
   add("short");
   await recorder.onstop();
-  assert.deepEqual(writes, []);
-  assert.deepEqual(batches, [(await header.text()) + "short"]);
+  assert.equal(writes.map(([, text]) => text).join(""), (await header.text()) + "short");
+  assert.deepEqual(batches, []);
+  assert.equal(results[0].rawText, "raw words");
+});
+
+test("a worker that starts slowly on a busy PC keeps the live recording", async (t) => {
+  const { api, recorder, add, writes, batches, results, cancels } = await setup(t);
+  const slow = Promise.withResolvers();
+  const write = api.writeLocalRecordingChunk;
+  api.writeLocalRecordingChunk = async (...args) => {
+    await slow.promise;
+    return write(...args);
+  };
+  for (let i = 0; i < 100; i++) add("x"); // 25 s of chunks
+  await tick();
+  slow.resolve();
+  await recorder.onstop();
+  assert.deepEqual(cancels, []);
+  assert.deepEqual(batches, []);
+  assert.equal(writes.length, 101);
+  assert.equal(results[0].rawText, "raw words");
 });
 
 test("a refused live writer uses the complete saved audio", async (t) => {
@@ -199,7 +264,8 @@ test("live speech and its batch fallback share the release ID even when a new ca
   manager.warmLocalRecording();
   await tick();
   const ids = [];
-  api.writeLocalRecordingChunk = async (_id, _bytes, _early, id) => {
+  api.writeLocalRecordingChunk = async (_id, _bytes, early, id) => {
+    assert.equal(early, true, "a lost GPU must fall back to the file");
     ids.push(id);
     return false;
   };
@@ -284,12 +350,13 @@ test("switching microphones drops the live session and transcribes the merged fi
   await manager.mediaRecorder.onstop();
   assert.deepEqual(cancels, [writes[0][0]]);
   assert.deepEqual(batches, [(await header.text()) + "old mic" + next]);
-  assert.equal(writes.length, 1);
+  assert.equal(writes.length, 2, "nothing from the new microphone");
 });
 
 test("a late Voxtral failure feeds Parakeet the capture from before and after the switch", async (t) => {
   const { manager, advance, writes, batches, results } = await setup(t);
   manager.cancelLiveLocalRecording();
+  writes.length = 0;
   installMediaRecorder(t);
   Object.assign(manager, {
     isStreaming: true,
@@ -327,7 +394,7 @@ test("a stalled write has bounded backlog and falls back without waiting for the
   advance(24000);
   add("a");
   const id = await started.promise;
-  for (let i = 0; i < 20; i++) add("b");
+  for (let i = 0; i < 130; i++) add("b");
   await recorder.onstop();
   blocked.resolve(true);
   assert.deepEqual(cancels, [id]);
@@ -432,8 +499,10 @@ test("a restarted recorder has a fresh ID and ignores the cancelled recorder's l
   await next.onstop();
   const opening = await header.text();
   assert.deepEqual(writes, [
-    [1, opening + "first"],
-    [2, opening + "second"],
+    [1, opening],
+    [1, "first"],
+    [2, opening],
+    [2, "second"],
   ]);
   assert.deepEqual(cancels, [1]);
   assert.deepEqual(batches, []);

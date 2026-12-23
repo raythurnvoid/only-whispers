@@ -262,6 +262,34 @@ test("Kiita receives the full saved list, refreshed between recordings", async (
   assert.equal(model.getDictionary.mock.callCount(), 2);
 });
 
+test("the live final uses Dictionary edits made while speaking", async (t) => {
+  const model = await setup(t);
+  const { cuda } = model;
+  cuda.selected = "kiita";
+  cuda.ready = true;
+  cuda.trial = true;
+  let entries = ["first"];
+  model.getDictionary = () => entries;
+  const decode = t.mock.method(cuda, "decode", async () => "ok");
+  const ready = Promise.withResolvers();
+  fakeWorker(t, model, (worker, { chunk, finish, cudaResult, text }) => {
+    if (chunk) {
+      worker.emit("message", { written: true });
+      ready.resolve();
+    }
+    if (finish) worker.emit("message", { cudaPcm: Buffer.alloc(1280), cudaId: 1 });
+    if (cudaResult) worker.emit("message", { text });
+  });
+  const recording = model.startRecording(true);
+  await recording.write(Buffer.alloc(1024));
+  await ready.promise;
+  assert.equal(cuda.trial, true);
+  entries = ["second"];
+  assert.equal((await recording.finish()).source, "kiita");
+  assert.equal(String(decode.mock.calls[0].arguments[1]), "second", "use the latest Dictionary");
+  assert.equal(cuda.trial, false, "the first real text keeps Kiita");
+});
+
 test("a long first start holds a recording for 30 seconds, and a cancel ends the wait", async (t) => {
   const model = await setup(t);
   const { cuda } = model;

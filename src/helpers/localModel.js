@@ -450,6 +450,14 @@ class LocalSpeechModel {
     return result;
   }
 
+  speechTerms() {
+    return Buffer.from(
+      this.getDictionary()
+        .map((word) => word.replace(/[\r\n\0]/g, " "))
+        .join("\n")
+    );
+  }
+
   startRecording(early = false, recordingId) {
     const input = new PassThrough({ highWaterMark: 64 * 1024 });
     input.early = early;
@@ -544,11 +552,7 @@ class LocalSpeechModel {
         }
         try {
           await this.waitForCuda(signal);
-          const terms = Buffer.from(
-            this.getDictionary()
-              .map((word) => word.replace(/[\r\n\0]/g, " "))
-              .join("\n")
-          );
+          const terms = this.speechTerms();
           const reply = await this.decode(
             input,
             ffmpeg,
@@ -653,6 +657,8 @@ class LocalSpeechModel {
       const onMessage = (reply) => {
         if (reply.cudaPcm && gpu?.cuda) {
           const { cudaId, isDraft } = reply;
+          // A short recording used to read the Dictionary at release.
+          if (live && !isDraft && input.writableEnded) terms = this.speechTerms();
           if (!isDraft && timing && input.stopEpochMs) {
             timing.lastAudioMs = timing.lastAudioEpochMs - input.stopEpochMs;
             timing.ffmpegClosedMs = reply.ffmpegClosedEpochMs - input.stopEpochMs;

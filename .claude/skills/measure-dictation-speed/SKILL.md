@@ -18,11 +18,14 @@ Read `FINDINGS.md` first. It has every result measured so far and the ideas alre
 - Never refresh the ChatGPT token from a script: the refresh replaces the refresh token the app keeps, and the app is signed out. If it expired, ask the user to dictate once in the app.
 - `common.cjs` reads only the installed app's keys. When the user dictates in dev mode, that token can look expired while the dev one is fresh. Read `only-whispers-development/secure-keys/` with the same keyring master key (example: `luna-letters.cjs` in `+ai/accuracy-b-over-c-2026-12-13/`). Dev history is `transcriptions-dev.db` there.
 - Run Node through Vite Plus: `vp env exec node <script>`.
+- A second Kiita or Qwen for a test runs from its own copy of the program files, never from the app's folder. Windows locks a running program, so a restarted app could not start its own Kiita (2026-12-23). Start no test while a dictation is open, and stop it when one starts.
 - A prompt change must be a general rule that works for any word. Never add lists of specific words, sound-alikes or the exact error being fixed: the vocabulary has about 100,000 words (user, 2026-12-13).
 - For a name change, test the prompt and Dictionary separately. Omit the suspected entry in memory only. Check both the bad change and useful spelling fixes with the same field context.
 - When you learn something new, update `FINDINGS.md` (numbers, date, runs, setup) and this file (steps, gotchas) in the same task.
 
 ## Local Parakeet replay
+
+For Kiita alone, see `performance-2026-12-23/kiita/PLAN.md` in the personal folder. Compare the same bytes in both orders. Log when FFmpeg closes, when the worker handles it and when Kiita gets the final audio. Separate time before a request from time waiting behind a wake. Keep normal and power-limited card runs separate. See FINDINGS before trying cleanup during a pause again.
 
 For a model comparison, keep the same audio cuts and score the first answer before retries. Count empty answers, script errors and word edits separately. Check the actual GPU provider and process memory. A CUDA request can fall back to CPU. Time load, first decode and warm calls separately. Compare the same audio on both exports. The two v3 files round the encoder filters differently.
 

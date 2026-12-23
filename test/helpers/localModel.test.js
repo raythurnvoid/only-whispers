@@ -163,6 +163,30 @@ test("the English retry uses its own connection and history revision", async (t)
   assert.equal(result.model, "parakeet-tdt-0.6b-v2");
 });
 
+test("a cancelled CPU recording frees a blocked worker immediately", async (t) => {
+  const model = new LocalSpeechModel(os.tmpdir());
+  model.gpu = null;
+  t.mock.method(model, "installedModel", async () => ({ directory: model.directory }));
+  const worker = new EventEmitter();
+  worker.ref = worker.unref = () => {};
+  worker.kill = t.mock.fn();
+  worker.channel = { ref() {}, unref() {} };
+  const started = Promise.withResolvers();
+  worker.send = ({ ffmpeg }) => {
+    if (ffmpeg) started.resolve();
+  };
+  model.worker = worker;
+  model.workerDirectory = model.directory;
+  model.workerUsesGpu = false;
+  const live = model.startRecording();
+  const result = live.finish();
+  await started.promise;
+  live.cancel();
+  await assert.rejects(result, { name: "AbortError" }, "the recording ends at once");
+  assert.equal(worker.kill.mock.callCount(), 1, "do not wait five seconds for a blocked CPU");
+  await model.queue;
+});
+
 test("cancelling live speech replaces the input worker and keeps the GPU ready", async (t) => {
   const model = new LocalSpeechModel(os.tmpdir());
   const connection = { key: "fake" };

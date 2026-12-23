@@ -43,11 +43,64 @@ GitHub run 51419372111 tested the app's LocalCleanup on Windows x64 and Linux x6
 
 In run 51425249828, Windows and Linux repeated those checks successfully. Both Windows executables loaded all three Microsoft runtime libraries from their own folders. The Mac ARM64 job installed the model and reached the startup memory check. Node 24.24.0 reported less than the required 4 GiB available. The job did not log the exact value. No Mac inference, Metal speed or live Mac process cleanup was verified. The app uses process.availableMemory() so inactive and purgeable pages count on macOS. The 4 GiB check leaves 811 MiB above the measured Windows peak of 3,285 MiB.
 
+## Dropped Qwen cleanup in a pause (2026-12-23)
+
+Do not try this again without evidence of earlier exact drafts and cheaper stops. The fake replay passed all 11 cases. Real timing left almost no chance to use an answer.
+
+On the RTX 4060 PC, FFmpeg replayed the newest 100 saved recordings below 50 words through the app's speech test. We used the original timing logs. Median quiet at the end was 208 ms, p90 714. Only 20 reached 400 ms. 63 recordings had 136 earlier pauses of at least 400 ms. 37 endings reached 250 ms. The meter is an estimate from compressed audio.
+
+70 used both Kiita and Qwen. None had 400 ms plus its own Qwen time left before release, even with an instant draft. Median Qwen time was 1,340 ms. For 110 drafts over 22 recordings, the median of the per-recording means was 192 ms.
+
+| Timing estimate per 100 short recordings | Possible hits | Total saved before any cost |
+| --- | ---: | ---: |
+| One guess after 400 ms, stop at release | 0 | 0 ms |
+| Let it finish after release | 1 | 404 ms |
+| Let up to three tries start after 250 ms of quiet | 1 | 654 ms |
+
+These are timing estimates, assuming the last draft matches exactly. They use 250 ms chunks and checks, the recorded draft means where known, and 192 ms otherwise. A late chunk can remove the only hit. We did not run models for this estimate.
+
+On the RTX 2060, 31 of 43 clips over three words had a pause. Only 5 first pauses had the exact final text. 14 clips matched at any pause, always the last. A match still needs time for cleanup.
+
+With llama.cpp b13146 at normal power, the next first token took 302 ms without a stop (3 runs), 820 ms after stopping a normal write (2), and 303 ms after one streamed write. Stopping during a normal prompt read gave 615 and 795 ms. All 36 stops across both power states kept 2,088 tokens cached and read 263 to 266. The app starts its 4.5 s slow timer before sending the final request. Time waiting for the single slot counts too.
+
+The laptop then slowed from 62 to 9 tokens/s. In this state only, Kiita's median final time on 18 clips rose from 327 ms alone to 1,073 ms after stopping Qwen and 1,522 ms while Qwen wrote. In 8 complete pairs, continuing an exact guess added a median 221 ms over no guess. Continuing a wrong guess added 986 ms. Neither is a normal-power result.
+
 ## Period before existing text (2026-12-23)
 
 Compared with 0.1.64 on 67 synthetic cases. Extra periods fell from 36 to 7 on raw paste, 10 to 3 on 36 saved Luna replies and 20 to 5 on 42 CPU Qwen cases. Missing periods stayed at 1, 0 and 2. On 24 fresh raw cases, extra periods fell from 14 to 9. A later change for single capitalized words fixed two known misses on replay, leaving 7. Those two cases guided the change. On the other 22, extra periods fell from 12 to 7. All 8 needed periods stayed.
 
 We dropped a Qwen JSON ending choice. It cut extra periods to 4, but missing periods rose from 2 to 4 and wrong first letters from 6 to 7. Sharing Luna's new wording still lost 3 periods. Keeping Qwen's old wording restored the baseline of 2 missing periods and 6 wrong first letters. All 42 requests and 4 late-read controls matched the original Qwen requests.
+
+## Live from the start and an awake card, RTX 2060 (2026-12-23)
+
+Laptop with an RTX 2060 (6 GB), Ryzen 9 4900H and the "Power saver" plan. The processor is often at 90 to 100%, because the user works on other things. Tests ran on code from 0.1.64, with a second Kiita next to the installed app.
+
+**Live speech on a ready GPU.** The old path could start FFmpeg only after release for short recordings. CPU recordings keep their old 24 s start. 16 saved recordings of 1.7 to 15.5 s, one run each per way, real-time replay, in ms:
+
+| | Before: median / p90 / worst | Live from the start |
+| --- | --- | --- |
+| Release to the first Kiita work | 669 / 6,138 / 6,426 | 37 / 217 / 1,674 (15 clips, one time was not logged) |
+| Release to the speech text | 1,091 / 6,881 / 6,959 | 459 / 826 / 2,167 |
+
+- The text was the same in 16 of 16.
+- The slow cases came from a full processor: at 100% the FFmpeg step took 2.4 to 6.4 s.
+- A real 84 s dictation on 0.1.64 lost its live part 3.8 s after it started, most likely because the old backlog held only 4 s. It then took 6.7 s to the raw text and 11.8 s to the paste. So the backlog is now 30 s.
+- A later run on the laptop branch before the new guards measured 6 short clips with words. Median release to speech was 624 ms before, 373 ms live and 193 ms live with wakes. The text matched in all 6. One 48 s clip took 531 and 513 ms before and with both changes. Live drafts for Luna still need a check.
+
+**A sleeping card costs about 0.1 s.** After about 2 s without work it drops to 300 MHz. One short request does not wake it. It needs about 0.3 to 0.7 s of steady work. A final request of 5 s of silence, in pairs, with 2.5 to 3.4 s of "recording" before it:
+
+| Wake while the user speaks | Pairs | Without, median / worst | With, median / worst | Faster |
+| --- | --- | --- | --- | --- |
+| 10 s of silence, 0.5 s rest (used) | 19, processor 36–100% | 241 / 1,777 | 138 / 588 | 19 of 19 |
+| 20 s of silence, 0.7 s rest | 18, processor 79–100% | 245 / 680 | 145 / 1,066 | 14 of 18 |
+
+- 1 s of silence once a second did nothing: the card stayed at 300 MHz.
+- The two rows ran at other times and loads, so they do not compare 10 s with 20 s. 10 s is used because it is less work.
+- A final that came inside a wake took 138 to 258 ms with 10 s (6 cases) and 104 to 597 ms with 20 s (15 cases).
+- 6 s with 0.3 s rest was not better: 128 to 354 ms (6 runs).
+- With the 20 s wake at about 97% processor, Kiita took 670 ms without and 464 with (medians), but only 3 of 6 were faster. The text was the same in 6 of 6.
+- The new branch replay on the slow laptop completed only one short clip before the app check failed. The wake-only run sent its final request at +3,112 ms. Its last wake ended at +569 ms. The 2,543 ms gap was before the call to Kiita. The old timing data cannot say why. Do not count this as a wake delay or a speed win.
+- Cost, measured with the 20 s wake: about 10 W more and a third of one processor core, only while the user speaks.
 
 ## Qwen's early load (2026-12-22)
 
