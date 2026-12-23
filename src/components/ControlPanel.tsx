@@ -32,6 +32,7 @@ import {
   shouldSkipDictationCleanup,
 } from "../utils/cleanupRoute";
 import { applyChineseScript, resolveChineseScriptTarget } from "../utils/chineseScript";
+import { writeSpokenEmails } from "../utils/addresses";
 import { getAgentName } from "../utils/agentName";
 import HistoryView from "./HistoryView";
 import SetupWindow from "./SetupWindow";
@@ -286,6 +287,7 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
         });
         if (result.success && result.transcription) {
           const rawText = result.transcription.text;
+          const writtenText = writeSpokenEmails(rawText);
           const cleanupStartedAt = Date.now();
           let finalTranscription = result.transcription;
           const showCleanupFailed = (error: unknown) =>
@@ -309,14 +311,14 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
             const mode = await resolveCleanupMode(false, getCleanupInstructions());
             if (
               model &&
-              !shouldSkipDictationCleanup(model, rawText, mode, getCleanupInstructions())
+              !shouldSkipDictationCleanup(model, writtenText, mode, getCleanupInstructions())
             ) {
               const agentName = getAgentName();
               // The same models and fallback as dictation (src/utils/cleanupRoute.ts).
-              const route = cleanupRouteFor(mode, rawText);
+              const route = cleanupRouteFor(mode, writtenText);
               const clean = (local: boolean) =>
                 ReasoningService.processText(
-                  rawText,
+                  writtenText,
                   local ? LOCAL_CLEANUP_MODEL : model,
                   agentName,
                   {
@@ -341,15 +343,15 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
               const reasonedText =
                 route === "local"
                   ? await cleanLocally().catch((error) => {
-                      if (mode !== "local-and-luna" || isShortDictation(rawText)) throw error;
+                      if (mode !== "local-and-luna" || isShortDictation(writtenText)) throw error;
                       return clean(false);
                     })
                   : route === "luna"
                     ? await clean(false).catch(async (error) => {
-                        if (!(await canRetryLocally(model, rawText))) throw error;
+                        if (!(await canRetryLocally(model, writtenText))) throw error;
                         return cleanLocally();
                       })
-                    : rawText;
+                    : writtenText;
               if (hasTextContent(reasonedText) && reasonedText !== rawText) {
                 const updated = await window.electronAPI.updateTranscriptionText(
                   id,
@@ -369,9 +371,10 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
 
           // Deterministic Chinese script pass, mirroring dictation (#975). Runs last so
           // it covers the cleaned text, or the raw transcript when cleanup did not run.
+          // That one still needs its spoken emails written.
           try {
             const scripted = await applyChineseScript(
-              finalTranscription.text,
+              writeSpokenEmails(finalTranscription.text),
               resolveChineseScriptTarget(
                 s.preferredLanguage,
                 s.chineseScriptPreference,

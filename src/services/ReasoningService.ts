@@ -6,6 +6,7 @@ import logger from "../utils/logger";
 import { getCleanupInstructions } from "../config/prompts";
 import { assertValidCleanupOutput, isShortDictation } from "../utils/cleanupOutput";
 import { withoutEmDashes } from "../helpers/assistantResponseDelivery";
+import { losesAddress } from "../utils/addresses";
 import { droppedMostWords, fieldContextRejection } from "../utils/localCleanupGuard";
 import { getSettings } from "../stores/settingsStore";
 import { streamText, stepCountIs } from "ai";
@@ -195,6 +196,7 @@ class ReasoningService extends BaseReasoningService {
       ) {
         rejection = "dropped_text";
       }
+      if (!rejection && validateCleanup && losesAddress(text, result)) rejection = "address_lost";
       if (rejection) {
         logger.logReasoning("CLEANUP_OUTPUT_REJECTED", { reason: rejection, provider: providerId });
         throw Object.assign(

@@ -994,6 +994,12 @@ test("local cleanup routing", async (t) => {
     assert.equal(label(reverse.providers[1]), "Qwen 3.5");
   });
 
+  // Made-up addresses, as the speaker says them and as they must be written.
+  const SPOKEN =
+    "um send the notes to anna dot b dot miller at example dot com before lunch please";
+  const WRITTEN = SPOKEN.replace(/anna.*com/, "anna.b.miller@example.com");
+  const ADDRESS_LOST = "hooks.audioRecording.errorDescriptions.cleanupChangedText";
+
   await t.test("(k) history retry and upload follow the same routes", async () => {
     const source = fs.readFileSync(
       path.resolve(__dirname, "../../src/components/ControlPanel.tsx"),
@@ -1030,6 +1036,7 @@ test("local cleanup routing", async (t) => {
     const { providerErrorToastProps } = await vite.ssrLoadModule("/utils/describeProviderError.ts");
     const toasts = [];
     let saved;
+    let savedRaw;
     const [retry, uploadFile] = vm.runInNewContext(`${code}\n[retryTranscription, upload]`, {
       require: (id) => {
         if (id === "../services/ReasoningService") return { __esModule: true, default: service };
@@ -1047,6 +1054,7 @@ test("local cleanup routing", async (t) => {
       setIsUploading: () => {},
       addToStore: () => {},
       LOCAL_CLEANUP_MODEL: cleanupRoute.LOCAL_CLEANUP_MODEL,
+      writeSpokenEmails: (await vite.ssrLoadModule("/utils/addresses.ts")).writeSpokenEmails,
       getAgentName: () => "only-whispers",
       hasTextContent: (text) => typeof text === "string" && text.trim().length > 0,
       applyChineseScript: async (text) => text,
@@ -1065,8 +1073,9 @@ test("local cleanup routing", async (t) => {
         success: true,
         transcription: { id: 7, text },
       });
-      window.electronAPI.updateTranscriptionText = async (_id, cleaned) => {
+      window.electronAPI.updateTranscriptionText = async (_id, cleaned, raw) => {
         saved = cleaned;
+        savedRaw = raw;
         return { success: true, transcription: { id: 7, text: cleaned } };
       };
       if (options.upload) {
@@ -1179,6 +1188,25 @@ test("local cleanup routing", async (t) => {
         toasts.filter((toast) => toast.variant === "destructive").map((toast) => toast.description),
         [INSTRUCTIONS_FAILED]
       );
+    }
+
+    for (const [options, text, failure] of [
+      [{ ready: true, signedIn: true, local: "clean" }, tidy(WRITTEN)],
+      [{ ready: false, signedIn: false }, WRITTEN],
+      [
+        {
+          ready: true,
+          signedIn: false,
+          local: () => "Send the notes to Anna before lunch, please.",
+        },
+        WRITTEN,
+        ADDRESS_LOST,
+      ],
+    ]) {
+      await retryRow(SPOKEN, options);
+      assert.equal(saved, text);
+      assert.equal(savedRaw, SPOKEN, "the history keeps the speech text");
+      assert.equal(toasts.find((toast) => toast.variant === "destructive")?.description, failure);
     }
   });
 
@@ -1354,6 +1382,52 @@ test("local cleanup routing", async (t) => {
       }
     }
   );
+
+  await t.test("a spoken email is a real address on every route", async () => {
+    for (const [name, options, text, failure] of [
+      ["Qwen", {}, tidy(WRITTEN)],
+      ["Qwen, signed out", { signedIn: false }, tidy(WRITTEN)],
+      ["Luna", { ready: false, lunaText: "Send it to anna.b.miller@example.com." }],
+      ["Qwen fails, signed out", { signedIn: false, local: "fail" }, WRITTEN, LOCAL_FAILED],
+      ["no cleanup model", { ready: false, signedIn: false }, WRITTEN],
+      [
+        "too short for a cleanup",
+        { final: "anna.b.miller at example.com" },
+        "anna.b.miller@example.com",
+      ],
+    ]) {
+      for (const batch of [false, true]) {
+        const spoken = options.final ?? SPOKEN;
+        const run = await dictate({
+          ...options,
+          final: batch ? "" : spoken,
+          batch: batch ? spoken : null,
+        });
+        assert.equal(run.result.text, text ?? options.lunaText, name);
+        assert.equal(run.result.rawText, spoken, `${name}: the history keeps the speech text`);
+        assert.equal(run.result.cleanupFailure?.messageKey, failure, name);
+      }
+    }
+  });
+
+  await t.test("a cleanup that loses an address is not used", async () => {
+    const without = () => "Send the notes to Anna before lunch, please.";
+    const lunaText = "Please send the notes to anna.b.miller@example.com before lunch.";
+    const both = await dictate({ final: SPOKEN, local: without, lunaText });
+    assert.equal(count("chatgptSocketResponse"), 1, "Luna takes over once");
+    assert.equal(both.result.text, lunaText);
+    assert.equal(both.result.cleanupFailure, undefined);
+
+    const localOnly = await dictate({ final: SPOKEN, local: without, signedIn: false });
+    assert.deepEqual(lunaCalls(), []);
+    assert.equal(localOnly.result.text, WRITTEN);
+    assert.equal(localOnly.result.cleanupFailure?.messageKey, ADDRESS_LOST);
+
+    const luna = await dictate({ final: SPOKEN, ready: false, lunaText: without() });
+    assert.equal(luna.result.text, WRITTEN);
+    assert.equal(luna.result.cleanupFailure?.messageKey, ADDRESS_LOST);
+    assert.equal(argsOf("logCleanupOutcome")[0][0].backstop, "address_lost");
+  });
 
   await t.test("four or five words use only Qwen without field text", async () => {
     for (const final of ["please send the report", "please send me the report"]) {

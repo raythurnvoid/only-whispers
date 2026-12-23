@@ -269,6 +269,14 @@ Cleanup sees the text around the cursor, so a dictation fits where it goes: lowe
   - Default Luna cleanup without reasoning can retry over HTTP after 6 s without new text or 30 s total on the socket. Compare `lunaFirstEventMs`, `lunaFirstTokenMs` and `lunaLastTokenMs` (timeout only) from socket send. HTTP headers, first text and completion times start at fallback. See the `measure-dictation-speed` skill.
 - macOS Chromium apps often keep their accessibility tree asleep, so they give no context there (the old behavior). The macOS and Linux readers are not yet tested on a real Mac or Linux desktop
 
+### Email and web addresses
+
+Both rules are in `src/utils/addresses.ts` and run on every route, also for Retry and Upload. The history keeps the untouched speech text.
+
+- `writeSpokenEmails` runs before cleanup, so it also works when cleanup is skipped or fails: "anna dot b dot miller at example dot com" and Kiita's "anna.b.miller at example.com" become `anna.b.miller@example.com`. The name needs a dot, an underscore or a digit, so "meet kate at example.com" stays. Versions, files and websites before "at" stay too. Live text sent to Luna early keeps the spoken form, so Luna reads such a dictation again
+- `losesAddress` (in `ReasoningService.processText`, for Qwen and Luna, not with a custom cleanup prompt): when the text sent to cleanup has a full address and the answer lost or changed it, the answer is not used (`cleanupChangedText`, logged as `address_lost`). A corrected address may go when the next address follows within 6 words that start with "no", "sorry", "I mean" or similar. If that is not clear, every address must stay
+- "Separated by dots" is not handled. Such a text has no full address, so `losesAddress` leaves the models free to write one
+
 ### Speech-to-text
 
 - The app picks the local model (`runsKiita` in `localModel.js`): Kiita on a PC where `checkGpu()` finds a supported NVIDIA card, else Parakeet. The user can't choose.

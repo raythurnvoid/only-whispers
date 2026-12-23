@@ -85,6 +85,7 @@ import {
   payloadSendsDictionaryBias,
   stripTrailingDictionaryEcho,
 } from "../utils/dictionaryEchoFilter.js";
+import { writeSpokenEmails } from "../utils/addresses";
 import { getDictionaryHintWords } from "../utils/snippets";
 import { normalizeAgentSelectionContext } from "../utils/agentSelectionContext";
 import { getAgentName } from "../utils/agentName";
@@ -2515,7 +2516,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     onReasoned,
     timing = {}
   ) {
-    const normalizedText = typeof text === "string" ? text.trim() : "";
+    const normalizedText = typeof text === "string" ? writeSpokenEmails(text.trim()) : "";
     const cleanupStartedAt = Date.now();
 
     if (!normalizedText) {
@@ -4358,6 +4359,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           model: streamingSttModel,
           latencyMs: Math.round(tTerminate - stopRequestedAt),
         };
+    finalText = writeSpokenEmails(finalText);
 
     let usedBatchFallback = false;
     let cleanupApplied = false;
