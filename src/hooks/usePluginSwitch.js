@@ -10,10 +10,16 @@ export function usePluginSwitch({ isListening, isWorking }) {
   useEffect(() => {
     let timer;
     const unsubscribe = window.electronAPI?.onPluginTarget?.((next) => {
-      if (!next.pressed) return;
+      // Without a press, such as for a chat that was just added, it only keeps a shown target true.
+      if (!next.pressed) {
+        setChange((shown) =>
+          shown?.id === next.id ? next.target && { ...shown, ...next } : shown
+        );
+        return;
+      }
       clearTimeout(timer);
       setChange(next);
-      timer = setTimeout(() => setChange({ ...next, over: true }), SHOWN_MS);
+      timer = setTimeout(() => setChange((shown) => shown && { ...shown, over: true }), SHOWN_MS);
     });
     return () => {
       clearTimeout(timer);
