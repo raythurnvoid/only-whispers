@@ -123,6 +123,7 @@ class ReasoningService extends BaseReasoningService {
     config: ReasoningConfig = {}
   ): Promise<string> {
     config = { ...config, inferenceScope: config.inferenceScope || "dictationCleanup" };
+    if (config.provider === "local") config.cleanupStartedAt ??= Date.now();
     const trimmedModel = model?.trim?.() || "";
     const settings = getSettings();
     const isCleanup =

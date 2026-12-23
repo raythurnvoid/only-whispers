@@ -40,6 +40,7 @@ export interface LocalModelStatus {
 export type LocalSpeechProvider = "parakeet" | "kiita";
 
 export interface LocalCleanupStatus {
+  slow?: boolean;
   state: "missing" | "downloading" | "ready" | "error";
   downloadedBytes: number;
   totalBytes: number;
@@ -987,7 +988,7 @@ declare global {
       getSetupState: () => Promise<SetupState>;
       downloadLocalCleanup: () => Promise<LocalCleanupStatus | null>;
       removeLocalCleanup: () => Promise<LocalCleanupStatus | null>;
-      localCleanupReady: () => Promise<boolean>;
+      localCleanupReady: () => Promise<boolean | "slow">;
       localCleanupWarmup: (
         systemPrompt: string,
         examples: { role: "user" | "assistant"; content: string }[]
@@ -1001,6 +1002,7 @@ declare global {
           examples?: { role: "user" | "assistant"; content: string }[];
           json?: boolean;
           giveUpEarly?: boolean;
+          startedAt?: number;
         }
       ) => Promise<{ success: boolean; ready?: boolean; text?: string; error?: string }>;
       warmLocalModel: {

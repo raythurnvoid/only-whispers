@@ -3,7 +3,6 @@ import type { FieldContext } from "../../../types/electron";
 import {
   cleanupTranscriptStart,
   getCleanupInstructions,
-  LOCAL_FIELD_CONTEXT_SUFFIX,
   wrapCleanupTranscript,
 } from "../../../config/prompts";
 import { fitLocalCase } from "../../../helpers/fieldContext";
@@ -14,43 +13,18 @@ import {
   trimCopiedTail,
 } from "../../../utils/localCleanupGuard";
 import logger from "../../../utils/logger";
+import {
+  requestStart,
+  withInstructions,
+  exampleTurns,
+  JSON_ASK,
+} from "../../../helpers/localCleanupPrompt.js";
 
 const failure = (message: string, code: string) =>
   Object.assign(new Error(message), {
     code,
     messageKey: "hooks.audioRecording.errorDescriptions.localCleanupFailed",
   });
-
-// With a field context, Qwen 3.5 4B answers in JSON and states the cursor
-// position before the text: lowercase starts after a mid-sentence cursor went
-// from 7 of 30 to 18 of 30 (FINDINGS, 2026-12-17).
-const JSON_RULES =
-  'Answer with a JSON object: {"position": ..., "text": ...}. First set "position" to "mid_sentence" if the text continues a sentence or "new_sentence" if it starts one. Then put only the cleaned transcript in "text". Follow the cursor rules for its case and punctuation.';
-const JSON_ASK = "\n</transcript>\n\nAnswer with the JSON object only.";
-// Qwen kept an "uh" or "um" in 13 of 105 held-out short dictations with a
-// field context and 7 without; with this line and the fillers in the
-// examples, 3 and 3 (FINDINGS, 2026-12-17). Keep it after JSON_RULES: placed
-// before them, it cost mid-sentence lowercase starts.
-const LOCAL_RULES =
-  "Remove uh, um, er, erm and hmm when used as fillers, even at the start. Keep them when they carry meaning.\n\n" +
-  "Start by copying the transcript word for word. Then remove fillers and stutters, apply spoken punctuation and formatting, and replace clear self-corrections with the final version. Keep every other word, including short replies and uncertainty.";
-
-// Qwen follows saved instructions only when they come again after the transcript.
-const withInstructions = (userText: string, instructions: string) =>
-  instructions
-    ? `${userText}\n\nSaved instructions from the user. Go through them one by one, apply each one that fits this transcript, and keep all of its words:\n${instructions}`
-    : userText;
-
-const plainExamples = [
-  {
-    transcript: "um i need three boxes and seven meters of tape by friday",
-    answer: "I need 3 boxes and 7 meters of tape by Friday.",
-  },
-  {
-    transcript: "please send one of them over in ten minutes",
-    answer: "Please send one of them over in 10 minutes.",
-  },
-];
 
 // Added when the user saved instructions: other instructions, applied only
 // where they fit.
@@ -91,76 +65,6 @@ const instructionExamples = [
   },
 ];
 
-const exampleTurns = (examples: { transcript: string; answer: string; instructions?: string }[]) =>
-  examples.flatMap(({ transcript, answer, instructions = "" }) => [
-    {
-      role: "user" as const,
-      content: withInstructions(wrapCleanupTranscript(transcript), instructions),
-    },
-    { role: "assistant" as const, content: answer },
-  ]);
-
-// Example turns before the request, so the model sees the rules applied.
-const fieldExamples = [
-  {
-    before: "I checked the numbers this week and ",
-    after: " before the meeting.",
-    transcript: "Um we should wait for the final report.",
-    answer: "we should wait for the final report",
-    position: "mid_sentence",
-  },
-  {
-    before: "Can you look at the budget and ",
-    after: "",
-    transcript: "Tell me if like the numbers look right.",
-    answer: "tell me if the numbers look right.",
-    position: "mid_sentence",
-  },
-  {
-    before: "Thanks for the update. ",
-    after: "",
-    transcript: "i like this plan uh i will send the notes tomorrow",
-    answer: "I like this plan. I will send the notes tomorrow.",
-    position: "new_sentence",
-  },
-  {
-    before: "The tests passed on Linux, but ",
-    after: " on Windows.",
-    transcript: "I still see uh two failures",
-    answer: "I still see 2 failures",
-    position: "mid_sentence",
-  },
-  {
-    before: "We met the design team yesterday and ",
-    after: "",
-    transcript: "Sarah liked the new layout a lot.",
-    answer: "Sarah liked the new layout a lot.",
-    position: "mid_sentence",
-  },
-  {
-    before: "Is that ",
-    selected: "the",
-    after: "",
-    transcript: "The draft that we sent on Monday?",
-    answer: "the draft that we sent on Monday?",
-    position: "mid_sentence",
-  },
-  {
-    before: "",
-    after: "",
-    transcript: "uh please move the call to three pm",
-    answer: "Please move the call to 3 PM.",
-    position: "new_sentence",
-  },
-  {
-    before: "Hi Tom,\n",
-    after: "",
-    transcript: "so um the release is ready you know we can ship it tomorrow",
-    answer: "So the release is ready. We can ship it tomorrow.",
-    position: "new_sentence",
-  },
-];
-
 // Keeps the lowercase start and the missing final period that fit the field.
 const keepFieldFit = (input: string, output: string, field: FieldContext) => {
   const first = input.charAt(0);
@@ -173,29 +77,6 @@ const keepFieldFit = (input: string, output: string, field: FieldContext) => {
   }
   return input.endsWith(".") || !field.after.trim() ? output : output.replace(/(?<!\.)\.$/, "");
 };
-
-// The part of a request before the transcript. Only the field text changes it.
-const requestStart = (cleanupPrompt: string, hasField: boolean) => ({
-  systemPrompt: hasField
-    ? `${cleanupPrompt}\n\n${LOCAL_FIELD_CONTEXT_SUFFIX}\n\n${JSON_RULES}\n\n${LOCAL_RULES}`
-    : `${cleanupPrompt}\n\n${LOCAL_RULES}`,
-  examples: hasField
-    ? fieldExamples.flatMap(({ before, selected = "", after, transcript, answer, position }) => [
-        {
-          role: "user" as const,
-          content:
-            cleanupTranscriptStart(transcript, {
-              before,
-              selected,
-              after,
-              atStart: true,
-              atEnd: true,
-            }) + JSON_ASK,
-        },
-        { role: "assistant" as const, content: JSON.stringify({ position, text: answer }) },
-      ])
-    : exampleTurns(plainExamples),
-});
 
 // Lets the runner read that part while the user speaks. It must be exactly what
 // the request sends, or the runner reads all of it again after the release.
@@ -234,6 +115,7 @@ export const localProvider: InferenceProvider = {
         recordingId: config.cleanupTiming?.recordingId,
         json: !!field,
         giveUpEarly: config.giveUpEarly,
+        startedAt: config.cleanupStartedAt,
         examples: instructions
           ? [...start.examples, ...exampleTurns(instructionExamples)]
           : start.examples,
