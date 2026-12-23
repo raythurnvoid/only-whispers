@@ -58,3 +58,13 @@ test("an unmounted content node reports no layer above", async () => {
   const hasLayerAbove = await loadGuard();
   assert.equal(hasLayerAbove(null, probe()), false);
 });
+
+test("a clicked toast is a layer above", async () => {
+  const hasLayerAbove = await loadGuard();
+  const content = contentNode("auto");
+  const clicked = (onToast) => ({
+    closest: (sel) => (sel === "[data-toast-input-region]" && onToast ? {} : null),
+  });
+  assert.equal(hasLayerAbove(content, probe({ openDialogs: [content] }), clicked(true)), true);
+  assert.equal(hasLayerAbove(content, probe({ openDialogs: [content] }), clicked(false)), false);
+});

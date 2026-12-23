@@ -34,6 +34,8 @@ import {
 import { applyChineseScript, resolveChineseScriptTarget } from "../utils/chineseScript";
 import { getAgentName } from "../utils/agentName";
 import HistoryView from "./HistoryView";
+import TranscriptTextEditor from "./ui/TranscriptTextEditor";
+import type { TranscriptionItem } from "../types/electron";
 import SetupWindow from "./SetupWindow";
 import type { SetupNeeds } from "../hooks/useSetupNeeds";
 import { providerErrorToastProps } from "../utils/describeProviderError";
@@ -59,6 +61,12 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
   const showDiscarded = useShowDiscarded();
   const [activeView, setActiveView] = useState<ControlPanelView>("home");
   const [dictionaryEditWord, setDictionaryEditWord] = useState<string | null>(null);
+  // Kept here with its own copy of the item, so typed text stays when a new
+  // dictation pushes the row off the list or the page changes.
+  const [editing, setEditing] = useState<{
+    item: TranscriptionItem;
+    field: "text" | "reference";
+  } | null>(null);
   const navItems = useControlPanelNavItems();
   const {
     collapsed: sidebarCollapsed,
@@ -255,6 +263,20 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
       variant: "destructive",
     });
   }, [showConfirmDialog, showAlertDialog, toast, t]);
+
+  const finishEdit = (result?: { success: boolean; transcription?: TranscriptionItem | null }) => {
+    if (!result?.success || !result.transcription) return false;
+    updateInStore(result.transcription);
+    setEditing(null);
+    return true;
+  };
+
+  // The raw transcript stays as it was heard; only the shown text changes.
+  const saveText = async ({ id, raw_text }: TranscriptionItem, text: string) =>
+    finishEdit(await window.electronAPI.updateTranscriptionText(id, text, raw_text));
+
+  const saveReference = async (id: number, text: string | null) =>
+    finishEdit(await window.electronAPI.setTranscriptionReference(id, text));
 
   const playAudio = useCallback(
     async (id: number) => {
@@ -517,6 +539,32 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
         </Suspense>
       )}
 
+      {editing?.field === "text" && (
+        <TranscriptTextEditor
+          title={t("controlPanel.history.editTitle")}
+          initialText={editing.item.text}
+          onSave={(text) => saveText(editing.item, text)}
+          onCancel={() => setEditing(null)}
+        />
+      )}
+      {editing?.field === "reference" && (
+        <TranscriptTextEditor
+          title={t("controlPanel.history.reviewWords")}
+          review
+          initialText={
+            editing.item.reference_text ?? editing.item.stt_raw_text ?? editing.item.raw_text ?? ""
+          }
+          onPlayAudio={() => playAudio(editing.item.id)}
+          onSave={(text) => saveReference(editing.item.id, text)}
+          onRemove={
+            editing.item.reference_text != null
+              ? () => saveReference(editing.item.id, null)
+              : undefined
+          }
+          onCancel={() => setEditing(null)}
+        />
+      )}
+
       <SetupWindow needs={setupNeeds} />
 
       <ControlPanelTopBar
@@ -582,6 +630,7 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
                   hotkey={hotkey}
                   copyToClipboard={copyToClipboard}
                   deleteTranscription={deleteTranscription}
+                  onEdit={(item, field) => setEditing({ item, field })}
                   clearAllTranscriptions={clearAllTranscriptions}
                   onPlayAudio={playAudio}
                   onShowAudioInFolder={showAudioInFolder}

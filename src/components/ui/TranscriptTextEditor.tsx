@@ -92,7 +92,6 @@ export default function TranscriptTextEditor({
         dir="auto"
         value={text}
         placeholder={placeholder}
-        rows={Math.min(12, Math.max(3, text.split("\n").length + 1))}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           // In a dialog, the dialog has already handled Esc.
@@ -105,7 +104,7 @@ export default function TranscriptTextEditor({
             void save();
           }
         }}
-        className="border-border bg-background text-base text-foreground placeholder:text-muted-foreground hover:border-border focus:border-primary focus:ring-primary/20 dark:border-white/10 dark:bg-surface-1"
+        className="field-sizing-content min-h-24 max-h-[50vh] border-border bg-background text-base text-foreground placeholder:text-muted-foreground hover:border-border focus:border-primary focus:ring-primary/20 dark:border-white/10 dark:bg-surface-1"
       />
       <div className="mt-2 flex flex-wrap justify-end gap-2">
         <div className="me-auto flex gap-2">

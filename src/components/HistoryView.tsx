@@ -19,6 +19,7 @@ interface HistoryViewProps {
   hotkey: string;
   copyToClipboard: (text: string) => Promise<boolean>;
   deleteTranscription: (id: number) => void;
+  onEdit: (item: TranscriptionItemType, field: "text" | "reference") => void;
   clearAllTranscriptions: () => void;
   onOpenSettings: (section?: string) => void;
   onPlayAudio: (id: number) => void;
@@ -37,6 +38,7 @@ export default function HistoryView({
   hotkey,
   copyToClipboard,
   deleteTranscription,
+  onEdit,
   clearAllTranscriptions,
   onOpenSettings,
   onPlayAudio,
@@ -195,6 +197,7 @@ export default function HistoryView({
                         item={item}
                         onCopy={copyToClipboard}
                         onDelete={deleteTranscription}
+                        onEdit={onEdit}
                         onPlayAudio={onPlayAudio}
                         onShowAudioInFolder={onShowAudioInFolder}
                         onCopyAudioPath={onCopyAudioPath}

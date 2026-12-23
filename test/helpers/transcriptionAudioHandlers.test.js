@@ -9,6 +9,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), "only-whispers-audio-handlers
 const handlers = new Map();
 const opened = [];
 const copied = [];
+const deletedRows = [];
 let openError = "";
 
 const originalLoad = Module._load;
@@ -52,6 +53,13 @@ test.before(() => {
   storage = new AudioStorageManager();
   recording = storage.saveAudio(7, Buffer.from("sound"), "2026-12-23 10:00:00").path;
   const self = {
+    deleteTranscriptionInternal: IPCHandlers.prototype.deleteTranscriptionInternal,
+    databaseManager: {
+      deleteTranscription: (id) => {
+        deletedRows.push(id);
+        return { success: true, id };
+      },
+    },
     audioStorageManager: storage,
     windowManager: {
       controlPanelWindow: { webContents: controlPanel },
@@ -133,4 +141,18 @@ test("a file outside the recordings folder is refused", async (t) => {
 test("a file that no app opens is reported as a failed open", async () => {
   openError = "No application is associated";
   assert.deepEqual(await open(page(controlPanel), 7), { success: false, openFailed: true });
+});
+
+test("an item stays in the history while its recording can't be deleted", async (t) => {
+  const remove = () => handlers.get("db-delete-transcription")({}, 7);
+  // What Windows answers while an audio app holds the file.
+  const unlink = t.mock.method(fs, "unlinkSync", () => {
+    throw Object.assign(new Error("busy"), { code: "EBUSY" });
+  });
+  await assert.rejects(remove, /Could not delete the recording/);
+  assert.deepEqual(deletedRows, []);
+  unlink.mock.restore();
+  assert.equal((await remove()).success, true);
+  assert.deepEqual(deletedRows, [7]);
+  assert.ok(!fs.existsSync(recording));
 });

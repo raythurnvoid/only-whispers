@@ -2470,7 +2470,10 @@ class IPCHandlers {
   }
 
   deleteTranscriptionInternal(id) {
-    this.audioStorageManager.deleteAudio(id);
+    // An audio app can hold the file open. The row stays then, so the user can try again.
+    if (!this.audioStorageManager.deleteAudio(id).success) {
+      throw new Error("Could not delete the recording");
+    }
     const result = this.databaseManager.deleteTranscription(id);
     if (result?.success) {
       setImmediate(() => {

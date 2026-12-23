@@ -31,8 +31,6 @@ import {
   ListChecks,
   Play,
 } from "../icons";
-import TranscriptTextEditor from "./TranscriptTextEditor";
-import { updateTranscription } from "../../stores/transcriptionStore";
 import type {
   TranscriptionItem as TranscriptionItemType,
   TranscriptionErrorCode,
@@ -68,6 +66,8 @@ interface TranscriptionItemProps {
   item: TranscriptionItemType;
   onCopy: (text: string) => Promise<boolean>;
   onDelete: (id: number) => void;
+  /** "reference" are the words that were really spoken. */
+  onEdit: (item: TranscriptionItemType, field: "text" | "reference") => void;
   onPlayAudio?: (id: number) => void;
   onShowAudioInFolder?: (id: number) => void;
   onCopyAudioPath?: (id: number) => void;
@@ -79,6 +79,7 @@ export default function TranscriptionItem({
   item,
   onCopy,
   onDelete,
+  onEdit,
   onPlayAudio,
   onShowAudioInFolder,
   onCopyAudioPath,
@@ -88,7 +89,6 @@ export default function TranscriptionItem({
   const { t, i18n } = useTranslation();
   const [isRawOpen, setIsRawOpen] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
-  const [editor, setEditor] = useState<"text" | "reference" | null>(null);
   const { copied, confirmCopied } = useCopyFeedback(item.text, { resetMs: 2000 });
   const moreButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -115,23 +115,6 @@ export default function TranscriptionItem({
     } finally {
       setIsRetrying(false);
     }
-  };
-
-  // The raw transcript stays as it was heard; only the shown text changes.
-  const handleSaveEdit = async (text: string) => {
-    const result = await window.electronAPI.updateTranscriptionText(item.id, text, item.raw_text);
-    if (!result?.success || !result.transcription) return false;
-    updateTranscription(result.transcription);
-    setEditor(null);
-    return true;
-  };
-
-  const saveReference = async (text: string | null) => {
-    const result = await window.electronAPI.setTranscriptionReference(item.id, text);
-    if (!result?.success || !result.transcription) return false;
-    updateTranscription(result.transcription);
-    setEditor(null);
-    return true;
   };
 
   const isFailed = item.status === "failed";
@@ -276,7 +259,8 @@ export default function TranscriptionItem({
             <Button
               size="icon"
               variant="ghost"
-              onClick={() => setEditor("text")}
+              onClick={() => onEdit(item, "text")}
+              disabled={isRetrying}
               aria-label={t("controlPanel.history.editItem")}
               className={ACTION_BUTTON_CLASS}
             >
@@ -372,7 +356,8 @@ export default function TranscriptionItem({
           <button
             type="button"
             className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline"
-            onClick={() => setEditor("reference")}
+            onClick={() => onEdit(item, "reference")}
+            disabled={isRetrying}
           >
             <ListChecks size={13} />
             {t(
@@ -405,7 +390,15 @@ export default function TranscriptionItem({
                 )}
               </DialogDescription>
             </DialogHeader>
-            <p dir="auto" className={cn("overflow-y-auto", TRANSCRIPT_TEXT_CLASS)}>
+            {/* Focusable, so the arrow keys can scroll a long text. */}
+            <p
+              dir="auto"
+              tabIndex={0}
+              className={cn(
+                "overflow-y-auto outline-none focus-visible:ring-1 focus-visible:ring-ring/30",
+                TRANSCRIPT_TEXT_CLASS
+              )}
+            >
               {rawText}
             </p>
             <DialogFooter>
@@ -416,26 +409,6 @@ export default function TranscriptionItem({
             </DialogFooter>
           </DialogContent>
         </Dialog>
-      )}
-
-      {editor && (
-        <TranscriptTextEditor
-          {...(editor === "text"
-            ? {
-                title: t("controlPanel.history.editTitle"),
-                initialText: item.text,
-                onSave: handleSaveEdit,
-              }
-            : {
-                title: t("controlPanel.history.reviewWords"),
-                review: true,
-                initialText: item.reference_text ?? item.stt_raw_text ?? rawText ?? "",
-                onPlayAudio: () => onPlayAudio?.(item.id),
-                onSave: saveReference,
-                onRemove: item.reference_text != null ? () => saveReference(null) : undefined,
-              })}
-          onCancel={() => setEditor(null)}
-        />
       )}
     </div>
   );

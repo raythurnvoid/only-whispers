@@ -33,6 +33,7 @@ const MOCKS = {
     };
     export { CloseButton as Close };
   `,
+  "/usePalazzoTheme": "export function usePalazzoTheme() {}",
   "/dropdown-menu": `
     import React from "react";
     const Box = ({ children }) => children;
@@ -68,17 +69,17 @@ async function setup(t, electronAPI = {}) {
   installBrowserGlobals(t, {
     window: { electronAPI: api, location: { search: "?panel=true" } },
   });
-  const load = async (mocks = {}) =>
+  const load = async () =>
     createRendererServer(t, {
       cachePrefix: "only-whispers-history-dialogs-",
       noExternal: ["react-i18next", "@radix-ui/react-dialog"],
-      mockModules: { ...MOCKS, ...mocks },
+      mockModules: MOCKS,
     });
   const container = installInteractiveDom(t);
   // React looks for input events in the document when it loads.
   const { createRoot } = require("react-dom/client");
-  const { createElement } = document;
-  document.createElement = (tagName) => {
+  const { createElement } = globalThis.document;
+  globalThis.document.createElement = (tagName) => {
     const element = createElement(tagName);
     return tagName === "textarea"
       ? Object.assign(element, { value: "", setSelectionRange() {} })
@@ -114,31 +115,29 @@ async function setup(t, electronAPI = {}) {
   return { container, load, mount, button, click, dismiss, type };
 }
 
-async function showRow(t, { item = row(), electronAPI, ...props } = {}) {
-  const page = await setup(t, electronAPI);
+// The control panel's Home page with these history items.
+async function showHome(t, { items = [row()], ...electronAPI } = {}) {
+  const page = await setup(t, { getTranscriptions: async () => items, ...electronAPI });
   const vite = await page.load();
-  const { default: TranscriptionItem } = await vite.ssrLoadModule(
-    "/components/ui/TranscriptionItem.tsx"
-  );
+  const { default: ControlPanel } = await vite.ssrLoadModule("/components/ControlPanel.tsx");
+  const { SettingsProvider } = await vite.ssrLoadModule("/hooks/useSettings.ts");
   await page.mount(
     vite,
-    React.createElement(TranscriptionItem, {
-      item,
-      onCopy: async () => true,
-      onDelete() {},
-      ...props,
-    })
+    React.createElement(
+      SettingsProvider,
+      null,
+      React.createElement(ControlPanel, { setupNeeds: { speech: false, cleanup: false } })
+    )
   );
   return page;
 }
 
 test("play and copy path send only the history id, and need a recording", async (t) => {
   const calls = [];
-  const props = {
-    onPlayAudio: (...args) => calls.push(["play", ...args]),
-    onCopyAudioPath: (...args) => calls.push(["copy", ...args]),
-  };
-  const page = await showRow(t, props);
+  const page = await showHome(t, {
+    openTranscriptionAudio: async (...args) => calls.push(["play", ...args]),
+    copyTranscriptionAudioPath: async (...args) => calls.push(["copy", ...args]),
+  });
   await page.click(page.button(`${H}playAudio`));
   await page.click(page.button(`${H}copyPath`));
   assert.deepEqual(calls, [
@@ -148,7 +147,7 @@ test("play and copy path send only the history id, and need a recording", async 
 });
 
 test("an item without a recording has no play and no copy path", async (t) => {
-  const page = await showRow(t, { item: row({ has_audio: 0 }) });
+  const page = await showHome(t, { items: [row({ has_audio: 0 })] });
   assert.ok(!page.button(`${H}playAudio`));
   assert.ok(!page.button(`${H}copyPath`));
   assert.ok(page.button(`${H}viewRawTranscript`));
@@ -156,7 +155,8 @@ test("an item without a recording has no play and no copy path", async (t) => {
 
 test("the raw transcript opens in a dialog that names it and copies it", async (t) => {
   const copied = [];
-  const page = await showRow(t, { onCopy: async (text) => copied.push(text) });
+  const page = await showHome(t);
+  globalThis.navigator.clipboard = { writeText: async (text) => copied.push(text) };
   assert.doesNotMatch(page.container.textContent, /um clean words/);
   await page.click(page.button(`${H}viewRawTranscript`));
   const dialog = page.container.querySelector("section");
@@ -172,12 +172,10 @@ test("the raw transcript opens in a dialog that names it and copies it", async (
 
 test("an edit is saved from the dialog", async (t) => {
   const saved = [];
-  const page = await showRow(t, {
-    electronAPI: {
-      updateTranscriptionText: async (...args) => {
-        saved.push(args);
-        return { success: true, transcription: row({ text: args[1] }) };
-      },
+  const page = await showHome(t, {
+    updateTranscriptionText: async (...args) => {
+      saved.push(args);
+      return { success: true, transcription: row({ text: args[1] }) };
     },
   });
   await page.click(page.button(`${H}editItem`));
@@ -186,6 +184,39 @@ test("an edit is saved from the dialog", async (t) => {
   await page.click(page.button("common.save"));
   assert.deepEqual(saved, [[5, "Better words.", "um clean words"]]);
   assert.ok(!page.container.querySelector("section"), "the dialog closes after a save");
+  assert.match(page.container.textContent, /Better words\./, "the row shows the new text");
+});
+
+test("typed text stays when its row leaves the list, the page changes or the save fails", async (t) => {
+  let addRow, showWord;
+  let word = null;
+  const items = Array.from({ length: 50 }, (_, i) => row({ id: 100 - i, text: `Item ${100 - i}` }));
+  const page = await showHome(t, {
+    items,
+    onTranscriptionAdded: (callback) => (addRow = callback),
+    onShowDictionaryWord: (callback) => (showWord = callback),
+    getPendingDictionaryWord: async () => word,
+    // The row was deleted in the meantime.
+    updateTranscriptionText: async () => ({ success: true, transcription: null }),
+  });
+  const edits = page.container
+    .querySelectorAll("button")
+    .filter((el) => el.getAttribute("aria-label") === `${H}editItem`);
+  await page.click(edits.at(-1));
+  await page.type("Typed for a long time");
+  const kept = (when) =>
+    assert.equal(page.container.querySelector("textarea")?.value, "Typed for a long time", when);
+
+  await React.act(async () => addRow(row({ id: 101, text: "New dictation" })));
+  assert.doesNotMatch(page.container.textContent, /Item 51/, "the edited row is gone");
+  kept("a new dictation pushed the row out");
+  await page.click(page.button("common.save"));
+  assert.match(page.container.textContent, /saveFailed/);
+  kept("the save failed");
+  word = "Kiita";
+  await React.act(async () => showWord());
+  assert.doesNotMatch(page.container.textContent, /New dictation/, "Home is closed");
+  kept("the Dictionary page opened");
 });
 
 for (const [name, open, title] of [
@@ -193,7 +224,7 @@ for (const [name, open, title] of [
   ["review", `${H}reviewWords`, `${H}reviewHint`],
 ]) {
   test(`closing a changed ${name} by accident asks first`, async (t) => {
-    const page = await showRow(t);
+    const page = await showHome(t);
     const field = () => page.container.querySelector("textarea");
 
     await page.click(page.button(open));
@@ -222,7 +253,7 @@ for (const [name, open, title] of [
 
 test("the review dialog can play the recording", async (t) => {
   const played = [];
-  const page = await showRow(t, { onPlayAudio: (id) => played.push(id) });
+  const page = await showHome(t, { openTranscriptionAudio: async (id) => played.push(id) });
   await page.click(page.button(`${H}reviewWords`));
   const dialog = page.container.querySelector("section");
   await page.click(
@@ -233,43 +264,24 @@ test("the review dialog can play the recording", async (t) => {
 
 test("the control panel says why a recording did not open or its path was not copied", async (t) => {
   let answer = { success: true };
-  const page = await setup(t, {
+  const page = await showHome(t, {
     openTranscriptionAudio: async () => answer,
     copyTranscriptionAudioPath: async () => answer,
   });
-  const vite = await page.load({
-    "/usePalazzoTheme": "export function usePalazzoTheme() {}",
-    "/HistoryView": `
-      import React from "react";
-      export default ({ onPlayAudio, onCopyAudioPath }) => React.createElement("div", null,
-        React.createElement("button", { onClick: () => onPlayAudio(5) }, "play"),
-        React.createElement("button", { onClick: () => onCopyAudioPath(5) }, "copy"));
-    `,
-  });
-  const { default: ControlPanel } = await vite.ssrLoadModule("/components/ControlPanel.tsx");
-  const { SettingsProvider } = await vite.ssrLoadModule("/hooks/useSettings.ts");
-  await page.mount(
-    vite,
-    React.createElement(
-      SettingsProvider,
-      null,
-      React.createElement(ControlPanel, { setupNeeds: { speech: false, cleanup: false } })
-    )
-  );
   const text = () => page.container.textContent;
   const toasts = /couldNotOpenAudioTitle|audioNotFound|pathCopiedDescription/g;
   const shown = () => text().match(toasts) ?? [];
 
-  await page.click(page.button("play"));
+  await page.click(page.button(`${H}playAudio`));
   assert.deepEqual(shown(), [], "an opened recording needs no message");
   answer = { success: false, openFailed: true };
-  await page.click(page.button("play"));
+  await page.click(page.button(`${H}playAudio`));
   assert.deepEqual(shown(), ["couldNotOpenAudioTitle"]);
   answer = { success: true };
-  await page.click(page.button("copy"));
+  await page.click(page.button(`${H}copyPath`));
   assert.deepEqual(shown(), ["couldNotOpenAudioTitle", "pathCopiedDescription"]);
   answer = { success: false };
-  await page.click(page.button("play"));
-  await page.click(page.button("copy"));
+  await page.click(page.button(`${H}playAudio`));
+  await page.click(page.button(`${H}copyPath`));
   assert.deepEqual(shown().slice(2), ["audioNotFound", "audioNotFound"]);
 });
