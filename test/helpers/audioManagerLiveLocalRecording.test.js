@@ -90,11 +90,16 @@ test("a long local recording uses the same pre-roll and chunks for recognition a
   advance(-1000); // The clock can move back while the microphone is still open.
   add("last");
   let finished;
-  api.finishLocalRecording = async (id) => {
+  let release;
+  api.finishLocalRecording = async (id, stopEpochMs) => {
+    release = stopEpochMs;
     finished = id;
     return localResult;
   };
+  manager.stopRequestedAt = performance.now() - 150;
+  const expectedRelease = Math.round(performance.timeOrigin + manager.stopRequestedAt);
   await recorder.onstop();
+  assert.equal(release, expectedRelease);
   const expected = (await header.text()) + "earlymiddlelast";
   assert.equal(writes.map(([, text]) => text).join(""), expected);
   assert.ok(writes.every(([id]) => id === finished));

@@ -1619,7 +1619,7 @@ class IPCHandlers {
         if (job) job.pending = null;
       }
     });
-    ipcMain.handle("finish-local-recording", async (event, id) => {
+    ipcMain.handle("finish-local-recording", async (event, id, stopEpochMs) => {
       const owner = recordingOwner(event, id);
       const job = owner?.active;
       if (!job || job.id !== id || job.finishing) {
@@ -1630,7 +1630,7 @@ class IPCHandlers {
       try {
         await job.pending;
         if (owner.active !== job) return null;
-        const result = await job.session.finish();
+        const result = await job.session.finish(stopEpochMs);
         return owner.active === job ? { source: "parakeet", ...result } : null;
       } catch (error) {
         if (owner.active === job) cancelLocalRecording(owner, id);

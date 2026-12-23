@@ -65,10 +65,11 @@ function setup() {
 }
 
 test("a live CUDA result keeps its source", async () => {
-  const { result, write, finish } = setup();
+  const { result, write, event, id, session } = setup();
   result.source = "kiita";
   await write(Uint8Array.of(1));
-  assert.deepEqual(await finish(), result);
+  assert.deepEqual(await handlers.get("finish-local-recording")(event, id, 1000), result);
+  assert.equal(session.finish.mock.calls[0].arguments[0], 1000);
 });
 
 test("the first live chunk binds the speech job to one recording", async () => {

@@ -59,14 +59,16 @@ export function createLiveLocalRecording(chunks, startedAt, api, recordingId) {
         }
       });
     },
-    async finish() {
+    async finish(stopEpochMs) {
       early = false;
       if (closed || !nextChunk) return null;
       // A stalled renderer-to-worker call must still release to the saved file.
       // Only the last window normally remains, even for a long recording.
       const timeout = setTimeout(cancel, 15000);
       try {
-        const finish = pending.then(() => (closed ? null : api.finishLocalRecording(id)));
+        const finish = pending.then(() =>
+          closed ? null : api.finishLocalRecording(id, stopEpochMs)
+        );
         const result = await Promise.race([finish, cancelled.promise]);
         if (result) closed = true;
         return result;

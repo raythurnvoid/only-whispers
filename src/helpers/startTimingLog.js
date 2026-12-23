@@ -100,6 +100,7 @@ const statuses = {
 
 const speechFields = `
   speech speechModel speechRevision status queuedEpochMs queueMs gpuState gpuMs gpuCalls gpuStartEpochMs lastGpuStartEpochMs lastGpuMs
+  lastAudioMs ffmpegClosedMs sentToKiitaMs
   gpuFailed draftMs draftCalls cpuState cpuLoadMs cpuLoadEndEpochMs cpuStartEpochMs cpuMs cpuCalls
   retryReason retryCount retryResult v2Ms
 `
