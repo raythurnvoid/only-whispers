@@ -16,23 +16,24 @@ Laptop with an RTX 2060 (6 GB), Ryzen 9 4900H and the "Power saver" plan. The pr
 
 | | Before: median / p90 / worst | Live from the start |
 | --- | --- | --- |
-| Release to the first Kiita work | 669 / 6,138 / 6,426 | 36 / 217 / 1,674 |
+| Release to the first Kiita work | 669 / 6,138 / 6,426 | 37 / 217 / 1,674 (15 clips, one time was not logged) |
 | Release to the speech text | 1,091 / 6,881 / 6,959 | 459 / 826 / 2,167 |
 
 - The text was the same in 16 of 16.
 - The slow cases came from a full processor: at 100% the FFmpeg step took 2.4 to 6.4 s.
-- A real 84 s dictation on 0.1.64 lost its live part, because the first write took over 4 s. It then took 6.7 s to the raw text and 11.8 s to the paste. So the backlog is now 30 s.
+- A real 84 s dictation on 0.1.64 lost its live part 3.8 s after it started, most likely because the old backlog held only 4 s. It then took 6.7 s to the raw text and 11.8 s to the paste. So the backlog is now 30 s.
 - Not measured: a replay over 30 s, and live drafts for Luna on this card.
 
 **A sleeping card costs about 0.1 s.** After about 2 s without work it drops to 300 MHz. One short request does not wake it. It needs about 0.3 to 0.7 s of steady work. A final request of 5 s of silence, in pairs, with 2.5 to 3.4 s of "recording" before it:
 
 | Wake while the user speaks | Pairs | Without, median / worst | With, median / worst | Faster |
 | --- | --- | --- | --- | --- |
-| 10 s of silence, 0.5 s rest (used) | 9, processor 35–94% | 223 / 294 | 101 / 211 | 9 of 9 |
-| 20 s of silence, 0.7 s rest | 10, processor 80–100% | 279 / 680 | 187 / 1,066 | 8 of 10 |
+| 10 s of silence, 0.5 s rest (used) | 19, processor 36–100% | 241 / 1,777 | 138 / 588 | 19 of 19 |
+| 20 s of silence, 0.7 s rest | 18, processor 79–100% | 245 / 680 | 145 / 1,066 | 14 of 18 |
 
 - 1 s of silence once a second did nothing: the card stayed at 300 MHz.
-- With 20 s, a final that came inside a wake had to wait for it: 104 to 597 ms (6 cases), against 139 to 261 without a wake. With 10 s, such finals took 141 to 258 ms (4 cases).
+- The two rows ran at other times and loads, so they do not compare 10 s with 20 s. 10 s is used because it is less work.
+- A final that came inside a wake took 138 to 258 ms with 10 s (6 cases) and 104 to 597 ms with 20 s (15 cases).
 - 6 s with 0.3 s rest was not better: 128 to 354 ms (6 runs).
 - With real speech there are only 6 pairs, with the 20 s wake at about 97% processor: Kiita 670 ms without and 464 with (medians), but only 3 of 6 were faster. The text was the same in 6 of 6. The 10 s wake has no test with speech.
 - Cost, measured with the 20 s wake: about 10 W more and a third of one processor core, only while the user speaks.
