@@ -26,8 +26,6 @@ Module._load = function loadWindowManagerWithStubs(request, parent, isMain) {
   if (request === "./hotkeyManager") {
     const FakeHotkeyManager = class {};
     FakeHotkeyManager.isGlobeLikeHotkey = () => false;
-    const { isListenerKey } = originalLoad.call(this, request, parent, isMain);
-    FakeHotkeyManager.isListenerKey = isListenerKey;
     return FakeHotkeyManager;
   }
   if (request === "./dragManager") return class {};
@@ -356,10 +354,7 @@ const TALK = {
 const NEXT = { ...TALK, slot: "plugin:t3code:next", title: "Next chat", type: "next-target" };
 const TARGET = { id: "c1", name: "Release notes" };
 
-function makePluginManager(
-  t,
-  { mode, platform = "win32", nativeShortcut = false, listener = true }
-) {
+function makePluginManager(t, { mode, platform = "win32", nativeShortcut = false }) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const original = Object.getOwnPropertyDescriptor(process, "platform");
   Object.defineProperty(process, "platform", { ...original, value: platform });
@@ -369,7 +364,8 @@ function makePluginManager(
   const warmed = [];
   manager._cachedActivationMode = mode;
   manager.hotkeyManager.isUsingNativeShortcut = () => nativeShortcut;
-  manager.hotkeyManager.nativeListenerProbe = () => ({ available: listener });
+  manager.windowsKeyManager = { listeners: new Map(platform === "win32" ? [["F20"]] : []) };
+  manager.linuxKeyManager = { listeners: new Map(platform === "linux" ? [["F20"]] : []) };
   const switches = [];
   manager.pluginManager = {
     warm: (plugin) => warmed.push(plugin),
@@ -666,20 +662,18 @@ for (const mode of ["push", "tap"]) {
   for (const [name, options] of [
     ["macOS", { platform: "darwin" }],
     ["GNOME, KDE and Hyprland", { platform: "linux", nativeShortcut: true }],
-    ["Windows without the key listener", { listener: false }],
-    ["Windows with a key that the listener does not know", { key: "Control+Alt+Right" }],
+    ["Windows while no key listener runs for it", {}],
   ]) {
     test(`Next key on ${name}, ${mode}: a held key is one step`, (t) => {
-      const { key = "Command+K", ...setup } = options;
-      const { manager, switches, sent } = makePluginManager(t, { mode, ...setup });
+      const { manager, switches, sent } = makePluginManager(t, { mode, ...options });
       const shortcut = manager.createPluginHotkeyCallback(NEXT);
       for (let repeat = 0; repeat < 20; repeat++) {
-        shortcut(options.nativeShortcut ? undefined : key);
+        shortcut(options.nativeShortcut ? undefined : "Control+K");
         t.mock.timers.tick(90);
       }
       assert.equal(switches.length, 1);
       t.mock.timers.tick(600);
-      shortcut(key);
+      shortcut("Control+K");
       assert.equal(switches.length, 2);
       assert.deepEqual(sent, []);
     });

@@ -53,6 +53,10 @@ test("the key listener watches the Next key in Hold and Tap", async () => {
   await add(NEXT, "F20");
   assert.deepEqual(manager.getNativeListenerKeys("tap"), ["F20"]);
   assert.deepEqual(manager.getNativeListenerKeys("push"), ["F21", "F22", "F20"]);
+
+  // Else a Linux user without this right gets a message about Hold.
+  manager.nativeListenerProbe = () => ({ available: false, reason: "input_access_denied" });
+  assert.deepEqual(manager.getNativeListenerKeys("tap"), []);
 });
 
 test("the key listener gets no Next key that it does not know", async () => {

@@ -532,7 +532,7 @@ class HotkeyManager extends EventEmitter {
         if (!hotkey || isGlobeLikeHotkey(hotkey) || isMouseButtonHotkey(hotkey)) continue;
         const isNextKey = slot.plugin?.type === "next-target";
         const needsKeyEvents = isNextKey
-          ? isListenerKey(hotkey)
+          ? isListenerKey(hotkey) && this.nativeListenerProbe?.().available !== false
           : (slotName === "dictation" || isPluginSlot(slotName)) && activationMode === "push";
         if (needsKeyEvents || isModifierOnlyHotkey(hotkey) || isRightSideModifier(hotkey)) {
           keys.push(hotkey);
@@ -1804,7 +1804,6 @@ class HotkeyManager extends EventEmitter {
 
 module.exports = HotkeyManager;
 module.exports.isGlobeLikeHotkey = isGlobeLikeHotkey;
-module.exports.isListenerKey = isListenerKey;
 module.exports.isModifierOnlyHotkey = isModifierOnlyHotkey;
 module.exports.isRightSideModifier = isRightSideModifier;
 module.exports.isMouseButtonHotkey = isMouseButtonHotkey;
