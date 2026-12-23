@@ -173,7 +173,7 @@ class LocalSpeechModel {
   }
 
   // usable: an older model still writes the text. provider: the model Settings names.
-  // retries: the next dictation starts it again.
+  // retries: the next local recording starts it again.
   async getStatus() {
     if (await this.runsKiita()) {
       const { progress, problem, ready } = this.cuda;
