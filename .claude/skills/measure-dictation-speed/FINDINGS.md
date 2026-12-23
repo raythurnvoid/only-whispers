@@ -2,6 +2,43 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## How much fits in 30 seconds (2026-12-23)
+
+For warm 4B field cleanup on four CPU threads, 49 and 100 words took 12.88 and 22.05 s on the slower Linux host (EPYC 7763, three per length). On the other Linux host they took 8.86 and 15.70 s (EPYC 9V74, six per length). Extending that line gives about 144 and 207 words in 30 s. These are estimates. We measured only up to 100 words at these fixed lengths.
+
+The app estimates 1.4 tokens per word including time to read, plus 10 for field JSON. The plain wrapper adds seven words. At 7.4 and 9 tokens/s the app will try about 144 and 178 English field words with a full 30 s left. This leaves extra room on the faster machine. The estimate can miss in either direction. A second step, a wake or a different language changes the result. Without a speed sample the app tries the request. An actual timeout stops the runner and starts the retry delay. A predicted skip leaves it available.
+
+Use 3.5 GiB available on Windows and Linux and 3 GiB on Apple Silicon for the new runners. The Mac below ran with 3.1 GiB available. The graphics check stays at 3,072 MiB free on the device.
+
+## Memory and the graphics test on CPU (2026-12-23)
+
+Runs 51429105372, 51430362148 and 51430535886 used b13146, 4B IQ4_XS and the real LocalCleanup requests. On Ubuntu with four threads, both 50-word graphics test requests returned all words with a normal stop in 14.29 and 14.61 s. Only the test script allowed this long. No GPU ran.
+
+On separate Linux hosts, 20 alternating plain and field calls grew server memory from 5,464 to 5,700 MiB with the default prompt history and from 2,940 to 3,042 MiB with --cache-ram 0. With explicit CPU slot restores and the default history it stayed at 3,091 MiB. The machines already differed before the first prompt. These are observations, not a measured saving. New runners disable the extra history.
+
+With saved rules, no prompt history and no swap under each cap, the Linux server started at 4, 3.5, 3 and 2.5 GiB. At 3 GiB, 12 and 49 words took 4.23 and 8.96 s against 4.25 and 9.01 s with no cap (one each). At 2.5 GiB both timed out after 30 s. The earlier 12 and 50 word test agreed at all caps (two each). This limits the server alone.
+
+The new Mac run replaces the missing CPU result below. A three-core arm64 VM had 7 GiB total and 3,328,147,456 bytes available after download. Only the test script bypassed the 4 GiB check. No usable Metal device was reported. CPU took 156.06 s to prepare both rules and 9.49 s to restart. Field requests of 12 and 50 words took 9.85 and 17.00 s. Plain 12 words took 9.91 s after restart. Each ran once. Pressure level stayed at 1 with no swap. Both processes exited. This used the default prompt history.
+
+## CPU cleanup with cursor text (2026-12-23)
+
+GitHub run 51411875034 used four Ubuntu runners, four CPU threads, b13146, 4,096 context and IQ4_XS. The 100 invented English dictations had 6–91 words. In 32 cases the cursor had surrounding text. Every version used the same paste fit. The two 4B versions shared the 68 calls without a field. Two blind graders agreed on 394 of 400 labels.
+
+| Cleanup | Both fine out of 100 | Both fine at a cursor out of 32 | Median / p90 / worst seconds | Median memory after answers |
+| --- | --- | --- | --- | --- |
+| 4B with field where available | 75 | 22 | 4.69 / 9.34 / 13.78 | 2,882 MiB with field |
+| 4B without field | 55 | 2 | 3.65 / 8.09 / 13.78 | 2,880 MiB |
+| 2B without field | 48 | 2 | 1.48 / 3.58 / 5.85 | 1,392 MiB |
+| Raw | 14 | 13 | No model | No model |
+
+Keep 4B and field text. Paste removed extra periods, but the two no-field versions capitalized all 21 continuations. With the field, 4B got all 21 right and used 5 of 9 intended name spellings. The field cases deliberately stress cursor fit. This is not a real-world error rate.
+
+The CPU field rules took 33.44 s median and 80.38 s worst on first use. Plain took 15.95 and 38.91 s. The two files total 628,616,692 bytes. Across four fresh starts per mode, loading the model and restoring one saved prefix took 2.64 s median for field and 2.72 s for plain. Filesystem caches could be warm. No simultaneous speech, personal instructions or real GPU was measured here.
+
+GitHub run 51419372111 tested the app's LocalCleanup on Windows x64 and Linux x64 with real downloads. Each machine cleaned three invented requests, including one field request and one after a restart. Both restored the same two saved files, ran on CPU after an invalid Vulkan device failed and quit with no process left. Linux also stopped a real process by checking its executable and start time. This tested the fallback, not GPU speed. No Mac or real graphics result.
+
+In run 51425249828, Windows and Linux repeated those checks successfully. Both Windows executables loaded all three Microsoft runtime libraries from their own folders. The Mac ARM64 job installed the model and reached the startup memory check. Node 24.24.0 reported less than the required 4 GiB available. The job did not log the exact value. No Mac inference, Metal speed or live Mac process cleanup was verified. The app uses process.availableMemory() so inactive and purgeable pages count on macOS. The 4 GiB check leaves 811 MiB above the measured Windows peak of 3,285 MiB.
+
 ## Period before existing text (2026-12-23)
 
 Compared with 0.1.64 on 67 synthetic cases. Extra periods fell from 36 to 7 on raw paste, 10 to 3 on 36 saved Luna replies and 20 to 5 on 42 CPU Qwen cases. Missing periods stayed at 1, 0 and 2. On 24 fresh raw cases, extra periods fell from 14 to 9. A later change for single capitalized words fixed two known misses on replay, leaving 7. Those two cases guided the change. On the other 22, extra periods fell from 12 to 7. All 8 needed periods stayed.

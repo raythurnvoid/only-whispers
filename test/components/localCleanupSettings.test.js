@@ -69,6 +69,12 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
   assert.match(container.textContent, /localCleanup\.restarting(?!SignedIn)/);
   assert.deepEqual(buttons(), ["localCleanup.remove 3.9 GB"], "nothing for the user to do");
 
+  await show("ready", { runtimeError: true, retrying: true, slow: false, problem: "memory" });
+  assert.match(
+    container.textContent,
+    /localCleanup\.lowMemory(?!SignedIn)/,
+    "show available memory for new runtimes"
+  );
   await show("ready", { runtimeError: true, retrying: true, problem: "memory" });
   assert.match(container.textContent, /localCleanup\.lowMemory(?!SignedIn)/);
   assert.deepEqual(buttons(), ["localCleanup.remove 3.9 GB"]);
@@ -115,6 +121,8 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
 
   // The first setup has no model name and says who cleans up instead.
   const setup = { setup: { speechReady: false } };
+  await show("ready", { runtimeError: true, retrying: true, slow: true, problem: "memory" }, setup);
+  assert.match(container.textContent, /localCleanup\.lowMemorySignedIn/);
   await show("ready", { runtimeError: true, retrying: true, setup: 1 }, setup);
   assert.match(container.textContent, /^localCleanup\.title.*localCleanup\.restartingSignedIn/);
   await React.act(async () => sendStatus({ signedIn: false }));

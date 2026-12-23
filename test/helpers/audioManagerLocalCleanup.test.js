@@ -1158,6 +1158,32 @@ test("local cleanup routing", async (t) => {
     argsOf(name).filter((args) => JSON.stringify(args).includes("Zorbleck"));
   const fieldTimings = () => timingLogs().map(([, fields]) => fields.fieldContext);
 
+  await t.test(
+    "short CPU requests use the same cutoff and plain prompts as fast local cleanup",
+    async () => {
+      for (const final of ["we should wait", "please send the report"]) {
+        for (const cleanupInstructions of ["", "Use short sentences."]) {
+          await dictate({
+            ready: "slow",
+            signedIn: false,
+            final,
+            speech: [final],
+            field: FIELD,
+            settings: { cleanupInstructions },
+          });
+          const requests = argsOf("localCleanupRequest");
+          assert.equal(
+            requests.length,
+            Number(final !== "we should wait") + Number(!!cleanupInstructions)
+          );
+          assert.ok(requests.every((args) => !args[2].json));
+          assert.equal(withField("localCleanupRequest").length, 0);
+          assert.equal(lunaCleanups().length, 0);
+        }
+      }
+    }
+  );
+
   await t.test("four or five words use only Qwen without field text", async () => {
     for (const final of ["please send the report", "please send me the report"]) {
       for (const signedIn of [true, false]) {
@@ -1387,6 +1413,8 @@ test("local cleanup routing", async (t) => {
           : '{"position":"mid_sentence","text":"the gray paint goes on both of the doors"}',
     });
     const [first, second] = argsOf("localCleanupRequest");
+    assert.equal(first[2].instructionsFollow, true);
+    assert.equal(second[2].instructionsFollow, false);
     assert.deepEqual(argsOf("localCleanupWarmup"), [[first[0], first[2].examples]]);
     assert.ok(first[1].startsWith(BLOCK));
     assert.equal(first[2].examples.length, 16);
