@@ -1,6 +1,6 @@
 # T3 Code plugin
 
-Say something with your agent hotkey. The text goes to a chat in T3 Code. This plugin comes with Only Whispers, so there is nothing to copy.
+Say something with your agent hotkey. The text goes to a chat in T3 Code, and to the clipboard. This plugin comes with Only Whispers, so there is nothing to copy.
 
 ## Set up
 
@@ -12,7 +12,8 @@ Say something with your agent hotkey. The text goes to a chat in T3 Code. This p
 
 - The pill names the chat that gets your words. Press Next chat to go to another one, also while you speak. The words go to the chat that the pill shows when you stop speaking.
 - The last stop is always "New chat". Your first words there make a new chat in "No project", and they become its name.
-- You can add any chat from T3 Code to the list. For a chat in another project, paste its link ("Copy thread" in T3 Code).
+- The name has only plain letters and digits. Words in another alphabet, for example Russian, give the name "Voice chat". You can rename the chat in T3 Code. The new name is here after you open the page of the plugin.
+- You can add a chat from T3 Code to the list. For a chat in another project, paste its link ("Copy link" in the menu of the chat). Archived chats and the chats of helper agents cannot be added.
 
 ## Good to know
 

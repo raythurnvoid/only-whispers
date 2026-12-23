@@ -112,7 +112,7 @@ export default function (app) {
       return "Saved";
     },
     async onPage({ name }) {
-      if (!name || lists.includes(name)) throw new Error("Type a new name.");
+      if (!name.trim() || lists.includes(name)) throw new Error("Type a new name.");
       lists.push(name);
       writeFileSync(file, JSON.stringify(lists));
       show(name);
@@ -161,7 +161,7 @@ export default function (app) {
 
 The app calls these places targets.
 
-- **`app.setTargets(targets, chosen)`** gives the app the whole list, in the order of the hotkey. Each target has an `id`, a text of your own, and a `name` for the pill (cut after 80 characters). Call it again after each change.
+- **`app.setTargets(targets, chosen)`** gives the app the whole list, in the order of the hotkey. Each target has an `id`, a text of your own, and a `name` for the pill (cut after 80 characters). It throws when one of them is empty or two targets have the same `id`, so check what the user types first. Call it again after each change.
 - **`chosen`** is the `id` to go to now. Leave it out and the app keeps the picked one. If that one is gone, the app goes to the one that is now at its place in the list.
 - **The app keeps the list** and the picked target, also when it is closed. Switching works while your plugin is busy, and no code of yours runs.
 - **`onDictation`** gets `target`, the `id` that was picked when the user stopped speaking. The user can switch until then. The target can be gone from your list when the text arrives, so check it when that matters.
