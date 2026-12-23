@@ -2,7 +2,6 @@ import { useEffect } from "react";
 import type { TFunction } from "i18next";
 import { ToastActionButton } from "../components/ui/Toast";
 import type { ToastContextType } from "../components/ui/useToast";
-import { providerErrorActions } from "../utils/describeProviderError";
 
 /**
  * Surfaces main-process notifications (hotkey fallback/failure, learned
@@ -95,7 +94,13 @@ export function useMainProcessNotifications({
         title: t("app.toasts.chatgptSignInExpired.title"),
         description: t("app.toasts.chatgptSignInExpired.description"),
         duration: 10000,
-        actions: providerErrorActions({ settingsTarget: "llms" }, t),
+        actions: [
+          {
+            label: t("providerErrors.openSettings"),
+            icon: "settings",
+            onClick: () => void window.electronAPI.chatgptSignIn(),
+          },
+        ],
       });
     });
 

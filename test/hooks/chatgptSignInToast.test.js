@@ -14,9 +14,11 @@ test("an ended ChatGPT sign-in shows a card that hides by itself", async (t) => 
     if (root) await React.act(async () => root.unmount());
   });
   let sendStatus = null;
+  let signIns = 0;
   installBrowserGlobals(t, {
     window: {
       electronAPI: {
+        chatgptSignIn: async () => signIns++,
         onChatGPTStatusChanged: (callback) => {
           sendStatus = callback;
           return () => {};
@@ -50,4 +52,7 @@ test("an ended ChatGPT sign-in shows a card that hides by itself", async (t) => 
   assert.equal(toasts.length, 1);
   assert.equal(toasts[0].title, "app.toasts.chatgptSignInExpired.title");
   assert.ok(toasts[0].duration > 0, "the card must not stay until closed");
+  assert.equal(toasts[0].actions.length, 1);
+  toasts[0].actions[0].onClick();
+  assert.equal(signIns, 1);
 });

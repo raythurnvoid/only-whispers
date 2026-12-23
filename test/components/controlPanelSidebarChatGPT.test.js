@@ -9,9 +9,11 @@ test("the sidebar shows an expired ChatGPT sign-in until the user signs in again
   let root = null;
   t.after(() => root && React.act(async () => root.unmount())); // first: before globals go
   let sendStatus = null;
+  let signIns = 0;
   installBrowserGlobals(t, {
     window: {
       electronAPI: {
+        chatgptSignIn: async () => signIns++,
         chatgptStatus: async () => ({ signedIn: false, email: "", expired: true }),
         onChatGPTStatusChanged: (callback) => {
           sendStatus = callback;
@@ -50,14 +52,15 @@ test("the sidebar shows an expired ChatGPT sign-in until the user signs in again
   const text = () => container.textContent;
   assert.match(text(), /app\.toasts\.chatgptSignInExpired\.title/);
 
-  // The link opens Settings at AI Models.
+  // The existing link starts sign-in directly.
   const link = findElement(
     container,
     (element) =>
       element.tagName === "BUTTON" && element.textContent === "providerErrors.openSettings"
   );
   await React.act(async () => link.dispatchEvent({ type: "click", bubbles: true }));
-  assert.deepEqual(opened, ["llms"]);
+  assert.equal(signIns, 1);
+  assert.deepEqual(opened, []);
 
   // The plain Settings row still opens Settings where it was.
   const settings = findElement(
@@ -65,7 +68,7 @@ test("the sidebar shows an expired ChatGPT sign-in until the user signs in again
     (element) => element.tagName === "BUTTON" && element.textContent === "sidebar.settings"
   );
   await React.act(async () => settings.dispatchEvent({ type: "click", bubbles: true }));
-  assert.deepEqual(opened, ["llms", undefined]);
+  assert.deepEqual(opened, [undefined]);
 
   await React.act(async () => sendStatus({ signedIn: true, email: "me@example.com" }));
   assert.doesNotMatch(text(), /chatgptSignInExpired/);

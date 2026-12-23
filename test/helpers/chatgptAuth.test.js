@@ -4,22 +4,30 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const Module = require("node:module");
+const http = require("node:http");
 
 const modulePath = require.resolve("../../src/helpers/chatgptAuth");
 const originalLoad = Module._load;
 const originalFetch = global.fetch;
+let userData;
+let loginFile;
+test.beforeEach(() => {
+  global.fetch = async () => new Response(null, { status: 200 });
+});
 test.afterEach(() => {
   Module._load = originalLoad;
   global.fetch = originalFetch;
+  if (userData) fs.rmSync(userData, { recursive: true, force: true });
 });
 
 // Loads a fresh auth module whose saved sign-in has an expired access token.
 // The stored file is plain JSON (secretCrypto is stubbed).
-function loadAuth() {
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "chatgpt-auth-"));
+function loadAuth({ shell = {}, warn = () => {} } = {}) {
+  userData = fs.mkdtempSync(path.join(os.tmpdir(), "chatgpt-auth-"));
   fs.mkdirSync(path.join(userData, "secure-keys"));
+  loginFile = path.join(userData, "secure-keys", "CHATGPT_AUTH.enc");
   fs.writeFileSync(
-    path.join(userData, "secure-keys", "CHATGPT_AUTH.enc"),
+    loginFile,
     JSON.stringify({
       clientID: "client",
       hostID: "host",
@@ -32,8 +40,8 @@ function loadAuth() {
   delete require.cache[modulePath];
   Module._load = function loadWithMocks(request, parent, isMain) {
     if (parent?.filename !== modulePath) return originalLoad.call(this, request, parent, isMain);
-    if (request === "electron") return { app: { getPath: () => userData }, shell: {} };
-    if (request === "./debugLogger") return { info() {}, warn() {} };
+    if (request === "electron") return { app: { getPath: () => userData }, shell };
+    if (request === "./debugLogger") return { info() {}, warn };
     if (request === "./secretCrypto") {
       return {
         encrypt: (text) => Buffer.from(text),
@@ -95,9 +103,11 @@ test("sign-out notifies sockets before the disk write finishes", async (t) => {
   const auth = loadAuth();
   const started = Promise.withResolvers();
   const disk = Promise.withResolvers();
-  t.mock.method(fs.promises, "writeFile", () => {
+  const write = fs.promises.writeFile;
+  t.mock.method(fs.promises, "writeFile", async (...args) => {
     started.resolve();
-    return disk.promise;
+    await disk.promise;
+    return write(...args);
   });
   let signedIn = true;
   auth.onStatusChange((status) => {
@@ -114,7 +124,8 @@ test("a late token refresh cannot undo a sign-out", async () => {
   const auth = loadAuth();
   const started = Promise.withResolvers();
   const reply = Promise.withResolvers();
-  global.fetch = () => {
+  global.fetch = (url) => {
+    if (url.endsWith("/revoke")) return Promise.resolve(new Response());
     started.resolve();
     return reply.promise;
   };
@@ -140,4 +151,209 @@ test("a refresh that works returns the new token", async () => {
 
   assert.equal(await auth.getAccessToken(), "new-access");
   assert.equal((await auth.status()).expired, false);
+});
+
+for (const code of [
+  "invalid_grant",
+  "invalid_refresh_token",
+  "token_expired",
+  "refresh_token_expired",
+  "refresh_token_invalidated",
+  "refresh_token_reused",
+]) {
+  test(`refresh ends the login for ${code}`, async () => {
+    const auth = loadAuth();
+    global.fetch = async () => Response.json({ error: code }, { status: 401 });
+    await auth.getAccessToken();
+    assert.equal((await auth.status()).expired, true);
+  });
+}
+
+for (const status of [400, 401]) {
+  test(`an unrelated ${status} keeps the login for the next renewal`, async () => {
+    const auth = loadAuth();
+    global.fetch = async () => Response.json({ error: "invalid_client" }, { status });
+    assert.equal(await auth.getAccessToken(), "");
+    assert.equal((await auth.status()).signedIn, true);
+    global.fetch = async () => Response.json({ access_token: "next", refresh_token: "rotated" });
+    assert.equal(await auth.getAccessToken(), "next");
+  });
+}
+
+test("a server error or incomplete reply cannot end a login", async () => {
+  const auth = loadAuth();
+  global.fetch = async () => Response.json({ error: "invalid_grant" }, { status: 503 });
+  await auth.getAccessToken();
+  assert.equal((await auth.status()).signedIn, true);
+  global.fetch = async () => Response.json({ access_token: "next" });
+  await auth.getAccessToken();
+  assert.equal((await auth.status()).signedIn, true);
+});
+
+test("a failed replacement keeps the old file intact", async (t) => {
+  const auth = loadAuth();
+  const before = fs.readFileSync(loginFile);
+  global.fetch = async () => Response.json({ access_token: "next", refresh_token: "rotated" });
+  t.mock.method(fs.promises, "rename", async () => {
+    throw new Error("rename failed");
+  });
+  await auth.getAccessToken();
+  assert.deepEqual(fs.readFileSync(loginFile), before);
+  assert.deepEqual(fs.readdirSync(path.dirname(loginFile)), [path.basename(loginFile)]);
+});
+
+test("an unreadable login is retried and cannot be overwritten", async () => {
+  const auth = loadAuth();
+  const before = fs.readFileSync(loginFile);
+  fs.writeFileSync(loginFile, "broken");
+  assert.equal((await auth.status()).signedIn, false);
+  await assert.rejects(auth.signIn(), /Could not read/);
+  await assert.rejects(auth.signOut(), /Could not read/);
+  assert.equal(fs.readFileSync(loginFile, "utf8"), "broken");
+  fs.writeFileSync(loginFile, before);
+  assert.equal((await auth.status()).signedIn, true);
+});
+
+test("one refusal logs only the saved times and safe error fields", async () => {
+  const warnings = [];
+  const auth = loadAuth({ warn: (...args) => warnings.push(args) });
+  const original = JSON.parse(fs.readFileSync(loginFile));
+  fs.writeFileSync(loginFile, JSON.stringify({ ...original, signedInAt: 123 }));
+  const now = Date.now();
+  global.fetch = async () =>
+    Response.json({
+      access_token: "next",
+      refresh_token: "rotated",
+      expires_in: 30,
+      earliest_refresh_at: 1700000000,
+    });
+  await auth.getAccessToken();
+  const saved = JSON.parse(fs.readFileSync(loginFile));
+  assert.ok(saved.refreshedAt >= now && saved.refreshedAt <= Date.now());
+  assert.ok(saved.expires >= now + 30_000);
+  global.fetch = async () =>
+    Response.json(
+      {
+        error: "invalid_grant",
+        error_reason: "refresh_token_reused",
+        error_description: "me@example.com https://example.com/secret",
+      },
+      { status: 400, headers: { "x-request-id": "req_123" } }
+    );
+  await Promise.all([auth.getAccessToken(), auth.getAccessToken(), auth.getAccessToken()]);
+  assert.equal(warnings.length, 1);
+  assert.deepEqual(warnings[0], [
+    "ChatGPT token refresh failed",
+    {
+      signedInAt: 123,
+      refreshedAt: saved.refreshedAt,
+      expires: saved.expires,
+      earliest_refresh_at: 1700000000000,
+      status: 400,
+      code: "invalid_grant",
+      reason: "refresh_token_reused",
+      requestId: "req_123",
+    },
+    "chatgpt",
+  ]);
+});
+
+test("the refresh warning leaves out unsafe fields", async () => {
+  const warnings = [];
+  const auth = loadAuth({ warn: (...args) => warnings.push(args) });
+  global.fetch = async () =>
+    Response.json(
+      {
+        error: "me@example.com",
+        error_reason: "old_refresh",
+        error_description: "https://example.com",
+      },
+      { status: 400, headers: { "x-request-id": "old-refresh" } }
+    );
+  await auth.getAccessToken();
+  assert.equal(warnings.length, 1);
+  assert.doesNotMatch(JSON.stringify(warnings), /example|old[-_]refresh/);
+});
+
+test("the browser can reopen the same reconnect with the saved client, host and email", async () => {
+  const { generateKeyPair, exportJWK, SignJWT } = await import("jose");
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  let params;
+  let opened = 0;
+  const firstOpen = Promise.withResolvers();
+  const auth = loadAuth({
+    shell: {
+      async openExternal(url) {
+        opened++;
+        params = new URL(url).searchParams;
+        if (opened === 1) {
+          firstOpen.resolve();
+          return;
+        }
+        const redirect = new URL(params.get("redirect_uri"));
+        redirect.searchParams.set("code", "test-code");
+        redirect.searchParams.set("state", params.get("state"));
+        http.get(redirect, (response) => response.resume());
+      },
+    },
+  });
+  global.fetch = async () => Response.json({ error: "invalid_grant" }, { status: 400 });
+  await auth.getAccessToken();
+  global.fetch = async (url) => {
+    if (url.endsWith("/jwks.json")) return Response.json({ keys: [await exportJWK(publicKey)] });
+    const id = await new SignJWT({ nonce: params.get("nonce"), email: "me@example.com" })
+      .setProtectedHeader({ alg: "RS256" })
+      .setIssuer("https://auth.openai.com")
+      .setAudience("client")
+      .setSubject("test")
+      .setExpirationTime("1h")
+      .sign(privateKey);
+    return Response.json({
+      scope: "chatgpt.tokens.use.direct",
+      id_token: id,
+      access_token: "next",
+      refresh_token: "rotated",
+    });
+  };
+  const start = Date.now();
+  const first = auth.signIn();
+  const simultaneous = auth.signIn();
+  await firstOpen.promise;
+  assert.equal(opened, 1);
+  const state = params.get("state");
+  const retry = auth.signIn();
+  assert.equal(opened, 2);
+  assert.equal(params.get("state"), state);
+  await Promise.all([first, simultaneous, retry]);
+  assert.equal(params.get("client_id"), "client");
+  assert.equal(params.get("ext_agent_host_id"), "host");
+  assert.equal(params.get("login_hint"), "me@example.com");
+  const saved = JSON.parse(fs.readFileSync(loginFile));
+  assert.ok(saved.signedInAt >= start && saved.signedInAt <= Date.now());
+  assert.equal(saved.refreshedAt, undefined);
+});
+
+test("sign-out revokes once with a five-second limit even if OpenAI fails", async (t) => {
+  const warnings = [];
+  const auth = loadAuth({ warn: (...args) => warnings.push(args) });
+  const timeout = t.mock.method(AbortSignal, "timeout");
+  const calls = [];
+  global.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return new Response(null, { status: 503 });
+  };
+  await auth.signOut();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://auth.openai.com/api/accounts/oauth/revoke");
+  assert.equal(calls[0].options.method, "POST");
+  assert.equal(timeout.mock.calls[0].arguments[0], 5000);
+  assert.equal(calls[0].options.signal, timeout.mock.calls[0].result);
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(calls[0].options.body)), {
+    client_id: "client",
+    token: "old-refresh",
+    token_type_hint: "refresh_token",
+  });
+  assert.equal(warnings.length, 1);
+  assert.deepEqual(JSON.parse(fs.readFileSync(loginFile)), { clientID: "client", hostID: "host" });
+  assert.equal((await auth.status()).signedIn, false);
 });

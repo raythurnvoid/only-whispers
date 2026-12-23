@@ -1,7 +1,6 @@
-// Sign in with ChatGPT, so dictation cleanup runs on the user's ChatGPT plan
-// ("token sharing" for open-source apps). Ported from OpenCode's
-// packages/core/src/plugin/provider/chatgpt.ts. Docs:
-// https://developers.openai.com/siwc/token-sharing-open-source/sign-in
+// Compared 2026-12-23 with anomalyco/opencode at a258b4aceb3fbf8db1320445545d0a7ebd911a4b.
+// packages/core/src/{plugin/provider/chatgpt,credential,integration}.ts
+// https://developers.openai.com/siwc/token-sharing-open-source
 const crypto = require("crypto");
 const fs = require("fs/promises");
 const http = require("http");
@@ -20,11 +19,33 @@ const AGENT_NAME = "only-whispers";
 // OpenAI's docs ask for this port on the first (registration) sign-in.
 const REGISTRATION_PORT = 1455;
 const SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000;
+const SIGN_IN_REQUIRED = new Set([
+  "invalid_grant",
+  "invalid_refresh_token",
+  "token_expired",
+  "refresh_token_expired",
+  "refresh_token_invalidated",
+  "refresh_token_reused",
+]);
+// Never log arbitrary server text, even when it looks like a code.
+const LOGGED_ERRORS = new Set([
+  ...SIGN_IN_REQUIRED,
+  "invalid_request",
+  "invalid_client",
+  "unauthorized_client",
+  "unsupported_grant_type",
+  "invalid_scope",
+  "access_denied",
+  "server_error",
+  "temporarily_unavailable",
+]);
 
-// { clientID, hostID, access?, refresh?, expires?, email?, expired? }; null once read and absent.
-// `expired` marks a sign-in OpenAI refused to renew: the user must sign in again.
+// Undefined until read, null if absent. Times in the saved login are Unix milliseconds.
 let saved;
+let signingIn = null;
+let pendingURL = null;
 let refreshing = null;
+let writing = Promise.resolve();
 const statusListeners = new Set();
 
 // Called with the new status after a sign-in, a sign-out, or a sign-in OpenAI ended.
@@ -50,26 +71,46 @@ async function load() {
   // and two refreshes could then send the same one-use refresh token.
   loading ??= fs
     .readFile(authFile())
-    .then((data) => JSON.parse(secretCrypto.decrypt(data).value))
-    .catch(() => null)
-    .then((value) => {
-      // A sign-in that saved while the file was read wins.
-      if (saved === undefined) saved = value;
+    .catch((error) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    })
+    .then((data) => {
+      saved = data === null ? null : JSON.parse(secretCrypto.decrypt(data).value);
       return saved;
+    })
+    .catch(() => {
+      // Do not cache a failed read or let a new sign-in overwrite the file.
+      loading = null;
+      debugLogger.warn("Could not read the ChatGPT sign-in", {}, "chatgpt");
+      throw new Error("Could not read the saved ChatGPT sign-in.");
     });
   return loading;
 }
 
 async function save(value) {
   saved = value;
+  // Finish writes in order so an older renewal cannot replace a sign-out.
+  const write = writing.then(async () => {
+    const file = authFile();
+    const tmp = file + ".tmp";
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    try {
+      await fs.writeFile(tmp, secretCrypto.encrypt(JSON.stringify(value)), { mode: 0o600 });
+      await fs.rename(tmp, file);
+    } catch (error) {
+      await fs.rm(tmp, { force: true }).catch(() => {});
+      throw error;
+    }
+  });
+  writing = write.catch(() => {});
   // Block queued socket sends before waiting for the sign-out to reach disk.
   if (!value.refresh) await notifyStatus();
-  await fs.mkdir(path.dirname(authFile()), { recursive: true });
-  await fs.writeFile(authFile(), secretCrypto.encrypt(JSON.stringify(value)));
+  await write;
 }
 
 async function status() {
-  const current = await load();
+  const current = await load().catch(() => null);
   return {
     signedIn: !!current?.refresh,
     email: current?.email || "",
@@ -81,10 +122,42 @@ async function signOut() {
   const current = await load();
   // Keep the registered client and host IDs so the next sign-in reuses them.
   if (current) await save({ clientID: current.clientID, hostID: current.hostID });
+  if (current?.refresh) {
+    try {
+      const response = await fetch(`${ISSUER}/api/accounts/oauth/revoke`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          client_id: current.clientID,
+          token: current.refresh,
+          token_type_hint: "refresh_token",
+        }).toString(),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) throw new Error();
+    } catch {
+      debugLogger.warn("Could not confirm ChatGPT sign-out at OpenAI", {}, "chatgpt");
+    }
+  }
   return { signedIn: false };
 }
 
 async function signIn() {
+  // The notice, sidebar and Settings can all start the same sign-in.
+  if (signingIn) {
+    // The user may have closed the browser without finishing.
+    const pending = signingIn;
+    if (pendingURL) await shell.openExternal(pendingURL);
+    return pending;
+  }
+  signingIn = startSignIn().finally(() => {
+    pendingURL = null;
+    signingIn = null;
+  });
+  return signingIn;
+}
+
+async function startSignIn() {
   const current = (await load()) || {};
   const hostID = current.hostID || `urn:uuid:${crypto.randomUUID()}`;
   const savedID = current.clientID;
@@ -98,8 +171,18 @@ async function signIn() {
   const redirect = `http://127.0.0.1:${port}/auth/callback`;
   try {
     const callback = waitForCallback(server, state);
-    await shell.openExternal(authorizeURL({ redirect, challenge, state, nonce, savedID, hostID }));
+    pendingURL = authorizeURL({
+      redirect,
+      challenge,
+      state,
+      nonce,
+      savedID,
+      hostID,
+      email: current.email,
+    });
+    await shell.openExternal(pendingURL);
     const { code, clientID: returnedID, response } = await callback;
+    pendingURL = null;
     try {
       if (savedID && returnedID && returnedID !== savedID) {
         throw new Error("ChatGPT returned a different client than this connection. Sign in again.");
@@ -121,7 +204,13 @@ async function signIn() {
       }
       if (!tokens.id_token) throw new Error("ChatGPT sign-in did not return an ID token.");
       const claims = await verifyIDToken(tokens.id_token, clientID, nonce);
-      await save({ ...credential(tokens), clientID, hostID, email: claims.email || "" });
+      await save({
+        ...credential(tokens),
+        clientID,
+        hostID,
+        email: claims.email || "",
+        signedInAt: Date.now(),
+      });
       response
         .writeHead(200, { "Content-Type": "text/html" })
         .end(page("You are signed in. You can close this tab."));
@@ -143,28 +232,45 @@ async function getAccessToken() {
   if (!current?.refresh) return "";
   if (current.expires > Date.now() + 60_000) return current.access;
   // One refresh at a time: the refresh token rotates, so a second refresh would use a spent token.
-  refreshing ??= tokenRequest({
-    grant_type: "refresh_token",
-    client_id: current.clientID,
-    refresh_token: current.refresh,
-    resource: RESOURCE,
-  })
-    .then((tokens) => {
-      // A late refresh must not undo a sign-out.
-      if (saved === current) return save({ ...current, ...credential(tokens) });
-    })
-    .finally(() => {
-      refreshing = null;
-    });
+  refreshing ??= refresh(current).finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
+async function refresh(current) {
   try {
-    await refreshing;
+    const tokens = await tokenRequest({
+      grant_type: "refresh_token",
+      client_id: current.clientID,
+      refresh_token: current.refresh,
+      resource: RESOURCE,
+    });
+    // A late refresh must not undo a sign-out.
+    if (saved === current) {
+      await save({ ...current, ...credential(tokens), refreshedAt: Date.now() });
+    }
     return saved.access || "";
   } catch (error) {
-    debugLogger.warn("ChatGPT token refresh failed", { error: error.message }, "chatgpt");
-    // 400/401: OpenAI refused the refresh token (revoked or expired), so every later
-    // try fails too. Drop the tokens and tell the windows. Other failures (offline,
-    // 5xx) keep them for the next try.
-    if ((error.status === 400 || error.status === 401) && saved === current) {
+    debugLogger.warn(
+      "ChatGPT token refresh failed",
+      {
+        signedInAt: current.signedInAt,
+        refreshedAt: current.refreshedAt,
+        expires: current.expires,
+        earliest_refresh_at: error.earliestRefreshAt ?? current.earliestRefreshAt,
+        status: error.status,
+        code: error.oauthCode,
+        reason: error.oauthReason,
+        requestId: error.requestId,
+      },
+      "chatgpt"
+    );
+    if (
+      saved === current &&
+      (error.status === 400 || error.status === 401) &&
+      SIGN_IN_REQUIRED.has(error.oauthCode)
+    ) {
       await save({
         clientID: current.clientID,
         hostID: current.hostID,
@@ -177,11 +283,21 @@ async function getAccessToken() {
 }
 
 function credential(tokens) {
+  if (!tokens.access_token || !tokens.refresh_token) {
+    throw new Error("ChatGPT did not return a complete login.");
+  }
   return {
     access: tokens.access_token,
     refresh: tokens.refresh_token,
     expires: Date.now() + (tokens.expires_in ?? 3600) * 1000,
+    earliestRefreshAt: refreshTime(tokens.earliest_refresh_at),
   };
+}
+
+// Keep only a time, never arbitrary response text.
+function refreshTime(value) {
+  if (typeof value === "number") return value * 1000;
+  if (typeof value === "string") return Date.parse(value) || undefined;
 }
 
 function listen(server, port) {
@@ -233,13 +349,17 @@ async function tokenRequest(body) {
     body: new URLSearchParams(body).toString(),
   });
   if (!response.ok) {
-    // OAuth errors carry a code and a reason (for example "invalid_grant"), never a token.
     const body = await response.json().catch(() => null);
-    const reason = [body?.error, body?.error_description].filter(Boolean).join(": ");
-    const error = new Error(
-      `ChatGPT token request failed: ${response.status}${reason ? ` (${reason})` : ""}`
-    );
+    const code = typeof body?.error === "string" ? body.error : (body?.error?.code ?? body?.code);
+    const error = new Error(`ChatGPT token request failed: ${response.status}`);
     error.status = response.status;
+    if (LOGGED_ERRORS.has(code)) error.oauthCode = code;
+    if (LOGGED_ERRORS.has(body?.error_reason)) error.oauthReason = body.error_reason;
+    error.earliestRefreshAt = refreshTime(body?.earliest_refresh_at);
+    const id = response.headers.get("x-request-id");
+    if (id && /^(?:req[_-][a-zA-Z0-9_-]{1,120}|[a-fA-F0-9-]{16,64})$/.test(id)) {
+      error.requestId = id;
+    }
     throw error;
   }
   return response.json();
@@ -262,10 +382,11 @@ async function verifyIDToken(token, clientID, nonce) {
   return payload;
 }
 
-function authorizeURL({ redirect, challenge, state, nonce, savedID, hostID }) {
+function authorizeURL({ redirect, challenge, state, nonce, savedID, hostID, email }) {
   const params = new URLSearchParams({
     client_id: savedID || REGISTRATION_CLIENT_ID,
     ...(savedID ? {} : { agent_name_hint: AGENT_NAME }),
+    ...(savedID && email ? { login_hint: email } : {}),
     ext_agent_host_id: hostID,
     response_type: "code",
     redirect_uri: redirect,
