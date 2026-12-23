@@ -159,7 +159,7 @@ async function signOut() {
 }
 
 async function signIn() {
-  // The notice, sidebar and Settings can all start the same sign-in.
+  // The notice and Settings can both start the same sign-in.
   if (signingIn) {
     // The user may have closed the browser without finishing.
     const pending = signingIn;
