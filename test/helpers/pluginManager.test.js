@@ -920,7 +920,7 @@ describe("the app's own plugin", { concurrency: 4 }, () => {
     const { ship, folder, write, world, start, stop, turnOn, say, inPlugins } = setupApp(t);
     fs.mkdirSync(folder);
     write("only-whispers-plugin.json", JSON.stringify(MANIFEST));
-    write("plugin.mjs", CODE); // Even with the same files.
+    write("plugin.mjs", CODE + "// mine");
     const both = (on) => [
       ["app-t3code", false, undefined],
       ["t3code", on, undefined],
@@ -933,6 +933,45 @@ describe("the app's own plugin", { concurrency: 4 }, () => {
     assert.deepEqual(await start(), both(true));
     assert.deepEqual(await say("hello"), { text: "Got it" });
     assert.deepEqual(inPlugins(), ["app-t3code", "t3code"]);
+  });
+
+  for (const [what, breakState] of [
+    ["lost", (file) => fs.rmSync(file)],
+    ["broken", (file) => fs.writeFileSync(file, "{")],
+  ]) {
+    test(`is not written a second time when plugins.json is ${what}`, async (t) => {
+      const all = setupApp(t);
+      const { app, ship, userData, folder, world, start, stop, turnOn, say, read, got } = all;
+      await start();
+      await turnOn();
+      await say("before");
+      await stop();
+      breakState(path.join(userData, "plugins.json"));
+      assert.deepEqual(await start(), [["t3code", false, undefined]]);
+      await turnOn();
+      assert.equal(world.asked[1].fromApp, true);
+      await stop();
+      ship("plugin.mjs", NEW_CODE);
+      assert.deepEqual(await start(), [["t3code", true, undefined]], "an update still works");
+      assert.deepEqual(read(folder), read(app));
+      assert.deepEqual([all.inPlugins(), got()], [["t3code"], ["talk before"]]);
+    });
+  }
+
+  test("the chats of 0.1.65 stay when plugins.json is lost", async (t) => {
+    const all = setupApp(t);
+    const { userData, folder, write, start, stop } = all;
+    writeOldVersion(all);
+    fs.rmSync(path.join(userData, "plugins.json"));
+    fs.mkdirSync(folder); // A copy that the user made.
+    write("only-whispers-plugin.json", JSON.stringify(MANIFEST));
+    write("plugin.mjs", CODE);
+    for (const what of ["the first start", "the next start"]) {
+      await start();
+      await stop();
+      const chats = path.join(userData, "plugins", "app-t3code", "data", "chats.json");
+      assert.ok(fs.existsSync(chats), what);
+    }
   });
 
   for (const on of [true, false]) {
@@ -1151,6 +1190,25 @@ describe("the app's own plugin when a step fails", () => {
     assert.deepEqual(await all.start(), [["t3code", true, undefined]]);
     assert.ok(fs.existsSync(path.join(all.folder, "data", "chats.json")));
     assert.deepEqual([all.world.asked, all.world.changed], [[], []]);
+  });
+
+  test("a plugins.json that cannot be read for a moment is not replaced", async (t) => {
+    const all = setupApp(t);
+    await all.start();
+    await all.turnOn();
+    await all.stop();
+    const before = all.state();
+    const { readFileSync } = fs;
+    const mock = t.mock.method(fs, "readFileSync", (file, ...rest) => {
+      if (path.basename(String(file)) !== "plugins.json") return readFileSync(file, ...rest);
+      throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
+    });
+    await all.start();
+    await all.stop();
+    mock.mock.restore();
+    assert.deepEqual(all.state(), before);
+    assert.deepEqual(await all.start(), [["t3code", true, undefined]]);
+    assert.deepEqual(all.inPlugins(), ["t3code"]);
   });
 
   // Each step of an update that Windows or a full disk can refuse.

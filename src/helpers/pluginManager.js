@@ -218,6 +218,8 @@ class PluginManager {
       }
     } catch (error) {
       if (error.code !== "ENOENT") this._warn("Could not read plugins.json", error);
+      // Another program holds the file. A broken file has no code.
+      this.isStateHeld = Boolean(error.code) && error.code !== "ENOENT";
     }
   }
 
@@ -285,9 +287,19 @@ class PluginManager {
   // Writes the app's plugin when its folder is missing. After an update of the app, it gets the
   // new files, but only when it still has the ones that the app wrote.
   async _writeAppPlugin() {
+    // A save now would replace the state of all plugins with an empty one.
+    if (this.isStateHeld) return;
     const hash = await hashPlugin(this.appPlugin);
     const own = this.state.get(APP_PLUGIN_ID);
     const old = this.state.get(OLD_APP_PLUGIN_ID);
+    // plugins.json was lost: a folder with exactly the app's files is the app's one.
+    if (!own && !old && !fs.existsSync(this.oldAppPluginData)) {
+      const now = await hashPlugin(this._folder(APP_PLUGIN_ID)).catch(() => null);
+      if (now === hash) {
+        this._entry(APP_PLUGIN_ID).written = hash;
+        return this._save();
+      }
+    }
     const isUsers = fs.existsSync(this._folder(APP_PLUGIN_ID)) && !own?.written;
     // The user has an own plugin with this name, so the app's one gets its old id. Both work.
     const id = old?.written || isUsers ? OLD_APP_PLUGIN_ID : APP_PLUGIN_ID;
