@@ -89,6 +89,8 @@ export function useMainProcessNotifications({
     // The dictation window logs errors. Use a brief notice here so the user sees
     // the sign-in request. The sidebar keeps it until the user signs in again.
     function showChatGPTNotice(error?: string) {
+      // The window can be hidden by the time the browser sign-in times out.
+      void window.electronAPI.showDictationPanel();
       toast({
         title: t("app.toasts.chatgptSignInExpired.title"),
         description: error,
