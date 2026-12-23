@@ -273,7 +273,6 @@
       "signOut": "Abmelden",
       "signedInAs": "Angemeldet als {{email}}",
       "expired": "Ihre ChatGPT-Anmeldung funktioniert nicht mehr. Melden Sie sich erneut an, um die Bereinigung wieder einzuschalten.",
-      "cleansLong": "Besser für lange Diktate. ChatGPT sieht deinen Text und ein paar Sätze rund um deinen Cursor.",
       "cleansAll": "Bereinigt deine Diktate. ChatGPT sieht ihren Text und ein paar Sätze rund um deinen Cursor.",
       "signedOut": "Nicht angemeldet.",
       "signInWithChatGPT": "Mit ChatGPT anmelden",
@@ -518,13 +517,8 @@
         "inUse": "In Gebrauch",
         "first": "Zuerst",
         "backup": "Reserve",
-        "short": "Kurze Diktate",
-        "long": "Lange Diktate",
-        "all": "Alle Diktate",
-        "notUsed": "Nicht genutzt",
         "notReady": "Noch nicht bereit",
-        "off": "Zurzeit aus",
-        "optional": "Optional"
+        "off": "Zurzeit aus"
       }
     },
     "dictionary": {

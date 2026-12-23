@@ -77,7 +77,7 @@ test("AI Models names each model and what it does now, under Speech and Cleanup"
     "localCleanup.title",
     "Qwen 3.5",
     "GPT-6 Luna",
-    "reasoning.chatgpt.cleansLong",
+    "reasoning.chatgpt.cleansAll",
     "reasoning.chatgpt.signInWithChatGPT",
     "settingsPage.aiModels.customInstructions",
   ]);
@@ -86,26 +86,26 @@ test("AI Models names each model and what it does now, under Speech and Cleanup"
     /^https:\/\/admin\.mistral\.ai\//
   );
   assert.doesNotMatch(text(), /Voxtral|localSpeech\.description|localCleanup\.description/);
-  assert.deepEqual(badges(), ["inUse*", "all*", "optional"], "signed out");
+  assert.deepEqual(badges(), ["inUse*"], "Cleanup has no badges");
 
   const { useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");
   const set = (state) => React.act(async () => useSettingsStore.setState(state));
   await set({ cleanupInstructions: "Be brief." });
-  assert.match(text(), /cleansAll/, "with instructions, ChatGPT gets everything");
-  assert.deepEqual(badges(), ["inUse*", "all*", "optional"], "signed out, Qwen follows them");
+  assert.match(text(), /cleansAll/, "the same text with instructions");
   await React.act(async () => sendStatus({ signedIn: true, email: "me@example.com" }));
   assert.match(text(), /ChatGPT · me@example\.com/);
-  assert.doesNotMatch(text(), /cleans(All|Long)/, "only before the sign-in");
-  assert.deepEqual(badges(), ["inUse*", "notUsed", "all*"], "ChatGPT follows the instructions");
+  assert.doesNotMatch(text(), /cleansAll/, "only before the sign-in");
+  assert.deepEqual(badges(), ["inUse*"]);
   assert.match(text(), /settingsPage\.aiModels\.followsInstructions/);
   await set({ cleanupInstructions: "  " });
-  assert.deepEqual(badges(), ["inUse*", "short*", "long*"], "blank instructions don't count");
+  assert.doesNotMatch(text(), /followsInstructions/, "blank instructions don't count");
+  assert.deepEqual(badges(), ["inUse*"]);
   await React.act(async () => sendStatus({ signedIn: false, email: "", expired: true }));
-  assert.deepEqual(badges(), ["inUse*", "all*", "off"]);
+  assert.deepEqual(badges(), ["inUse*"]);
   assert.match(text(), /reasoning\.chatgpt\.expiredShort/);
 
   await set({ mistralApiKey: "test-key" });
   inOrder(["Voxtral", "voxtralOnline", "Kiita", "onThisComputerBackup", "aiModels.mistralKey"]);
-  assert.deepEqual(badges(), ["first*", "backup", "all*", "off"]);
+  assert.deepEqual(badges(), ["first*", "backup"]);
   assert.doesNotMatch(text(), /getMistralKey|mistralHelp/, "only before a key is saved");
 });

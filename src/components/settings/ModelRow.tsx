@@ -3,11 +3,9 @@ import { SettingsPanelRow } from "../ui/SettingsSection";
 import { useSettingsLayout } from "../ui/useSettingsLayout";
 import { cn } from "../lib/utils";
 
-export type ModelBadge = { label: string; active?: boolean };
-
 /**
- * One model: a title, one status line and a button when it helps. Settings also
- * gives a badge that says what the model does now (null: not known).
+ * One model: a title, one status line and a button when it helps. In Settings,
+ * Speech also has a badge that says what the model does now (null: no badge).
  */
 export default function ModelRow({
   title,
@@ -23,7 +21,7 @@ export default function ModelRow({
   status: string;
   percent?: number;
   note?: string;
-  badge?: ModelBadge | null;
+  badge?: { label: string; active?: boolean } | null;
   children?: ReactNode;
 }) {
   const inSettings = badge !== undefined;

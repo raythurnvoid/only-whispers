@@ -273,7 +273,6 @@
       "signOut": "登出",
       "signedInAs": "已登入為 {{email}}",
       "expired": "你的 ChatGPT 登入已失效。請重新登入以恢復清理功能。",
-      "cleansLong": "更適合較長的聽寫。ChatGPT 會看到你的文字和游標附近的幾句話。",
       "cleansAll": "整理你的聽寫。ChatGPT 會看到聽寫文字和游標附近的幾句話。",
       "signedOut": "未登入。",
       "signInWithChatGPT": "使用 ChatGPT 登入",
@@ -518,13 +517,8 @@
         "inUse": "使用中",
         "first": "優先",
         "backup": "備用",
-        "short": "較短的聽寫",
-        "long": "較長的聽寫",
-        "all": "所有聽寫",
-        "notUsed": "未使用",
         "notReady": "尚未就緒",
-        "off": "暫時停用",
-        "optional": "選填"
+        "off": "暫時停用"
       }
     },
     "dictionary": {

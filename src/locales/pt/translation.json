@@ -273,7 +273,6 @@
       "signOut": "Sair",
       "signedInAs": "Conectado como {{email}}",
       "expired": "Seu login do ChatGPT parou de funcionar. Entre novamente para religar a limpeza.",
-      "cleansLong": "Melhor para ditados longos. O ChatGPT vê seu texto e algumas frases ao redor do cursor.",
       "cleansAll": "Limpa seus ditados. O ChatGPT vê o texto deles e algumas frases ao redor do cursor.",
       "signedOut": "Não conectado.",
       "signInWithChatGPT": "Entrar com o ChatGPT",
@@ -518,13 +517,8 @@
         "inUse": "Em uso",
         "first": "Primeiro",
         "backup": "Reserva",
-        "short": "Ditados curtos",
-        "long": "Ditados longos",
-        "all": "Todos os ditados",
-        "notUsed": "Sem uso",
         "notReady": "Ainda não está pronto",
-        "off": "Parado por enquanto",
-        "optional": "Opcional"
+        "off": "Parado por enquanto"
       }
     },
     "dictionary": {

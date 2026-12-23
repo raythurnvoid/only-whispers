@@ -19,7 +19,7 @@ export async function resolveCleanupMode(
   return cleanupModeFor(localReady, !!status?.signedIn, instructions);
 }
 
-// Settings also shows who cleans up from this.
+// The status line of Qwen in Settings also uses this.
 export function cleanupModeFor(
   localReady: boolean,
   signedIn: boolean,

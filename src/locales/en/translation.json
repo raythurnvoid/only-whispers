@@ -262,7 +262,6 @@
       "signOut": "Sign out",
       "signedInAs": "Signed in as {{email}}",
       "expired": "Your ChatGPT sign-in stopped working. Sign in again to turn cleanup back on.",
-      "cleansLong": "Better for long dictations. ChatGPT sees your text and a few sentences around your cursor.",
       "cleansAll": "Cleans up your dictations. ChatGPT sees their text and a few sentences around your cursor.",
       "signedOut": "Not signed in.",
       "signInWithChatGPT": "Sign in with ChatGPT",
@@ -518,13 +517,8 @@
         "inUse": "In use",
         "first": "First",
         "backup": "Backup",
-        "short": "Short dictations",
-        "long": "Long dictations",
-        "all": "All dictations",
-        "notUsed": "Not used",
         "notReady": "Not ready yet",
-        "off": "Off for now",
-        "optional": "Optional"
+        "off": "Off for now"
       }
     },
     "dictionary": {

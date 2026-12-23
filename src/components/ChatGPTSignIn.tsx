@@ -1,21 +1,10 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ModelRow from "./settings/ModelRow";
-import { cleanupModeFor } from "../utils/cleanupRoute";
 import { Button } from "./ui/button";
 
 /** Sign in with ChatGPT, so OpenAI cleanup runs on the user's ChatGPT plan. */
-export default function ChatGPTSignIn({
-  setup = false,
-  localReady = false,
-  instructions = "",
-}: {
-  setup?: boolean;
-  // Local cleanup is ready.
-  localReady?: boolean;
-  // The saved custom instructions.
-  instructions?: string;
-}) {
+export default function ChatGPTSignIn({ setup = false }: { setup?: boolean }) {
   const { t } = useTranslation();
   const [status, setStatus] = useState<{ signedIn: boolean; email: string; expired?: boolean }>({
     signedIn: false,
@@ -45,8 +34,7 @@ export default function ChatGPTSignIn({
   };
 
   // Before the sign-in: what it is for, and what ChatGPT gets to see.
-  const longOnly = localReady && !instructions;
-  const purpose = t(longOnly ? "reasoning.chatgpt.cleansLong" : "reasoning.chatgpt.cleansAll");
+  const purpose = t("reasoning.chatgpt.cleansAll");
   let message = setup ? t("reasoning.chatgpt.signedOut") : purpose;
   if (error) message = error;
   else if (status.signedIn)
@@ -56,21 +44,12 @@ export default function ChatGPTSignIn({
   else if (status.expired)
     message = t(setup ? "reasoning.chatgpt.expired" : "reasoning.chatgpt.expiredShort");
 
-  const mode = cleanupModeFor(localReady, status.signedIn, instructions);
-  let badge = status.expired ? "off" : "optional";
-  if (mode === "luna-only") badge = "all";
-  else if (mode === "local-and-luna") badge = "long";
-
   return (
     <ModelRow
       title={setup ? t("appSetup.chatgptOptional") : "GPT-6 Luna"}
       description={setup && !status.signedIn ? purpose : undefined}
       status={message}
-      badge={
-        setup
-          ? undefined
-          : { label: t(`settingsPage.aiModels.badges.${badge}`), active: status.signedIn }
-      }
+      badge={setup ? undefined : null}
     >
       {status.signedIn ? (
         <Button variant="outline" size="sm" onClick={signOut}>

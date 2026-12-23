@@ -178,7 +178,6 @@ function CustomInstructionsRow() {
 
 function LlmsSection() {
   const { t } = useTranslation();
-  const [cleanupReady, setCleanupReady] = useState(false);
   const instructions = useSettingsStore((s) => s.cleanupInstructions).trim();
   const hasKey = useSettingsStore((s) => hasMistralKey(s.mistralApiKey));
 
@@ -196,8 +195,8 @@ function LlmsSection() {
         <MistralKeyRow />
       </ModelSection>
       <ModelSection title={t("localCleanup.title")}>
-        <LocalCleanupSettings instructions={instructions} onReadyChange={setCleanupReady} />
-        <ChatGPTSignIn localReady={cleanupReady} instructions={instructions} />
+        <LocalCleanupSettings instructions={instructions} />
+        <ChatGPTSignIn />
         <CustomInstructionsRow />
       </ModelSection>
     </div>

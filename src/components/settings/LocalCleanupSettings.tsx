@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useModelStatus } from "../../hooks/useModelStatus";
 import logger from "../../utils/logger";
 import { Button } from "../ui/button";
-import ModelRow, { type ModelBadge } from "./ModelRow";
+import ModelRow from "./ModelRow";
 import { cleanupModeFor } from "../../utils/cleanupRoute";
 
 const readStatus = () => window.electronAPI.getLocalCleanupStatus();
@@ -11,13 +11,11 @@ const readStatus = () => window.electronAPI.getLocalCleanupStatus();
 export default function LocalCleanupSettings({
   setup,
   instructions = "",
-  onReadyChange,
 }: {
   // In the first setup: nothing to remove, and a note that the user can start already.
   setup?: { speechReady: boolean };
   // The saved custom instructions.
   instructions?: string;
-  onReadyChange?: (ready: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
   const { status, setStatus, failed } = useModelStatus(readStatus, "local-cleanup");
@@ -27,9 +25,6 @@ export default function LocalCleanupSettings({
 
   const installed = status?.state === "ready";
   const ready = installed && !status.runtimeError && !!status.device;
-  useEffect(() => {
-    onReadyChange?.(ready);
-  }, [onReadyChange, ready]);
 
   useEffect(() => {
     void window.electronAPI.chatgptStatus().then((current) => setSignedIn(current.signedIn));
@@ -73,15 +68,12 @@ export default function LocalCleanupSettings({
 
   let message;
   let action;
-  let badge = "off";
   if (status.unsupported === "driver") {
     message = t("localCleanup.oldDriver");
   } else if (status.unsupported === "gpu") {
     message = t(signedIn ? "localCleanup.cantRunSignedIn" : "localCleanup.cantRun");
-    badge = "notUsed";
   } else if (downloading) {
     message = t("localSpeech.downloading", { percent });
-    badge = "notReady";
   } else if (status.runtimeError || (stopped && status.retrying)) {
     const key = status.problem === "memory" ? "lowMemory" : "restarting";
     // In Settings, the row of Luna says that it takes over.
@@ -91,31 +83,21 @@ export default function LocalCleanupSettings({
     action = t("common.tryAgain");
   } else if (!installed) {
     message = t("localCleanup.missing");
-    badge = "notUsed";
     action = t("localCleanup.download", { size: size.format(status.totalBytes / 1e9) });
   } else if (!ready || setup) {
     message = t(ready ? "localSpeech.ready" : "localSpeech.starting");
-    badge = "notReady";
   } else {
     const mode = cleanupModeFor(ready, signedIn, instructions);
     message = t(
       `settingsPage.aiModels.${mode === "luna-only" ? "followsInstructions" : "onThisComputer"}`
     );
-    if (mode === "local-only") badge = "all";
-    else badge = mode === "local-and-luna" ? "short" : "notUsed";
   }
-  const settingsBadge: ModelBadge | null = failed
-    ? null
-    : {
-        label: t(`settingsPage.aiModels.badges.${badge}`),
-        active: badge === "all" || badge === "short",
-      };
 
   return (
     <ModelRow
       title={title}
       description={setup ? t("localCleanup.description") : undefined}
-      badge={setup ? undefined : settingsBadge}
+      badge={setup ? undefined : null}
       status={failed ? t("common.errorSeeLogs") : message}
       percent={downloading || stopped ? percent : undefined}
       note={
