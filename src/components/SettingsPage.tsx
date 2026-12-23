@@ -113,6 +113,7 @@ function CustomInstructionsRow() {
   const { t } = useTranslation();
   const instructions = useSettingsStore((s) => s.cleanupInstructions);
   const setInstructions = useSettingsStore((s) => s.setCleanupInstructions);
+  const tooLong = instructions.length > MAX_CLEANUP_INSTRUCTIONS;
 
   return (
     <SettingsPanelRow>
@@ -128,19 +129,16 @@ function CustomInstructionsRow() {
           {instructions.length} / {MAX_CLEANUP_INSTRUCTIONS}
         </output>
       </div>
-      <p id="cleanupInstructionsHelp" className="mt-0.5 text-sm text-muted-foreground">
-        {t("settingsPage.aiModels.customInstructionsHelp")}
-        {instructions.length > MAX_CLEANUP_INSTRUCTIONS && (
-          <span className="block text-destructive">
-            {t("settingsPage.aiModels.customInstructionsLimit", {
-              max: MAX_CLEANUP_INSTRUCTIONS,
-            })}
-          </span>
-        )}
-      </p>
+      {tooLong && (
+        <p id="cleanupInstructionsLimit" className="mt-0.5 text-sm text-destructive">
+          {t("settingsPage.aiModels.customInstructionsLimit", { max: MAX_CLEANUP_INSTRUCTIONS })}
+        </p>
+      )}
       <textarea
         id="cleanupInstructions"
-        aria-describedby="cleanupInstructionsHelp cleanupInstructionsCount"
+        aria-describedby={
+          tooLong ? "cleanupInstructionsLimit cleanupInstructionsCount" : "cleanupInstructionsCount"
+        }
         maxLength={MAX_CLEANUP_INSTRUCTIONS}
         dir="auto"
         rows={3}

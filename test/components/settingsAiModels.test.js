@@ -9,8 +9,13 @@ test("AI Models is one simple page: three models, instructions, then the Mistral
   let root = null;
   t.after(() => root && React.act(async () => root.unmount()));
   // Every main-process call answers nothing, like a fresh profile. Listeners return an unsubscribe.
+  let sendStatus;
   const known = {
     chatgptStatus: async () => ({ signedIn: false, email: "" }),
+    onChatGPTStatusChanged: (callback) => {
+      sendStatus = callback;
+      return () => {};
+    },
     getLocalModelStatus: async () => ({ state: "ready", usable: false }),
     getLocalCleanupStatus: async () => ({ state: "ready", device: "GPU", installedBytes: 1 }),
   };
@@ -66,4 +71,7 @@ test("AI Models is one simple page: three models, instructions, then the Mistral
   const { useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");
   await React.act(async () => useSettingsStore.setState({ cleanupInstructions: "Be brief." }));
   assert.match(container.textContent, /cleansAll/, "with instructions, ChatGPT gets everything");
+  await React.act(async () => sendStatus({ signedIn: true, email: "me@example.com" }));
+  assert.match(container.textContent, /reasoning\.chatgpt\.signedInAs/);
+  assert.doesNotMatch(container.textContent, /cleans(All|Long)/, "only before the sign-in");
 });

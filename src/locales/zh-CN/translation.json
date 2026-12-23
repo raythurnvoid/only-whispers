@@ -502,7 +502,6 @@
     },
     "aiModels": {
       "customInstructions": "自定义指令",
-      "customInstructionsHelp": "选填。你希望文字呈现的样子。有指令且已登录时，ChatGPT 会整理每次听写。",
       "customInstructionsLimit": "仅使用前 {{max}} 个字符。",
       "customInstructionsPlaceholder": "请使用短段落。",
       "modes": {

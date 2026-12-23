@@ -502,7 +502,6 @@
     },
     "aiModels": {
       "customInstructions": "Eigene Anweisungen",
-      "customInstructionsHelp": "Optional. So soll dein Text aussehen. Mit Anweisungen bereinigt ChatGPT jedes Diktat, wenn du angemeldet bist.",
       "customInstructionsLimit": "Nur die ersten {{max}} Zeichen werden verwendet.",
       "customInstructionsPlaceholder": "Verwende kurze Absätze.",
       "modes": {

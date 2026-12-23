@@ -502,7 +502,6 @@
     },
     "aiModels": {
       "customInstructions": "Custom instructions",
-      "customInstructionsHelp": "Optional. How you want your text to look. With instructions, ChatGPT cleans up every dictation when you are signed in.",
       "customInstructionsLimit": "Only the first {{max}} characters are used.",
       "customInstructionsPlaceholder": "Use short paragraphs.",
       "modes": {

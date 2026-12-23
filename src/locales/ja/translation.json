@@ -502,7 +502,6 @@
     },
     "aiModels": {
       "customInstructions": "カスタム指示",
-      "customInstructionsHelp": "任意です。文章の仕上がりを指定できます。指示があり、サインインしている場合は、ChatGPT がすべての音声入力を整えます。",
       "customInstructionsLimit": "最初の{{max}}文字のみが使われます。",
       "customInstructionsPlaceholder": "段落を短くしてください。",
       "modes": {

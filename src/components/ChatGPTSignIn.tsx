@@ -48,8 +48,12 @@ export default function ChatGPTSignIn({
   return (
     <ModelRow
       title={title}
-      // Always says what ChatGPT gets to see.
-      description={t(longOnly ? "reasoning.chatgpt.cleansLong" : "reasoning.chatgpt.cleansAll")}
+      // Before the sign-in: what it is for, and what ChatGPT gets to see.
+      description={
+        status.signedIn
+          ? undefined
+          : t(longOnly ? "reasoning.chatgpt.cleansLong" : "reasoning.chatgpt.cleansAll")
+      }
       status={message}
     >
       {status.signedIn ? (

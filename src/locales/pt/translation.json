@@ -502,7 +502,6 @@
     },
     "aiModels": {
       "customInstructions": "Instruções personalizadas",
-      "customInstructionsHelp": "Opcional. Como você quer que seu texto fique. Com instruções, o ChatGPT limpa todos os ditados quando você está conectado.",
       "customInstructionsLimit": "Apenas os primeiros {{max}} caracteres são usados.",
       "customInstructionsPlaceholder": "Use parágrafos curtos.",
       "modes": {

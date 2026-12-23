@@ -502,7 +502,6 @@
     },
     "aiModels": {
       "customInstructions": "Istruzioni personalizzate",
-      "customInstructionsHelp": "Facoltativo. Come vuoi che sia il tuo testo. Con le istruzioni, ChatGPT sistema ogni dettato se hai effettuato l’accesso.",
       "customInstructionsLimit": "Vengono usati solo i primi {{max}} caratteri.",
       "customInstructionsPlaceholder": "Usa paragrafi brevi.",
       "modes": {

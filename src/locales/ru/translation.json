@@ -502,7 +502,6 @@
     },
     "aiModels": {
       "customInstructions": "Свои инструкции",
-      "customInstructionsHelp": "Необязательно. Как должен выглядеть ваш текст. С инструкциями ChatGPT обрабатывает каждую диктовку, если вы вошли.",
       "customInstructionsLimit": "Используются только первые {{max}} символов.",
       "customInstructionsPlaceholder": "Используй короткие абзацы.",
       "modes": {

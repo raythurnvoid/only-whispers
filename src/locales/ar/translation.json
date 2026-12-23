@@ -566,7 +566,6 @@
     },
     "aiModels": {
       "customInstructions": "تعليمات مخصصة",
-      "customInstructionsHelp": "اختياري. كيف تريد أن يبدو نصك. مع التعليمات، ينقّح ChatGPT كل إملاء عندما تكون مسجّل الدخول.",
       "customInstructionsLimit": "تُستخدم أول {{max}} حرف فقط.",
       "customInstructionsPlaceholder": "استخدم فقرات قصيرة.",
       "modes": {
