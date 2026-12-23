@@ -81,6 +81,7 @@ class MistralRealtimeStreaming {
       };
       ws.once("unexpected-response", (_req, res) => {
         const error = new Error(`Mistral realtime refused the connection (HTTP ${res.statusCode})`);
+        error.status = res.statusCode;
         if (res.statusCode === 429) {
           const retryAfter = res.headers["retry-after"];
           const now = Date.now();

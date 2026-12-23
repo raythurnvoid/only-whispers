@@ -63,12 +63,13 @@ export function useSetupNeeds(enabled: boolean): SetupNeeds {
     let timer: ReturnType<typeof setTimeout>;
     const check = async () => {
       const unknown = () => undefined;
-      const [setup, speech, cleanup, chatgpt] = await Promise.all([
-        window.electronAPI.getSetupState().catch(unknown),
+      const [speech, cleanup, chatgpt] = await Promise.all([
         window.electronAPI.getLocalModelStatus().catch(unknown),
         window.electronAPI.getLocalCleanupStatus().catch(unknown),
         window.electronAPI.chatgptStatus().catch(unknown),
       ]);
+      // Last, since a dictation can start while the others are read.
+      const setup = await window.electronAPI.getSetupState().catch(unknown);
       if (!active) return;
       setNeeds((before) => setupNeeds({ setup, speech, cleanup, chatgpt }, before));
       timer = setTimeout(check, 1250);

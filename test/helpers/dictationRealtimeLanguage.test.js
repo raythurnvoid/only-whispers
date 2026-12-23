@@ -112,7 +112,11 @@ function scenario(t) {
     _dictationConnectPromise: null,
     _dictationIdleTimer: null,
     environmentManager: { getMistralKey: () => mistralKey },
-    windowManager: { hideTranscriptionPreview() {}, showTranscriptionPreview() {} },
+    windowManager: {
+      hideTranscriptionPreview() {},
+      showTranscriptionPreview() {},
+      isDictationActive: () => false,
+    },
   };
   const IPCHandlers = require(handlersModulePath);
   IPCHandlers.prototype.setupHandlers.call(
@@ -143,6 +147,21 @@ test("a rate-limited warmup skips more connections until Mistral's retry time", 
   t.mock.method(Date, "now", () => retryAt);
   assert.equal((await s.invoke("dictation-realtime-start", dictation())).success, true);
   assert.equal(connect.mock.callCount(), 2);
+});
+
+test("a key that the live connection rejects is remembered for the setup window", async (t) => {
+  const s = scenario(t);
+  mistralKey = "revoked-key";
+  const connect = t.mock.method(FakeRealtimeStreaming.prototype, "connect", async () => {
+    throw Object.assign(new Error("HTTP 503"), { status: 503 });
+  });
+  await s.invoke("dictation-realtime-start", dictation());
+  assert.equal((await s.invoke("get-setup-state")).mistralKey, "unchecked");
+  connect.mock.mockImplementation(async () => {
+    throw Object.assign(new Error("HTTP 401"), { status: 401 });
+  });
+  await s.invoke("dictation-realtime-start", dictation());
+  assert.equal((await s.invoke("get-setup-state")).mistralKey, "rejected");
 });
 
 test("a cold start passes the key, model, language and word list to the Mistral session", async (t) => {

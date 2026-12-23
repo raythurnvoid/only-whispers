@@ -265,6 +265,14 @@ test("proxy-mistral-transcription resolves to a structured error when the local 
   t.after(() => {
     fetchResponse = original;
   });
+  let keyWorks = true;
+  t.mock.method(globalThis, "fetch", async () =>
+    keyWorks ? Response.json({ data: [] }) : new Response("", { status: 401 })
+  );
+  const config = { scope: "transcription", provider: "mistral", apiKey: "mk-mistral" };
+  const checkKey = () => handlers.get("test-provider-connection")({}, config);
+  assert.equal((await checkKey()).success, true);
+  keyWorks = false;
   fetchResponse = () => ({ ok: false, status: 401, text: async () => "unauthorized" });
   const fn = handlers.get("proxy-mistral-transcription");
   const result = await fn({}, { audioBuffer: new ArrayBuffer(4) });
@@ -272,6 +280,8 @@ test("proxy-mistral-transcription resolves to a structured error when the local 
 
   const keyState = async () => (await handlers.get("get-setup-state")({})).mistralKey;
   assert.equal(await keyState(), "rejected", "the setup window opens");
+  await checkKey();
+  assert.equal(await keyState(), "rejected", "not the older Connected from the cache");
   fetchResponse = () => ({ ok: false, status: 429, headers: new Headers(), text: async () => "" });
   await fn({}, { audioBuffer: new ArrayBuffer(4) });
   assert.equal(await keyState(), "rejected", "a rate limit is not an answer about the key");

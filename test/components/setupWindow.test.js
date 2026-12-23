@@ -95,9 +95,10 @@ test("the setup window comes after the first setup and the microphone screen, an
   let devices = [];
   let speech = { state: "missing", usable: false, provider: "kiita" };
   let hotkeysOff;
+  let dictating = false;
   const status = t.mock.fn(async () => speech);
   const electronAPI = fakeApi({
-    getSetupState: async () => ({ mistralKey: "none", dictating: false }),
+    getSetupState: async () => ({ mistralKey: "none", dictating }),
     getLocalModelStatus: status,
     getLocalCleanupStatus: async () => ({ state: "missing", removed: true }),
     chatgptStatus: async () => ({ signedIn: false, email: "" }),
@@ -174,4 +175,17 @@ test("the setup window comes after the first setup and the microphone screen, an
   await next(1250);
   assert.equal(container.textContent, "panel cleanup");
   assert.equal(hotkeysOff, false, "dictation works without Cleanup");
+
+  // A dictation starts while a slow status is read.
+  status.mock.mockImplementation(async () => {
+    await new Promise((resolve) => setImmediate(resolve));
+    dictating = true;
+    return { ...speech, state: "downloading" };
+  });
+  await next(1250);
+  assert.equal(hotkeysOff, false, "the hotkeys stay on, so the dictation goes on");
+  dictating = false;
+  status.mock.mockImplementation(async () => ({ ...speech, state: "downloading" }));
+  await next(1250);
+  assert.equal(hotkeysOff, true, "after the dictation");
 });

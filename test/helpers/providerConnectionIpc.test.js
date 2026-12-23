@@ -160,6 +160,8 @@ test("the setup window learns what Mistral said about the saved key, and only ab
   assert.equal(await state(), "accepted");
   await checkKey("key-2", { success: false, errorCode: "providerStatus", unverified: true });
   assert.equal(await state(), "accepted");
+  await checkKey("key-1", { success: false, errorCode: "credentialsRejected" });
+  assert.equal(await state(), "accepted", "a late answer for the old key changes nothing");
   dictating = true;
   assert.equal((await handlers.get("get-setup-state")({})).dictating, true);
 });

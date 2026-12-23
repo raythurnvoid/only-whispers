@@ -112,8 +112,9 @@ async function transcribeSavedAudio(audio, apiKey, model, dictionary) {
   return { ...result, text };
 }
 
-// What Mistral last said about a key in this app run: { key, accepted }.
-let mistralKeyAnswer = null;
+// What Mistral last said about each key in this app run: "accepted" or "rejected".
+// One answer per key, since the answer for an older key can come late.
+const mistralKeyAnswers = new Map();
 
 // All batch entry points use the same routing, including retries of saved recordings.
 async function transcribeRecording(
@@ -183,12 +184,12 @@ async function transcribeRecording(
         });
       }
       const { text } = await response.json();
-      mistralKeyAnswer = { key: apiKey, accepted: true };
+      mistralKeyAnswers.set(apiKey, "accepted");
       return { text, source: "mistral", model };
     } catch (cause) {
       const error = asProviderError(cause, context);
       const codes = PROVIDER_ERROR_CODES;
-      if (error.code === codes.AUTH_FAILED) mistralKeyAnswer = { key: apiKey, accepted: false };
+      if (error.code === codes.AUTH_FAILED) mistralKeyAnswers.set(apiKey, "rejected");
       if (
         [
           codes.RATE_LIMITED,
@@ -457,13 +458,15 @@ class IPCHandlers {
       path.join(app.getPath("userData"), PAID_KEY_CHECKS_FILE)
     );
     ipcMain.handle("test-provider-connection", async (_event, config) => {
-      const result = await cachedConnectionCheck(config, () =>
-        testProviderConnection(config, fetch, runPaidKeyCheck)
-      );
-      const rejected = result?.errorCode === "credentialsRejected";
-      if (config?.scope === "transcription" && (result?.success || rejected)) {
-        mistralKeyAnswer = { key: config.apiKey, accepted: !rejected };
-      }
+      const check = () => testProviderConnection(config, fetch, runPaidKeyCheck);
+      if (config?.provider !== "mistral") return cachedConnectionCheck(config, check);
+      const { apiKey } = config;
+      // The cache can still say Connected for a key that a dictation saw rejected.
+      const wasRejected = mistralKeyAnswers.get(apiKey) === "rejected";
+      const result = await (wasRejected ? check() : cachedConnectionCheck(config, check));
+      if (result?.success) mistralKeyAnswers.set(apiKey, "accepted");
+      else if (result?.errorCode === "credentialsRejected")
+        mistralKeyAnswers.set(apiKey, "rejected");
       return result;
     });
 
@@ -1447,10 +1450,8 @@ class IPCHandlers {
     // What the setup window needs besides the model and sign-in statuses.
     ipcMain.handle("get-setup-state", () => {
       const key = this.environmentManager.getMistralKey();
-      const answer = mistralKeyAnswer?.key === key ? mistralKeyAnswer : null;
-      const checked = answer ? (answer.accepted ? "accepted" : "rejected") : "unchecked";
       return {
-        mistralKey: key ? checked : "none",
+        mistralKey: key ? (mistralKeyAnswers.get(key) ?? "unchecked") : "none",
         dictating: this.windowManager.isDictationActive(),
       };
     });
@@ -2149,8 +2150,8 @@ class IPCHandlers {
         streaming.connectionKey = dictationConnectionKey(options);
         const connectingGeneration = credentialGeneration;
         this._dictationStreaming = streaming;
+        const apiKey = this.environmentManager.getMistralKey();
         try {
-          const apiKey = this.environmentManager.getMistralKey();
           const { hasMistralKey } = await import("./transcriptionRoute.ts");
           if (!hasMistralKey(apiKey)) {
             const err = new Error("No Mistral API key configured. Add your key in Settings.");
@@ -2164,6 +2165,7 @@ class IPCHandlers {
             keyterms: options.keyterms,
           });
         } catch (err) {
+          if (err.status === 401) mistralKeyAnswers.set(apiKey, "rejected");
           if (err.retryAt && connectingGeneration === credentialGeneration) realtimeLimit = err;
           if (this._dictationStreaming === streaming) this._dictationStreaming = null;
           throw err;
