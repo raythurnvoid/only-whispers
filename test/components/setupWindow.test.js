@@ -145,8 +145,9 @@ test("the setup window comes after the first setup and the microphone screen, an
   const { default: AppRouter } = await vite.ssrLoadModule("/AppRouter.jsx");
   const container = installInteractiveDom(t);
   root = createRoot(container);
+  // The screens load on demand, which takes longer on a busy computer.
   const settle = async () => {
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 5 || container.textContent.includes("common.loading"); i++) {
       await React.act(async () => new Promise((resolve) => setImmediate(resolve)));
     }
   };
