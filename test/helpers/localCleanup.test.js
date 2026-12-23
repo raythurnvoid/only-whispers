@@ -401,6 +401,7 @@ test("a start that keeps failing is tried every 15 minutes, with one line in Log
   const start = t.mock.method(runner, "start", async () => {
     throw new Error("Local cleanup stopped.");
   });
+  const check = t.mock.method(runner, "checkRuntime", async () => false);
   await runner.install({ automatic: true });
   await runner.starting;
   for (const [index, minutes] of [1, 5, 15, 15, 15, 15].entries()) {
@@ -416,6 +417,7 @@ test("a start that keeps failing is tried every 15 minutes, with one line in Log
   const lines = () =>
     warn.mock.calls.filter(({ arguments: [m] }) => m.includes("could not start")).length;
   assert.equal(lines(), 1, "one line in Logs");
+  assert.equal(check.mock.callCount(), 3, "the 1.4 GB check does not repeat forever");
   start.mock.mockImplementation(async () => {
     throw new Error("Local cleanup took too long to start.");
   });
@@ -994,6 +996,26 @@ test("network retries wait 1, 5 and 15 minutes, then stop until a click or a res
   await restart.shutdown();
   t.mock.timers.tick(60000);
   assert.equal(downloads.length, 6);
+});
+
+test("a retry starts the runner when speech repaired the files after a failed download", async (t) => {
+  const runner = new LocalCleanup(setup(t));
+  closeOnStop = true;
+  t.after(() => runner.shutdown());
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockServer(t);
+  downloadOverride = () => {
+    throw new TypeError("fetch failed");
+  };
+  const install = t.mock.method(runner, "install");
+  await runner.install({ automatic: true });
+  assert.equal((await runner.getStatus()).state, "error");
+  t.mock.method(runner, "isInstalled", async () => true);
+  t.mock.timers.tick(60000);
+  await install.mock.calls.at(-1).result;
+  await runner.starting;
+  assert.equal((await runner.getStatus()).state, "ready", "the old download error is gone");
+  assert.equal(runner.isReady(), true);
 });
 
 test("Remove cancels a paused download's retry and deletes the partial files", async (t) => {

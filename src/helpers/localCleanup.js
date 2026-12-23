@@ -335,10 +335,11 @@ class LocalCleanup {
       this.runtimeError = false;
     }
     this.retryAt = null;
+    // Speech can have repaired the files since a failed download.
+    this.installError = undefined;
     if (!installed && !this.installing) {
       this.downloadController = new AbortController();
       const { signal } = this.downloadController;
-      this.installError = undefined;
       this.downloadedBytes = 0;
       const startedAt = Date.now();
       this.logger.info("Local cleanup download started", { bytes: TOTAL_BYTES }, "local-cleanup");
@@ -553,7 +554,8 @@ class LocalCleanup {
           this.runtimeError = true;
           this.scheduleRetry();
           controller.abort();
-          if (!error.problem) await this.checkRuntime();
+          // Not on every later try, since it reads 1.4 GB.
+          if (!error.problem && this.retries <= RETRY_MINUTES.length) await this.checkRuntime();
           this.logger[this.failureLevel(error.message)](
             "Local cleanup could not start",
             {
