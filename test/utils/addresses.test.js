@@ -67,6 +67,7 @@ test("other text with at and dot stays as it is", () => {
     "Compare docs.example.com at example.org.",
     "Node.js at example.com",
     "Send anna.miller at noon.",
+    "I was at work.Then at example.com.",
     "anna dash b dot miller at example dot com",
     "anna dot b, no, sorry, dot c dot miller at example dot com",
     "anna dot miller at example dot com dot zz",

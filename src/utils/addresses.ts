@@ -38,7 +38,14 @@ export function writeSpokenEmails(text: string): string {
       .replace(/ dot /g, ".")
       .replace(/ underscore /g, "_");
     const isName = /[._]|^[a-z]{3,}\d/.test(written);
-    if (!match.includes(" ") || !isName || NOT_A_NAME.test(written) || NOT_A_START.test(name)) {
+    if (
+      !match.includes(" ") ||
+      !isName ||
+      NOT_A_NAME.test(written) ||
+      NOT_A_START.test(name) ||
+      // "I was at work.Then at example.com": two sentences without a space.
+      /\b[a-z]+\.[A-Z]/.test(name)
+    ) {
       return match;
     }
     return `${written}@${domain.toLowerCase().replace(/ dot /g, ".")}`;
