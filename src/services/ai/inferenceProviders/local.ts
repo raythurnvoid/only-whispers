@@ -3,11 +3,16 @@ import type { FieldContext } from "../../../types/electron";
 import {
   cleanupTranscriptStart,
   getCleanupInstructions,
+  LOCAL_FIELD_CONTEXT_SUFFIX,
   wrapCleanupTranscript,
 } from "../../../config/prompts";
 import { fitLocalCase } from "../../../helpers/fieldContext";
 import { applySpokenFormatting } from "../../../utils/spokenFormatting";
-import { instructionsRejection, localCleanupRejection } from "../../../utils/localCleanupGuard";
+import {
+  instructionsRejection,
+  localCleanupRejection,
+  trimCopiedTail,
+} from "../../../utils/localCleanupGuard";
 import logger from "../../../utils/logger";
 
 const failure = (message: string, code: string) =>
@@ -172,7 +177,7 @@ const keepFieldFit = (input: string, output: string, field: FieldContext) => {
 // The part of a request before the transcript. Only the field text changes it.
 const requestStart = (cleanupPrompt: string, hasField: boolean) => ({
   systemPrompt: hasField
-    ? `${cleanupPrompt}\n\n${JSON_RULES}\n\n${LOCAL_RULES}`
+    ? `${cleanupPrompt}\n\n${LOCAL_FIELD_CONTEXT_SUFFIX}\n\n${JSON_RULES}\n\n${LOCAL_RULES}`
     : `${cleanupPrompt}\n\n${LOCAL_RULES}`,
   examples: hasField
     ? fieldExamples.flatMap(({ before, selected = "", after, transcript, answer, position }) => [
@@ -212,7 +217,7 @@ export const localProvider: InferenceProvider = {
     // The first step already fitted the text to the field, and long instructions
     // with the field text would not fit the runner's 4,096 tokens.
     const field = instructions ? null : config.fieldContext;
-    const systemPrompt = ctx.getSystemPrompt(agentName, config.toneStyle, !!field, !instructions);
+    const systemPrompt = ctx.getSystemPrompt(agentName, config.toneStyle, false, !instructions);
     const userText = withInstructions(
       field
         ? cleanupTranscriptStart(input, field) + JSON_ASK + note
@@ -247,7 +252,8 @@ export const localProvider: InferenceProvider = {
         if (config.cleanupTiming && (position === "mid_sentence" || position === "new_sentence")) {
           config.cleanupTiming.qwenPosition = position;
         }
-        answer = fitLocalCase(String(parsed.text ?? "").trim(), field.before, position);
+        const cleaned = trimCopiedTail(text, String(parsed.text ?? "").trim(), field.after);
+        answer = fitLocalCase(cleaned, field.before, position);
       } catch {
         answer = "";
       }

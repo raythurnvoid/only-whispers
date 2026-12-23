@@ -2,7 +2,7 @@ import type { ProviderCallParams } from "./inferenceProviders/types";
 import { API_ENDPOINTS, buildApiUrl } from "../../config/constants";
 import { wrapCleanupTranscript } from "../../config/prompts";
 import logger from "../../utils/logger";
-import { droppedMostWords } from "../../utils/localCleanupGuard";
+import { droppedMostWords, trimCopiedTail } from "../../utils/localCleanupGuard";
 import { chosenReasoningEffort } from "../../models/reasoningEffort";
 import { abortOnCancel, isRequestCancelled, requestCancelledError } from "./requestCancellation";
 import {
@@ -38,7 +38,10 @@ export async function callChatGPTPlan(params: ProviderCallParams): Promise<strin
       model: params.model,
       processingTimeMs: Date.now() - startTime,
     });
-    return text;
+    const field = params.config.fieldContext;
+    return field && !params.config.systemPrompt
+      ? trimCopiedTail(params.text, text, field.after)
+      : text;
   } catch (error) {
     if (!isRequestCancelled(params.config.requestId)) {
       logger.logReasoning("CHATGPT_PLAN_FAILED", {

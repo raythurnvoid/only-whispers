@@ -490,6 +490,29 @@ function changedWords(before: string[], after: string[]): string[] {
   return [...changed, ...before.slice(i), ...after.slice(j)];
 }
 
+// Only cut words added after an exact copy of every spoken word. A spelling
+// change, a removed filler or a correction makes the boundary uncertain.
+export function trimCopiedTail(transcript: string, output: string, after: string): string {
+  if (!after.trim()) return output;
+  const word = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu;
+  const spoken = transcript.toLowerCase().match(word);
+  const answer = [...output.matchAll(word)];
+  if (!spoken || answer.length < spoken.length + 2) return output;
+  if (spoken.some((w, i) => w !== answer[i][0].toLowerCase())) return output;
+
+  const tail = answer.slice(spoken.length);
+  const field = after.split("\n", 1)[0].toLowerCase().match(word);
+  if (!field || tail.some((w, i) => w[0].toLowerCase() !== field[i])) return output;
+  const cut = tail[0].index;
+  const last = answer[spoken.length - 1];
+  // Do not split a technical term or cross a line break.
+  if (!/^[.,:!?]?[ \t]+$/.test(output.slice(last.index + last[0].length, cut))) return output;
+  if (!/^[\p{L}\p{N}'’ ,\t]+\.?$/u.test(output.slice(cut))) return output;
+  const kept = output.slice(0, cut).trimEnd();
+  // A full sentence can precede a copy. Leave its period to the ending rules.
+  return /^[ \t]*[,:]/.test(after) ? kept.replace(/[,:]$/, "") : kept;
+}
+
 // A run of this many answer words found in the field but not in the transcript
 // was copied from the field.
 const COPIED_RUN = 6;

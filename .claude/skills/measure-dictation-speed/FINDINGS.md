@@ -2,6 +2,12 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## Period before existing text (2026-12-23)
+
+Compared with 0.1.64 on 67 synthetic cases. Extra periods fell from 36 to 7 on raw paste, 10 to 3 on 36 saved Luna replies and 20 to 5 on 42 CPU Qwen cases. Missing periods stayed at 1, 0 and 2. On 24 fresh raw cases, extra periods fell from 14 to 9. A later change for single capitalized words fixed two known misses on replay, leaving 7. Those two cases guided the change. On the other 22, extra periods fell from 12 to 7. All 8 needed periods stayed.
+
+We dropped a Qwen JSON ending choice. It cut extra periods to 4, but missing periods rose from 2 to 4 and wrong first letters from 6 to 7. Sharing Luna's new wording still lost 3 periods. Keeping Qwen's old wording restored the baseline of 2 missing periods and 6 wrong first letters. All 42 requests and 4 late-read controls matched the original Qwen requests.
+
 ## Qwen's early load (2026-12-22)
 
 The early load sent the cleanup prompt without the local rules and examples, so Qwen read them after the release. Now it sends the exact start of the real request, with `ok` as the text.

@@ -56,7 +56,7 @@ class ReasoningService extends BaseReasoningService {
   // Local cleanup reads its rules and examples while the user speaks. The first
   // request never holds the saved instructions.
   warmLocalCleanup(agentName: string | null, withFieldContext: boolean) {
-    warmLocalCleanup(this.cleanupSystemPrompt(agentName, withFieldContext, true), withFieldContext);
+    warmLocalCleanup(this.cleanupSystemPrompt(agentName, false, true), withFieldContext);
   }
 
   // The cleanup prompt, so Luna can read it while the user speaks.

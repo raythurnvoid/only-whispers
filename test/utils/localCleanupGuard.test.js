@@ -3,12 +3,18 @@ const assert = require("node:assert/strict");
 
 let localCleanupRejection;
 let fieldContextRejection;
+let trimCopiedTail;
 let droppedMostWords;
 let instructionsRejection;
 
 test.before(async () => {
-  ({ localCleanupRejection, fieldContextRejection, droppedMostWords, instructionsRejection } =
-    await import("../../src/utils/localCleanupGuard.ts"));
+  ({
+    localCleanupRejection,
+    fieldContextRejection,
+    trimCopiedTail,
+    droppedMostWords,
+    instructionsRejection,
+  } = await import("../../src/utils/localCleanupGuard.ts"));
 });
 
 test("Luna may drop fillers and stutters or write a long number as digits", () => {
@@ -244,6 +250,59 @@ test("a lowercase answer with no final period passes the local guard", () => {
     ),
     null
   );
+});
+
+test("cut only extra words copied from the start of the field", () => {
+  for (const [raw, answer, after, expected] of [
+    ["I think.", "I think. We should go.", "We should go.", "I think."],
+    ["It was late.", "It was late. We went home.", "We went home.", "It was late."],
+    ["Call Dr.", "Call Dr. We went home.", "We went home.", "Call Dr."],
+    ["In the U.S.", "In the U.S. We went home.", "We went home.", "In the U.S."],
+    ["if we hurry", "If we hurry, we can walk.", "we can walk.", "If we hurry,"],
+    ["bring these", "Bring these: tea and bread.", "tea and bread.", "Bring these:"],
+    ["bring these", "Bring these: tea and bread.", ": tea and bread.", "Bring these"],
+    ["if we leave", "If we leave, we can walk.", ", we can walk.", "If we leave"],
+    [
+      "please send it today",
+      "Please send it today it today.",
+      "it today works.",
+      "Please send it today",
+    ],
+    ["Can we leave?", "Can we leave? We should go.", "We should go.", "Can we leave?"],
+    ["Go now!", "Go now! We should go.", "We should go.", "Go now!"],
+    [
+      "bring the blue box",
+      "Bring the blue box blue box.",
+      "blue box blue box tomorrow.",
+      "Bring the blue box",
+    ],
+  ]) {
+    assert.equal(trimCopiedTail(raw, answer, after), expected);
+  }
+});
+
+test("never cut spoken words, corrections or an uncertain match", () => {
+  for (const [raw, answer, after] of [
+    ["send it today", "Send it today.", "it today works for me."],
+    ["send the blue box", "Send the blue box today.", "blue box today please."],
+    ["we should leave now um", "We should leave now.", "leave now if needed."],
+    ["wait for two days", "Wait for 2 days.", "2 days remain."],
+    ["call the main office no call the branch", "Call the branch.", "call the branch tomorrow."],
+    ["we can go home now um", "We can go home now.", "Do you want to go home now?"],
+    ["go home go home", "Go home, go home.", "go home tomorrow."],
+    ["we should call nevra soon", "We should call Nuvra soon.", "Nuvra soon returned."],
+    ["please call the local", "Please call the local office.", "office tomorrow."],
+    ["ask our leader", "Ask our leader to chair the meeting.", "Nuvra to chair the meeting."],
+    ["go", "Go home now!", "home now!"],
+    ["go", "Go home now?", "home now?"],
+    ["check", "Check user_name", "user_name"],
+    ["go", "go.example.com", "example.com"],
+    ["check", "Check example.com", "example.com"],
+    ["see", "See\nthese two", "these two"],
+    ["the answer", "The answer\nis ready", "\nis ready"],
+  ]) {
+    assert.equal(trimCopiedTail(raw, answer, after), answer);
+  }
 });
 
 test("an answer that copies six field words in a row is rejected", () => {

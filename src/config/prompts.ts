@@ -20,6 +20,7 @@ export {
   appendPlainTextResponseSuffix,
   wrapCleanupTranscript,
   cleanupTranscriptStart,
+  LOCAL_FIELD_CONTEXT_SUFFIX,
 } from "./prompts/index";
 export { PROMPT_KINDS, PROMPT_KIND_LIST, type PromptKind } from "./prompts/registry";
 export { detectAgentName } from "./agentDetection";

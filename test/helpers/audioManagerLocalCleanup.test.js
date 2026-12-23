@@ -1138,7 +1138,9 @@ test("local cleanup routing", async (t) => {
   });
 
   // The field context: text around the cursor, captured at recording start.
-  const { FIELD_CONTEXT_SUFFIX } = await vite.ssrLoadModule("/config/prompts/index.ts");
+  const { FIELD_CONTEXT_SUFFIX, LOCAL_FIELD_CONTEXT_SUFFIX } = await vite.ssrLoadModule(
+    "/config/prompts/index.ts"
+  );
   const FIELD = {
     status: "ok",
     before: "Note for Zorbleck about the launch: ",
@@ -1331,6 +1333,22 @@ test("local cleanup routing", async (t) => {
     assert.ok(!JSON.stringify(globalThis.__allLogs).includes("Keep project codes uppercase."));
   });
 
+  await t.test("both models cut copied field words before checking the answer", async () => {
+    const final = "It was already late last night.";
+    const field = { ...FIELD, before: "", selected: "", after: "We should go." };
+    const text = final + " We should go.";
+    for (const ready of [true, false]) {
+      const run = await dictate({
+        final,
+        field,
+        ready,
+        local: () => JSON.stringify({ position: "new_sentence", text }),
+        lunaText: text,
+      });
+      assert.equal(run.result.text, final);
+    }
+  });
+
   await t.test("Qwen reads the start of the real request while the user speaks", async () => {
     let answer;
     const late = () => new Promise((resolve) => (answer = resolve));
@@ -1505,7 +1523,8 @@ test("local cleanup routing", async (t) => {
         // Local cleanup gets the block; its length limit counts the transcript only.
         const [systemPrompt, text, options] = argsOf("localCleanupRequest")[0];
         assert.ok(text.startsWith(BLOCK));
-        assert.ok(systemPrompt.includes(FIELD_CONTEXT_SUFFIX));
+        assert.ok(systemPrompt.includes(LOCAL_FIELD_CONTEXT_SUFFIX));
+        assert.ok(!systemPrompt.includes(FIELD_CONTEXT_SUFFIX));
         // The filler line comes after the JSON rules (before them, it cost lowercase starts).
         assert.ok(
           systemPrompt.endsWith(
