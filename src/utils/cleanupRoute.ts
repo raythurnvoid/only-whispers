@@ -1,7 +1,7 @@
 import { isLongDictation, isShortDictation } from "./cleanupOutput";
 
-// Which cleanup models a dictation may use. It is fixed at the start, before
-// any warm-up, so a dictation never sends text to a model it may not use.
+// The starting route fixes whether the dictation may go online.
+// After a Luna failure, local availability is checked again.
 export type CleanupMode = "local-and-luna" | "local-only" | "luna-only" | "none";
 export type CleanupRoute = "local" | "luna";
 
@@ -33,6 +33,12 @@ export function cleanupModeFor(
 
 // Parakeet can write English in Cyrillic or Greek. Luna recovered words Qwen missed.
 const otherScript = /(?=\p{L})[\p{Script=Cyrillic}\p{Script=Greek}]/u;
+
+// Luna may have taken long enough for a local runner to start or stop.
+export async function canRetryLocally(model: string, text: string) {
+  if (model !== "gpt-6-luna" || isShortDictation(text, 3) || otherScript.test(text)) return false;
+  return !!(await window.electronAPI?.localCleanupReady?.().catch(() => false));
+}
 
 export function shouldSkipDictationCleanup(
   model: string,

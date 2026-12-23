@@ -151,6 +151,8 @@ vp env exec node $S/analyze-live.cjs results-1.jsonl results-2.jsonl
 
 ## 3. Luna
 
+For a failed Luna request, check `lunaFallback` in the cleanup outcome. Compare `lunaMs` and `qwenMs` separately. The slow runner's 30 seconds include both. Test usage limits and lost sign-in with fake replies in `audioManagerLocalCleanup.test.js`. Do not exhaust a real plan.
+
 For a local speech stall, use the socket loader in `cleanup-replay.cjs` with `parakeet: true` for reads and guesses. The default live replay uses Mistral and sends reads to more sockets. Count reads separately. Record socket number, request number, event types, relative times and sizes only. Replay final event times and chunk sizes through both socket versions with a fake clock. Test the overall and idle limits separately. Draft decodes are local GPU work. They do not count network requests.
 
 For a timeout, check `cleanup-outcome.jsonl`. From socket send, compare `lunaFirstEventMs`, `lunaFirstTokenMs`, `lunaLastTokenMs` (timeout only) and `lunaRequestMs`. A status event can come before any text. Check `prefilled` before blaming a continuation. From the start of fallback, compare `httpHeadersMs` (includes token lookup), `httpFirstTokenMs` and `httpMs` (through completion or failure). HTTP must get `response.completed` before using the text. An absent time on an older build proves nothing.

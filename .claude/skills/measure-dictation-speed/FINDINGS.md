@@ -2,6 +2,10 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## Luna failures (2026-12-23)
+
+Fake clock, five runs per case before and after. No live model calls. We replayed the old usage limit delay with a 600 ms socket error and HTTP failures after another 1,300 to 2,000 ms. Time to raw text was 2,200 ms median and 2,600 ms p90. Time to start Qwen is now 600 ms for both. These are simulated waits. They exclude Qwen's own time. Missing sign-in and HTTP 401 also skipped all five HTTP retries. Offline and server failures still tried HTTP five times each.
+
 ## How much fits in 30 seconds (2026-12-23)
 
 For warm 4B field cleanup on four CPU threads, 49 and 100 words took 12.88 and 22.05 s on the slower Linux host (EPYC 7763, three per length). On the other Linux host they took 8.86 and 15.70 s (EPYC 9V74, six per length). Extending that line gives about 144 and 207 words in 30 s. These are estimates. We measured only up to 100 words at these fixed lengths.

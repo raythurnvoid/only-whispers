@@ -27,8 +27,7 @@ export function cleanupPlanPrompt(model: string, instructions: string, reasoning
  * system prompt as `instructions`, `service_tier: "priority"` (not "fast", which it
  * rejects), and no `temperature` or `max_output_tokens`:
  * https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations
- * Luna is the only cleanup model: on a failure the dictation pastes the raw
- * transcript and shows the cleanup-failed toast (audioManager.js).
+ * The caller can try Qwen if Luna fails.
  */
 export async function callChatGPTPlan(params: ProviderCallParams): Promise<string> {
   const startTime = Date.now();
@@ -116,6 +115,16 @@ async function streamPlanResponse({
     throw new Error(viaSocket.error);
   }
   if (isRequestCancelled(config.requestId)) throw requestCancelledError();
+  // A second transport cannot fix an exhausted plan or a missing sign-in.
+  if (
+    viaSocket?.success === false &&
+    (viaSocket.error === "Not signed in with ChatGPT" ||
+      viaSocket.error === "ChatGPT socket refused (HTTP 401)" ||
+      /^ChatGPT socket error: subscription_sharing_usage_limit_exceeded\b/.test(viaSocket.error))
+  ) {
+    logger.warn("ChatGPT socket failed", { model, error: viaSocket.error, socketMs }, "reasoning");
+    throw new Error(viaSocket.error);
+  }
   // A continuation can return only the words after the prefill. HTTP sends
   // the whole transcript in one message, with no previous response id.
   const dropped = validateCleanup && viaSocket?.success && droppedMostWords(text, viaSocket.text);

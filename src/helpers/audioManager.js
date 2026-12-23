@@ -8,6 +8,7 @@ import {
 } from "../utils/cleanupOutput";
 import {
   LOCAL_CLEANUP_MODEL,
+  canRetryLocally,
   cleanupRouteFor,
   resolveCleanupMode,
   shouldSkipDictationCleanup,
@@ -185,8 +186,7 @@ function resolveReasoningRoute(
     hasScreenContext: !!screenContext,
   });
   // A truncated reply must fail rather than replace the dictation with its first part:
-  // the cleanup route then pastes the raw transcript and raises the cleanup-failed
-  // toast (#2091).
+  // cleanup can then try the other model or keep the raw transcript.
   const cleanupConfig = {
     inferenceScope: /** @type {const} */ ("dictationCleanup"),
     disableThinking: settings.cleanupDisableThinking,
@@ -2087,6 +2087,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         route: outcome.route ?? null,
         cleanup: outcome.cleanup,
         localFallback: Boolean(outcome.localFallback),
+        ...(outcome.lunaFallback && { lunaFallback: true }),
         backstop: outcome.backstop ?? null,
         ...(cancelledWaitMs == null
           ? { cleanupFailed: Boolean(outcome.cleanupFailed) }
@@ -2406,17 +2407,19 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     return this.cleanupRoute;
   }
 
-  // Cleans up on the route's model. A failed or rejected local cleanup goes to
-  // Luna once in local-and-luna; otherwise the caller keeps the raw text.
+  // Only the first model may hand off to the other one.
   // `route` is the one the caller resolved: the shared field can be reset by
   // the next recording while this one awaits.
   async _cleanUp(route, text, agentName, config, wasCancelled, cleaningState, timing) {
     const { outcome, recordingId } = timing;
     const metrics = (outcome.metrics = { recordingId });
     config.cleanupTiming = metrics;
-    if (route === "local") {
-      const recording = this._cleanupModePromise;
-      const short = isShortDictation(text);
+    const recording = this._cleanupModePromise;
+    const short = isShortDictation(text);
+    const model = getEffectiveCleanupModel();
+    const canUseLuna =
+      route === "local" && !outcome.lunaFallback && this.cleanupMode === "local-and-luna";
+    const local = async () => {
       outcome.cleanup = "local";
       outcome.startedAt = performance.now();
       metrics.qwenState = "unknown";
@@ -2425,15 +2428,23 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           ...config,
           fieldContext: short ? null : config.fieldContext,
           provider: "local",
-          giveUpEarly: this.cleanupMode === "local-and-luna",
+          giveUpEarly: canUseLuna,
         });
         if (recording === this._cleanupModePromise) window.electronAPI?.cancelCleanupReads?.();
         return result;
+      } finally {
+        metrics.qwenMs = Math.round(performance.now() - outcome.startedAt);
+        outcome.startedAt = null;
+      }
+    };
+    if (route === "local") {
+      try {
+        return await local();
       } catch (error) {
         outcome.backstop = error.fieldContextRejection ?? null;
-        if (wasCancelled() || short || this.cleanupMode !== "local-and-luna") {
+        if (wasCancelled() || short || !canUseLuna) {
           outcome.cleanupFailed = true;
-          if (!error.cleanedText || wasCancelled()) throw error;
+          if (outcome.lunaFallback || !error.cleanedText || wasCancelled()) throw error;
           // Clean text, without the saved instructions.
           this.pendingCleanupFailure = cleanupFailureFromError(error);
           return error.cleanedText;
@@ -2442,28 +2453,37 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         this.cleanupRoute = "luna";
         outcome.localFallback = true;
         this.onStateChange?.({ ...cleaningState, isCleaningUp: true, cleanupProvider: "openai" });
-      } finally {
-        metrics.qwenMs = Math.round(performance.now() - outcome.startedAt);
-        outcome.startedAt = null;
       }
     }
+    let lunaError;
     outcome.cleanup = "luna";
     outcome.startedAt = performance.now();
     try {
-      return await this.processWithReasoningModel(
-        text,
-        getEffectiveCleanupModel(),
-        agentName,
-        config
-      );
+      return await this.processWithReasoningModel(text, model, agentName, config);
     } catch (error) {
       outcome.backstop = error.fieldContextRejection ?? outcome.backstop ?? null;
-      outcome.cleanupFailed = true;
-      throw error;
+      lunaError = error;
     } finally {
       metrics.lunaMs = Math.round(performance.now() - outcome.startedAt);
       outcome.startedAt = null;
     }
+    if (
+      route === "luna" &&
+      !wasCancelled() &&
+      (await canRetryLocally(model, text)) &&
+      !wasCancelled()
+    ) {
+      logger.warn("Luna cleanup failed, using Qwen", { error: lunaError.message }, "notes");
+      outcome.lunaFallback = true;
+      this.onStateChange?.({ ...cleaningState, isCleaningUp: true, cleanupProvider: "local" });
+      try {
+        return await local();
+      } catch {
+        // Keep the original Luna error if neither model could finish.
+      }
+    }
+    outcome.cleanupFailed = true;
+    throw lunaError;
   }
 
   async processTranscription(text, source, wasCancelled = neverCancelled, onReasoned, timing) {
@@ -2491,6 +2511,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     timing = {}
   ) {
     const normalizedText = typeof text === "string" ? text.trim() : "";
+    const cleanupStartedAt = Date.now();
 
     if (!normalizedText) {
       logger.logReasoning("TRANSCRIPTION_EMPTY_SKIPPING_REASONING", {
@@ -2541,8 +2562,15 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           const available = await this.isReasoningAvailable();
           if (wasCancelled()) return normalizedText;
           if (!available) {
-            this._noteMissingCleanupKey(settings);
-            return normalizedText;
+            const retry = await canRetryLocally(cleanupModel, normalizedText);
+            if (wasCancelled()) return normalizedText;
+            if (!retry) {
+              this._noteMissingCleanupKey(settings);
+              return normalizedText;
+            }
+            logger.warn("Luna unavailable, using Qwen", { source }, "notes");
+            outcome.lunaFallback = true;
+            cleanupRoute = "local";
           }
         }
         // Tells the pill that the cleanup model now works on the text.
@@ -2558,6 +2586,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         route.kind === "cleanup"
           ? {
               ...route.config,
+              cleanupStartedAt,
               toneStyle: await this.consumeToneStyle(),
               readAhead: this._readAhead && {
                 ...this._readAhead,
@@ -4331,6 +4360,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     let batchFallbackResult = null;
     let failureReport = null;
     if (finalText) {
+      const cleanupStartedAt = Date.now();
       const reasoningStart = performance.now();
       const agentName = getAgentName();
       const screenContext = this.voiceAgentRequested ? await this.consumeScreenContext() : null;
@@ -4384,6 +4414,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
               agentName,
               {
                 ...route.config,
+                cleanupStartedAt,
                 toneStyle,
                 readAhead: this._readAhead && {
                   ...this._readAhead,

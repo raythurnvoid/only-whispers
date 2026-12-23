@@ -26,6 +26,7 @@ import { hasTextContent } from "../helpers/textContent";
 import { isShortDictation } from "../utils/cleanupOutput";
 import {
   LOCAL_CLEANUP_MODEL,
+  canRetryLocally,
   cleanupRouteFor,
   resolveCleanupMode,
   shouldSkipDictationCleanup,
@@ -285,6 +286,7 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
         });
         if (result.success && result.transcription) {
           const rawText = result.transcription.text;
+          const cleanupStartedAt = Date.now();
           let finalTranscription = result.transcription;
           const showCleanupFailed = (error: unknown) =>
             toast({
@@ -321,7 +323,13 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
                     disableThinking: getSettings().cleanupDisableThinking,
                     reasoningEffort: getSettings().cleanupReasoningEffort,
                     requireCompleteOutput: true,
-                    ...(local ? { provider: "local", giveUpEarly: mode === "local-and-luna" } : {}),
+                    cleanupStartedAt,
+                    ...(local
+                      ? {
+                          provider: "local",
+                          giveUpEarly: route === "local" && mode === "local-and-luna",
+                        }
+                      : {}),
                   }
                 );
               const reasonedText =
@@ -336,7 +344,10 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
                       return clean(false);
                     })
                   : route === "luna"
-                    ? await clean(false)
+                    ? await clean(false).catch(async (error) => {
+                        if (!(await canRetryLocally(model, rawText))) throw error;
+                        return clean(true);
+                      })
                     : rawText;
               if (hasTextContent(reasonedText) && reasonedText !== rawText) {
                 const updated = await window.electronAPI.updateTranscriptionText(
