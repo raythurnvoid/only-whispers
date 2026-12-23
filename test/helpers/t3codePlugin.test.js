@@ -87,9 +87,11 @@ describe("the T3 Code plugin", { concurrency: 4 }, () => {
   });
 
   it("says so when T3 Code is not installed", async (t) => {
-    const { say, home } = await setup(t);
-    fs.rmSync(path.join(home, ".t3/bin"), { recursive: true });
-    assert.equal(await say("one"), "error: T3 Code is not installed.");
+    for (const files of [undefined, {}]) {
+      const { say, home } = await setup(t, files); // With an account, and without one.
+      fs.rmSync(path.join(home, ".t3"), { recursive: true });
+      assert.equal(await say("one"), "error: T3 Code is not installed.");
+    }
   });
 
   it("says so when there is no No project chat", async (t) => {

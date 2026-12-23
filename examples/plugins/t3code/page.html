@@ -119,9 +119,13 @@
   let chosen;
   let known = { chats: [] }; // What the plugin says: { account, chats }.
   let t3; // The chats and accounts in T3 Code, as of the last look: { accounts, found }.
-  let looking = 0; // The looks in T3 Code that have no answer yet.
+  let looking = false; // T3 Code has not answered yet.
+  let lookProblem = ""; // Why the last look failed.
+  let callProblem = ""; // Why the last click on something else failed.
+  let adding = false; // T3 Code looks up the chat that the user adds.
   let open = false; // The list under the field.
   let marked = 0; // The chat in that list that Enter adds.
+  let drawn = {}; // What the two lists show now.
 
   function make(tag, props, ...children) {
     const element = Object.assign(document.createElement(tag), props);
@@ -135,6 +139,14 @@
     make("span", { className: "line", textContent: line }),
   ];
 
+  // New elements only for a change: a click counts only when it ends on the element where it began.
+  function isDrawn(list, now) {
+    const text = JSON.stringify(now);
+    if (drawn[list] === text) return true;
+    drawn[list] = text;
+    return false;
+  }
+
   const account = ({ provider, model }) => `${provider} · ${model}`;
 
   function lineOf({ provider, model, access }) {
@@ -142,18 +154,19 @@
   }
 
   function drawChats() {
+    if (isDrawn("chats", [targets, chosen, known.chats])) return;
     const focused = document.activeElement?.id;
     chatList.replaceChildren(
       ...targets.map(({ id, name }, index) => {
         const isNewChat = index === targets.length - 1;
         const chat = known.chats.find((entry) => entry.id === id);
+        let line = lineOf(chat ?? {});
+        if (chat && !chat.chat) line = "Not in T3 Code yet";
+        if (isNewChat) line = "Always here. Starts with your next words";
         const pick = make(
           "button",
           { id: `pick-${id}`, className: "pick", onclick: () => plugin.choose(id) },
-          ...describe(
-            name,
-            isNewChat ? "Always here. Starts with your next words" : lineOf(chat ?? {})
-          )
+          ...describe(name, line)
         );
         pick.ariaPressed = String(id === chosen);
         const row = make("div", { className: id === chosen ? "chat chosen" : "chat" }, pick);
@@ -184,18 +197,19 @@
   function drawFound() {
     const found = open ? matches() : [];
     marked = Math.max(0, Math.min(marked, found.length - 1));
-    foundList.replaceChildren(
-      ...found.map((chat, index) => {
-        const option = make("div", { id: `found-${index}`, onclick: () => add(chat) });
-        option.append(...describe(chat.name, chat.provider ? lineOf(chat) : chat.chat));
-        option.role = "option";
-        option.ariaSelected = String(index === marked);
-        return option;
-      })
-    );
+    if (!isDrawn("found", [found, marked]))
+      foundList.replaceChildren(
+        ...found.map((chat, index) => {
+          const option = make("div", { id: `found-${index}`, onclick: () => add(chat) });
+          option.append(...describe(chat.name, chat.provider ? lineOf(chat) : chat.chat));
+          option.role = "option";
+          option.ariaSelected = String(index === marked);
+          return option;
+        })
+      );
     field.ariaExpanded = String(found.length > 0);
     field.setAttribute("aria-activedescendant", found.length ? `found-${marked}` : "");
-    note.textContent = "";
+    note.textContent = adding ? "Adding the chat…" : "";
     if (open && !found.length && !problem.textContent)
       note.textContent = looking
         ? "Looking in T3 Code…"
@@ -207,7 +221,8 @@
     const now = known.account && account(known.account);
     if (now && !accounts.some((entry) => account(entry) === now)) accounts.unshift(known.account);
     const options = accounts.map((entry) => make("option", { textContent: account(entry) }));
-    if (!now) options.unshift(make("option", { textContent: "Pick an account", value: "" }));
+    const hint = looking && !accounts.length ? "Looking in T3 Code…" : "Pick an account";
+    if (!now) options.unshift(make("option", { textContent: hint, value: "" }));
     accountList.replaceChildren(...options);
     accountList.value = now ?? "";
     accountList.onchange = () => {
@@ -217,6 +232,9 @@
   }
 
   function draw() {
+    problem.textContent = callProblem || lookProblem;
+    again.hidden = !lookProblem;
+    again.textContent = looking ? "Looking…" : "Try again";
     drawChats();
     drawAccounts();
     drawFound();
@@ -224,40 +242,47 @@
 
   // Without a type, the plugin only says what it knows. That needs no T3 Code.
   async function ask(message) {
-    const isLook = message.type === "search";
-    const showProblem = (text) => {
-      problem.textContent = text;
-      again.hidden = !text || !isLook;
-    };
-    if (message.type) showProblem("");
-    looking += isLook;
+    if (message.type) callProblem = "";
     try {
-      const answer = await plugin.call(message);
-      known = answer;
-      if (answer.found) {
-        const { chat } = matches()[marked] ?? {};
-        t3 = answer;
-        // A new chat can be above it now.
-        marked = matches().findIndex((entry) => entry.chat === chat);
-        if (!answer.account && !answer.accounts.length)
-          showProblem('Make one "No project" chat in T3 Code first.');
-      }
+      known = await plugin.call(message);
     } catch (error) {
-      showProblem(error.message);
+      callProblem = error.message;
     }
-    looking -= isLook;
     draw();
   }
 
-  function add({ chat }) {
-    field.value = "";
-    show(false);
-    ask({ type: "add", chat });
+  // Asks T3 Code for its chats and accounts.
+  async function look() {
+    callProblem = "";
+    if (looking) return;
+    looking = true;
+    draw();
+    try {
+      const answer = await plugin.call({ type: "search" });
+      const { chat } = matches()[marked] ?? {};
+      known = t3 = answer;
+      // A new chat can be above it now.
+      marked = matches().findIndex((entry) => entry.chat === chat);
+      const isEmpty = !answer.account && !answer.accounts.length;
+      lookProblem = isEmpty ? 'Make one "No project" chat in T3 Code first.' : "";
+    } catch (error) {
+      lookProblem = error.message;
+    }
+    looking = false;
+    draw();
   }
 
-  // Looks in T3 Code each time the list opens.
+  async function add({ chat }) {
+    field.value = "";
+    adding = true;
+    show(false);
+    await ask({ type: "add", chat });
+    adding = false;
+    drawFound();
+  }
+
   function show(isOpen) {
-    if (isOpen && !open) ask({ type: "search" });
+    if (isOpen && !open) look();
     open = isOpen;
     marked = 0;
     drawFound();
@@ -265,7 +290,8 @@
 
   field.onclick = () => open || show(true);
   field.oninput = () => show(true);
-  field.onblur = () => show(false);
+  // Later, because everything below the list moves up. A click there must end first.
+  field.onblur = () => setTimeout(show, 200, false);
   field.onkeydown = (event) => {
     if (event.isComposing) return; // The key is for the input method, for example a Japanese one.
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
@@ -281,7 +307,7 @@
   };
   again.onclick = () => {
     field.focus(); // The button goes away.
-    ask({ type: "search" });
+    look();
   };
   // The frame has just grown with the list, so now Settings can scroll to it.
   window.onresize = () => foundList.scrollIntoView({ block: "nearest" });
@@ -293,5 +319,5 @@
     drawChats();
     ask({}); // For the account of a new chat.
   });
-  ask({ type: "search" });
+  look();
 </script>

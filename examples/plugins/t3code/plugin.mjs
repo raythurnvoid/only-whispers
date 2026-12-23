@@ -107,7 +107,7 @@ const details = ({ title, providerInstanceId, model, runtimeMode }) => ({
   access: runtimeMode,
 });
 
-// The id of a chat, or of the link that "Copy thread" in T3 Code gives.
+// The id of a chat, or of the link that "Copy link" in T3 Code gives.
 function readChatId(value) {
   try {
     const id = decodeURIComponent(value.trim().split(/[?#]/)[0].split("/").at(-1));
@@ -185,6 +185,7 @@ export default function (app) {
   save();
 
   function checkNewChat() {
+    if (!existsSync(cli)) throw new Error(NOT_INSTALLED);
     if (!data.account) throw new Error("Pick an account for new chats in Settings > Plugins.");
     if (!existsSync(noProject)) throw new Error(NO_PROJECT);
   }
@@ -217,6 +218,7 @@ export default function (app) {
   // The answer to the start of this chat was lost.
   async function findStartedChat(entry) {
     const { chats, message } = await listChats();
+    if (entry.chat) return; // The user added it on the page in the meantime.
     if (!chats) throw new Error(`${message} Your text was not sent.`);
     const found = chats.find(({ title }) => title === entry.starting);
     if (!found && Date.now() - entry.at < 60_000)
@@ -228,8 +230,9 @@ export default function (app) {
   async function addChat(value) {
     const id = readChatId(value);
     const shown = id ? await t3(["show", id, "--messages", "0"]) : {};
-    if ([CLOSED, NOT_INSTALLED].includes(shown.message)) throw new Error(shown.message);
     if (shown.late) throw new Error("T3 Code did not answer in time. Try again.");
+    // T3 Code says this about a chat that it does not have.
+    if (shown.message && !/no longer available/.test(shown.message)) throw new Error(shown.message);
     const thread = shown.data?.thread;
     if (!has(TO_SHOW, thread) || !isId(thread.projectId) || thread.archived)
       throw new Error("This chat cannot be added.");

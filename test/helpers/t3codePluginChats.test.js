@@ -200,6 +200,10 @@ describe("the chats of the T3 Code plugin", { concurrency: 4 }, () => {
     fs.writeFileSync(path.join(home, "limit"), "100");
     const add = () => page({ type: "add", chat: "mcp:b" });
     assert.equal(await add(), "error: T3 Code did not answer in time. Try again.");
+    await until(() => world().calls.includes("show")); // Windows has read t3.cmd.
+    world((now) => (now.modes = { show: "lost" }));
+    fs.writeFileSync(path.join(home, "limit"), "15000");
+    assert.equal(await add(), "error: Could not reach the T3 Code server.");
     fs.rmSync(path.join(home, ".t3/bin"), { recursive: true });
     assert.equal(await add(), "error: T3 Code is not installed.");
   });
@@ -212,6 +216,16 @@ describe("the chats of the T3 Code plugin", { concurrency: 4 }, () => {
     assert.equal(await say("two"), "Sent");
     assert.equal(chatCount(), 1);
     assert.equal(world().chats[0].messages.at(-1), "two");
+  });
+
+  it("sends to a chat that the user adds while the plugin looks for it", async (t) => {
+    const { say, page, world, chatCount, timesSent } = await setup(t);
+    assert.match(await say("one", { start: "lost" }), /Could not reach/);
+    const second = say("two", { list: "late" }, 15000);
+    await until(() => world().calls.includes("list"));
+    await page({ type: "add", chat: world().chats[0].threadId });
+    assert.equal(await second, "Sent");
+    assert.deepEqual([chatCount(), timesSent("two")], [1, 1]);
   });
 });
 

@@ -52,7 +52,7 @@ async function openPage(t, { chats = [], files, modes = {} } = {}) {
   const buttons = () => elements.get("chats").children.flatMap(({ children }) => children);
   const [, script] = HTML.match(/<script>([\s\S]*)<\/script>/);
   const window = {};
-  vm.runInNewContext(script, { document, window, plugin: plugin.bridge });
+  vm.runInNewContext(script, { document, window, setTimeout, plugin: plugin.bridge });
 
   const { chats: list, field, found, note, problem, again, account } = Object.fromEntries(elements);
   const texts = (element) => element.children.map((child) => child.textContent);
@@ -102,7 +102,9 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     assert.equal(page.options().length, 1);
     page.found.children[0].onclick();
     assert.deepEqual([page.options(), page.field.value], [[], ""], "the list closes");
+    assert.equal(page.note.textContent, "Adding the chat…");
     await page.pageSettled();
+    assert.equal(page.note.textContent, "");
     assert.equal(page.chosenRow(), `${LOGS_ROW} | ×`);
 
     page.row("Read").children[1].focus();
@@ -129,6 +131,10 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     page.press("ArrowDown");
     page.press("ArrowDown"); // It stays on the last one.
     assert.equal(page.marked(), LOGS_ROW);
+    page.press("Escape");
+    page.field.onclick();
+    page.press("ArrowDown");
+    assert.equal(page.world().calls.length, 1, "one look at a time");
     await page.pageSettled();
     assert.equal(page.options().length, 3);
     assert.equal(page.marked(), LOGS_ROW, "the same chat, below the new one");
@@ -157,14 +163,16 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     page.type("logs");
     await page.pageSettled();
     page.field.onblur();
-    assert.deepEqual(page.options(), []);
+    assert.equal(page.options().length, 1, "a click below the list ends before it closes");
+    await until(() => !page.options().length);
     page.field.onclick();
     assert.equal(page.options().length, 1, "the text is still there");
   });
 
   it("asks for an account and never picks one", async (t) => {
     const page = await openPage(t, { chats: [LOGIN, LOGS], files: {} });
-    await until(() => page.texts(page.account).length === 3);
+    assert.deepEqual(page.texts(page.account), ["Looking in T3 Code…"]);
+    await page.pageSettled();
     assert.deepEqual(page.texts(page.account), [
       "Pick an account",
       "codex · gpt-6.1",
@@ -191,15 +199,19 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
 
     page.world((world) => (world.modes = { all: "closed" }));
     page.again.onclick();
-    assert.deepEqual([page.again.hidden, page.focused()], [true, page.field]);
+    assert.deepEqual([page.again.textContent, page.focused()], ["Looking…", page.field]);
     await page.pageSettled();
     assert.equal(page.problem.textContent, "T3 Code is not running. Open it and try again.");
-    assert.equal(page.again.hidden, false);
+    assert.deepEqual([page.again.textContent, page.again.hidden], ["Try again", false]);
     assert.deepEqual(page.rows(), [NEW_CHAT], "the list stays");
+    page.row("New chat").children[0].onclick();
+    page.type(LINK);
+    page.press("Enter");
+    await page.pageSettled();
+    assert.equal(page.again.hidden, false, "it stays until a look works");
 
     page.world((world) => Object.assign(world, { modes: {}, chats: [LOGS] }));
     page.type("log");
-    assert.equal(page.note.textContent, "Looking in T3 Code…");
     await page.pageSettled();
     assert.deepEqual(page.options(), [LOGS_ROW]);
     assert.equal(page.texts(page.account).length, 2, "now it knows an account");
@@ -217,6 +229,9 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
   it("shows the account of a chat that a dictation makes", async (t) => {
     const page = await openPage(t);
     await page.pageSettled();
+    await page.say("Buy milk", { start: "closed" });
+    await page.pageSettled();
+    assert.equal(page.rows()[0], "Buy milk | Not in T3 Code yet | ×");
     await page.say("Buy milk");
     await page.pageSettled();
     assert.equal(page.rows()[0], "Buy milk | claudeAgent · test-model | ×");
