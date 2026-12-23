@@ -34,6 +34,8 @@ const RELEASE = { model: MODEL, revision: REVISION, files: FILES };
 const ENGINE = "sherpa-nemo-transducer-v1";
 // How long a recording waits for Kiita. Its first start can take minutes.
 const CUDA_WAIT_MS = 30000;
+// A worker that does not end a cancelled recording in this time is replaced.
+const CANCEL_MS = 5000;
 
 class LocalSpeechModel {
   constructor(userDataPath, release = RELEASE) {
@@ -347,9 +349,11 @@ class LocalSpeechModel {
     // reach the same worker as soon as the key is released.
     this.gpu?.warm({ forRecording: true });
     if (this.usesCuda) {
-      return this.startCuda().then(() =>
-        details ? { gpuReady: true, starting: false, provider: "kiita" } : true
-      );
+      return this.startCuda().then(() => {
+        if (!details) return true;
+        void this.cuda.wake(this.speechTerms());
+        return { gpuReady: true, starting: false, provider: "kiita" };
+      });
     }
     const result = this.queue.then(async () => {
       const installed = await this.installedModel();
@@ -394,9 +398,8 @@ class LocalSpeechModel {
     return result;
   }
 
-  startRecording(early = false, recordingId) {
+  startRecording(recordingId) {
     const input = new PassThrough({ highWaterMark: 64 * 1024 });
-    input.early = early;
     const controller = new AbortController();
     // Cancel immediately, even when a file transcription still owns the worker.
     const result = Promise.race([
@@ -438,6 +441,14 @@ class LocalSpeechModel {
       },
       cancel: () => cancel(),
     };
+  }
+
+  speechTerms() {
+    return Buffer.from(
+      this.getDictionary()
+        .map((word) => word.replace(/[\r\n\0]/g, " "))
+        .join("\n")
+    );
   }
 
   // After the wait, or a cancel, the start itself goes on.
@@ -487,11 +498,7 @@ class LocalSpeechModel {
         }
         try {
           await this.waitForCuda(signal);
-          const terms = Buffer.from(
-            this.getDictionary()
-              .map((word) => word.replace(/[\r\n\0]/g, " "))
-              .join("\n")
-          );
+          const terms = this.speechTerms();
           const reply = await this.decode(
             input,
             ffmpeg,
@@ -531,8 +538,6 @@ class LocalSpeechModel {
       }
       let gpu = this.gpu?.connection;
       if (timing && gpu) timing.gpuState = gpuReady ? "warm" : "cold";
-      // The runner can exit between warm-up and the first queued write.
-      if (live && input.early && !gpu) throw new Error("GPU speech is no longer ready.");
       let reply;
       try {
         reply = await this.decode(input, ffmpeg, live, signal, installed.directory, gpu, timing);
@@ -575,6 +580,14 @@ class LocalSpeechModel {
       let written;
       let pending;
       let gpuText;
+      let cancelTimer;
+      let wakeTimer;
+      if (live && gpu?.cuda) {
+        // Keeps the card awake while the user speaks. A busy card is awake already.
+        wakeTimer = setInterval(() => {
+          if (!this.cuda.slow) void this.cuda.wake(terms);
+        }, 250);
+      }
       if (live && usesGpu) {
         input.dropDraft = () => {
           pending?.resolve(null);
@@ -635,7 +648,8 @@ class LocalSpeechModel {
           this.preloadGpuWorker();
         }
         cleanup();
-        if (reply.error)
+        if (signal?.aborted) reject(signal.reason);
+        else if (reply.error)
           reject(Object.assign(new Error(reply.error), { gpuFailure: reply.gpuFailure }));
         else resolve(reply);
       };
@@ -647,9 +661,18 @@ class LocalSpeechModel {
           resolve({ text: gpuText });
         } else onWorkerError(new Error("The local speech engine stopped."));
       };
-      const onAbort = () => onError(signal.reason);
+      // Every short tap cancels a live recording. The worker only ends its FFmpeg, so
+      // the CPU model stays loaded and the next recording needs no new worker.
+      const onAbort = () => {
+        if (!live) return onError(signal.reason);
+        written?.();
+        cancelTimer = setTimeout(() => onError(signal.reason), CANCEL_MS);
+        worker.send({ cancel: true }, onSend);
+      };
       const cleanup = () => {
         settled = true;
+        clearTimeout(cancelTimer);
+        clearInterval(wakeTimer);
         input.dropDraft?.();
         written?.();
         worker.off("message", onMessage);
@@ -690,7 +713,7 @@ class LocalSpeechModel {
       if (live) {
         const sendAudio = async () => {
           for await (const chunk of input) {
-            if (settled) return;
+            if (settled || signal?.aborted) return;
             // Only one chunk is in flight until FFmpeg accepts the bytes.
             await new Promise((accept) => {
               written = accept;
@@ -699,7 +722,9 @@ class LocalSpeechModel {
           }
           if (!settled) worker.send({ finish: true }, onSend);
         };
-        sendAudio().catch(onError);
+        sendAudio().catch((error) => {
+          if (!signal?.aborted) onError(error);
+        });
       }
     });
   }
@@ -720,7 +745,7 @@ module.exports = {
     getModel().getDictionary = read;
   },
   warmLocalModel: (details) => getModel().warm(details),
-  startLocalRecording: (early, recordingId) => getModel().startRecording(early, recordingId),
+  startLocalRecording: (recordingId) => getModel().startRecording(recordingId),
   downloadLocalModel: () => getModel().install(),
   upgradeGpuSpeech: async () => {
     const local = getModel();

@@ -15,6 +15,10 @@ const FILE = "kiita-nano-v1.7.0-r2_edge-rec_ctc-Q5_K_M.gguf";
 const SOURCE = `https://huggingface.co/cattworks/kiita-nano-gguf/resolve/${REVISION}/${FILE}`;
 const BYTES = 367251072;
 const CHECKSUM = "93f372f3d15b8f0d6cfe92d31220ed8bf672ac1ac8b5fb45dc9517616dcbd491";
+// The card slows down soon after its last work, and only steady work speeds it up
+// again. More silence made a stop slower.
+const AWAKE_MS = 500;
+const SILENCE = Buffer.alloc(10 * 16000 * 4);
 
 async function verified(file, signal) {
   try {
@@ -188,6 +192,7 @@ class CudaSpeech {
     header.writeUInt32LE(pcm.length / 4);
     header.writeUInt32LE((terms.length | (isDraft ? 0x80000000 : 0)) >>> 0, 4);
     const start = performance.now();
+    this.usedAt = Infinity;
     child.stdin.write(Buffer.concat([header, terms, pcm]));
     // On a full card, 27 s of audio took up to 3.3 s, or 8.7 s with every repair.
     // A live recording that fails is decoded again from its saved audio, which gets
@@ -195,7 +200,9 @@ class CudaSpeech {
     const seconds = pcm.length / 64000;
     const line = await this.read(live ? Math.max(14000, 10000 + 500 * seconds) : 60000);
     if (isDraft && line === "STOP") return null;
-    this.slow = performance.now() - start > 1000;
+    this.usedAt = performance.now();
+    // A sleeping card makes a wake slow, so that says nothing about the load.
+    if (pcm !== SILENCE) this.slow = this.usedAt - start > 1000;
     const [, kind, hex] = /^(OUT|FAIL) ((?:[0-9a-fA-F]{2})*)$/.exec(line) ?? [];
     if (!kind) {
       this.fail(child);
@@ -213,6 +220,13 @@ class CudaSpeech {
         });
     }
     return text;
+  }
+
+  // Lets the card decode silence, so it runs at full speed when the
+  // text is needed. A final request stops this like any draft.
+  async wake(terms) {
+    if (!this.ready || performance.now() - this.usedAt < AWAKE_MS) return;
+    await this.decode(SILENCE, terms, true, true).catch(() => {});
   }
 
   async stop() {

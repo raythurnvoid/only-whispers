@@ -1003,7 +1003,6 @@ declare global {
       writeLocalRecordingChunk: (
         id: number,
         bytes: ArrayBuffer | Uint8Array,
-        early?: boolean,
         recordingId?: string
       ) => Promise<boolean>;
       finishLocalRecording: (id: number) => Promise<{

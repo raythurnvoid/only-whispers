@@ -1557,7 +1557,7 @@ class IPCHandlers {
         job.session.cancel();
       }
     };
-    ipcMain.handle("write-local-recording-chunk", async (event, id, bytes, early, recordingId) => {
+    ipcMain.handle("write-local-recording-chunk", async (event, id, bytes, recordingId) => {
       const owner = recordingOwner(event, id);
       if (!owner) return false;
       let job = owner.active;
@@ -1576,7 +1576,7 @@ class IPCHandlers {
           owner.lastId = id;
           job = {
             id,
-            session: localModel.startLocalRecording(early, recordingId),
+            session: localModel.startLocalRecording(recordingId),
             pending: null,
             finishing: false,
           };

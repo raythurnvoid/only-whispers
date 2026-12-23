@@ -316,8 +316,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
     (callback) => (_event, name) => callback(name)
   ),
 
-  writeLocalRecordingChunk: (id, bytes, early, recordingId) =>
-    ipcRenderer.invoke("write-local-recording-chunk", id, bytes, early, recordingId),
+  writeLocalRecordingChunk: (id, bytes, recordingId) =>
+    ipcRenderer.invoke("write-local-recording-chunk", id, bytes, recordingId),
   finishLocalRecording: (id) => ipcRenderer.invoke("finish-local-recording", id),
   cancelLocalRecording: (id) => ipcRenderer.invoke("cancel-local-recording", id),
   transcribeLiveText: (id) => ipcRenderer.invoke("transcribe-live-text", id),

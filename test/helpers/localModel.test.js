@@ -46,19 +46,20 @@ test("queued speech jobs keep their own timing across GPU failure, cancellation 
   const second = crypto.randomUUID();
   const batch = model.transcribe("clip.wav", { recordingId: first });
   now += 3;
-  const live = model.startRecording(true, second);
+  const live = model.startRecording(second);
   live.cancel();
   now += 29;
   blocked.resolve();
   assert.equal((await batch).text, "private");
   await model.queue;
   const started = Promise.withResolvers();
-  worker.send = () => {
+  worker.send = ({ cancel }) => {
+    if (cancel) return worker.emit("message", { error: "FFmpeg stopped." });
     worker.emit("message", { progress: true, timing: { cpuMs: 50, cpuState: "warm" } });
     started.resolve();
   };
   const third = crypto.randomUUID();
-  const active = model.startRecording(false, third);
+  const active = model.startRecording(third);
   await started.promise;
   active.cancel();
   await model.queue;
@@ -163,7 +164,44 @@ test("the English retry uses its own connection and history revision", async (t)
   assert.equal(result.model, "parakeet-tdt-0.6b-v2");
 });
 
-test("cancelling live speech replaces the input worker and keeps the GPU ready", async (t) => {
+test("a cancelled live recording leaves its worker to the next one", async (t) => {
+  const model = new LocalSpeechModel(os.tmpdir());
+  model.gpu = null;
+  t.mock.method(model, "installedModel", async () => ({ directory: model.directory }));
+  const worker = new EventEmitter();
+  worker.ref = worker.unref = () => {};
+  worker.kill = t.mock.fn();
+  worker.channel = { ref() {}, unref() {} };
+  let cancelled = false;
+  let started = Promise.withResolvers();
+  worker.send = (message) => {
+    if (message.cancel) cancelled = true;
+    if (message.ffmpeg) started.resolve();
+  };
+  model.worker = worker;
+  model.workerDirectory = model.directory;
+  model.workerUsesGpu = false;
+  const live = model.startRecording();
+  const result = live.finish();
+  await started.promise;
+  started = Promise.withResolvers();
+  live.cancel();
+  await assert.rejects(result, { name: "AbortError" }, "the recording ends at once");
+  assert.ok(cancelled, "the worker is asked to end the recording");
+  let nextStarted = false;
+  const next = model.transcribe("clip.wav");
+  void started.promise.then(() => (nextStarted = true));
+  await new Promise(setImmediate);
+  assert.equal(nextStarted, false, "the worker still ends the old recording");
+  worker.emit("message", { text: "late" });
+  await started.promise;
+  worker.emit("message", { text: "Next." });
+  assert.equal((await next).text, "Next.");
+  assert.equal(model.worker, worker);
+  assert.equal(worker.kill.mock.callCount(), 0, "the loaded model stays");
+});
+
+test("a worker that does not end a cancelled recording is replaced and the GPU stays ready", async (t) => {
   const model = new LocalSpeechModel(os.tmpdir());
   const connection = { key: "fake" };
   model.gpu = {
@@ -185,8 +223,11 @@ test("cancelling live speech replaces the input worker and keeps the GPU ready",
   const get = t.mock.method(model, "getWorker", () => worker);
   const live = model.startRecording();
   await started.promise;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   live.cancel();
-  await model.queue;
+  t.mock.timers.tick(5000);
+  const freed = model.queue.then(() => true);
+  assert.ok(await Promise.race([freed, new Promise(setImmediate)]), "the next job can start");
   assert.equal(model.gpu.connection, connection, "cancel keeps the verified GPU connection");
   await new Promise(setImmediate);
   assert.deepEqual(
@@ -258,18 +299,6 @@ test("live recordings deliver every byte in order and keep file jobs in the same
   assert.deepEqual(await live.finish(), { text: "live" });
   assert.deepEqual(await file, { text: "file" });
   assert.deepEqual(calls, ["onetwo", "next file"]);
-});
-
-test("a lost GPU does not start CPU recognition early", async (t) => {
-  const model = new LocalSpeechModel(os.tmpdir());
-  t.mock.method(model, "installedModel", async () => ({
-    model: "local",
-    directory: model.directory,
-  }));
-  const decode = t.mock.method(model, "decode", async () => ({ text: "" }));
-  const live = model.startRecording(true);
-  await assert.rejects(live.finish(), /no longer ready/, "missing GPU uses saved file");
-  assert.equal(decode.mock.callCount(), 0);
 });
 
 test("the worker receives the live input before reporting a transcript", async (t) => {

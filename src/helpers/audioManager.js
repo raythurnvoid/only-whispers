@@ -3048,20 +3048,19 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
             );
             this.liveLocalRecording.update(chunks);
             const local = this.liveLocalRecording;
-            if (this.isStreaming || !this._localLive || (!ready.gpuReady && !ready.starting))
-              return;
-            await this._cleanupModePromise;
-            if (!this._lunaMayClean()) return;
+            // The CPU would take the whole recording from a GPU runner that still starts.
             const gpuReady =
-              ready.gpuReady || (await window.electronAPI.warmLocalModel("waitForGpu"));
-            if (
-              gpuReady &&
-              this.isRecording &&
-              this.stopRequestedAt == null &&
-              local === this.liveLocalRecording &&
-              this._lunaMayClean()
-            )
-              local.enableDrafts();
+              ready.gpuReady ||
+              (ready.starting && (await window.electronAPI.warmLocalModel("waitForGpu")));
+            const ended = () =>
+              !this.isRecording ||
+              this.stopRequestedAt != null ||
+              local !== this.liveLocalRecording;
+            if (ended()) return;
+            local.start();
+            if (!gpuReady || this.isStreaming || !this._localLive) return;
+            await this._cleanupModePromise;
+            if (!ended() && this._lunaMayClean()) local.enableDrafts();
           }
         }
       })

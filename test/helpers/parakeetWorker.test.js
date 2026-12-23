@@ -636,3 +636,71 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
   assert.equal(long.lastGpuMs, 90);
   assert.equal(long.cpuState, undefined);
 });
+
+test("a cancelled live recording ends its FFmpeg, and the same worker takes the next one", async () => {
+  const worker = new EventEmitter();
+  const replies = new EventEmitter();
+  const kills = [];
+  let loads = 0;
+  worker.argv = ["node", "worker", "/model"];
+  worker.send = (reply) => replies.emit("reply", reply);
+  const modules = {
+    os: require("node:os"),
+    path: require("node:path"),
+    child_process: {
+      spawn() {
+        const child = new EventEmitter();
+        child.stdin = new PassThrough();
+        child.stdout = new PassThrough();
+        child.kill = () => {
+          kills.push(child);
+          child.stdout.end();
+          child.emit("close", null);
+        };
+        child.stdin.pipe(child.stdout);
+        child.stdout.once("end", () => child.emit("close", 0));
+        return child;
+      },
+    },
+    "sherpa-onnx-node": {
+      OfflineRecognizer: class {
+        constructor() {
+          loads++;
+        }
+        createStream() {
+          return { acceptWaveform() {} };
+        }
+        decode() {}
+        getResult() {
+          return { text: "words" };
+        }
+      },
+    },
+    "./recordedDictationCue": require("../../src/helpers/recordedDictationCue"),
+  };
+  const workerModule = { exports: {} };
+  runInNewContext(readFileSync(require.resolve("../../src/helpers/parakeetWorker"), "utf8"), {
+    require: Object.assign((name) => modules[name], { main: workerModule }),
+    module: workerModule,
+    process: worker,
+    performance,
+    Buffer,
+  });
+  worker.emit("message", { live: true, ffmpeg: "ffmpeg", queuedEpochMs: 1 });
+  const written = once(replies, "reply");
+  worker.emit("message", { chunk: Buffer.alloc(64000) });
+  await written;
+  const ended = once(replies, "reply");
+  worker.emit("message", { cancel: true });
+  assert.equal(kills.length, 1, "the cancel ends FFmpeg");
+  assert.match((await ended)[0].error, /FFmpeg/);
+  worker.emit("message", { cancel: true }); // Late, with nothing to end.
+  worker.emit("message", { live: true, ffmpeg: "ffmpeg", queuedEpochMs: 2 });
+  const writtenNext = once(replies, "reply");
+  worker.emit("message", { chunk: Buffer.alloc(64000) });
+  await writtenNext;
+  const done = once(replies, "reply");
+  worker.emit("message", { finish: true });
+  assert.equal((await done)[0].text, "words");
+  assert.equal(loads, 1, "the CPU model stays loaded");
+});

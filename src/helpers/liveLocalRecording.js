@@ -1,7 +1,11 @@
-// Without GPU drafts, start just before Parakeet's first 30-second decode.
+// While the GPU runner still starts, wait for it until just before the first
+// 30-second decode.
 const START_AFTER_MS = 24000;
 const WRITE_BYTES = 256 * 1024;
 const MAX_QUEUED_BYTES = 4 * 1024 * 1024;
+// 30 s of audio, as long as a recording waits for Kiita. A busy PC can take
+// seconds to start the worker, and a dropped recording is decoded after the release.
+const MAX_QUEUED_WRITES = 120;
 // Main remembers the last ID for this renderer to reject late writes after cancel.
 let lastRecordingId = 0;
 
@@ -12,7 +16,8 @@ export function createLiveLocalRecording(chunks, startedAt, api, recordingId) {
   let pending = Promise.resolve();
   let id = null;
   let closed = false;
-  let early = false;
+  let started = false;
+  let drafts = false;
   const cancelled = Promise.withResolvers();
 
   function cancel() {
@@ -24,22 +29,25 @@ export function createLiveLocalRecording(chunks, startedAt, api, recordingId) {
 
   return {
     cancel,
-    enableDrafts() {
-      early = true;
+    start() {
+      started = true;
       this.update(chunks);
     },
+    enableDrafts() {
+      drafts = true;
+    },
     get draftId() {
-      return early && !closed ? id : null;
+      return drafts && !closed ? id : null;
     },
     update(source) {
       // A cancelled MediaRecorder can still emit a last chunk after a new start.
       if (closed || source !== chunks) return;
-      if (!early && nextChunk === 0 && Date.now() - startedAt < START_AFTER_MS) return;
+      if (!started && nextChunk === 0 && Date.now() - startedAt < START_AFTER_MS) return;
       if (nextChunk === chunks.length) return;
       const audio = new Blob(chunks.slice(nextChunk));
       nextChunk = chunks.length;
       queuedBytes += audio.size;
-      if (++queuedWrites > 16 || queuedBytes > MAX_QUEUED_BYTES) {
+      if (++queuedWrites > MAX_QUEUED_WRITES || queuedBytes > MAX_QUEUED_BYTES) {
         cancel();
         return;
       }
@@ -49,7 +57,7 @@ export function createLiveLocalRecording(chunks, startedAt, api, recordingId) {
             const bytes = await audio.slice(offset, offset + WRITE_BYTES).arrayBuffer();
             if (closed) return;
             id ??= ++lastRecordingId;
-            if (!(await api.writeLocalRecordingChunk(id, bytes, early, recordingId))) cancel();
+            if (!(await api.writeLocalRecordingChunk(id, bytes, recordingId))) cancel();
           }
         } catch {
           cancel();
@@ -60,7 +68,7 @@ export function createLiveLocalRecording(chunks, startedAt, api, recordingId) {
       });
     },
     async finish() {
-      early = false;
+      drafts = false;
       if (closed || !nextChunk) return null;
       // A stalled renderer-to-worker call must still release to the saved file.
       // Only the last window normally remains, even for a long recording.

@@ -189,6 +189,7 @@ function decode(pcm, isStart, isEnd, gpu, timing, isDraft = false) {
 }
 
 let liveInput;
+let cancelLive;
 let draft;
 
 async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
@@ -215,6 +216,7 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
   );
   if (live) {
     liveInput = child.stdin;
+    cancelLive = () => child.kill();
     // FFmpeg may reject the container before the next input write finishes.
     // Its exit status below reports the failure to the recording.
     liveInput.on("error", () => {});
@@ -374,6 +376,7 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
   } finally {
     draft = null;
     liveInput = null;
+    cancelLive = null;
     child.kill();
   }
 }
@@ -384,8 +387,23 @@ if (isWorker) {
   process.on("disconnect", () => process.exit());
   process.on(
     "message",
-    async ({ input, ffmpeg, live, chunk, finish, gpu, draftId, queuedEpochMs, cudaResult }) => {
+    async ({
+      input,
+      ffmpeg,
+      live,
+      chunk,
+      finish,
+      cancel,
+      gpu,
+      draftId,
+      queuedEpochMs,
+      cudaResult,
+    }) => {
       if (cudaResult) return;
+      if (cancel) {
+        cancelLive?.();
+        return;
+      }
       if (draftId) {
         process.send({ draftId, draft: (await draft?.()) ?? null });
         return;
