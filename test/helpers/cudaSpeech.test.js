@@ -566,29 +566,69 @@ for (const cancel of [false, true]) {
   });
 }
 
-test("live timing only logs the three offsets from release", async (t) => {
-  const model = await recovery(t, "OUT 6f6b");
-  const { writeDictationTiming } = require("../../src/helpers/startTimingLog");
-  t.mock.method(Date, "now", () => 1100);
-  fakeWorker(t, model, (worker, { chunk, finish, cudaResult, text }) => {
-    if (chunk) worker.emit("message", { written: true, writtenAt: 990 });
-    if (finish) worker.emit("message", { cudaPcm: Buffer.alloc(1280), cudaId: 1 });
-    if (cudaResult) worker.emit("message", { text, timing: { ffmpegClosedEpochMs: 1020 } });
+test("a saved retry cannot hold up the repair it needs", async (t) => {
+  const model = await recovery(t);
+  const { cuda, cleanup } = model;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const queued = Promise.withResolvers();
+  const wait = model.waitForCuda.bind(model);
+  t.mock.method(model, "waitForCuda", (signal) => {
+    queued.resolve();
+    return wait(signal);
   });
-  const recordingId = crypto.randomUUID();
-  const live = model.startRecording(true, recordingId);
-  await live.write(Buffer.alloc(1280));
-  await live.finish(1000);
-  // Wait for the log queue to finish the first row.
-  await writeDictationTiming(model.userDataPath, { recordingId, speech: "batch" });
-  const log = path.join(model.userDataPath, "logs", "dictation-timing.jsonl");
-  const row = JSON.parse((await fs.readFile(log, "utf8")).split("\n")[0]);
-  assert.equal(row.lastAudioMs, -10);
-  assert.equal(row.ffmpegClosedMs, 20);
-  assert.equal(row.sentToKiitaMs, 100);
-  assert.equal(row.lastAudioEpochMs, undefined);
-  assert.equal(row.ffmpegClosedEpochMs, undefined);
+  cuda.start.mock.mockImplementationOnce(async () => {
+    throw Error("broken file");
+  });
+  cleanup.checkRuntime.mock.mockImplementation(async () => (cleanup.damaged = true));
+  cuda.prepare.mock.mockImplementation(async () => {
+    if (!cleanup.damaged) return;
+    await queued.promise;
+    await cleanup.stopSpeech();
+    cleanup.damaged = false;
+  });
+  fakeWorker(t, model, (worker) => worker.emit("message", { text: "ok" }));
+  cuda.fail(cuda.child);
+  const saved = model.transcribe("file");
+  await queued.promise;
+  await new Promise(setImmediate);
+  t.mock.timers.tick(30000);
+  const result = await saved.catch(() => null);
+  await model.cudaStart;
+  assert.equal(result?.text, "ok", "repair finishes before the saved retry times out");
 });
+
+for (const fail of [false, true]) {
+  test(`live timing only logs the three offsets from release, failure = ${fail}`, async (t) => {
+    const model = await recovery(t, fail ? "bad" : "OUT 6f6b");
+    const { writeDictationTiming } = require("../../src/helpers/startTimingLog");
+    t.mock.method(Date, "now", () => 1100);
+    fakeWorker(t, model, (worker, { chunk, finish, cudaResult, text }) => {
+      if (chunk) worker.emit("message", { written: true, writtenAt: 990 });
+      if (finish)
+        worker.emit("message", {
+          cudaPcm: Buffer.alloc(1280),
+          cudaId: 1,
+          ffmpegClosedEpochMs: 1020,
+        });
+      if (cudaResult) worker.emit("message", { text, timing: { ffmpegClosedEpochMs: 1020 } });
+    });
+    const recordingId = crypto.randomUUID();
+    const live = model.startRecording(true, recordingId);
+    await live.write(Buffer.alloc(1280));
+    if (fail) await assert.rejects(live.finish(1000), /Invalid/);
+    else await live.finish(1000);
+    await model.cudaStart;
+    // Wait for the log queue to finish the first row.
+    await writeDictationTiming(model.userDataPath, { recordingId, speech: "batch" });
+    const log = path.join(model.userDataPath, "logs", "dictation-timing.jsonl");
+    const row = JSON.parse((await fs.readFile(log, "utf8")).split("\n")[0]);
+    assert.equal(row.lastAudioMs, -10);
+    assert.equal(row.ffmpegClosedMs, 20);
+    assert.equal(row.sentToKiitaMs, 100);
+    assert.equal(row.lastAudioEpochMs, undefined);
+    assert.equal(row.ffmpegClosedEpochMs, undefined);
+  });
+}
 
 test("only the next Qwen prime checks a lost card and hard failure schedules retry", async (t) => {
   const model = await recovery(t);

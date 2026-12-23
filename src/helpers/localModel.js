@@ -63,6 +63,8 @@ class LocalSpeechModel {
       };
       this.cleanup.speechUsesRuntime = () => this.usesCuda || !!this.cudaStart;
       this.cleanup.stopSpeech = () => {
+        // A saved recording in the queue can be waiting for this repair.
+        if (this.cudaStart && !this.cuda.ready) return this.cuda.stop().then(() => false);
         const stop = this.queue.then(async () => {
           const ran = this.cuda.ready;
           await this.cuda.stop();
@@ -653,8 +655,11 @@ class LocalSpeechModel {
       const onMessage = (reply) => {
         if (reply.cudaPcm && gpu?.cuda) {
           const { cudaId, isDraft } = reply;
-          if (!isDraft && timing && input.stopEpochMs)
+          if (!isDraft && timing && input.stopEpochMs) {
+            timing.lastAudioMs = timing.lastAudioEpochMs - input.stopEpochMs;
+            timing.ffmpegClosedMs = reply.ffmpegClosedEpochMs - input.stopEpochMs;
             timing.sentToKiitaMs = Date.now() - input.stopEpochMs;
+          }
           const call = this.cuda.decode(reply.cudaPcm, terms, isDraft, live);
           if (!isDraft) this.cudaCall = call.catch(() => {});
           call
@@ -666,13 +671,7 @@ class LocalSpeechModel {
             .catch(onError);
           return;
         }
-        if (timing && reply.timing) {
-          Object.assign(timing, reply.timing);
-          if (gpu?.cuda && input.stopEpochMs) {
-            timing.lastAudioMs = timing.lastAudioEpochMs - input.stopEpochMs;
-            timing.ffmpegClosedMs = timing.ffmpegClosedEpochMs - input.stopEpochMs;
-          }
-        }
+        if (timing && reply.timing) Object.assign(timing, reply.timing);
         if (reply.progress) return;
         if (reply.draftId) {
           if (pending?.draftId === reply.draftId) {

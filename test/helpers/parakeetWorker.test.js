@@ -205,6 +205,11 @@ test("drafts decode only a copy of the tail and never change either quiet cut", 
   const running = await ask({ draftId: 6 });
   const last = await ask({ finish: true });
   assert.equal(last.isDraft, false, "the final does not wait for the draft");
+  assert.equal(
+    last.ffmpegClosedEpochMs,
+    now + 1000,
+    "main has the close time before Kiita replies"
+  );
   assert.equal(last.cudaPcm.length, 3 * 64000);
   const texts = [];
   replies.on("reply", ({ text, timing }) => {

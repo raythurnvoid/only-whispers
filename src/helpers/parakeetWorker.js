@@ -123,7 +123,7 @@ async function decodeWithGpu(samples, gpu, signal = AbortSignal.timeout(30000)) 
 
 // Main sends the audio to Kiita. A final window stops a running draft (null).
 let cudaId = 0;
-function decodeCuda(pcm, isDraft) {
+function decodeCuda(pcm, isDraft, ffmpegClosedEpochMs) {
   const id = ++cudaId;
   return new Promise((resolve) => {
     const receive = (reply) => {
@@ -132,7 +132,7 @@ function decodeCuda(pcm, isDraft) {
       resolve(reply.text);
     };
     process.on("message", receive);
-    process.send({ cudaPcm: Buffer.from(pcm), cudaId: id, isDraft });
+    process.send({ cudaPcm: Buffer.from(pcm), cudaId: id, isDraft, ffmpegClosedEpochMs });
   });
 }
 
@@ -147,7 +147,9 @@ function decode(pcm, isStart, isEnd, gpu, timing, isDraft = false) {
       timing.lastGpuStartEpochMs = Date.now();
       timing.gpuStartEpochMs ??= timing.lastGpuStartEpochMs;
     }
-    const result = gpu.cuda ? decodeCuda(pcm, isDraft) : decodeWithGpu(samples, gpu);
+    const result = gpu.cuda
+      ? decodeCuda(pcm, isDraft, timing.ffmpegClosedEpochMs)
+      : decodeWithGpu(samples, gpu);
     return result.finally(() => {
       const ms = Math.round(performance.now() - start);
       if (isDraft) {
