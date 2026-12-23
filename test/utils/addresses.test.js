@@ -24,6 +24,9 @@ test("a spoken email becomes a real address", () => {
     ],
     ["Ask a dot miller at example dot com", "Ask a.miller@example.com"],
     ["It came from no.reply at example.com", "It came from no.reply@example.com"],
+    ["Ask anna-maria.miller at example.com", "Ask anna-maria.miller@example.com"],
+    ["Ask anna.miller at example.com.au", "Ask anna.miller@example.com.au"],
+    ["Ask anna dot miller@example dot com", "Ask anna.miller@example.com"],
     ["Ask tom_baker at example.org", "Ask tom_baker@example.org"],
     ["Ask john42 at example dot net", "Ask john42@example.net"],
     [
@@ -51,6 +54,11 @@ test("other text with at and dot stays as it is", () => {
     "The v2.5 at example.com is old.",
     "The v2 at example.com is old, and the 3pm at example.com too.",
     "Open index.html at example.com.",
+    "Open index.php at example.com.",
+    "Open config.toml at example.com.",
+    "Get python3.12 at example.org.",
+    "The well-known at example.com",
+    "Write to Anna.Miller@Example.com.",
     "Compare docs.example.com at example.org.",
     "Node.js at example.com",
     "Send anna.miller at noon.",
@@ -82,6 +90,9 @@ test("cleanup may not lose or change a full address", () => {
     // Two addresses, one of them gone.
     [`Add ${MAIL} and tom@example.org.`, `Add ${MAIL}.`],
     [`Add ${MAIL} and tom@example.org.`, "Add tom@example.org."],
+    // Nobody said these parts.
+    ["Look at example.com.", "Look at info@example.com."],
+    ["Open example.com.", "Open example.com/wrong."],
     // The field text has another address, and the model took that one.
     [`Send it to ${MAIL}.`, "Send it to tom@example.org."],
   ]) {
@@ -102,6 +113,14 @@ test("an address that is still there is not a loss", () => {
     ["Meet kate at example.com.", "Meet kate@example.com."],
     ["It is anna b miller separated by dots at gmail.com.", "It is anna.b.miller@gmail.com."],
     ["It is anna b miller separated by dots at gmail dot com.", "It is anna.b.miller@gmail.com."],
+    // The speaker said the rest of the address in words, before or after it.
+    ["It is anna b miller@example.com separated by dots.", "It is anna.b.miller@example.com."],
+    ["It is annabmiller@example.com separated by dots.", "It is anna.b.miller@example.com."],
+    ["It is anna b miller at my company.com.", "It is anna.b.miller@mycompany.com."],
+    ["It is anna underscore miller@example.com.", "It is anna_miller@example.com."],
+    ["Open docs dot example.com.", "Open docs.example.com."],
+    ["Open my dash example.com.", "Open my-example.com."],
+    ["Open example.co dot uk.", "Open example.co.uk."],
     // Nothing to protect. An address of the field is not looked for.
     ["Send it to her.", "Send it to her."],
     ["Fix it.it fails in main.py and Node.js.", "Fix it. It fails in main and Node."],
@@ -121,6 +140,12 @@ test("a corrected address may go, the last one stays", () => {
     " uh wait, no, it is ",
     ", or rather ",
     ", scratch that, ",
+    ". Oops, I meant ",
+    ", I'm sorry, ",
+    ", make that ",
+    ", hold on, ",
+    ", ah no, ",
+    ", not that, sorry, ",
   ]) {
     const spoken = `Send it to ${old}${words}${right} today.`;
     assert.equal(losesAddress(spoken, `Send it to ${right} today.`), false, words);
@@ -145,6 +170,9 @@ test("a corrected address may go, the last one stays", () => {
     `Use ${old} and ${right}, no, wait.`,
     `Use ${old}, sorry that this took so long for all of you, and ${right}.`,
     `Use ${old}, no, sorry, the other one.`,
+    `Use ${old}. Actually, also add ${right}.`,
+    `Use ${old}. No rush. Use ${right} too.`,
+    `Use ${old}. Sorry for the delay. Also ${right}.`,
   ]) {
     assert.equal(losesAddress(spoken, `Use ${right}.`), true, spoken);
   }

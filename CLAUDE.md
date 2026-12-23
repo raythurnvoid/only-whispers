@@ -273,9 +273,9 @@ Cleanup sees the text around the cursor, so a dictation fits where it goes: lowe
 
 Both rules are in `src/utils/addresses.ts` and run on every route, also for Retry and Upload. The history keeps the untouched speech text.
 
-- `writeSpokenEmails` runs before cleanup, so it also works when cleanup is skipped or fails: "anna dot b dot miller at example dot com" and Kiita's "anna.b.miller at example.com" become `anna.b.miller@example.com`. The name needs a dot, an underscore or a digit, so "meet kate at example.com" stays. Versions, files and websites before "at" stay too. Live text sent to Luna early keeps the spoken form, so Luna reads such a dictation again
-- `losesAddress` (in `ReasoningService.processText`, for Qwen and Luna, not with a custom cleanup prompt): when the text sent to cleanup has a full address and the answer lost or changed it, the answer is not used (`cleanupChangedText`, logged as `address_lost`). A corrected address may go when the next address follows within 6 words that start with "no", "sorry", "I mean" or similar. If that is not clear, every address must stay
-- "Separated by dots" is not handled. Such a text has no full address, so `losesAddress` leaves the models free to write one
+- `writeSpokenEmails` runs before cleanup, so it also works when cleanup is skipped or fails: "anna dot b dot miller at example dot com" and Kiita's "anna.b.miller at example.com" become `anna.b.miller@example.com`. The name needs a dot, an underscore or a digit after at least three letters, so "meet kate at example.com" stays. Versions (`python3.12`), websites and the file endings in the list stay too. Other dotted words do not: "React.memo at example.com" and "windows11 at example.com" become an email. Live text sent to Luna early keeps the spoken form, so Luna reads such a dictation again
+- `losesAddress` (in `ReasoningService.processText`, for Qwen and Luna, not with a custom cleanup prompt): when the text sent to cleanup has a full address and the answer lost or changed it, the answer is not used (`cleanupChangedText`, logged as `address_lost`). A longer address is fine when the speaker said the rest too ("docs dot example.com"). A corrected address may go when only correction words ("no", "sorry", "I mean", ...) stand between it and the next address. If that is not clear, every address must stay
+- "Separated by dots" is not handled in code, but `losesAddress` lets the models follow it: with "separated by" in the speech text it compares only letters and digits
 
 ### Speech-to-text
 

@@ -2,28 +2,34 @@
 // cleanup may not lose or change a full address.
 
 const DOMAIN_ENDINGS =
-  "com|net|org|edu|gov|info|io|dev|ai|app|co|eu|uk|ie|de|at|ch|nl|be|fr|es|pt|it|pl|se|no|dk|fi|br|ca|us|me";
+  "com|net|org|edu|gov|info|io|dev|ai|app|co|eu|uk|ie|de|ch|nl|fr|es|pt|pl|se|dk|fi|br|ca|au|nz|ru|tech|xyz";
+// Also English words, so "Fix it.it fails" is not a web address.
+const WORD_ENDINGS = "at|be|it|me|no|us";
 const FILE_ENDINGS =
-  "html?|jsx?|tsx?|mjs|json|md|css|py|rs|go|sh|sql|txt|pdf|docx?|xlsx?|csv|png|jpe?g|svg|zip|exe|ya?ml|xml";
+  "html?|[cm]?jsx?|[cm]?tsx?|jsonl?|md|css|py|rb|rs|go|php|java|c|h|cpp|cs|sh|bat|ps1|sql|txt|log|pdf|docx?|xlsx?|pptx?|csv|png|jpe?g|gif|webp|svg|mp[34]|mov|wav|zip|exe|dll|dmg|msi|ya?ml|toml|ini|env|xml";
 
 // "anna dot b dot miller at example dot com". The words before it may not be part of
 // a longer spelling ("dash b dot miller"), and nothing may continue the address.
 const SPOKEN_EMAIL = new RegExp(
   String.raw`(?<![\w.@/-])(?<!\b(?:dot|dash|hyphen|minus|underscore|plus|point) )` +
-    String.raw`([a-z][a-z0-9]*(?:(?:[._]| dot | underscore )[a-z0-9]+)*) at ` +
-    String.raw`((?:[a-z0-9][a-z0-9-]*(?:\.| dot ))+(?:${DOMAIN_ENDINGS}))` +
+    String.raw`([a-z][a-z0-9-]*(?:(?:[._]| dot | underscore )[a-z0-9-]+)*)(?: at |@)` +
+    String.raw`((?:[a-z0-9][a-z0-9-]*(?:\.| dot ))+(?:${DOMAIN_ENDINGS}|${WORD_ENDINGS}))` +
     String.raw`(?![\w@/-]|\.\w| dot \w| slash )`,
   "gi"
 );
 
-// Not the name of an email: a version, a file, a website, or a plain word.
-const NOT_A_NAME = new RegExp(String.raw`^v\d|\.(?:${FILE_ENDINGS}|${DOMAIN_ENDINGS})$`);
-// "Put the dot there": the word is not the start of a name. "a" and "no" can be one.
-const ARTICLE = /^(?:the|this|that|each|every|one) /i;
+// Not the name of an email: a version, a file or a website.
+const NOT_A_NAME = new RegExp(
+  String.raw`^v\d|\d\.\d|\.(?:${FILE_ENDINGS}|${DOMAIN_ENDINGS}|${WORD_ENDINGS})$`
+);
+// "Put the dot there", "two dot five": not the start of a name. "a" and "no" can be one.
+const NOT_A_START =
+  /^(?:the|this|that|each|every|zero|one|two|three|four|five|six|seven|eight|nine|ten) /i;
 
 /**
  * Writes a spoken email as a real address. One plain word before "at" is not enough
- * ("meet kate at example.com"): the name needs a dot, an underscore or a digit.
+ * ("meet kate at example.com"): the name needs a dot, an underscore or a digit
+ * after at least three letters.
  */
 export function writeSpokenEmails(text: string): string {
   return text.replace(SPOKEN_EMAIL, (match: string, name: string, domain: string) => {
@@ -32,43 +38,68 @@ export function writeSpokenEmails(text: string): string {
       .replace(/ dot /g, ".")
       .replace(/ underscore /g, "_");
     const isName = /[._]|^[a-z]{3,}\d/.test(written);
-    if (!isName || NOT_A_NAME.test(written) || ARTICLE.test(name)) return match;
+    if (!match.includes(" ") || !isName || NOT_A_NAME.test(written) || NOT_A_START.test(name)) {
+      return match;
+    }
     return `${written}@${domain.toLowerCase().replace(/ dot /g, ".")}`;
   });
 }
 
-// A web address without "www" or "https" needs an ending that is not also a word
-// ("Fix it.it fails").
 const WRITTEN_ADDRESS = new RegExp(
   String.raw`[\w.+-]+@[\w-]+(?:\.[\w-]+)+` +
     String.raw`|https?:\/\/[^\s<>"]+` +
-    String.raw`|(?<![\w@.-])(?:www(?:\.[\w-]+)+|(?:[a-z0-9][\w-]*\.)+(?:com|net|org|edu|gov|info|io|dev|ai|app|co|eu|uk|ie|de|ch|nl|fr|es|pt|pl|se|dk|fi|br|ca)(?![\w-]|\.\w))` +
+    String.raw`|(?<![\w@.-])(?:www(?:\.[\w-]+)+|(?:[a-z0-9][\w-]*\.)+(?:${DOMAIN_ENDINGS})(?![\w-]|\.\w))` +
     String.raw`(?:\/[^\s<>"]*)?`,
   "gi"
 );
-// What a speaker says between a wrong address and the right one.
-const CORRECTION =
-  /^[\s,.;:!?-]*(?:(?:um|uh|oh|er|well)[\s,.]+)*(?:no|wait|sorry|i mean|i meant|actually|scratch that|(?:or )?rather|correction)\b/i;
 
-function hasAddress(text: string, address: string): boolean {
+// "docs dot example.com" and "docs.example.com" are the same letters.
+const lettersOf = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/\b(?:at|dot|dash|hyphen|underscore|slash)\b/g, "")
+    .replace(/[^\p{L}\p{N}]/gu, "");
+
+function keepsAddress(original: string, cleaned: string, address: string): boolean {
+  const spoken = lettersOf(original);
+  // The speaker says how to write it, so the dots may move.
+  if (/\bseparated by\b/i.test(original)) return lettersOf(cleaned).includes(lettersOf(address));
   const escaped = address.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const before = address.includes("@") ? String.raw`(?<![\w.+-])` : String.raw`(?<![\w.-])`;
-  return new RegExp(String.raw`${before}${escaped}(?![\w-]|\.\w)`, "i").test(text);
+  const whole = new RegExp(String.raw`[\w.+@-]*${escaped}[\w/-]*(?:\.\w[\w/-]*)*`, "gi");
+  // A longer address is fine only when the speaker said the rest too. The sides of "@"
+  // can stand apart: "anna.b@example.com, no, sorry, example.org".
+  const longer: string[] = cleaned.match(whole) ?? [];
+  return longer.some((found) => found.split("@").every((part) => spoken.includes(lettersOf(part))));
+}
+
+// All that a speaker says between a wrong address and the right one.
+const CORRECTION_WORDS =
+  /^(?:no|not|wait|sorry|oops|mean|meant|actually|scratch|rather|correction|make|hold)$/;
+const FILLER_WORDS = /^(?:um|uh|oh|ah|er|well|i|i'm|or|on|that|that's|it|it's|is|should|be|to)$/;
+
+function isCorrection(between: string): boolean {
+  const words =
+    between
+      .toLowerCase()
+      .replace(/’/g, "'")
+      .match(/[\p{L}\p{N}']+/gu) ?? [];
+  return (
+    words.some((word) => CORRECTION_WORDS.test(word)) &&
+    words.every((word) => CORRECTION_WORDS.test(word) || FILLER_WORDS.test(word))
+  );
 }
 
 /**
  * True when the clean text lost or changed a full address of the speech text.
- * A corrected address may go: another one follows at once, after words such as
- * "no" or "sorry". When that is not clear, every address must stay.
+ * A corrected address may go: only words such as "no, sorry, I mean" stand between
+ * it and the next address. When that is not clear, every address must stay.
  */
 export function losesAddress(original: string, cleaned: string): boolean {
   const found = [...original.matchAll(WRITTEN_ADDRESS)];
   return found.some((match, index) => {
     const address = match[0].replace(/^https?:\/\//i, "").replace(/[^\w]+$/, "");
-    if (!address || hasAddress(cleaned, address)) return false;
+    if (!address || keepsAddress(original, cleaned, address)) return false;
     const next = found[index + 1];
-    if (!next) return true;
-    const between = original.slice(match.index + match[0].length, next.index);
-    return !CORRECTION.test(between) || (between.match(/[\p{L}\p{N}']+/gu) ?? []).length > 6;
+    return !next || !isCorrection(original.slice(match.index + match[0].length, next.index));
   });
 }
