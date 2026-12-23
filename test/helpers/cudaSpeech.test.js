@@ -74,6 +74,8 @@ test("the old model works until Kiita gave its first text", async (t) => {
     percent: 42,
     problem: undefined,
     usable: true,
+    provider: "parakeet",
+    retries: false,
   });
   assert.equal(model.cleanup.speechUsesRuntime(), true, "Remove must not take the files now");
   assert.equal(gpu.canStart(), true);
@@ -101,6 +103,8 @@ test("the old model works until Kiita gave its first text", async (t) => {
     percent: undefined,
     problem: undefined,
     usable: false,
+    provider: "kiita",
+    retries: true,
   });
   assert.equal(await source(), "kiita");
   assert.equal(saved(), "parakeet", "silence proves nothing");
@@ -133,6 +137,8 @@ test("Kiita's first recording fails: the old model writes it, and Try again star
     percent: undefined,
     problem: "runtime",
     usable: true,
+    provider: "parakeet",
+    retries: false,
   });
 
   await model.install();
@@ -168,6 +174,18 @@ test("a new install gets only Kiita, and says what went wrong", async (t) => {
   await assert.rejects(model.install(), /memory/);
   assert.equal((await model.getStatus()).problem, "memory");
   assert.equal(parakeet.mock.callCount(), 0);
+});
+
+test("a choice of Kiita that could not be saved waits for Try again", async (t) => {
+  const model = await setup(t);
+  t.mock.method(model.cuda, "select", async () => {
+    throw new Error("ENOSPC");
+  });
+  t.mock.method(model.cleanup, "checkRuntime", async () => false);
+  await assert.rejects(model.install(), /ENOSPC/);
+  const { state, usable, retries } = await model.getStatus();
+  assert.deepEqual({ state, usable, retries }, { state: "error", usable: false, retries: false });
+  assert.equal(await model.warm(), false, "a dictation does not start it");
 });
 
 test("Kiita takes the place of Nano only when its model and the CUDA files are on the PC", async (t) => {

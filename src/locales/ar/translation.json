@@ -126,15 +126,16 @@
       }
     },
     "chatgpt": {
-      "title": "ChatGPT",
       "signIn": "تسجيل الدخول",
       "signingIn": "أكمل تسجيل الدخول في المتصفح...",
       "signOut": "تسجيل الخروج",
       "signedInAs": "تم تسجيل الدخول باسم {{email}}",
       "expired": "توقف تسجيل دخولك إلى ChatGPT عن العمل. سجّل الدخول مرة أخرى لإعادة تشغيل التنظيف.",
-      "cleansLong": "ينقّح الإملاءات الطويلة. ويمكن أن يرى ChatGPT أيضًا نص الإملاءات القصيرة وبضع جمل حول المؤشر.",
+      "cleansLong": "أفضل للإملاءات الطويلة. يرى ChatGPT نصك وبضع جمل حول المؤشر.",
       "cleansAll": "ينقّح إملاءاتك. يرى ChatGPT نصها وبضع جمل حول المؤشر.",
-      "signedOut": "لم تسجّل الدخول."
+      "signedOut": "لم تسجّل الدخول.",
+      "signInWithChatGPT": "تسجيل الدخول باستخدام ChatGPT",
+      "expiredShort": "توقف تسجيل دخولك إلى ChatGPT عن العمل. سجّل الدخول مرة أخرى."
     }
   },
   "controlPanel": {
@@ -570,9 +571,24 @@
       "modes": {
         "selfHosted": "مستضاف ذاتيًا"
       },
-      "title": "نماذج الذكاء الاصطناعي",
-      "description": "تحوّل صوتك إلى نص منقّح. وتُحدَّث تلقائيًا.",
-      "mistralHelp": "عند إضافة مفتاح، يذهب صوتك إلى Mistral أولًا."
+      "mistralHelp": "عند إضافة مفتاح، يكتب Voxtral نصك أولًا. ولهذا يُرسل صوتك إلى Mistral.",
+      "mistralKey": "مفتاح Mistral",
+      "onThisComputer": "على هذا الجهاز",
+      "onThisComputerBackup": "على هذا الجهاز. يتولى العمل عندما يتعذر على Voxtral الرد.",
+      "voxtralOnline": "عبر الإنترنت. يذهب صوتك إلى Mistral.",
+      "followsInstructions": "يتبع ChatGPT تعليماتك.",
+      "badges": {
+        "inUse": "قيد الاستخدام",
+        "first": "أولًا",
+        "backup": "احتياطي",
+        "short": "الإملاءات القصيرة",
+        "long": "الإملاءات الطويلة",
+        "all": "كل الإملاءات",
+        "notUsed": "غير مستخدم",
+        "notReady": "ليس جاهزًا بعد",
+        "off": "متوقف حاليًا",
+        "optional": "اختياري"
+      }
     },
     "dictionary": {
       "title": "القاموس",

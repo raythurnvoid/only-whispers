@@ -268,15 +268,16 @@
       }
     },
     "chatgpt": {
-      "title": "ChatGPT",
       "signIn": "Accedi",
       "signingIn": "Completa l'accesso nel browser...",
       "signOut": "Esci",
       "signedInAs": "Accesso effettuato come {{email}}",
       "expired": "Il tuo accesso a ChatGPT non funziona più. Accedi di nuovo per riattivare la pulizia.",
-      "cleansLong": "Sistema i dettati lunghi. ChatGPT può vedere anche il testo di quelli brevi e alcune frasi intorno al cursore.",
+      "cleansLong": "Migliore per i dettati lunghi. ChatGPT vede il tuo testo e alcune frasi intorno al cursore.",
       "cleansAll": "Sistema i tuoi dettati. ChatGPT vede il loro testo e alcune frasi intorno al cursore.",
-      "signedOut": "Accesso non effettuato."
+      "signedOut": "Accesso non effettuato.",
+      "signInWithChatGPT": "Accedi con ChatGPT",
+      "expiredShort": "Il tuo accesso a ChatGPT non funziona più. Accedi di nuovo."
     }
   },
   "hooks": {
@@ -507,9 +508,24 @@
       "modes": {
         "selfHosted": "Self-hosted"
       },
-      "title": "Modelli IA",
-      "description": "Trasformano la tua voce in testo pulito. Si aggiornano da soli.",
-      "mistralHelp": "Con una chiave, la tua voce va prima a Mistral."
+      "mistralHelp": "Con una chiave, Voxtral scrive per primo il tuo testo. Per questo, la tua voce va a Mistral.",
+      "mistralKey": "Chiave Mistral",
+      "onThisComputer": "Su questo computer",
+      "onThisComputerBackup": "Su questo computer. Subentra quando Voxtral non può rispondere.",
+      "voxtralOnline": "Online. La tua voce va a Mistral.",
+      "followsInstructions": "ChatGPT segue le tue istruzioni.",
+      "badges": {
+        "inUse": "In uso",
+        "first": "Per primo",
+        "backup": "Riserva",
+        "short": "Dettati brevi",
+        "long": "Dettati lunghi",
+        "all": "Tutti i dettati",
+        "notUsed": "Non usato",
+        "notReady": "Non ancora pronto",
+        "off": "Fermo per ora",
+        "optional": "Facoltativo"
+      }
     },
     "dictionary": {
       "title": "Dizionario",

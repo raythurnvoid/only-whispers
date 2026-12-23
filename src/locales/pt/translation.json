@@ -268,15 +268,16 @@
       }
     },
     "chatgpt": {
-      "title": "ChatGPT",
       "signIn": "Entrar",
       "signingIn": "Conclua o login no navegador...",
       "signOut": "Sair",
       "signedInAs": "Conectado como {{email}}",
       "expired": "Seu login do ChatGPT parou de funcionar. Entre novamente para religar a limpeza.",
-      "cleansLong": "Limpa os ditados longos. O ChatGPT também pode ver o texto dos curtos e algumas frases ao redor do cursor.",
+      "cleansLong": "Melhor para ditados longos. O ChatGPT vê seu texto e algumas frases ao redor do cursor.",
       "cleansAll": "Limpa seus ditados. O ChatGPT vê o texto deles e algumas frases ao redor do cursor.",
-      "signedOut": "Não conectado."
+      "signedOut": "Não conectado.",
+      "signInWithChatGPT": "Entrar com o ChatGPT",
+      "expiredShort": "Seu login do ChatGPT parou de funcionar. Entre novamente."
     }
   },
   "hooks": {
@@ -507,9 +508,24 @@
       "modes": {
         "selfHosted": "Auto-hospedado"
       },
-      "title": "Modelos de IA",
-      "description": "Eles transformam sua voz em texto limpo. Eles se atualizam sozinhos.",
-      "mistralHelp": "Com uma chave, sua voz vai primeiro para a Mistral."
+      "mistralHelp": "Com uma chave, o Voxtral escreve seu texto primeiro. Para isso, sua voz vai para a Mistral.",
+      "mistralKey": "Chave da Mistral",
+      "onThisComputer": "Neste computador",
+      "onThisComputerBackup": "Neste computador. Assume quando o Voxtral não consegue responder.",
+      "voxtralOnline": "Online. Sua voz vai para a Mistral.",
+      "followsInstructions": "O ChatGPT segue suas instruções.",
+      "badges": {
+        "inUse": "Em uso",
+        "first": "Primeiro",
+        "backup": "Reserva",
+        "short": "Ditados curtos",
+        "long": "Ditados longos",
+        "all": "Todos os ditados",
+        "notUsed": "Sem uso",
+        "notReady": "Ainda não está pronto",
+        "off": "Parado por enquanto",
+        "optional": "Opcional"
+      }
     },
     "dictionary": {
       "title": "Dicionário",

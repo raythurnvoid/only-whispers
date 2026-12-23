@@ -268,15 +268,16 @@
       }
     },
     "chatgpt": {
-      "title": "ChatGPT",
       "signIn": "登录",
       "signingIn": "请在浏览器中完成登录...",
       "signOut": "退出登录",
       "signedInAs": "已登录为 {{email}}",
       "expired": "你的 ChatGPT 登录已失效。请重新登录以恢复清理功能。",
-      "cleansLong": "整理较长的听写。ChatGPT 也可能看到较短听写的文本，以及光标附近的几句话。",
+      "cleansLong": "更适合较长的听写。ChatGPT 会看到你的文字和光标附近的几句话。",
       "cleansAll": "整理你的听写。ChatGPT 会看到听写文本和光标附近的几句话。",
-      "signedOut": "未登录。"
+      "signedOut": "未登录。",
+      "signInWithChatGPT": "使用 ChatGPT 登录",
+      "expiredShort": "你的 ChatGPT 登录已失效。请重新登录。"
     }
   },
   "hooks": {
@@ -507,9 +508,24 @@
       "modes": {
         "selfHosted": "自托管"
       },
-      "title": "AI 模型",
-      "description": "它们把你的声音变成整洁的文字，并会自动更新。",
-      "mistralHelp": "添加密钥后，你的声音会先发送给 Mistral。"
+      "mistralHelp": "添加密钥后，先由 Voxtral 写出你的文字。此时你的声音会发送给 Mistral。",
+      "mistralKey": "Mistral 密钥",
+      "onThisComputer": "在此电脑上",
+      "onThisComputerBackup": "在此电脑上。Voxtral 无法响应时由它接替。",
+      "voxtralOnline": "在线。你的声音会发送给 Mistral。",
+      "followsInstructions": "ChatGPT 会遵循你的指令。",
+      "badges": {
+        "inUse": "使用中",
+        "first": "优先",
+        "backup": "备用",
+        "short": "较短的听写",
+        "long": "较长的听写",
+        "all": "所有听写",
+        "notUsed": "未使用",
+        "notReady": "尚未就绪",
+        "off": "暂时停用",
+        "optional": "可选"
+      }
     },
     "dictionary": {
       "title": "词典",

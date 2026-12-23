@@ -268,15 +268,16 @@
       }
     },
     "chatgpt": {
-      "title": "ChatGPT",
       "signIn": "Iniciar sesión",
       "signingIn": "Termina de iniciar sesión en el navegador...",
       "signOut": "Cerrar sesión",
       "signedInAs": "Sesión iniciada como {{email}}",
       "expired": "Tu inicio de sesión de ChatGPT dejó de funcionar. Vuelve a iniciar sesión para reactivar la limpieza.",
-      "cleansLong": "Limpia los dictados largos. ChatGPT también puede ver el texto de los cortos y unas pocas frases alrededor del cursor.",
+      "cleansLong": "Mejor para dictados largos. ChatGPT ve tu texto y unas pocas frases alrededor del cursor.",
       "cleansAll": "Limpia tus dictados. ChatGPT ve su texto y unas pocas frases alrededor del cursor.",
-      "signedOut": "Sin iniciar sesión."
+      "signedOut": "Sin iniciar sesión.",
+      "signInWithChatGPT": "Iniciar sesión con ChatGPT",
+      "expiredShort": "Tu inicio de sesión de ChatGPT dejó de funcionar. Vuelve a iniciar sesión."
     }
   },
   "hooks": {
@@ -507,9 +508,24 @@
       "modes": {
         "selfHosted": "Autoalojado"
       },
-      "title": "Modelos de IA",
-      "description": "Convierten tu voz en texto limpio. Se actualizan solos.",
-      "mistralHelp": "Con una clave, tu voz va primero a Mistral."
+      "mistralHelp": "Con una clave, Voxtral escribe primero tu texto. Para eso, tu voz va a Mistral.",
+      "mistralKey": "Clave de Mistral",
+      "onThisComputer": "En este equipo",
+      "onThisComputerBackup": "En este equipo. Toma el relevo cuando Voxtral no puede responder.",
+      "voxtralOnline": "En línea. Tu voz va a Mistral.",
+      "followsInstructions": "ChatGPT sigue tus instrucciones.",
+      "badges": {
+        "inUse": "En uso",
+        "first": "Primero",
+        "backup": "Reserva",
+        "short": "Dictados cortos",
+        "long": "Dictados largos",
+        "all": "Todos los dictados",
+        "notUsed": "Sin usar",
+        "notReady": "Aún no está listo",
+        "off": "Parado por ahora",
+        "optional": "Opcional"
+      }
     },
     "dictionary": {
       "title": "Diccionario",

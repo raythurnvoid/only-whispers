@@ -31,6 +31,10 @@ export interface LocalModelStatus {
   problem?: "memory" | "runtime" | "download";
   // An older model still writes the text.
   usable: boolean;
+  // The model that writes the text, or the one that will.
+  provider: LocalSpeechProvider;
+  // The next dictation starts it again.
+  retries?: boolean;
 }
 
 export type LocalSpeechProvider = "parakeet" | "kiita";

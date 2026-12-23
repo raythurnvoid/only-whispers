@@ -3,12 +3,20 @@ import { useTranslation } from "react-i18next";
 import { useModelStatus } from "../../hooks/useModelStatus";
 import { Button } from "../ui/button";
 import ModelRow from "./ModelRow";
+import type { LocalSpeechProvider } from "../../types/electron";
 
 const readStatus = () => window.electronAPI.getLocalModelStatus();
 
+const NAMES: Record<LocalSpeechProvider, string> = { kiita: "Kiita", parakeet: "Parakeet" };
+
 export default function LocalSpeechModel({
+  setup = false,
+  backup = false,
   onReadyChange,
 }: {
+  setup?: boolean;
+  // Voxtral writes the text first.
+  backup?: boolean;
   onReadyChange?: (ready: boolean) => void;
 }) {
   const { t } = useTranslation();
@@ -21,6 +29,7 @@ export default function LocalSpeechModel({
 
   let message;
   let canRetry = false;
+  let badge = null;
   if (failed) {
     message = t("common.errorSeeLogs");
   } else if (!status) {
@@ -30,22 +39,32 @@ export default function LocalSpeechModel({
       percent: status.percent,
     });
   } else if (status.state === "ready" || (status.state === "starting" && status.usable)) {
-    message = t("localSpeech.ready");
+    if (setup) message = t("localSpeech.ready");
+    else message = t(`settingsPage.aiModels.${backup ? "onThisComputerBackup" : "onThisComputer"}`);
   } else if (status.state === "starting" || status.state === "missing") {
     // Missing: the app starts the download by itself.
     message = t("localSpeech.starting");
   } else {
-    canRetry = true;
+    // No button in Settings when the next dictation starts it again. A stopped
+    // download keeps it, so nobody has to dictate to download.
+    canRetry = setup || !status.retries || status.problem === "download";
     if (status.usable) message = t("localSpeech.updateStopped");
     else if (status.problem === "memory") message = t("localSpeech.lowMemory");
     else if (status.problem === "runtime") message = t("localSpeech.failed");
     else message = t("localSpeech.downloadStopped");
   }
 
+  if (status && !failed) {
+    if (ready) badge = { label: backup ? "backup" : "inUse", active: !backup };
+    else badge = { label: status.state === "error" ? "off" : "notReady" };
+    badge.label = t(`settingsPage.aiModels.badges.${badge.label}`);
+  }
+
   return (
     <ModelRow
-      title={t("localSpeech.title")}
-      description={t("localSpeech.description")}
+      title={setup || !status ? t("localSpeech.title") : NAMES[status.provider]}
+      description={setup ? t("localSpeech.description") : undefined}
+      badge={setup ? undefined : badge}
       status={message}
       percent={status?.state === "downloading" ? status.percent : undefined}
     >

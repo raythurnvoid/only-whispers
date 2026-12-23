@@ -65,7 +65,11 @@ test("Speech shows one status line, and a button only when it helps", async (t) 
     status = { usable: false, ...next };
     await React.act(async () =>
       root.render(
-        React.createElement(LocalSpeechModel, { key: JSON.stringify(status), onReadyChange })
+        React.createElement(LocalSpeechModel, {
+          key: JSON.stringify(status),
+          setup: true,
+          onReadyChange,
+        })
       )
     );
     assert.equal(container.querySelectorAll("p").at(-1).textContent, text);
@@ -81,9 +85,58 @@ test("Speech shows one status line, and a button only when it helps", async (t) 
       "no technical words"
     );
   }
+  assert.equal(container.querySelectorAll("[data-active]").length, 0, "no badge in the setup");
   await React.act(async () =>
     container.querySelectorAll("button")[0].dispatchEvent({ type: "click", bubbles: true })
   );
   assert.equal(download.mock.callCount(), 1);
   assert.doesNotMatch(container.textContent, /terminated/, "no technical error in the UI");
+
+  // Settings names the model and says what it does now. "Try again" is only there
+  // when the app does not try again by itself with the next dictation.
+  for (const [next, name, badge, text, action, backup] of [
+    [{ state: "ready" }, "Kiita", "In use", "On this computer"],
+    [
+      { state: "ready" },
+      "Kiita",
+      "Backup",
+      "On this computer. Takes over when Voxtral can't answer.",
+      false,
+      true,
+    ],
+    [{ state: "downloading", percent: 42 }, "Kiita", "Not ready yet", "Downloading · 42%"],
+    [{ state: "error", problem: "download" }, "Kiita", "Off for now", /^The download/, true],
+    [{ state: "error", problem: "memory" }, "Kiita", "Off for now", /^Not enough/],
+    [
+      { state: "error", problem: "runtime", retries: false },
+      "Kiita",
+      "Off for now",
+      /^Speech/,
+      true,
+    ],
+    [{ state: "error", problem: "runtime" }, "Kiita", "Off for now", /^Speech is not/],
+    [
+      { state: "error", problem: "runtime", usable: true, provider: "parakeet", retries: false },
+      "Parakeet",
+      "In use",
+      /^Ready\. The update stopped/,
+      true,
+    ],
+  ]) {
+    status = { usable: false, provider: "kiita", retries: true, ...next };
+    await React.act(async () =>
+      root.render(
+        React.createElement(LocalSpeechModel, {
+          key: JSON.stringify([status, backup]),
+          backup,
+        })
+      )
+    );
+    const [title, line] = [...container.querySelectorAll("p")].map((p) => p.textContent);
+    assert.equal(title, name);
+    if (typeof text === "string") assert.equal(line, text);
+    else assert.match(line, text);
+    assert.equal(container.querySelector("[data-active]").textContent, badge);
+    assert.deepEqual(buttons(), action ? ["Try again"] : [], line);
+  }
 });

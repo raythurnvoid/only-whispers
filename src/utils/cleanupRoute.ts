@@ -16,7 +16,16 @@ export async function resolveCleanupMode(
   const localReady = !!(await window.electronAPI?.localCleanupReady?.().catch(() => false));
   // The ChatGPT sign-in is optional: signed out, Luna is never used.
   const status = await window.electronAPI?.chatgptStatus?.().catch(() => null);
-  if (!status?.signedIn) return localReady ? "local-only" : "none";
+  return cleanupModeFor(localReady, !!status?.signedIn, instructions);
+}
+
+// Settings also shows who cleans up from this.
+export function cleanupModeFor(
+  localReady: boolean,
+  signedIn: boolean,
+  instructions: string
+): CleanupMode {
+  if (!signedIn) return localReady ? "local-only" : "none";
   // Qwen missed rules when the saved instructions had several (FINDINGS, 2026-12-22).
   return localReady && !instructions ? "local-and-luna" : "luna-only";
 }

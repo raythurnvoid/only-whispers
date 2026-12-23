@@ -3,16 +3,20 @@ import { useTranslation } from "react-i18next";
 import { useModelStatus } from "../../hooks/useModelStatus";
 import logger from "../../utils/logger";
 import { Button } from "../ui/button";
-import ModelRow from "./ModelRow";
+import ModelRow, { type ModelBadge } from "./ModelRow";
+import { cleanupModeFor } from "../../utils/cleanupRoute";
 
 const readStatus = () => window.electronAPI.getLocalCleanupStatus();
 
 export default function LocalCleanupSettings({
   setup,
+  instructions = "",
   onReadyChange,
 }: {
   // In the first setup: nothing to remove, and a note that the user can start already.
   setup?: { speechReady: boolean };
+  // The saved custom instructions.
+  instructions?: string;
   onReadyChange?: (ready: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -32,11 +36,14 @@ export default function LocalCleanupSettings({
     return window.electronAPI.onChatGPTStatusChanged?.((current) => setSignedIn(current.signedIn));
   }, []);
 
+  const title = setup ? t("localCleanup.title") : "Qwen 3.5";
   if (!status) {
     return failed ? (
-      <ModelRow title={t("localCleanup.title")} status={t("common.errorSeeLogs")} />
+      <ModelRow title={title} status={t("common.errorSeeLogs")} badge={setup ? undefined : null} />
     ) : null;
   }
+  // Nothing to do here on a computer that can't run it, unless there are files to remove.
+  if (!setup && status.unsupported === "gpu" && !installed) return null;
 
   async function change(action: "download" | "remove") {
     setPending(action);
@@ -66,29 +73,49 @@ export default function LocalCleanupSettings({
 
   let message;
   let action;
+  let badge = "off";
   if (status.unsupported === "driver") {
     message = t("localCleanup.oldDriver");
   } else if (status.unsupported === "gpu") {
     message = t(signedIn ? "localCleanup.cantRunSignedIn" : "localCleanup.cantRun");
+    badge = "notUsed";
   } else if (downloading) {
     message = t("localSpeech.downloading", { percent });
+    badge = "notReady";
   } else if (status.runtimeError || (stopped && status.retrying)) {
     const key = status.problem === "memory" ? "lowMemory" : "restarting";
-    message = t(`localCleanup.${key}${signedIn ? "SignedIn" : ""}`);
+    // In Settings, the row of Luna says that it takes over.
+    message = t(`localCleanup.${key}${setup && signedIn ? "SignedIn" : ""}`);
   } else if (stopped) {
     message = t("localSpeech.downloadStopped");
     action = t("common.tryAgain");
   } else if (!installed) {
     message = t("localCleanup.missing");
+    badge = "notUsed";
     action = t("localCleanup.download", { size: size.format(status.totalBytes / 1e9) });
-  } else {
+  } else if (!ready || setup) {
     message = t(ready ? "localSpeech.ready" : "localSpeech.starting");
+    badge = "notReady";
+  } else {
+    const mode = cleanupModeFor(ready, signedIn, instructions);
+    message = t(
+      `settingsPage.aiModels.${mode === "luna-only" ? "followsInstructions" : "onThisComputer"}`
+    );
+    if (mode === "local-only") badge = "all";
+    else badge = mode === "local-and-luna" ? "short" : "notUsed";
   }
+  const settingsBadge: ModelBadge | null = failed
+    ? null
+    : {
+        label: t(`settingsPage.aiModels.badges.${badge}`),
+        active: badge === "all" || badge === "short",
+      };
 
   return (
     <ModelRow
-      title={t("localCleanup.title")}
-      description={t("localCleanup.description")}
+      title={title}
+      description={setup ? t("localCleanup.description") : undefined}
+      badge={setup ? undefined : settingsBadge}
       status={failed ? t("common.errorSeeLogs") : message}
       percent={downloading || stopped ? percent : undefined}
       note={
@@ -120,7 +147,7 @@ export default function LocalCleanupSettings({
         >
           {installed
             ? t("localCleanup.remove", { size: size.format(status.installedBytes / 1e9) })
-            : t("common.remove")}
+            : t(downloading ? "common.cancel" : "common.remove")}
         </Button>
       )}
     </ModelRow>

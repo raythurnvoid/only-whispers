@@ -172,7 +172,8 @@ class LocalSpeechModel {
     return null;
   }
 
-  // usable: an older model still writes the text.
+  // usable: an older model still writes the text. provider: the model Settings names.
+  // retries: the next dictation starts it again.
   async getStatus() {
     if (await this.runsKiita()) {
       const { progress, problem, ready } = this.cuda;
@@ -185,7 +186,8 @@ class LocalSpeechModel {
               ? "ready"
               : "starting";
       const usable = !this.usesCuda && !!(await this.installedModel());
-      return { state, percent: progress, problem, usable };
+      const provider = usable ? "parakeet" : "kiita";
+      return { state, percent: progress, problem, usable, provider, retries: this.usesCuda };
     }
     const state = this.installing
       ? "downloading"
@@ -199,6 +201,7 @@ class LocalSpeechModel {
       percent: Math.floor((100 * this.downloadedBytes) / this.totalBytes),
       problem: this.error && "download",
       usable: !!(await this.installedModel()),
+      provider: "parakeet",
     };
   }
 

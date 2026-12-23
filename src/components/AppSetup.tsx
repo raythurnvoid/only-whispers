@@ -98,9 +98,9 @@ export default function AppSetup({
           </p>
 
           <div className="pz-panel mt-5 divide-y divide-border">
-            <LocalSpeechModel onReadyChange={setModelReady} />
+            <LocalSpeechModel setup onReadyChange={setModelReady} />
             <LocalCleanupSettings setup={{ speechReady: modelReady }} />
-            <ChatGPTSignIn title={t("appSetup.chatgptOptional")} />
+            <ChatGPTSignIn setup />
           </div>
 
           {error && <p className="mt-3 text-xs text-destructive">{error}</p>}

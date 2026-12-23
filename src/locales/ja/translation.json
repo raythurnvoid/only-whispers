@@ -268,15 +268,16 @@
       }
     },
     "chatgpt": {
-      "title": "ChatGPT",
       "signIn": "サインイン",
       "signingIn": "ブラウザでサインインを完了してください...",
       "signOut": "サインアウト",
       "signedInAs": "{{email}} としてサインイン中",
       "expired": "ChatGPT のサインインが無効になりました。クリーンアップを再開するには、再度サインインしてください。",
-      "cleansLong": "長い音声入力の文章を整えます。ChatGPT は短い音声入力の文章やカーソル周辺の数文も参照することがあります。",
+      "cleansLong": "長い音声入力に向いています。ChatGPT は文章とカーソル周辺の数文を参照します。",
       "cleansAll": "音声入力の文章を整えます。ChatGPT はその文章とカーソル周辺の数文を参照します。",
-      "signedOut": "サインインしていません。"
+      "signedOut": "サインインしていません。",
+      "signInWithChatGPT": "ChatGPT でサインイン",
+      "expiredShort": "ChatGPT のサインインが無効になりました。再度サインインしてください。"
     }
   },
   "hooks": {
@@ -507,9 +508,24 @@
       "modes": {
         "selfHosted": "セルフホスト"
       },
-      "title": "AIモデル",
-      "description": "声をきれいな文章にします。自動で更新されます。",
-      "mistralHelp": "キーがある場合、音声はまず Mistral に送られます。"
+      "mistralHelp": "キーがある場合、まず Voxtral が文字に変換します。そのとき音声は Mistral に送られます。",
+      "mistralKey": "Mistral キー",
+      "onThisComputer": "このコンピューター上",
+      "onThisComputerBackup": "このコンピューター上。Voxtral が応答できないときに代わります。",
+      "voxtralOnline": "オンライン。音声は Mistral に送られます。",
+      "followsInstructions": "ChatGPT があなたの指示に従います。",
+      "badges": {
+        "inUse": "使用中",
+        "first": "優先",
+        "backup": "予備",
+        "short": "短い音声入力",
+        "long": "長い音声入力",
+        "all": "すべての音声入力",
+        "notUsed": "未使用",
+        "notReady": "準備中",
+        "off": "一時停止中",
+        "optional": "任意"
+      }
     },
     "dictionary": {
       "title": "辞書",

@@ -268,15 +268,16 @@
       }
     },
     "chatgpt": {
-      "title": "ChatGPT",
       "signIn": "Anmelden",
       "signingIn": "Schließe die Anmeldung im Browser ab...",
       "signOut": "Abmelden",
       "signedInAs": "Angemeldet als {{email}}",
       "expired": "Ihre ChatGPT-Anmeldung funktioniert nicht mehr. Melden Sie sich erneut an, um die Bereinigung wieder einzuschalten.",
-      "cleansLong": "Bereinigt lange Diktate. ChatGPT kann auch den Text von kurzen sehen und ein paar Sätze rund um deinen Cursor.",
+      "cleansLong": "Besser für lange Diktate. ChatGPT sieht deinen Text und ein paar Sätze rund um deinen Cursor.",
       "cleansAll": "Bereinigt deine Diktate. ChatGPT sieht ihren Text und ein paar Sätze rund um deinen Cursor.",
-      "signedOut": "Nicht angemeldet."
+      "signedOut": "Nicht angemeldet.",
+      "signInWithChatGPT": "Mit ChatGPT anmelden",
+      "expiredShort": "Deine ChatGPT-Anmeldung funktioniert nicht mehr. Melde dich erneut an."
     }
   },
   "hooks": {
@@ -507,9 +508,24 @@
       "modes": {
         "selfHosted": "Selbst gehostet"
       },
-      "title": "KI-Modelle",
-      "description": "Sie machen aus deiner Stimme sauberen Text. Sie aktualisieren sich von selbst.",
-      "mistralHelp": "Mit einem Schlüssel geht deine Stimme zuerst an Mistral."
+      "mistralHelp": "Mit einem Schlüssel schreibt zuerst Voxtral deinen Text. Dafür geht deine Stimme an Mistral.",
+      "mistralKey": "Mistral-Schlüssel",
+      "onThisComputer": "Auf diesem Computer",
+      "onThisComputerBackup": "Auf diesem Computer. Springt ein, wenn Voxtral nicht antworten kann.",
+      "voxtralOnline": "Online. Deine Stimme geht an Mistral.",
+      "followsInstructions": "ChatGPT befolgt deine Anweisungen.",
+      "badges": {
+        "inUse": "In Gebrauch",
+        "first": "Zuerst",
+        "backup": "Reserve",
+        "short": "Kurze Diktate",
+        "long": "Lange Diktate",
+        "all": "Alle Diktate",
+        "notUsed": "Nicht genutzt",
+        "notReady": "Noch nicht bereit",
+        "off": "Zurzeit aus",
+        "optional": "Optional"
+      }
     },
     "dictionary": {
       "title": "Wörterbuch",

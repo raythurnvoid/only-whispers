@@ -43,7 +43,8 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
 
   const container = installInteractiveDom(t);
   root = createRoot(container);
-  const show = async (state, extra = {}) => {
+  const badge = () => container.querySelector("[data-active]")?.textContent.split(".").at(-1);
+  const show = async (state, extra = {}, props = {}) => {
     status = {
       state,
       totalBytes: 3_246_098_293,
@@ -52,7 +53,9 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
       ...extra,
     };
     await React.act(async () =>
-      root.render(React.createElement(LocalCleanupSettings, { key: JSON.stringify(status) }))
+      root.render(
+        React.createElement(LocalCleanupSettings, { key: JSON.stringify(status), ...props })
+      )
     );
     assert.equal(container.querySelectorAll('[role="switch"]').length, 0);
   };
@@ -63,13 +66,13 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
     );
 
   await show("ready", { runtimeError: true, retrying: true });
-  assert.match(container.textContent, /localCleanup\.restartingSignedIn/);
-  assert.deepEqual(buttons(), ["localCleanup.remove 3.9 GB"], "nothing for the user to do");
-  await React.act(async () => sendStatus({ signedIn: false }));
   assert.match(container.textContent, /localCleanup\.restarting(?!SignedIn)/);
+  assert.equal(badge(), "off");
+  assert.deepEqual(buttons(), ["localCleanup.remove 3.9 GB"], "nothing for the user to do");
 
   await show("ready", { runtimeError: true, retrying: true, problem: "memory" });
-  assert.match(container.textContent, /localCleanup\.lowMemorySignedIn/);
+  assert.match(container.textContent, /localCleanup\.lowMemory(?!SignedIn)/);
+  assert.equal(badge(), "off");
   assert.deepEqual(buttons(), ["localCleanup.remove 3.9 GB"]);
 
   await show("ready", { installedBytes: 2_477_053_088 });
@@ -77,36 +80,59 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
 
   await show("ready", { starting: true });
   assert.match(container.textContent, /localSpeech\.starting/);
+  assert.equal(badge(), "notReady");
   await show("ready", { device: "Test NVIDIA" });
-  assert.match(container.textContent, /localSpeech\.ready/);
+  assert.match(container.textContent, /^Qwen 3\.5settingsPage\.aiModels\.onThisComputer/);
+  assert.equal(badge(), "short");
   assert.doesNotMatch(container.textContent, /NVIDIA/);
   assert.deepEqual(buttons(), ["localCleanup.remove 3.9 GB"]);
   await click();
   assert.equal(remove.mock.callCount(), 1);
   assert.match(container.textContent, /localCleanup\.missing/);
+  assert.equal(badge(), "notUsed");
   assert.deepEqual(buttons(), ["localCleanup.download 3.2 GB"]);
   await click();
   assert.match(container.textContent, /localSpeech\.downloading 23/);
   assert.equal(container.querySelectorAll("progress").length, 1);
-  assert.deepEqual(buttons(), ["common.remove"]);
+  assert.equal(badge(), "notReady");
+  assert.deepEqual(buttons(), ["common.cancel"]);
 
   await show("error", { error: "terminated" });
   assert.match(container.textContent, /localSpeech\.downloadStopped/);
   assert.equal(container.querySelectorAll("progress").length, 1);
+  assert.equal(badge(), "off");
   assert.deepEqual(buttons(), ["common.tryAgain", "common.remove"]);
   await click();
   assert.equal(download.mock.callCount(), 2);
   await show("error", { error: "terminated", retrying: true });
-  assert.match(container.textContent, /localCleanup\.restartingSignedIn/);
+  assert.match(container.textContent, /localCleanup\.restarting(?!SignedIn)/);
   assert.deepEqual(buttons(), ["common.remove"], "the download starts again by itself");
 
   await show("missing", { unsupported: "gpu" });
-  assert.match(container.textContent, /localCleanup\.cantRunSignedIn/);
-  assert.deepEqual(buttons(), []);
-  await React.act(async () => sendStatus({ signedIn: false }));
-  assert.match(container.textContent, /localCleanup\.cantRun(?!SignedIn)/);
+  assert.equal(container.textContent, "", "no row on a computer that can't run it");
+  await show("ready", { unsupported: "gpu" });
+  assert.equal(badge(), "notUsed");
+  assert.deepEqual(
+    buttons(),
+    ["localCleanup.remove 3.9 GB"],
+    "the card is gone, the files are not"
+  );
   await show("missing", { unsupported: "driver" });
   assert.match(container.textContent, /localCleanup\.oldDriver/);
+  assert.equal(badge(), "off");
+  assert.deepEqual(buttons(), []);
+
+  // The first setup has no badge and no model name, and says who cleans up instead.
+  const setup = { setup: { speechReady: false } };
+  await show("ready", { runtimeError: true, retrying: true, setup: 1 }, setup);
+  assert.match(container.textContent, /^localCleanup\.title.*localCleanup\.restartingSignedIn/);
+  assert.equal(badge(), undefined);
+  await React.act(async () => sendStatus({ signedIn: false }));
+  assert.match(container.textContent, /localCleanup\.restarting(?!SignedIn)/);
+  await show("missing", { unsupported: "gpu", setup: 1 }, setup);
+  assert.match(container.textContent, /localCleanup\.cantRunSignedIn/);
+  await show("ready", { device: "Test NVIDIA", setup: 1 }, setup);
+  assert.match(container.textContent, /localSpeech\.ready/);
   assert.deepEqual(buttons(), []);
 });
 
