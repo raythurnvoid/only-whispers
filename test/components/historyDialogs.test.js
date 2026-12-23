@@ -34,6 +34,8 @@ const MOCKS = {
     export { CloseButton as Close };
   `,
   "/usePalazzoTheme": "export function usePalazzoTheme() {}",
+  "/services/ReasoningService":
+    "export default { processText: (text, model) => window.cleanUp(text, model) };",
   "/dropdown-menu": `
     import React from "react";
     const Box = ({ children }) => children;
@@ -280,6 +282,61 @@ test("an item can't be edited while it is transcribed again, also after a page c
   assert.deepEqual(locked(), [true, true], "Upload");
   await React.act(async () => finish({ success: false }));
   assert.deepEqual(locked(), [false, false], "when the upload ends");
+});
+
+test("an item stays locked while Qwen takes over from Luna, and a later edit is kept", async (t) => {
+  // From 50 words, Luna cleans up first.
+  const raw = "word ".repeat(50).trim();
+  let text = raw;
+  const page = await showHome(t, {
+    chatgptStatus: async () => ({ signedIn: true }),
+    localCleanupReady: async () => true,
+    retryTranscription: async (id) => ({
+      success: true,
+      transcription: row({ id, text: raw, raw_text: raw }),
+    }),
+    importAudioFile: async () => ({ success: true, transcription: row({ id: 6 }) }),
+    updateTranscriptionText: async (id, newText) => {
+      text = newText;
+      return { success: true, transcription: row({ id, text, raw_text: raw }) };
+    },
+  });
+  const cleanups = [];
+  window.cleanUp = (_text, model) =>
+    new Promise((resolve, reject) => cleanups.push({ model, resolve, reject }));
+  const waitFor = async (count) => {
+    for (let i = 0; i < 500 && cleanups.length < count; i++)
+      await React.act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+    assert.equal(cleanups.length, count);
+    return cleanups.at(-1);
+  };
+  const locked = () => page.button(`${H}editItem`).getAttribute("disabled") != null;
+
+  for (const [button, qwenAnswers] of [
+    ["retryTranscription", true],
+    ["retryTranscription", false],
+    ["uploadAudio", true],
+  ]) {
+    cleanups.length = 0;
+    await page.click(page.button(`${H}${button}`));
+    const luna = await waitFor(1);
+    assert.equal(luna.model, "gpt-6-luna");
+    assert.ok(locked(), `${button}: Luna works`);
+    await React.act(async () => luna.reject(new Error("usage limit")));
+    const qwen = await waitFor(2);
+    assert.match(qwen.model, /^Qwen/);
+    assert.ok(locked(), `${button}: Qwen works`);
+    await React.act(async () =>
+      qwenAnswers ? qwen.resolve("Clean words by Qwen.") : qwen.reject(new Error("stopped"))
+    );
+    assert.ok(!locked(), `${button}: it ends`);
+    if (qwenAnswers) assert.equal(text, "Clean words by Qwen.");
+
+    await page.click(page.button(`${H}editItem`));
+    await page.type("My own words.");
+    await page.click(page.button("common.save"));
+    assert.equal(text, "My own words.", `${button}: nothing overwrites the edit`);
+  }
 });
 
 test("the review dialog can play the recording", async (t) => {
