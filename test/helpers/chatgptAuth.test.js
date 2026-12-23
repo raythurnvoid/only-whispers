@@ -402,3 +402,39 @@ test("sign-out revokes once with a five-second limit even if OpenAI fails", asyn
   assert.deepEqual(JSON.parse(fs.readFileSync(loginFile)), { clientID: "client", hostID: "host" });
   assert.equal((await auth.status()).signedIn, false);
 });
+
+for (const code of ["EPERM", "EACCES", "EBUSY"]) {
+  test(`a brief ${code} on rename still saves the renewed login`, async (t) => {
+    const warnings = [];
+    const auth = loadAuth({ warn: (...args) => warnings.push(args) });
+    global.fetch = async () => Response.json({ access_token: "next", refresh_token: "rotated" });
+    const rename = fs.promises.rename;
+    let attempts = 0;
+    t.mock.method(fs.promises, "rename", async (...args) => {
+      if (++attempts === 1) throw Object.assign(new Error("locked"), { code });
+      return rename(...args);
+    });
+    await auth.getAccessToken();
+    assert.equal(JSON.parse(fs.readFileSync(loginFile)).refresh, "rotated");
+    assert.equal(attempts, 2);
+    assert.deepEqual(warnings, []);
+  });
+}
+
+for (const code of ["EBUSY", "ENOSPC"]) {
+  test(`a lasting ${code} on rename keeps the new token and logs only the save failure`, async (t) => {
+    const warnings = [];
+    const auth = loadAuth({ warn: (...args) => warnings.push(args) });
+    global.fetch = async () => Response.json({ access_token: "next", refresh_token: "rotated" });
+    const rename = t.mock.method(fs.promises, "rename", async () => {
+      throw Object.assign(new Error("private file path"), { code });
+    });
+    assert.deepEqual(await Promise.all([auth.getAccessToken(), auth.getAccessToken()]), [
+      "next",
+      "next",
+    ]);
+    assert.deepEqual(warnings, [["Could not save the ChatGPT sign-in", { code }, "chatgpt"]]);
+    assert.equal(rename.mock.callCount(), code === "EBUSY" ? 5 : 1);
+    assert.equal(await auth.getAccessToken(), "next");
+  });
+}

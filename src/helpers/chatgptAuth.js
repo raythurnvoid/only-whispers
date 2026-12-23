@@ -5,6 +5,7 @@ const crypto = require("crypto");
 const fs = require("fs/promises");
 const http = require("http");
 const path = require("path");
+const { setTimeout: delay } = require("timers/promises");
 const { app, shell } = require("electron");
 const debugLogger = require("./debugLogger");
 const secretCrypto = require("./secretCrypto");
@@ -103,7 +104,16 @@ async function save(value) {
     await fs.mkdir(path.dirname(file), { recursive: true });
     try {
       await fs.writeFile(tmp, secretCrypto.encrypt(JSON.stringify(value)), { mode: 0o600 });
-      await fs.rename(tmp, file);
+      // On Windows a scanner can briefly hold the file open.
+      for (let retry = 0; ; retry++) {
+        try {
+          await fs.rename(tmp, file);
+          break;
+        } catch (error) {
+          if (retry >= 4 || !["EPERM", "EACCES", "EBUSY"].includes(error.code)) throw error;
+          await delay(250);
+        }
+      }
     } catch (error) {
       await fs.rm(tmp, { force: true }).catch(() => {});
       throw error;
@@ -254,7 +264,10 @@ async function refresh(current) {
     });
     // A late refresh must not undo a sign-out.
     if (saved === current) {
-      await save({ ...current, ...credential(tokens), refreshedAt: Date.now() });
+      // OpenAI already rotated the login. Keep using it even if the disk write fails.
+      await save({ ...current, ...credential(tokens), refreshedAt: Date.now() }).catch((error) => {
+        debugLogger.warn("Could not save the ChatGPT sign-in", { code: error.code }, "chatgpt");
+      });
     }
     return saved.access || "";
   } catch (error) {
