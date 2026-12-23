@@ -131,6 +131,8 @@ async function status() {
     signedIn: !!current?.refresh,
     email: current?.email || "",
     expired: !!current?.expired,
+    // The file can't be read right now, so this may be a healthy sign-in.
+    ...(saved === undefined && { unknown: true }),
   };
 }
 

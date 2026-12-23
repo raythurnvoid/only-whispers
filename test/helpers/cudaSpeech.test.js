@@ -45,6 +45,24 @@ test("a PC without a supported card keeps Parakeet, also after Kiita was used", 
   assert.equal(prepare.mock.callCount(), 0);
 });
 
+test("a card that is gone never leaves Speech at Starting when the choice can't be saved", async (t) => {
+  const model = await setup(t);
+  await model.cuda.select("kiita");
+  model.cleanup.checkGpu.mock.mockImplementation(async () => ({ unsupported: "gpu" }));
+  t.mock.method(model.cuda, "select", async () => {
+    throw new Error("ENOSPC");
+  });
+  const files = t.mock.method(model, "installFiles", async () => {
+    throw new Error("ENOSPC");
+  });
+  await assert.rejects(model.install(), /ENOSPC/);
+  assert.equal((await model.getStatus()).state, "error", "Settings shows Try again");
+  files.mock.mockImplementation(async () => {});
+  await model.install();
+  assert.equal(files.mock.callCount(), 2);
+  assert.equal(model.usesCuda, false, "Parakeet writes the next text");
+});
+
 test("the old model works until Kiita gave its first text", async (t) => {
   const model = await setup(t);
   const { cuda, gpu } = model;
@@ -183,8 +201,9 @@ test("a choice of Kiita that could not be saved waits for Try again", async (t) 
   });
   t.mock.method(model.cleanup, "checkRuntime", async () => false);
   await assert.rejects(model.install(), /ENOSPC/);
-  const { state, usable, retries } = await model.getStatus();
+  const { state, problem, usable, retries } = await model.getStatus();
   assert.deepEqual({ state, usable, retries }, { state: "error", usable: false, retries: false });
+  assert.equal(problem, "download", "nothing is installed yet");
   assert.equal(await model.warm(), false, "a dictation does not start it");
 });
 
@@ -303,6 +322,7 @@ test("a start that fails on a damaged CUDA file downloads it once and starts aga
   const { cuda, cleanup } = model;
   await cuda.select("kiita");
   const check = t.mock.method(cleanup, "checkRuntime", async () => cleanup.damaged);
+  t.mock.method(cuda, "hasModel", () => true);
   let downloads = 0;
   t.mock.method(cuda, "prepare", async () => {
     if (!cleanup.damaged) return;

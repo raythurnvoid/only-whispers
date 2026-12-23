@@ -112,6 +112,9 @@ async function transcribeSavedAudio(audio, apiKey, model, dictionary) {
   return { ...result, text };
 }
 
+// What Mistral last said about a key in this app run: { key, accepted }.
+let mistralKeyAnswer = null;
+
 // All batch entry points use the same routing, including retries of saved recordings.
 async function transcribeRecording(
   audio,
@@ -180,10 +183,12 @@ async function transcribeRecording(
         });
       }
       const { text } = await response.json();
+      mistralKeyAnswer = { key: apiKey, accepted: true };
       return { text, source: "mistral", model };
     } catch (cause) {
       const error = asProviderError(cause, context);
       const codes = PROVIDER_ERROR_CODES;
+      if (error.code === codes.AUTH_FAILED) mistralKeyAnswer = { key: apiKey, accepted: false };
       if (
         [
           codes.RATE_LIMITED,
@@ -451,9 +456,16 @@ class IPCHandlers {
     const runPaidKeyCheck = createPaidKeyCheck(() =>
       path.join(app.getPath("userData"), PAID_KEY_CHECKS_FILE)
     );
-    ipcMain.handle("test-provider-connection", (_event, config) =>
-      cachedConnectionCheck(config, () => testProviderConnection(config, fetch, runPaidKeyCheck))
-    );
+    ipcMain.handle("test-provider-connection", async (_event, config) => {
+      const result = await cachedConnectionCheck(config, () =>
+        testProviderConnection(config, fetch, runPaidKeyCheck)
+      );
+      const rejected = result?.errorCode === "credentialsRejected";
+      if (config?.scope === "transcription" && (result?.success || rejected)) {
+        mistralKeyAnswer = { key: config.apiKey, accepted: !rejected };
+      }
+      return result;
+    });
 
     ipcMain.handle("hide-window", () => {
       this.windowManager.hideDictationPanel();
@@ -1431,6 +1443,17 @@ class IPCHandlers {
     ipcMain.handle("remove-local-cleanup", (event) =>
       isSettingsFrame(event) ? localModel.removeLocalCleanup() : null
     );
+
+    // What the setup window needs besides the model and sign-in statuses.
+    ipcMain.handle("get-setup-state", () => {
+      const key = this.environmentManager.getMistralKey();
+      const answer = mistralKeyAnswer?.key === key ? mistralKeyAnswer : null;
+      const checked = answer ? (answer.accepted ? "accepted" : "rejected") : "unchecked";
+      return {
+        mistralKey: key ? checked : "none",
+        dictating: this.windowManager.isDictationActive(),
+      };
+    });
 
     ipcMain.handle("get-plugins", (event) =>
       isSettingsFrame(event) ? this.pluginManager.list() : null

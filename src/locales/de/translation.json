@@ -844,6 +844,9 @@
     "lowMemory": "Nicht genug freier Grafikspeicher. Sie startet von selbst, sobald genug frei ist.",
     "lowMemorySignedIn": "Nicht genug freier Grafikspeicher. Sie startet von selbst, sobald genug frei ist. Bis dahin bereinigt ChatGPT deinen Text."
   },
+  "setupWindow": {
+    "title": "Only Whispers einrichten"
+  },
   "localSpeech": {
     "title": "Sprache",
     "description": "Macht aus deiner Stimme Text.",
@@ -853,6 +856,7 @@
     "updating": "Bereit. Ein Update wird geladen · {{percent}} %",
     "updateStopped": "Bereit. Das Update wurde unterbrochen. Details findest du unter Protokolle.",
     "downloadStopped": "Der Download wurde unterbrochen. Prüfe deine Internetverbindung. Details findest du unter Protokolle.",
+    "downloadStoppedShort": "Der Download wurde unterbrochen. Prüfe deine Internetverbindung.",
     "lowMemory": "Nicht genug freier Grafikspeicher. Schließe andere Apps und versuche es erneut.",
     "failed": "Die Spracherkennung funktioniert nicht. Details findest du unter Protokolle."
   },

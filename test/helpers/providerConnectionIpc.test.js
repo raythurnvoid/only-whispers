@@ -10,6 +10,8 @@ const handlersModulePath = require.resolve("../../src/helpers/ipcHandlers");
 const originalLoad = Module._load;
 const handlers = new Map();
 const probes = [];
+let mistralKey = "";
+let dictating = false;
 let probeAnswer = async () => ({ success: true });
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), "provider-connection-ipc-"));
 
@@ -83,8 +85,14 @@ test.before(() => {
   delete require.cache[handlersModulePath];
   const IPCHandlers = require(handlersModulePath);
   const Ctor = IPCHandlers.default || IPCHandlers;
+  const managers = {
+    environmentManager: { getMistralKey: () => mistralKey },
+    windowManager: { isDictationActive: () => dictating },
+  };
   Ctor.prototype.setupHandlers.call(
-    new Proxy({}, { get: (value, property) => (property in value ? value[property] : anything()) })
+    new Proxy(managers, {
+      get: (value, property) => (property in value ? value[property] : anything()),
+    })
   );
   assert.ok(handlers.get("test-provider-connection"));
 });
@@ -131,4 +139,27 @@ test("Tinfoil's paid key check runs once per key, across checks the cache keeps 
   assert.equal(paid, 1);
   const stored = fs.readFileSync(path.join(userData, "paid-key-checks.json"), "utf8");
   assert.doesNotMatch(stored, /tf-key/);
+});
+
+test("the setup window learns what Mistral said about the saved key, and only about that key", async () => {
+  const checkKey = async (key, answer) => {
+    probeAnswer = async () => answer;
+    await check({ scope: "transcription", provider: "mistral", apiKey: key, model: "m" });
+  };
+  const state = async () => (await handlers.get("get-setup-state")({})).mistralKey;
+  assert.equal(await state(), "none");
+  mistralKey = "key-1";
+  assert.equal(await state(), "unchecked", "a saved key is not a rejected key");
+  await checkKey("key-1", { success: false, errorCode: "credentialsRejected" });
+  assert.equal(await state(), "rejected");
+  await checkKey("key-1", { success: false, errorCode: "network", unverified: true });
+  assert.equal(await state(), "rejected", "no internet is not an answer");
+  mistralKey = "key-2";
+  assert.equal(await state(), "unchecked", "a new key starts over");
+  await checkKey("key-2", { success: true });
+  assert.equal(await state(), "accepted");
+  await checkKey("key-2", { success: false, errorCode: "providerStatus", unverified: true });
+  assert.equal(await state(), "accepted");
+  dictating = true;
+  assert.equal((await handlers.get("get-setup-state")({})).dictating, true);
 });

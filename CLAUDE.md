@@ -177,6 +177,7 @@ These features are still in the code, but their UI is hidden in this release. Th
 - **App.jsx**: Dictation pill window with recording states
 - **ControlPanel.tsx**: Main window: Home (history with Retry and Upload), Dictionary, Logs and Settings
 - **AppSetup.tsx**: First-run setup: Speech, Cleanup (on a PC that can run it) and the optional ChatGPT sign-in. Both downloads start by themselves. "Start dictating" waits only for Speech
+- **SetupWindow.tsx**: Over the control panel while Speech or Cleanup is missing (section 9)
 - **SettingsPage.tsx**: Settings interface, with four sections: `general`, `hotkeys`, `llms` ("AI Models": Speech with the Mistral key, and Cleanup with Qwen, Luna and the custom instructions) and `plugins` (`settings/PluginsSection.tsx`)
 - **HistoryView.tsx**, **DictionaryView.tsx**, **LogsView.tsx**: Control panel views (**SnippetsView.tsx** is hidden)
 - **ChatGPTSignIn.tsx**: ChatGPT sign-in button and state
@@ -197,6 +198,7 @@ These features are still in the code, but their UI is hidden in this release. Th
 - **useLocalStorage.ts**: Type-safe localStorage wrapper
 - **usePermissions.ts**: Accessibility permission (macOS) and Linux paste tools. The microphone is not here (see the microphone screen in section 9)
 - **useMicrophoneCheck.ts**: Whether the app can use a mic, for the microphone screen (section 9)
+- **useSetupNeeds.ts**: Whether Speech or Cleanup is missing, for the setup window (section 9)
 - **useSettings.ts**: Application settings management
 
 ### Services
@@ -417,6 +419,15 @@ The app can open OS-level settings for microphone permissions, sound input selec
 - The screen checks again on window focus, on `devicechange` and every 2 s while shown, and goes away on its own
 - Setup's "Start dictating" asks for the mic on macOS (the system prompt shows only once)
 - A start in the tray creates no control panel, so the dictation window checks the mic at launch and calls `show-microphone-required`. A recording that fails with `NotAllowedError` or `NotFoundError` (`audioManager.js`) calls it too
+
+**Setup window** (`SetupWindow.tsx`, `useSetupNeeds.ts`):
+
+- After the first setup and the microphone screen, this window opens over the control panel while Speech or Cleanup is missing, and closes by itself. The user can't close it. It shows the rows of Settings → AI Models (`inSetupWindow`: no badges, no Remove, and no word about Logs, which is out of reach). It gives no explanation; the user wants it that way
+- Speech is missing without a Mistral key that works and without a local model on the disk. A key that Mistral accepted closes the window, a rejected one opens it. `get-setup-state` says what Mistral last answered about the saved key since the app started. A saved key without an answer is trusted, but an open window waits for the answer to a new key
+- Cleanup is missing when nobody is signed in and Qwen was removed (`removed` in `getStatus()`) or its download stopped for good. A running download closes the window. Only `unsupported` in `getStatus()` says whether this computer can run Qwen. If it can't, nobody has to sign in
+- It never opens for a start, a restart, a slow answer, a full graphics card, a rate limit, no internet, or a status that can't be read (`unknown` in `chatgptStatus()`: the login file can't be read right now)
+- Global hotkeys and the pill are off only while Speech is missing. It opens after a running dictation ends, since `setOnboardingActive(true)` cancels one
+- Settings stay closed under it (`ControlPanel.tsx`) and come back after it. A panel in the tray shows the window only when it is opened
 
 ### 10. Debug Mode
 

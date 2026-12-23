@@ -269,6 +269,15 @@ test("proxy-mistral-transcription resolves to a structured error when the local 
   const fn = handlers.get("proxy-mistral-transcription");
   const result = await fn({}, { audioBuffer: new ArrayBuffer(4) });
   assert.equal(result.code, "PROVIDER_AUTH_FAILED");
+
+  const keyState = async () => (await handlers.get("get-setup-state")({})).mistralKey;
+  assert.equal(await keyState(), "rejected", "the setup window opens");
+  fetchResponse = () => ({ ok: false, status: 429, headers: new Headers(), text: async () => "" });
+  await fn({}, { audioBuffer: new ArrayBuffer(4) });
+  assert.equal(await keyState(), "rejected", "a rate limit is not an answer about the key");
+  fetchResponse = original;
+  await fn({}, { audioBuffer: new ArrayBuffer(4) });
+  assert.equal(await keyState(), "accepted");
 });
 
 const uploadTempFile = path.join(os.tmpdir(), "only-whispers-upload-handler-test.webm");

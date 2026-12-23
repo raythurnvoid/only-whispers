@@ -844,6 +844,9 @@
     "lowMemory": "No hay suficiente memoria gráfica libre. Se iniciará sola cuando haya suficiente.",
     "lowMemorySignedIn": "No hay suficiente memoria gráfica libre. Se iniciará sola cuando haya suficiente. Mientras tanto, ChatGPT limpia tu texto."
   },
+  "setupWindow": {
+    "title": "Configura Only Whispers"
+  },
   "localSpeech": {
     "title": "Voz",
     "description": "Convierte tu voz en texto.",
@@ -853,6 +856,7 @@
     "updating": "Listo. Se está descargando una actualización · {{percent}} %",
     "updateStopped": "Listo. La actualización se detuvo. Los detalles están en Registros.",
     "downloadStopped": "La descarga se detuvo. Revisa tu conexión a internet. Los detalles están en Registros.",
+    "downloadStoppedShort": "La descarga se detuvo. Revisa tu conexión a internet.",
     "lowMemory": "No hay suficiente memoria gráfica libre. Cierra otras aplicaciones y vuelve a intentarlo.",
     "failed": "La voz no funciona. Los detalles están en Registros."
   },

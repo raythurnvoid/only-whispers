@@ -844,6 +844,9 @@
     "lowMemory": "Not enough free graphics memory. It will start by itself when there is enough.",
     "lowMemorySignedIn": "Not enough free graphics memory. It will start by itself when there is enough. ChatGPT cleans up your text until then."
   },
+  "setupWindow": {
+    "title": "Set up Only Whispers"
+  },
   "localSpeech": {
     "title": "Speech",
     "description": "Turns your voice into text.",
@@ -853,6 +856,7 @@
     "updating": "Ready. An update is downloading · {{percent}}%",
     "updateStopped": "Ready. The update stopped. Details are in Logs.",
     "downloadStopped": "The download stopped. Check your internet connection. Details are in Logs.",
+    "downloadStoppedShort": "The download stopped. Check your internet connection.",
     "lowMemory": "Not enough free graphics memory. Close other apps, then try again.",
     "failed": "Speech is not working. Details are in Logs."
   },

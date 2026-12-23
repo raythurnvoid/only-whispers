@@ -51,8 +51,24 @@ export interface LocalCleanupStatus {
   // The runner or the download starts again by itself.
   retrying: boolean;
   problem?: "gpu" | "memory";
+  // By the user.
+  removed: boolean;
   // Found before any download: no NVIDIA GPU, or a driver older than 551.61.
   unsupported?: "gpu" | "driver";
+}
+
+export interface SetupState {
+  // What Mistral said about the saved key since the app started.
+  mistralKey: "none" | "unchecked" | "accepted" | "rejected";
+  dictating: boolean;
+}
+
+export interface ChatGPTStatus {
+  signedIn: boolean;
+  email: string;
+  expired?: boolean;
+  // The saved sign-in can't be read right now.
+  unknown?: boolean;
 }
 
 export type PluginHotkeyType = "dictation" | "next-target";
@@ -785,11 +801,9 @@ declare global {
       // Sign in with ChatGPT (OpenAI cleanup on the user's ChatGPT plan)
       chatgptSignIn: () => Promise<{ signedIn: boolean; email: string } | { error: string }>;
       chatgptSignOut: () => Promise<{ signedIn: boolean }>;
-      chatgptStatus: () => Promise<{ signedIn: boolean; email: string; expired?: boolean }>;
+      chatgptStatus: () => Promise<ChatGPTStatus>;
       getChatGPTAccessToken: () => Promise<string>;
-      onChatGPTStatusChanged?: (
-        callback: (status: { signedIn: boolean; email: string; expired?: boolean }) => void
-      ) => () => void;
+      onChatGPTStatusChanged?: (callback: (status: ChatGPTStatus) => void) => () => void;
       chatgptSocketWarmup?: (
         prompt: Record<string, unknown>
       ) => Promise<{ success: boolean; error?: string }>;
@@ -970,6 +984,7 @@ declare global {
       onPluginFilesChanged?: (callback: (name: string) => void) => () => void;
 
       getLocalCleanupStatus: () => Promise<LocalCleanupStatus | null>;
+      getSetupState: () => Promise<SetupState>;
       downloadLocalCleanup: () => Promise<LocalCleanupStatus | null>;
       removeLocalCleanup: () => Promise<LocalCleanupStatus | null>;
       localCleanupReady: () => Promise<boolean>;

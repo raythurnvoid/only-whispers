@@ -730,14 +730,17 @@ test("Remove prevents automatic downloads after restart until Download", async (
   const dir = setup(t);
   const runner = new LocalCleanup(dir);
   fs.mkdirSync(runner.directory, { recursive: true });
-  await runner.remove();
+  assert.equal((await runner.getStatus()).removed, false, "the download did not start yet");
+  assert.equal((await runner.remove()).removed, true);
   assert.equal(fs.existsSync(runner.directory), false);
   const reopened = new LocalCleanup(dir);
+  assert.equal((await reopened.getStatus()).removed, true);
   await reopened.install({ automatic: true });
   assert.equal(downloads.length, 0, "Remove must prevent automatic downloads");
   await reopened.install();
   assert.equal(downloads.length, 3);
   assert.equal(fs.existsSync(reopened.preference), false);
+  assert.equal((await reopened.getStatus()).removed, false);
 });
 
 // The fake model has the right size without writing gigabytes in the test.

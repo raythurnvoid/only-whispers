@@ -8,7 +8,9 @@ import PasteToolsInfo from "./ui/PasteToolsInfo";
 import NixOsPasteInfo from "./ui/NixOsPasteInfo";
 import ChatGPTSignIn from "./ChatGPTSignIn";
 import LocalSpeechModel from "./settings/LocalSpeechModel";
+import MistralKeyRow from "./settings/MistralKeyRow";
 import ModelRow from "./settings/ModelRow";
+import ModelSection from "./settings/ModelSection";
 import LocalCleanupSettings from "./settings/LocalCleanupSettings";
 import PluginsSection from "./settings/PluginsSection";
 import {
@@ -23,7 +25,6 @@ import { Alert, AlertTitle, AlertDescription } from "./ui/alert";
 import { useSettings } from "../hooks/useSettings";
 import { useDialogs } from "../hooks/useDialogs";
 import { usePermissions } from "../hooks/usePermissions";
-import { useConnectionAutoCheck } from "../hooks/useConnectionAutoCheck";
 import { hasMistralKey } from "../helpers/transcriptionRoute";
 import { HotkeyListInput } from "./ui/HotkeyListInput";
 import { useHotkeyRegistration } from "../hooks/useHotkeyRegistration";
@@ -41,7 +42,6 @@ import { Toggle } from "./ui/toggle";
 import { useToast } from "./ui/useToast";
 import logger from "../utils/logger";
 import { SettingsRow, SettingsPanel, SettingsPanelRow } from "./ui/SettingsSection";
-import { ProviderCheckField } from "./ui/ProviderCheckField";
 import { useSettingsStore } from "../stores/settingsStore";
 import { MAX_CLEANUP_INSTRUCTIONS } from "../config/prompts/registry";
 
@@ -68,69 +68,6 @@ function SectionHeader({
       )}
       {note && <p className="text-xs text-muted-foreground/80 mt-0.5 leading-relaxed">{note}</p>}
     </div>
-  );
-}
-
-// A title, then a hairline filling the row.
-function ModelSection({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="group">
-      {/* The close button sits beside the first title. */}
-      <div className="mb-2.5 flex items-center gap-3 group-first:pe-7">
-        <h3 className="text-[13px] uppercase text-foreground">{title}</h3>
-        <span className="pz-rule" />
-      </div>
-      <SettingsPanel>{children}</SettingsPanel>
-    </section>
-  );
-}
-
-function MistralKeyRow() {
-  const { t } = useTranslation();
-  const mistralApiKey = useSettingsStore((s) => s.mistralApiKey);
-  const setMistralApiKey = useSettingsStore((s) => s.setMistralApiKey);
-  const model = useSettingsStore((s) => s.cloudTranscriptionModel);
-  const hasKey = hasMistralKey(mistralApiKey);
-  const title = t(hasKey ? "settingsPage.aiModels.mistralKey" : "appSetup.mistralKey");
-  const check = useConnectionAutoCheck({
-    config: { scope: "transcription", provider: "mistral", apiKey: mistralApiKey, model },
-    ready: hasKey,
-  });
-
-  return (
-    <SettingsPanelRow>
-      <div className="flex items-baseline justify-between gap-3">
-        <p className="text-base font-medium text-foreground">{title}</p>
-        {!hasKey && (
-          <a
-            href="https://admin.mistral.ai/organization/api-keys"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="shrink-0 text-sm text-link hover:opacity-80"
-          >
-            {t("appSetup.getMistralKey")}
-          </a>
-        )}
-      </div>
-      {!hasKey && (
-        <p className="mt-0.5 text-sm text-muted-foreground">
-          {t("settingsPage.aiModels.mistralHelp")}
-        </p>
-      )}
-      <div className="mt-2">
-        <ProviderCheckField
-          aria-label={title}
-          check={check}
-          invalidOn="credentialsRejected"
-          type="password"
-          value={mistralApiKey}
-          onChange={(event) => setMistralApiKey(event.target.value.trim())}
-          placeholder={t("onboarding.rehaul.provider.apiKeyPlaceholder")}
-          autoComplete="off"
-          spellCheck={false}
-        />
-      </div>
-    </SettingsPanelRow>
   );
 }
 

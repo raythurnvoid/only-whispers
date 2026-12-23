@@ -6,6 +6,7 @@ import { BrandMarkIcon } from "./components/dictation/BrandMarkIcon.tsx";
 import { PermissionGuideOverlay } from "./components/onboarding/PermissionGuideOverlay";
 import { useControlPanelWindowDrag } from "./hooks/useControlPanelWindowDrag";
 import { checkMicrophone, useMicrophoneCheck } from "./hooks/useMicrophoneCheck";
+import { useSetupNeeds } from "./hooks/useSetupNeeds";
 import { useTheme } from "./hooks/useTheme";
 import { resolveSettledControlPanelWindowMode } from "./utils/controlPanelWindowMode.ts";
 import { isControlPanelWindow } from "./utils/windowContext.ts";
@@ -47,6 +48,8 @@ function MainApp() {
   // microphone screen in place of everything else until one can be used.
   const microphone = useMicrophoneCheck(isControlPanel);
   const microphoneReady = microphone.state === "ready";
+  // Comes after the first setup and the microphone screen.
+  const setupNeeds = useSetupNeeds(isControlPanel && !showOnboarding && microphoneReady);
 
   // A start in the tray creates no control panel, so the always-open dictation
   // window checks the mic at launch and opens the panel when it can't be used.
@@ -114,14 +117,15 @@ function MainApp() {
 
     const onboardingCompleted = localStorage.getItem("onboardingCompleted") === "true";
     const normalAppVisible =
-      onboardingCompleted && (!isControlPanel || (!showOnboarding && microphoneReady));
+      onboardingCompleted &&
+      (!isControlPanel || (!showOnboarding && microphoneReady && !setupNeeds.speech));
     // Main starts fail-closed. Only a renderer that has resolved the route and
     // actually committed the normal app may release global hotkeys and popup
-    // surfaces; fresh installs, onboarding reloads and the microphone screen
-    // keep them suppressed.
+    // surfaces; fresh installs, onboarding reloads, the microphone screen and
+    // a missing speech model keep them suppressed.
     void window.electronAPI?.setOnboardingActive?.(!normalAppVisible);
     if (normalAppVisible) window.electronAPI?.markMacAccessibilityFeaturesReady?.();
-  }, [isControlPanel, isLoading, showOnboarding, microphoneReady]);
+  }, [isControlPanel, isLoading, showOnboarding, microphoneReady, setupNeeds.speech]);
 
   const handleOnboardingComplete = () => {
     setShowOnboarding(false);
@@ -155,7 +159,7 @@ function MainApp() {
 
   return isControlPanel ? (
     <Suspense fallback={<LoadingFallback />}>
-      <ControlPanel />
+      <ControlPanel setupNeeds={setupNeeds} />
     </Suspense>
   ) : (
     <App />

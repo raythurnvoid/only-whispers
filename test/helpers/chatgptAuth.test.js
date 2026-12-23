@@ -208,13 +208,17 @@ test("an unreadable login gives no token, warns once and retries without writing
   const before = fs.readFileSync(loginFile);
   fs.writeFileSync(loginFile, "broken");
   assert.deepEqual(await Promise.all([auth.getAccessToken(), auth.getAccessToken()]), ["", ""]);
-  assert.equal((await auth.status()).signedIn, false);
+  const unread = await auth.status();
+  assert.equal(unread.signedIn, false);
+  assert.equal(unread.unknown, true, "it may be a healthy sign-in");
   assert.equal(await auth.getAccessToken(), "");
   assert.deepEqual(await auth.signOut(), { signedIn: false });
   assert.deepEqual(warnings, [["Could not read the ChatGPT sign-in", {}, "chatgpt"]]);
   assert.equal(fs.readFileSync(loginFile, "utf8"), "broken");
   fs.writeFileSync(loginFile, before);
-  assert.equal((await auth.status()).signedIn, true);
+  const read = await auth.status();
+  assert.equal(read.signedIn, true);
+  assert.equal(read.unknown, undefined);
 });
 
 test("one refusal logs only the saved times and safe error fields", async () => {

@@ -11,11 +11,14 @@ const readStatus = () => window.electronAPI.getLocalCleanupStatus();
 export default function LocalCleanupSettings({
   setup,
   instructions = "",
+  inSetupWindow = false,
 }: {
   // In the first setup: nothing to remove, and a note that the user can start already.
   setup?: { speechReady: boolean };
   // The saved custom instructions.
   instructions?: string;
+  // In the setup window: nothing to remove, and Logs is out of reach.
+  inSetupWindow?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const { status, setStatus, failed } = useModelStatus(readStatus, "local-cleanup");
@@ -31,10 +34,11 @@ export default function LocalCleanupSettings({
     return window.electronAPI.onChatGPTStatusChanged?.((current) => setSignedIn(current.signedIn));
   }, []);
 
+  const errorText = t(inSetupWindow ? "common.error" : "common.errorSeeLogs");
   const title = setup ? t("localCleanup.title") : "Qwen 3.5";
   if (!status) {
     return failed ? (
-      <ModelRow title={title} status={t("common.errorSeeLogs")} badge={setup ? undefined : null} />
+      <ModelRow title={title} status={errorText} badge={setup ? undefined : null} />
     ) : null;
   }
   // Nothing to do here on a computer that can't run it, unless there are files to remove.
@@ -79,7 +83,7 @@ export default function LocalCleanupSettings({
     // In Settings, the row of Luna says that it takes over.
     message = t(`localCleanup.${key}${setup && signedIn ? "SignedIn" : ""}`);
   } else if (stopped) {
-    message = t("localSpeech.downloadStopped");
+    message = t(`localSpeech.downloadStopped${inSetupWindow ? "Short" : ""}`);
     action = t("common.tryAgain");
   } else if (!installed) {
     message = t("localCleanup.missing");
@@ -98,11 +102,11 @@ export default function LocalCleanupSettings({
       title={title}
       description={setup ? t("localCleanup.description") : undefined}
       badge={setup ? undefined : null}
-      status={failed ? t("common.errorSeeLogs") : message}
+      status={failed ? errorText : message}
       percent={downloading || stopped ? percent : undefined}
       note={
         error
-          ? t("common.errorSeeLogs")
+          ? errorText
           : setup?.speechReady && (downloading || (installed && !ready && !status.runtimeError))
             ? t("appSetup.canStart")
             : undefined
@@ -119,7 +123,7 @@ export default function LocalCleanupSettings({
           {action}
         </Button>
       )}
-      {!setup && (installed || downloading || stopped) && (
+      {!setup && !inSetupWindow && (installed || downloading || stopped) && (
         <Button
           type="button"
           variant="outline"

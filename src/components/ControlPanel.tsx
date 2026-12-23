@@ -33,6 +33,8 @@ import {
 import { applyChineseScript, resolveChineseScriptTarget } from "../utils/chineseScript";
 import { getAgentName } from "../utils/agentName";
 import HistoryView from "./HistoryView";
+import SetupWindow from "./SetupWindow";
+import type { SetupNeeds } from "../hooks/useSetupNeeds";
 import { providerErrorToastProps } from "../utils/describeProviderError";
 
 const platform = getCachedPlatform();
@@ -43,7 +45,7 @@ const SettingsModal = React.lazy(() => import("./SettingsModal"));
 const DictionaryView = React.lazy(() => import("./DictionaryView"));
 const LogsView = React.lazy(() => import("./LogsView"));
 
-export default function ControlPanel() {
+export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds }) {
   const { t } = useTranslation();
   const history = useTranscriptions();
   const [isLoading, setIsLoading] = useState(true);
@@ -458,7 +460,8 @@ export default function ControlPanel() {
           <SettingsModal
             // SettingsModal reads initialSection only on open, so a named request remounts it.
             key={`${settingsSection ?? "default"}-${settingsRequest}`}
-            open={showSettings}
+            // Never on top of the setup window. It comes back when that one closes.
+            open={!setupNeeds.speech && !setupNeeds.cleanup}
             onOpenChange={(open) => {
               setShowSettings(open);
               if (!open) setSettingsSection(undefined);
@@ -467,6 +470,8 @@ export default function ControlPanel() {
           />
         </Suspense>
       )}
+
+      <SetupWindow needs={setupNeeds} />
 
       <ControlPanelTopBar
         title={navItems.find((item) => item.id === activeView)?.label ?? ""}

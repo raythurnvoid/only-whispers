@@ -844,6 +844,9 @@
     "lowMemory": "可用显存不足。显存足够时会自动启动。",
     "lowMemorySignedIn": "可用显存不足。显存足够时会自动启动。在此之前，ChatGPT 会整理你的文字。"
   },
+  "setupWindow": {
+    "title": "设置 Only Whispers"
+  },
   "localSpeech": {
     "title": "语音",
     "description": "将你的声音转成文字。",
@@ -853,6 +856,7 @@
     "updating": "就绪。正在下载更新 · {{percent}}%",
     "updateStopped": "就绪。更新已中断。详细信息见“日志”。",
     "downloadStopped": "下载已中断。请检查网络连接。详细信息见“日志”。",
+    "downloadStoppedShort": "下载已中断。请检查网络连接。",
     "lowMemory": "可用显存不足。请关闭其他应用，然后重试。",
     "failed": "语音无法工作。详细信息见“日志”。"
   },

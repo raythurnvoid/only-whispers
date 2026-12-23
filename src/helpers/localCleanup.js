@@ -236,6 +236,8 @@ class LocalCleanup {
     return {
       state,
       ...(await this.checkGpu()),
+      // By the user, so the app does not download it again by itself.
+      removed: this.removed,
       starting: !!this.starting,
       device: this.connection?.device,
       runtimeError: !!this.runtimeError,

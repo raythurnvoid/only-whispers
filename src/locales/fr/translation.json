@@ -844,6 +844,9 @@
     "lowMemory": "Mémoire graphique libre insuffisante. Il démarrera tout seul quand il y en aura assez.",
     "lowMemorySignedIn": "Mémoire graphique libre insuffisante. Il démarrera tout seul quand il y en aura assez. En attendant, ChatGPT nettoie votre texte."
   },
+  "setupWindow": {
+    "title": "Configurer Only Whispers"
+  },
   "localSpeech": {
     "title": "Voix",
     "description": "Transforme votre voix en texte.",
@@ -853,6 +856,7 @@
     "updating": "Prêt. Une mise à jour se télécharge · {{percent}} %",
     "updateStopped": "Prêt. La mise à jour s’est arrêtée. Les détails sont dans Journaux.",
     "downloadStopped": "Le téléchargement s’est arrêté. Vérifiez votre connexion internet. Les détails sont dans Journaux.",
+    "downloadStoppedShort": "Le téléchargement s’est arrêté. Vérifiez votre connexion internet.",
     "lowMemory": "Mémoire graphique libre insuffisante. Fermez d’autres applications, puis réessayez.",
     "failed": "La reconnaissance vocale ne fonctionne pas. Les détails sont dans Journaux."
   },

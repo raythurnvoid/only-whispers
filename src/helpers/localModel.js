@@ -115,7 +115,8 @@ class LocalSpeechModel {
         cuda.selected = "kiita";
       }
     } catch (error) {
-      cuda.problem ??= cuda.download ? "download" : "runtime";
+      // A full disk can stop it before the download starts.
+      cuda.problem ??= cuda.download || !cuda.hasModel() ? "download" : "runtime";
       cuda.download = null;
       await cuda.stop();
       // A damaged file stops every start, so download it again.
@@ -211,7 +212,13 @@ class LocalSpeechModel {
       return this.getStatus();
     }
     // The card is gone, or its driver is too old now.
-    if (this.usesCuda) await this.cuda.select("parakeet");
+    if (this.usesCuda) {
+      await this.cuda.select("parakeet").catch((error) => {
+        // Not saved, for example on a full disk. The next app start tries again.
+        this.logger?.warn("Speech choice not saved", { error: error.message }, "local-model");
+        this.cuda.selected = "parakeet";
+      });
+    }
     if (!this.installing) {
       this.error = null;
       this.downloadedBytes = 0;

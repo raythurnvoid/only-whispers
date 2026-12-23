@@ -844,6 +844,9 @@
     "lowMemory": "可用的顯示記憶體不足。記憶體足夠時會自動啟動。",
     "lowMemorySignedIn": "可用的顯示記憶體不足。記憶體足夠時會自動啟動。在此之前，ChatGPT 會整理你的文字。"
   },
+  "setupWindow": {
+    "title": "設定 Only Whispers"
+  },
   "localSpeech": {
     "title": "語音",
     "description": "將你的聲音轉成文字。",
@@ -853,6 +856,7 @@
     "updating": "就緒。正在下載更新 · {{percent}}%",
     "updateStopped": "就緒。更新已中斷。詳細資訊請見「日誌」。",
     "downloadStopped": "下載已中斷。請檢查網路連線。詳細資訊請見「日誌」。",
+    "downloadStoppedShort": "下載已中斷。請檢查網路連線。",
     "lowMemory": "可用的顯示記憶體不足。請關閉其他應用程式，然後再試一次。",
     "failed": "語音無法運作。詳細資訊請見「日誌」。"
   },
