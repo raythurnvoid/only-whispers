@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const PluginManager = require("../../src/helpers/pluginManager");
+const debugLogger = require("../../src/helpers/debugLogger");
 const removeFolder = require("./harness/removeFolder");
 
 const SHIPPED = path.join(__dirname, "../../examples/plugins/t3code");
@@ -1192,20 +1193,49 @@ describe("the app's own plugin when a step fails", () => {
     assert.deepEqual([all.world.asked, all.world.changed], [[], []]);
   });
 
-  test("a plugins.json that cannot be read for a moment is not replaced", async (t) => {
-    const all = setupApp(t);
-    await all.start();
-    await all.turnOn();
-    await all.stop();
-    const before = all.state();
+  // Another program holds plugins.json while the app starts.
+  const startHeld = async (t, all) => {
     const { readFileSync } = fs;
-    const mock = t.mock.method(fs, "readFileSync", (file, ...rest) => {
+    const { mock } = t.mock.method(fs, "readFileSync", (file, ...rest) => {
       if (path.basename(String(file)) !== "plugins.json") return readFileSync(file, ...rest);
       throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
     });
     await all.start();
+    mock.restore();
+  };
+
+  test("a Turn on after a start with a held plugins.json keeps the other plugins", async (t) => {
+    const all = setupApp(t);
+    const { app, userData, world, start, stop, turnOn } = all;
+    await start();
+    fs.cpSync(app, path.join(userData, "plugins", "mine"), { recursive: true });
+    await turnOn("mine", "F23");
+    await stop();
+    const before = all.state();
+    const { mock } = t.mock.method(debugLogger, "warn", () => {});
+    await startHeld(t, all);
+    await turnOn();
+    await stop();
+    assert.deepEqual(all.state(), before);
+    const skipped = mock.calls.filter((call) => call.arguments[0].includes("not saved"));
+    assert.equal(skipped.length, 1, "one warning for all skipped saves");
+    const rows = [
+      ["mine", true, undefined],
+      ["t3code", false, undefined],
+    ];
+    assert.deepEqual(await start(), rows);
+    assert.equal(world.slots.get("plugin:mine:talk").key, "F23");
+  });
+
+  test("a start with a held plugins.json writes no second plugin", async (t) => {
+    const all = setupApp(t);
+    await all.start();
+    all.write("plugin.mjs", CODE + "// mine");
+    await all.turnOn();
     await all.stop();
-    mock.mock.restore();
+    const before = all.state();
+    await startHeld(t, all);
+    await all.stop();
     assert.deepEqual(all.state(), before);
     assert.deepEqual(await all.start(), [["t3code", true, undefined]]);
     assert.deepEqual(all.inPlugins(), ["t3code"]);

@@ -229,6 +229,14 @@ class PluginManager {
 
   // Another program can hold the file for a moment. That must not stop a Turn off.
   _save() {
+    // This would replace the state of all plugins. The next start has it again.
+    if (this.isStateHeld) {
+      if (!this.isSaveSkipped) {
+        debugLogger.warn("Plugin changes are not saved until the next start", {}, "plugins");
+      }
+      this.isSaveSkipped = true;
+      return;
+    }
     clearTimeout(this.saveRetry);
     const entries = [...this.state].map(([id, entry]) => [
       id,
@@ -287,7 +295,7 @@ class PluginManager {
   // Writes the app's plugin when its folder is missing. After an update of the app, it gets the
   // new files, but only when it still has the ones that the app wrote.
   async _writeAppPlugin() {
-    // A save now would replace the state of all plugins with an empty one.
+    // Without the state, the app's own folder looks like one of the user.
     if (this.isStateHeld) return;
     const hash = await hashPlugin(this.appPlugin);
     const own = this.state.get(APP_PLUGIN_ID);
