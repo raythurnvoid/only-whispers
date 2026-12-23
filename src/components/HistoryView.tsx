@@ -21,7 +21,9 @@ interface HistoryViewProps {
   deleteTranscription: (id: number) => void;
   clearAllTranscriptions: () => void;
   onOpenSettings: (section?: string) => void;
+  onPlayAudio: (id: number) => void;
   onShowAudioInFolder: (id: number) => void;
+  onCopyAudioPath: (id: number) => void;
   onRetryTranscription: (id: number, options?: { isRecover?: boolean }) => Promise<void>;
   onUploadAudio: () => void;
   isUploading: boolean;
@@ -37,7 +39,9 @@ export default function HistoryView({
   deleteTranscription,
   clearAllTranscriptions,
   onOpenSettings,
+  onPlayAudio,
   onShowAudioInFolder,
+  onCopyAudioPath,
   onRetryTranscription,
   onUploadAudio,
   isUploading,
@@ -191,7 +195,9 @@ export default function HistoryView({
                         item={item}
                         onCopy={copyToClipboard}
                         onDelete={deleteTranscription}
+                        onPlayAudio={onPlayAudio}
                         onShowAudioInFolder={onShowAudioInFolder}
+                        onCopyAudioPath={onCopyAudioPath}
                         onRetryTranscription={onRetryTranscription}
                         onOpenSettings={onOpenSettings}
                       />

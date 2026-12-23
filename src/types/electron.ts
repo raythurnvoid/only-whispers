@@ -610,9 +610,11 @@ declare global {
         | { success: false; error: string }
       >;
       showAudioInFolder: (id: number) => Promise<{ success: boolean }>;
-      getTranscriptionAudio: (
+      /** Null when the caller is not the control panel. */
+      openTranscriptionAudio: (
         id: number
-      ) => Promise<{ success: true; buffer: ArrayBuffer } | { success: false }>;
+      ) => Promise<{ success: boolean; openFailed?: boolean } | null>;
+      copyTranscriptionAudioPath: (id: number) => Promise<{ success: boolean } | null>;
       syncRetentionSettings?: (settings: {
         audioRetentionDays: number;
         transcriptRetentionDays: number;

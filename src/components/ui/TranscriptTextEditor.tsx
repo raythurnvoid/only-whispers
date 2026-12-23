@@ -1,14 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./button";
+import {
+  ConfirmDialog,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "./dialog";
 import { Textarea } from "./textarea";
+import { Play } from "../icons";
 import { useToast } from "./useToast";
 
 interface TranscriptTextEditorProps {
+  /** With a title, the editor opens in a dialog. */
+  title?: string;
   initialText?: string;
   placeholder?: string;
   review?: boolean;
   onRemove?: () => Promise<boolean>;
+  onPlayAudio?: () => void;
   /** Returns false (or throws) when the text could not be saved. */
   onSave: (text: string) => Promise<boolean>;
   onCancel: () => void;
@@ -17,10 +29,12 @@ interface TranscriptTextEditorProps {
 // Text area with Save and Cancel, for writing a transcript or editing one.
 // Ctrl+Enter (Cmd+Enter on macOS) saves and Esc cancels.
 export default function TranscriptTextEditor({
+  title,
   initialText = "",
   placeholder,
   review = false,
   onRemove,
+  onPlayAudio,
   onSave,
   onCancel,
 }: TranscriptTextEditorProps) {
@@ -29,16 +43,33 @@ export default function TranscriptTextEditor({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(initialText);
   const [isSaving, setIsSaving] = useState(false);
+  const [isDiscarding, setIsDiscarding] = useState(false);
+  // The button that opened the dialog gets the focus back.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
   // Unchanged words and confirmed silence are both useful review results.
   const canSave = !isSaving && (review || (text.trim() !== "" && text !== initialText));
 
   // Start with the caret at the end, ready to keep typing.
-  useEffect(() => {
+  const focusEnd = () => {
     const textarea = textareaRef.current;
     if (!textarea) return;
     textarea.focus();
     textarea.setSelectionRange(textarea.value.length, textarea.value.length);
-  }, []);
+  };
+  useEffect(focusEnd, []);
+
+  // Back to the text after "Keep editing".
+  useEffect(() => {
+    if (!isDiscarding) textareaRef.current?.focus();
+  }, [isDiscarding]);
+
+  // Esc, the X and a click outside can happen by accident, so they ask before
+  // typed text is lost. The Cancel button does not ask.
+  const requestClose = () => {
+    if (isSaving) return;
+    if (text !== initialText) setIsDiscarding(true);
+    else onCancel();
+  };
 
   const save = async (remove = false) => {
     if (!canSave) return;
@@ -53,11 +84,8 @@ export default function TranscriptTextEditor({
     if (!saved) toast({ title: t("controlPanel.history.saveFailed"), variant: "destructive" });
   };
 
-  return (
+  const editor = (
     <div>
-      {review && (
-        <p className="mb-2 text-xs text-muted-foreground">{t("controlPanel.history.reviewHint")}</p>
-      )}
       <Textarea
         ref={textareaRef}
         aria-label={review ? t("controlPanel.history.reviewWords") : undefined}
@@ -67,7 +95,8 @@ export default function TranscriptTextEditor({
         rows={Math.min(12, Math.max(3, text.split("\n").length + 1))}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Escape") {
+          // In a dialog, the dialog has already handled Esc.
+          if (event.key === "Escape" && !event.defaultPrevented) {
             event.preventDefault();
             event.stopPropagation();
             if (!isSaving) onCancel();
@@ -79,17 +108,25 @@ export default function TranscriptTextEditor({
         className="border-border bg-background text-base text-foreground placeholder:text-muted-foreground hover:border-border focus:border-primary focus:ring-primary/20 dark:border-white/10 dark:bg-surface-1"
       />
       <div className="mt-2 flex flex-wrap justify-end gap-2">
-        {onRemove && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="me-auto h-7 text-xs"
-            disabled={isSaving}
-            onClick={() => void save(true)}
-          >
-            {t("controlPanel.history.removeReview")}
-          </Button>
-        )}
+        <div className="me-auto flex gap-2">
+          {onPlayAudio && (
+            <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={onPlayAudio}>
+              <Play size={13} />
+              {t("controlPanel.history.playAudio")}
+            </Button>
+          )}
+          {onRemove && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 text-xs"
+              disabled={isSaving}
+              onClick={() => void save(true)}
+            >
+              {t("controlPanel.history.removeReview")}
+            </Button>
+          )}
+        </div>
         <Button
           variant="ghost"
           size="sm"
@@ -110,5 +147,38 @@ export default function TranscriptTextEditor({
         </Button>
       </div>
     </div>
+  );
+
+  if (!title) return editor;
+  return (
+    <Dialog open onOpenChange={requestClose}>
+      <DialogContent
+        className="max-h-[80vh] max-w-2xl overflow-y-auto"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          focusEnd();
+        }}
+        onCloseAutoFocus={() => opener?.focus()}
+        {...(!review && { "aria-describedby": undefined })}
+      >
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          {review && <DialogDescription>{t("controlPanel.history.reviewHint")}</DialogDescription>}
+        </DialogHeader>
+        {editor}
+        {isDiscarding && (
+          <ConfirmDialog
+            open
+            onOpenChange={setIsDiscarding}
+            title={t("controlPanel.history.discardTitle")}
+            description={t("controlPanel.history.discardDescription")}
+            confirmText={t("controlPanel.history.discard")}
+            cancelText={t("controlPanel.history.keepEditing")}
+            onConfirm={onCancel}
+            variant="destructive"
+          />
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

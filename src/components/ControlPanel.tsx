@@ -256,6 +256,40 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
     });
   }, [showConfirmDialog, showAlertDialog, toast, t]);
 
+  const playAudio = useCallback(
+    async (id: number) => {
+      const result = await window.electronAPI.openTranscriptionAudio(id).catch(() => null);
+      if (result?.success) return;
+      if (result?.openFailed) {
+        toast({
+          title: t("controlPanel.history.couldNotOpenAudioTitle"),
+          description: t("controlPanel.history.couldNotOpenAudioDescription"),
+          variant: "destructive",
+        });
+      } else {
+        toast({ title: t("controlPanel.history.audioNotFound"), variant: "destructive" });
+      }
+    },
+    [toast, t]
+  );
+
+  const copyAudioPath = useCallback(
+    async (id: number) => {
+      const result = await window.electronAPI.copyTranscriptionAudioPath(id).catch(() => null);
+      if (result?.success) {
+        toast({
+          title: t("controlPanel.history.copiedTitle"),
+          description: t("controlPanel.history.pathCopiedDescription"),
+          variant: "success",
+          duration: 2000,
+        });
+      } else {
+        toast({ title: t("controlPanel.history.audioNotFound"), variant: "destructive" });
+      }
+    },
+    [toast, t]
+  );
+
   const showAudioInFolder = useCallback(
     async (id: number) => {
       try {
@@ -549,7 +583,9 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
                   copyToClipboard={copyToClipboard}
                   deleteTranscription={deleteTranscription}
                   clearAllTranscriptions={clearAllTranscriptions}
+                  onPlayAudio={playAudio}
                   onShowAudioInFolder={showAudioInFolder}
+                  onCopyAudioPath={copyAudioPath}
                   onRetryTranscription={retryTranscription}
                   onUploadAudio={uploadAudioFile}
                   isUploading={isUploading}
