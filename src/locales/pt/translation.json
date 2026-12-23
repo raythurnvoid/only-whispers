@@ -885,8 +885,7 @@
         "description": "Seu ditado foi colado sem limpeza por IA."
       },
       "chatgptSignInExpired": {
-        "title": "O login do ChatGPT parou de funcionar",
-        "description": "A limpeza está desligada, então os ditados são colados como foram falados. Entre novamente em Configurações → Modelos de IA."
+        "title": "O login do ChatGPT parou de funcionar"
       }
     },
     "mic": {

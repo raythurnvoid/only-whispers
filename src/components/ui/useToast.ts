@@ -10,7 +10,7 @@ export interface TechnicalErrorDetailsData {
 
 export interface ToastActionConfig {
   label: string;
-  icon?: "settings" | "copy";
+  icon?: "settings" | "copy" | "login";
   onClick: () => void | boolean | Promise<void | boolean>;
   feedback?: { successLabel: string; failureLabel: string };
   dismissOnClick?: boolean;

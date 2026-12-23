@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Settings } from "./icons";
+import { LogIn, Settings } from "./icons";
 import { useTranslation } from "react-i18next";
 import { useControlPanelNavItems, type ControlPanelView } from "./controlPanelNav";
 
@@ -22,15 +22,22 @@ export default function ControlPanelSidebar({
 }: ControlPanelSidebarProps) {
   const { t } = useTranslation();
   const navItems = useControlPanelNavItems();
-  // OpenAI ended the ChatGPT sign-in: cleanup is off until the user signs in again.
   const [chatgptExpired, setChatgptExpired] = useState(false);
+  const [chatgptError, setChatgptError] = useState("");
 
   useEffect(() => {
     window.electronAPI?.chatgptStatus?.().then((status) => setChatgptExpired(!!status?.expired));
-    return window.electronAPI?.onChatGPTStatusChanged?.((status) =>
-      setChatgptExpired(!!status.expired)
-    );
+    return window.electronAPI?.onChatGPTStatusChanged?.((status) => {
+      setChatgptExpired(!!status.expired);
+      setChatgptError("");
+    });
   }, []);
+
+  const signIn = async () => {
+    setChatgptError("");
+    const result = await window.electronAPI.chatgptSignIn();
+    if ("error" in result) setChatgptError(result.error);
+  };
 
   return (
     <aside className="pz-window relative flex h-full w-56 flex-col ps-2 pe-9 py-3">
@@ -63,12 +70,15 @@ export default function ControlPanelSidebar({
 
         {chatgptExpired && (
           <div className="mt-2 rounded-md border border-border bg-surface-1/60 px-2.5 py-2 text-xs">
-            <p className="text-foreground">{t("app.toasts.chatgptSignInExpired.title")}</p>
+            <p className="wrap-break-word text-foreground">
+              {chatgptError || t("app.toasts.chatgptSignInExpired.title")}
+            </p>
             <button
-              onClick={() => void window.electronAPI.chatgptSignIn()}
-              className="mt-1 text-link hover:opacity-80"
+              onClick={signIn}
+              className="mt-1 inline-flex items-center gap-1 text-link hover:opacity-80"
             >
-              {t("providerErrors.openSettings")}
+              <LogIn size={12} aria-hidden="true" />
+              {t("reasoning.chatgpt.signIn")}
             </button>
           </div>
         )}

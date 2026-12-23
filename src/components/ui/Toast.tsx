@@ -60,10 +60,15 @@ function StandardToastAction({
       : result === false
         ? action.feedback?.failureLabel
         : action.label;
-  if (!action.iconOnly) {
-    return <ToastActionButton onClick={handleClick}>{label}</ToastActionButton>;
-  }
   const Icon = result === true ? Check : action.icon ? TOAST_ACTION_ICONS[action.icon] : Copy;
+  if (!action.iconOnly) {
+    return (
+      <ToastActionButton onClick={handleClick}>
+        {action.icon === "login" && <Icon className="me-1 inline size-3" aria-hidden="true" />}
+        {label}
+      </ToastActionButton>
+    );
+  }
   return (
     <button
       type="button"

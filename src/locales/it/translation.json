@@ -885,8 +885,7 @@
         "description": "La dettatura è stata incollata senza pulizia IA."
       },
       "chatgptSignInExpired": {
-        "title": "L’accesso a ChatGPT non funziona più",
-        "description": "La pulizia è disattivata, quindi le dettature vengono incollate così come sono. Accedi di nuovo in Impostazioni → Modelli IA."
+        "title": "L’accesso a ChatGPT non funziona più"
       }
     },
     "mic": {

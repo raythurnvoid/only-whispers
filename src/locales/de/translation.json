@@ -885,8 +885,7 @@
         "description": "Dein Diktat wurde ohne KI-Bereinigung eingefügt."
       },
       "chatgptSignInExpired": {
-        "title": "Die ChatGPT-Anmeldung funktioniert nicht mehr",
-        "description": "Die Bereinigung ist aus, daher werden Diktate unverändert eingefügt. Melden Sie sich unter Einstellungen → KI-Modelle erneut an."
+        "title": "Die ChatGPT-Anmeldung funktioniert nicht mehr"
       }
     },
     "mic": {

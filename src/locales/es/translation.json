@@ -885,8 +885,7 @@
         "description": "Tu dictado se pegó sin limpieza con IA."
       },
       "chatgptSignInExpired": {
-        "title": "El inicio de sesión de ChatGPT dejó de funcionar",
-        "description": "La limpieza está desactivada, así que los dictados se pegan tal cual. Vuelve a iniciar sesión en Ajustes → Modelos de IA."
+        "title": "El inicio de sesión de ChatGPT dejó de funcionar"
       }
     },
     "mic": {

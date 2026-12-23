@@ -885,8 +885,7 @@
         "description": "Votre dictée a été collée sans nettoyage par IA."
       },
       "chatgptSignInExpired": {
-        "title": "La connexion ChatGPT ne fonctionne plus",
-        "description": "Le nettoyage est désactivé : les dictées sont collées telles quelles. Reconnectez-vous dans Réglages → Modèles IA."
+        "title": "La connexion ChatGPT ne fonctionne plus"
       }
     },
     "mic": {

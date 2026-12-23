@@ -202,13 +202,16 @@ test("a failed replacement keeps the old file intact", async (t) => {
   assert.deepEqual(fs.readdirSync(path.dirname(loginFile)), [path.basename(loginFile)]);
 });
 
-test("an unreadable login is retried and cannot be overwritten", async () => {
-  const auth = loadAuth();
+test("an unreadable login gives no token, warns once and retries without writing", async () => {
+  const warnings = [];
+  const auth = loadAuth({ warn: (...args) => warnings.push(args) });
   const before = fs.readFileSync(loginFile);
   fs.writeFileSync(loginFile, "broken");
+  assert.deepEqual(await Promise.all([auth.getAccessToken(), auth.getAccessToken()]), ["", ""]);
   assert.equal((await auth.status()).signedIn, false);
-  await assert.rejects(auth.signIn(), /Could not read/);
-  await assert.rejects(auth.signOut(), /Could not read/);
+  assert.equal(await auth.getAccessToken(), "");
+  assert.deepEqual(await auth.signOut(), { signedIn: false });
+  assert.deepEqual(warnings, [["Could not read the ChatGPT sign-in", {}, "chatgpt"]]);
   assert.equal(fs.readFileSync(loginFile, "utf8"), "broken");
   fs.writeFileSync(loginFile, before);
   assert.equal((await auth.status()).signedIn, true);
@@ -275,9 +278,66 @@ test("the refresh warning leaves out unsafe fields", async () => {
   assert.doesNotMatch(JSON.stringify(warnings), /example|old[-_]refresh/);
 });
 
-test("the browser can reopen the same reconnect with the saved client, host and email", async () => {
+async function mockSignInReply(getNonce) {
   const { generateKeyPair, exportJWK, SignJWT } = await import("jose");
   const { privateKey, publicKey } = await generateKeyPair("RS256");
+  global.fetch = async (url) => {
+    if (url.endsWith("/jwks.json")) return Response.json({ keys: [await exportJWK(publicKey)] });
+    const id = await new SignJWT({ nonce: getNonce(), email: "me@example.com" })
+      .setProtectedHeader({ alg: "RS256" })
+      .setIssuer("https://auth.openai.com")
+      .setAudience("client")
+      .setSubject("test")
+      .setExpirationTime("1h")
+      .sign(privateKey);
+    return Response.json({
+      scope: "chatgpt.tokens.use.direct",
+      id_token: id,
+      access_token: "next",
+      refresh_token: "rotated",
+    });
+  };
+}
+
+test("a completed sign-in replaces a damaged login", async (t) => {
+  // Let the OS choose a free port instead of using the app's registration port.
+  const listen = http.Server.prototype.listen;
+  t.mock.method(http.Server.prototype, "listen", function (_port, host, ready) {
+    return listen.call(this, 0, host, ready);
+  });
+  const delayedRead = Promise.withResolvers();
+  let pendingStatus;
+  let params;
+  const auth = loadAuth({
+    shell: {
+      async openExternal(url) {
+        assert.equal(fs.readFileSync(loginFile, "utf8"), "broken");
+        // A status check starts while the browser is open and finishes after sign-in.
+        t.mock.method(fs.promises, "readFile", () => delayedRead.promise);
+        pendingStatus = auth.status();
+        params = new URL(url).searchParams;
+        const redirect = new URL(params.get("redirect_uri"));
+        redirect.searchParams.set("code", "test-code");
+        redirect.searchParams.set("state", params.get("state"));
+        redirect.searchParams.set("client_id", "client");
+        http.get(redirect, (response) => response.resume());
+      },
+    },
+  });
+  fs.writeFileSync(loginFile, "broken");
+  await mockSignInReply(() => params.get("nonce"));
+  assert.equal((await auth.signIn()).signedIn, true);
+  delayedRead.resolve(Buffer.from("{}"));
+  assert.equal((await pendingStatus).signedIn, true);
+  assert.equal(params.get("client_id"), "dynamic_agent_client");
+  assert.equal(params.has("login_hint"), false);
+  const saved = JSON.parse(fs.readFileSync(loginFile));
+  assert.equal(saved.clientID, "client");
+  assert.equal(saved.refresh, "rotated");
+  assert.equal(await auth.getAccessToken(), "next");
+});
+
+test("the browser can reopen the same reconnect with the saved client, host and email", async () => {
   let params;
   let opened = 0;
   const firstOpen = Promise.withResolvers();
@@ -299,22 +359,7 @@ test("the browser can reopen the same reconnect with the saved client, host and 
   });
   global.fetch = async () => Response.json({ error: "invalid_grant" }, { status: 400 });
   await auth.getAccessToken();
-  global.fetch = async (url) => {
-    if (url.endsWith("/jwks.json")) return Response.json({ keys: [await exportJWK(publicKey)] });
-    const id = await new SignJWT({ nonce: params.get("nonce"), email: "me@example.com" })
-      .setProtectedHeader({ alg: "RS256" })
-      .setIssuer("https://auth.openai.com")
-      .setAudience("client")
-      .setSubject("test")
-      .setExpirationTime("1h")
-      .sign(privateKey);
-    return Response.json({
-      scope: "chatgpt.tokens.use.direct",
-      id_token: id,
-      access_token: "next",
-      refresh_token: "rotated",
-    });
-  };
+  await mockSignInReply(() => params.get("nonce"));
   const start = Date.now();
   const first = auth.signIn();
   const simultaneous = auth.signIn();

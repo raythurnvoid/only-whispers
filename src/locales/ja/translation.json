@@ -885,8 +885,7 @@
         "description": "ディクテーションは AI クリーンアップなしで貼り付けられました。"
       },
       "chatgptSignInExpired": {
-        "title": "ChatGPT のサインインが無効になりました",
-        "description": "クリーンアップがオフのため、音声入力はそのまま貼り付けられます。設定 → AIモデル から再度サインインしてください。"
+        "title": "ChatGPT のサインインが無効になりました"
       }
     },
     "mic": {

@@ -13,7 +13,8 @@ test("the sidebar shows an expired ChatGPT sign-in until the user signs in again
   installBrowserGlobals(t, {
     window: {
       electronAPI: {
-        chatgptSignIn: async () => signIns++,
+        chatgptSignIn: async () =>
+          ++signIns === 1 ? { error: "ChatGPT sign-in timed out." } : { signedIn: true },
         chatgptStatus: async () => ({ signedIn: false, email: "", expired: true }),
         onChatGPTStatusChanged: (callback) => {
           sendStatus = callback;
@@ -56,10 +57,16 @@ test("the sidebar shows an expired ChatGPT sign-in until the user signs in again
   const link = findElement(
     container,
     (element) =>
-      element.tagName === "BUTTON" && element.textContent === "providerErrors.openSettings"
+      element.tagName === "BUTTON" && element.textContent.trim() === "reasoning.chatgpt.signIn"
   );
+  assert.ok(link, "the sidebar must say Sign in");
+  assert.equal(link.querySelectorAll("svg")[0].getAttribute("data-icon"), "log-in");
   await React.act(async () => link.dispatchEvent({ type: "click", bubbles: true }));
   assert.equal(signIns, 1);
+  assert.match(text(), /ChatGPT sign-in timed out\./);
+  await React.act(async () => link.dispatchEvent({ type: "click", bubbles: true }));
+  assert.equal(signIns, 2);
+  assert.doesNotMatch(text(), /timed out/);
   assert.deepEqual(opened, []);
 
   // The plain Settings row still opens Settings where it was.

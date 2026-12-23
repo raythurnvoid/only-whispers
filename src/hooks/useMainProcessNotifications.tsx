@@ -88,20 +88,25 @@ export function useMainProcessNotifications({
 
     // The dictation window logs errors. Use a brief notice here so the user sees
     // the sign-in request. The sidebar keeps it until the user signs in again.
-    const unsubscribeChatGPT = window.electronAPI?.onChatGPTStatusChanged?.((status) => {
-      if (!status.expired) return;
+    function showChatGPTNotice(error?: string) {
       toast({
         title: t("app.toasts.chatgptSignInExpired.title"),
-        description: t("app.toasts.chatgptSignInExpired.description"),
+        description: error,
         duration: 10000,
         actions: [
           {
-            label: t("providerErrors.openSettings"),
-            icon: "settings",
-            onClick: () => void window.electronAPI.chatgptSignIn(),
+            label: t("reasoning.chatgpt.signIn"),
+            icon: "login",
+            onClick: async () => {
+              const result = await window.electronAPI.chatgptSignIn();
+              if ("error" in result) showChatGPTNotice(result.error);
+            },
           },
         ],
       });
+    }
+    const unsubscribeChatGPT = window.electronAPI?.onChatGPTStatusChanged?.((status) => {
+      if (status.expired) showChatGPTNotice();
     });
 
     const unsubscribePlugin = window.electronAPI?.onPluginFilesChanged?.((name) => {

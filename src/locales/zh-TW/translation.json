@@ -885,8 +885,7 @@
         "description": "你的聽寫已直接貼上，未經 AI 清理。"
       },
       "chatgptSignInExpired": {
-        "title": "ChatGPT 登入已失效",
-        "description": "清理功能已關閉，聽寫內容會照原樣貼上。請在「設定 → AI 模型」中重新登入。"
+        "title": "ChatGPT 登入已失效"
       }
     },
     "mic": {

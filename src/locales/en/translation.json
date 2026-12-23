@@ -885,8 +885,7 @@
         "description": "Original dictation pasted without AI cleanup."
       },
       "chatgptSignInExpired": {
-        "title": "ChatGPT sign-in stopped working",
-        "description": "Cleanup is off, so dictations are pasted as spoken. Sign in again in Settings → AI Models."
+        "title": "ChatGPT sign-in stopped working"
       }
     },
     "mic": {

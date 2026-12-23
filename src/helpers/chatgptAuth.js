@@ -64,6 +64,7 @@ function authFile() {
 }
 
 let loading = null;
+let warnedAboutRead = false;
 
 async function load() {
   if (saved !== undefined) return saved;
@@ -76,14 +77,19 @@ async function load() {
       throw error;
     })
     .then((data) => {
+      // A new sign-in may have finished while we retried a failed read.
+      if (saved !== undefined) return saved;
       saved = data === null ? null : JSON.parse(secretCrypto.decrypt(data).value);
       return saved;
     })
     .catch(() => {
-      // Do not cache a failed read or let a new sign-in overwrite the file.
+      // Retry on the next call. Only a completed sign-in can replace a damaged file.
       loading = null;
-      debugLogger.warn("Could not read the ChatGPT sign-in", {}, "chatgpt");
-      throw new Error("Could not read the saved ChatGPT sign-in.");
+      if (!warnedAboutRead) {
+        debugLogger.warn("Could not read the ChatGPT sign-in", {}, "chatgpt");
+        warnedAboutRead = true;
+      }
+      return saved ?? null;
     });
   return loading;
 }
@@ -110,7 +116,7 @@ async function save(value) {
 }
 
 async function status() {
-  const current = await load().catch(() => null);
+  const current = await load();
   return {
     signedIn: !!current?.refresh,
     email: current?.email || "",
