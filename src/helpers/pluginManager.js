@@ -122,6 +122,8 @@ async function hashFolder(folder, { main, page }) {
   return hash.digest("hex");
 }
 
+const hashPlugin = async (folder) => hashFolder(folder, readManifest(folder));
+
 // Another program, for example a virus scanner, can hold a new file for a moment.
 async function rename(from, to) {
   for (let tries = 1; ; tries++) {
@@ -134,9 +136,11 @@ async function rename(from, to) {
   }
 }
 
+// Leaves what is there already.
 async function moveNotChecked(from, to) {
   for (const name of await fs.promises.readdir(from)) {
-    if (isNotChecked(name)) await rename(path.join(from, name), path.join(to, name));
+    if (!isNotChecked(name) || fs.existsSync(path.join(to, name))) continue;
+    await rename(path.join(from, name), path.join(to, name));
   }
 }
 
@@ -147,12 +151,13 @@ const besideFolder = (folder) =>
   );
 
 // Puts new files in the folder and keeps the user's data there. The folder is always whole: it has
-// the old version or the new one.
-async function replaceFiles(folder, source) {
+// the old version or the new one. written is the hash of the old one.
+async function replaceFiles(folder, source, written) {
   const [next, last] = besideFolder(folder);
   try {
     await fs.promises.cp(source, next, { recursive: true });
     await rename(folder, last);
+    if ((await hashPlugin(last)) !== written) throw new Error("The user changed it just now.");
     await moveNotChecked(last, next);
     await rename(next, folder);
   } catch (error) {
@@ -170,6 +175,8 @@ async function cleanUp(folder) {
     await rename(last, folder);
   }
   for (const rest of [next, last]) {
+    // The user can make the folder again before the app starts. It gets the data too.
+    if (fs.existsSync(rest) && fs.existsSync(folder)) await moveNotChecked(rest, folder);
     await fs.promises.rm(rest, { recursive: true, force: true, maxRetries: 5 });
   }
 }
@@ -278,12 +285,12 @@ class PluginManager {
   // Writes the app's plugin when its folder is missing. After an update of the app, it gets the
   // new files, but only when it still has the ones that the app wrote.
   async _writeAppPlugin() {
-    const hash = await hashFolder(this.appPlugin, readManifest(this.appPlugin));
+    const hash = await hashPlugin(this.appPlugin);
+    const own = this.state.get(APP_PLUGIN_ID);
     const old = this.state.get(OLD_APP_PLUGIN_ID);
-    const isUsers =
-      fs.existsSync(this._folder(APP_PLUGIN_ID)) && !this.state.get(APP_PLUGIN_ID)?.written;
-    // The user has an own plugin with this name, so the app's one keeps its old id. Both work.
-    const id = old && (old.written || isUsers) ? OLD_APP_PLUGIN_ID : APP_PLUGIN_ID;
+    const isUsers = fs.existsSync(this._folder(APP_PLUGIN_ID)) && !own?.written;
+    // The user has an own plugin with this name, so the app's one gets its old id. Both work.
+    const id = old?.written || isUsers ? OLD_APP_PLUGIN_ID : APP_PLUGIN_ID;
     const folder = this._folder(id);
     await cleanUp(folder);
 
@@ -291,39 +298,37 @@ class PluginManager {
       const saved = this.state.get(id);
       // The user's own folder, or a link to one.
       if (!saved?.written || !fs.lstatSync(folder).isDirectory()) return;
-      const read = async () => hashFolder(folder, readManifest(folder));
-      const now = await read().catch(() => null);
+      const now = await hashPlugin(folder).catch(() => null);
       if (now !== hash) {
         if (now !== saved.written) return; // The user changed it.
-        await replaceFiles(folder, this.appPlugin);
+        await replaceFiles(folder, this.appPlugin, now);
       }
-      if (saved.written === hash) return;
-      if (saved.hash === saved.written) saved.hash = hash; // It stays on.
-      saved.written = hash;
+      if (saved.written !== hash) {
+        if (saved.hash === saved.written) saved.hash = hash; // It stays on.
+        saved.written = hash;
+        this._save();
+      }
+    } else {
+      const [next] = besideFolder(folder);
+      const isMove = fs.existsSync(this.oldAppPluginData);
+      await fs.promises.cp(this.appPlugin, next, { recursive: true });
+      if (isMove) {
+        await fs.promises.cp(this.oldAppPluginData, path.join(next, "data"), { recursive: true });
+      }
+      const saved = (own?.written ? own : old) ?? this._entry(id);
+      if (saved === old) this.state.delete(OLD_APP_PLUGIN_ID);
+      this.state.set(id, saved);
+      // Version 0.1.65 did not check the files. A move that was cut has the new hash already.
+      const isOn = isMove && saved.hash === (saved.written ?? "not checked");
+      Object.assign(saved, { hash: isOn ? hash : undefined, changed: undefined, written: hash });
       this._save();
-      return;
+      // The folder comes last: without it, the next start does all of this again.
+      if (this.saveRetry) throw new Error("plugins.json is not saved");
+      await rename(next, folder);
     }
-
-    const [next] = besideFolder(folder);
-    const isMove = fs.existsSync(this.oldAppPluginData);
-    await fs.promises.cp(this.appPlugin, next, { recursive: true });
-    if (isMove) {
-      await fs.promises.cp(this.oldAppPluginData, path.join(next, "data"), { recursive: true });
-    }
-    // The folder comes last: without it, the next start does all of this again.
-    const saved = old ?? this._entry(id);
-    this.state.delete(OLD_APP_PLUGIN_ID);
-    this.state.set(id, saved);
-    const wasOn = saved === old ? saved.hash : saved.hash && saved.hash === saved.written;
-    Object.assign(saved, {
-      hash: isMove && wasOn ? hash : undefined,
-      changed: undefined,
-      written: hash,
-    });
-    this._save();
-    await rename(next, folder);
-    if (isMove && !this.saveRetry) {
-      await fs.promises.rm(this.oldAppPluginData, { recursive: true, force: true });
+    // Not when 0.1.65 ran again after the move: then it has new data.
+    if (id === OLD_APP_PLUGIN_ID || !this.state.has(OLD_APP_PLUGIN_ID)) {
+      await fs.promises.rm(this.oldAppPluginData, { recursive: true, force: true, maxRetries: 5 });
     }
   }
 

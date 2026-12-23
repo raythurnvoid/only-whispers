@@ -42,7 +42,7 @@ The folder `t3code` in your plugins folder is a complete plugin that comes with 
 
 To make your own plugin from it, copy the folder and give the copy a new name, for example `my-plugin`. Delete `data` in the copy, change `name` in `only-whispers-plugin.json`, and turn it on in Settings. Both plugins work next to each other, each with its own hotkeys and data.
 
-Change the copy, not `t3code`: updates of the app bring new files for `t3code` only while its files are the original ones. The app never writes over your changes.
+Change the copy, not `t3code`: updates of the app bring new files for `t3code` only while its files are the original ones. The app never writes over your changes. If you already had a folder `t3code` of your own, the app's one is `app-t3code`.
 
 To get the original back:
 
