@@ -551,7 +551,7 @@ test("Kiita leaves Qwen running, and a slow or broken draft never hurts the reco
 
 test("a wake keeps the card fast, never repeats while it is awake and says nothing about the load", async (t) => {
   const { cuda } = await setup(t);
-  let now = 0;
+  let now = 5000;
   let ms = 1200;
   t.mock.method(performance, "now", () => now);
   const terms = Buffer.from("é");
@@ -573,7 +573,7 @@ test("a wake keeps the card fast, never repeats while it is awake and says nothi
   cuda.lines.next = () => working.promise;
   const final = cuda.decode(Buffer.alloc(1280), terms);
   now += 5000;
-  await cuda.wake(terms);
+  void cuda.wake(terms);
   assert.equal(child.stdin.write.mock.callCount(), 3, "no wake while the card works");
   working.resolve({ value: "OUT 6f6b" });
   assert.equal(await final, "ok");
@@ -586,13 +586,32 @@ test("a wake keeps the card fast, never repeats while it is awake and says nothi
   lines[0].resolve({ value: "STOP" });
   assert.equal(await draft, null);
   now += 5000;
-  await cuda.wake(terms);
+  void cuda.wake(terms);
   assert.equal(child.stdin.write.mock.callCount(), 5, "the final text still runs");
   lines[1].resolve({ value: "OUT 6f6b" });
   assert.equal(await next, "ok");
+  now += 5000;
+  ms = 0;
+  lines.push(Promise.withResolvers(), Promise.withResolvers());
+  const wake = cuda.wake(terms);
+  const later = cuda.decode(Buffer.alloc(1280), terms, true);
+  now += 600;
+  lines[2].resolve({ value: "OUT " });
+  await wake;
+  await cuda.wake(terms);
+  now += 600;
+  void cuda.wake(terms);
+  assert.equal(child.stdin.write.mock.callCount(), 7, "no wake behind a draft");
+  lines[3].resolve({ value: "OUT 6f6b" });
+  assert.equal(await later, "ok");
+  assert.equal(cuda.slow, false, "the wait for a wake is not load");
+  now += 5000;
   running(t, cuda, undefined);
+  await cuda.wake(terms); // The program stopped.
+  const restarted = running(t, cuda, "OUT ");
   now += 5000;
   await cuda.wake(terms);
+  assert.equal(restarted.stdin.write.mock.callCount(), 1, "a restarted program is woken too");
 });
 
 test("the card wakes when a recording starts and stays awake until its text", async (t) => {
@@ -620,7 +639,10 @@ test("the card wakes when a recording starts and stays awake until its text", as
   t.mock.timers.tick(1000);
   assert.equal(wake.mock.callCount(), 3, "a busy card is awake already");
   model.cuda.slow = false;
-  await live.finish();
+  const text = live.finish();
+  t.mock.timers.tick(1000);
+  assert.equal(wake.mock.callCount(), 3, "no wake after the release");
+  await text;
   t.mock.timers.tick(5000);
   assert.equal(wake.mock.callCount(), 3, "no wake after the text");
 });

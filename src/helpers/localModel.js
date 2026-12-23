@@ -542,7 +542,7 @@ class LocalSpeechModel {
       try {
         reply = await this.decode(input, ffmpeg, live, signal, installed.directory, gpu, timing);
       } catch (error) {
-        // Cancelling kills the input worker, but the GPU server is still healthy.
+        // After a cancel, the GPU server is still healthy.
         if (!gpu || signal?.aborted || !error.gpuFailure) throw error;
         if (timing) timing.gpuFailed = true;
         this.gpu.retryLater("GPU speech request failed");
@@ -585,7 +585,7 @@ class LocalSpeechModel {
       if (live && gpu?.cuda) {
         // Keeps the card awake while the user speaks. A busy card is awake already.
         wakeTimer = setInterval(() => {
-          if (!this.cuda.slow) void this.cuda.wake(terms);
+          if (!this.cuda.slow && !input.writableEnded) void this.cuda.wake(terms);
         }, 250);
       }
       if (live && usesGpu) {

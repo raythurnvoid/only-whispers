@@ -16,7 +16,7 @@ const SOURCE = `https://huggingface.co/cattworks/kiita-nano-gguf/resolve/${REVIS
 const BYTES = 367251072;
 const CHECKSUM = "93f372f3d15b8f0d6cfe92d31220ed8bf672ac1ac8b5fb45dc9517616dcbd491";
 // The card slows down soon after its last work, and only steady work speeds it up
-// again. More silence made a stop slower.
+// again. One second of silence did not.
 const AWAKE_MS = 500;
 const SILENCE = Buffer.alloc(10 * 16000 * 4);
 
@@ -43,6 +43,8 @@ class CudaSpeech {
     this.preference = path.join(this.directory, "selected");
     this.controller = new AbortController();
     this.ready = false;
+    this.working = 0;
+    this.usedAt = 0;
     try {
       this.selected = fs.readFileSync(this.preference, "utf8");
     } catch (error) {
@@ -192,17 +194,25 @@ class CudaSpeech {
     header.writeUInt32LE(pcm.length / 4);
     header.writeUInt32LE((terms.length | (isDraft ? 0x80000000 : 0)) >>> 0, 4);
     const start = performance.now();
-    this.usedAt = Infinity;
+    this.working++;
     child.stdin.write(Buffer.concat([header, terms, pcm]));
     // On a full card, 27 s of audio took up to 3.3 s, or 8.7 s with every repair.
     // A live recording that fails is decoded again from its saved audio, which gets
     // more time. The live one gives up 15 s after the release (liveLocalRecording.js).
     const seconds = pcm.length / 64000;
-    const line = await this.read(live ? Math.max(14000, 10000 + 500 * seconds) : 60000);
+    let line;
+    let startedAt;
+    try {
+      line = await this.read(live ? Math.max(14000, 10000 + 500 * seconds) : 60000);
+    } finally {
+      // The program works on one request at a time, so this one waited for the last.
+      startedAt = Math.max(start, this.usedAt);
+      this.usedAt = performance.now();
+      this.working--;
+    }
     if (isDraft && line === "STOP") return null;
-    this.usedAt = performance.now();
     // A sleeping card makes a wake slow, so that says nothing about the load.
-    if (pcm !== SILENCE) this.slow = this.usedAt - start > 1000;
+    if (pcm !== SILENCE) this.slow = this.usedAt - startedAt > 1000;
     const [, kind, hex] = /^(OUT|FAIL) ((?:[0-9a-fA-F]{2})*)$/.exec(line) ?? [];
     if (!kind) {
       this.fail(child);
@@ -225,7 +235,7 @@ class CudaSpeech {
   // Lets the card decode silence, so it runs at full speed when the
   // text is needed. A final request stops this like any draft.
   async wake(terms) {
-    if (!this.ready || performance.now() - this.usedAt < AWAKE_MS) return;
+    if (!this.ready || this.working || performance.now() - this.usedAt < AWAKE_MS) return;
     await this.decode(SILENCE, terms, true, true).catch(() => {});
   }
 

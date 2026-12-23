@@ -226,8 +226,12 @@ test("a worker that does not end a cancelled recording is replaced and the GPU s
   t.mock.timers.enable({ apis: ["setTimeout"] });
   live.cancel();
   t.mock.timers.tick(5000);
-  const freed = model.queue.then(() => true);
-  assert.ok(await Promise.race([freed, new Promise(setImmediate)]), "the next job can start");
+  const freed = model.queue.then(() => "free");
+  assert.equal(
+    await Promise.race([freed, new Promise(setImmediate)]),
+    "free",
+    "the next job can start"
+  );
   assert.equal(model.gpu.connection, connection, "cancel keeps the verified GPU connection");
   await new Promise(setImmediate);
   assert.deepEqual(
