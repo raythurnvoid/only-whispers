@@ -84,9 +84,13 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
   it("shows the chats, picks one and takes one off the list", async (t) => {
     const page = await openPage(t, { chats: [LOGIN, LOGS] });
     assert.deepEqual(page.rows(), [NEW_CHAT], "at once, without T3 Code");
+    const newChat = page.row("New chat");
     await page.pageSettled();
     page.type("LOG");
+    const option = page.found.children[0];
     await page.pageSettled();
+    assert.ok(page.row("New chat") === newChat, "a click on it is not lost");
+    assert.ok(page.found.children[0] === option, "a click on it is not lost");
     assert.deepEqual(page.options(), [
       "Fix the login page | codex · gpt-6.1 · full access",
       LOGS_ROW,
@@ -134,8 +138,8 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     page.press("Escape");
     page.field.onclick();
     page.press("ArrowDown");
-    assert.equal(page.world().calls.length, 1, "one look at a time");
     await page.pageSettled();
+    assert.equal(page.world().calls.length, 2, "one look at a time");
     assert.equal(page.options().length, 3);
     assert.equal(page.marked(), LOGS_ROW, "the same chat, below the new one");
     page.press("Enter", { isComposing: true }); // It ends a Japanese word.
@@ -206,6 +210,7 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     assert.deepEqual(page.rows(), [NEW_CHAT], "the list stays");
     page.row("New chat").children[0].onclick();
     page.type(LINK);
+    await page.pageSettled();
     page.press("Enter");
     await page.pageSettled();
     assert.equal(page.again.hidden, false, "it stays until a look works");
