@@ -136,7 +136,9 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     page.press("ArrowDown"); // It stays on the last one.
     assert.equal(page.marked(), LOGS_ROW);
     page.press("Escape");
+    page.problem.textContent = "An old error";
     page.field.onclick();
+    assert.equal(page.problem.textContent, "", "it goes away at once");
     page.press("ArrowDown");
     await page.pageSettled();
     assert.equal(page.world().calls.length, 2, "one look at a time");
@@ -202,6 +204,9 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     assert.equal(page.problem.textContent, 'Make one "No project" chat in T3 Code first.');
 
     page.world((world) => (world.modes = { all: "closed" }));
+    let closesList = true;
+    page.again.onmousedown({ preventDefault: () => (closesList = false) });
+    assert.equal(closesList, false, "the button would move away from the mouse");
     page.again.onclick();
     assert.deepEqual([page.again.textContent, page.focused()], ["Looking…", page.field]);
     await page.pageSettled();
@@ -236,7 +241,7 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     await page.pageSettled();
     await page.say("Buy milk", { start: "closed" });
     await page.pageSettled();
-    assert.equal(page.rows()[0], "Buy milk | Not in T3 Code yet | ×");
+    assert.equal(page.rows()[0], "Buy milk | No answer from T3 Code yet | ×");
     await page.say("Buy milk");
     await page.pageSettled();
     assert.equal(page.rows()[0], "Buy milk | claudeAgent · test-model | ×");

@@ -122,7 +122,7 @@
   let looking = false; // T3 Code has not answered yet.
   let lookProblem = ""; // Why the last look failed.
   let callProblem = ""; // Why the last click on something else failed.
-  let adding = false; // T3 Code looks up the chat that the user adds.
+  let adding = 0; // The chats that T3 Code looks up for the user.
   let open = false; // The list under the field.
   let marked = 0; // The chat in that list that Enter adds.
   let drawn = {}; // What the two lists show now.
@@ -161,7 +161,7 @@
         const isNewChat = index === targets.length - 1;
         const chat = known.chats.find((entry) => entry.id === id);
         let line = lineOf(chat ?? {});
-        if (chat && !chat.chat) line = "Not in T3 Code yet";
+        if (chat && !chat.chat) line = "No answer from T3 Code yet";
         if (isNewChat) line = "Always here. Starts with your next words";
         const pick = make(
           "button",
@@ -254,7 +254,7 @@
   // Asks T3 Code for its chats and accounts.
   async function look() {
     callProblem = "";
-    if (looking) return;
+    if (looking) return draw();
     looking = true;
     draw();
     try {
@@ -274,10 +274,10 @@
 
   async function add({ chat }) {
     field.value = "";
-    adding = true;
+    adding++;
     show(false);
     await ask({ type: "add", chat });
-    adding = false;
+    adding--;
     drawFound();
   }
 
@@ -311,8 +311,8 @@
   };
   // The frame has just grown with the list, so now Settings can scroll to it.
   window.onresize = () => foundList.scrollIntoView({ block: "nearest" });
-  // A click in the list must not close it first.
-  foundList.onmousedown = (event) => event.preventDefault();
+  // A click in the list or on this button must not close the list first.
+  foundList.onmousedown = again.onmousedown = (event) => event.preventDefault();
 
   plugin.onTargets((now) => {
     ({ targets, chosen } = now);
