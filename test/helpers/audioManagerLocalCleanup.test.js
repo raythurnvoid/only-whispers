@@ -1051,6 +1051,7 @@ test("local cleanup routing", async (t) => {
       hasTextContent: (text) => typeof text === "string" && text.trim().length > 0,
       applyChineseScript: async (text) => text,
       resolveChineseScriptTarget: () => null,
+      setRetryingIds: () => {},
       updateInStore: () => {},
       toast: (value) => toasts.push({ ...value }),
       t: (key) => key,
