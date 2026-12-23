@@ -171,7 +171,7 @@ async function mount(t) {
     pillText: () => pill().textContent,
     pillShows: () => /opacity-100/.test(pill().getAttribute("class")),
     pillButtons: () => count((node) => node.localName === "button"),
-    pillHasWave: () => count((node) => /first:ml-auto/.test(node.getAttribute?.("class"))) > 0,
+    pillHasWave: () => count((node) => /first:ms-auto/.test(node.getAttribute?.("class"))) > 0,
     record: (plugin) => act(() => events.toggle(plugin)),
     stop: () => act(() => manager.stopRecording()),
     // The recorder settles first, as the real one does.
@@ -280,6 +280,12 @@ test("a switch while speaking counts for this recording, and a later one does no
   await app.act(() => app.events.target(change(B, "2/3")));
   assert.match(app.pillText(), /^T3 Code 2\/3 B$/);
   assert.ok(app.pillHasWave(), "the app still listens");
+  // Such as a chat that was just added. The words go there, so the pill shows it at once.
+  await app.act(() => app.events.target(change(C, "3/3", false)));
+  assert.match(app.pillText(), /^T3 Code 3\/3 C$/);
+  await app.act(() => app.events.target(change(null, "0/0", false)));
+  assert.match(app.pillText(), /^T3 Code app\.mic\.isListening$/);
+  await app.act(() => app.events.target(change(B, "2/3")));
   await app.act(() => t.mock.timers.tick(2000));
   assert.match(app.pillText(), /^T3 Code B$/);
   // A new name for the chat, such as after its first text.
@@ -337,6 +343,16 @@ test("a stop before the mic is open fixes the target too", async (t) => {
   assert.deepEqual(sentTo(app), [["B", "Hello."]]);
 });
 
+test("a start that failed leaves no plugin for the next recording", async (t) => {
+  const app = await mount(t);
+  app.manager.startRecording = async () => false;
+  await app.act(() => app.events.prepare({ plugin: onTarget(A) }));
+  await app.act(() => app.events.start(onTarget(A)));
+  await app.act(() => app.events.prepare({}));
+  await app.act(() => app.events.target(change(B, "2/3", false)));
+  assert.doesNotMatch(app.pillText(), /T3 Code/);
+});
+
 test("a switch of another plugin shows, and the recording keeps its target", async (t) => {
   const app = await mount(t);
   await app.record(onTarget(A));
@@ -360,9 +376,10 @@ test("a press with no recording shows the pill for 2 seconds after the last one"
   await app.act(() => app.events.target(change(C, "3/3")));
   await app.act(() => t.mock.timers.tick(1999));
   assert.ok(app.pillShows());
+  await app.act(() => app.events.target(change({ ...C, name: "Cee" }, "3/3", false)));
   await app.act(() => t.mock.timers.tick(1));
   assert.ok(!app.pillShows());
-  assert.match(app.pillText(), /^T3 Code 3\/3 C$/, "it keeps its look while it fades out");
+  assert.match(app.pillText(), /^T3 Code 3\/3 Cee$/, "it keeps its look while it fades out");
 
   await app.act(() => app.events.target(change(B, "2/3")));
   await app.record();

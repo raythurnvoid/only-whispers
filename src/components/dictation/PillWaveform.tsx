@@ -86,8 +86,8 @@ export function PillWaveform({
           ref={(el) => {
             barRefs.current[i] = el;
           }}
-          // The bars are in the middle. When space is short, the oldest ones at the left are cut off.
-          className="shrink-0 first:ml-auto last:mr-auto w-0.5 rounded-full bg-current transition-[height] duration-75 ease-out motion-reduce:transition-none"
+          // The bars are in the middle. When space is short, the oldest ones are cut off.
+          className="shrink-0 first:ms-auto last:me-auto w-0.5 rounded-full bg-current transition-[height] duration-75 ease-out motion-reduce:transition-none"
           style={{ height: WAVEFORM_BAR_MIN_PX }}
         />
       ))}
