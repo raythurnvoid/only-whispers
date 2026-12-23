@@ -6,7 +6,7 @@ const DOMAIN_ENDINGS =
 // Also English words, so "Fix it.it fails" is not a web address.
 const WORD_ENDINGS = "at|be|it|me|no|us";
 const FILE_ENDINGS =
-  "html?|[cm]?jsx?|[cm]?tsx?|jsonl?|md|css|py|rb|rs|go|php|java|c|h|cpp|cs|sh|bat|ps1|sql|txt|log|pdf|docx?|xlsx?|pptx?|csv|png|jpe?g|gif|webp|svg|mp[34]|mov|wav|zip|exe|dll|dmg|msi|ya?ml|toml|ini|env|xml";
+  "html?|[cm]?jsx?|[cm]?tsx?|jsonl?|md|s?css|vue|py|rb|rs|go|php|java|cpp|cs|sh|bat|ps1|sql|txt|log|pdf|docx?|xlsx?|pptx?|csv|png|jpe?g|gif|webp|svg|ico|mp[34]|mov|wav|zip|gz|exe|dll|dmg|msi|ya?ml|toml|ini|env|xml";
 
 // "anna dot b dot miller at example dot com". The words before it may not be part of
 // a longer spelling ("dash b dot miller"), and nothing may continue the address.
@@ -57,25 +57,42 @@ const WRITTEN_ADDRESS = new RegExp(
 const lettersOf = (text: string) =>
   text
     .toLowerCase()
-    .replace(/\b(?:at|dot|dash|hyphen|underscore|slash)\b/g, "")
+    .replace(/\b(?:at|dot|dash|hyphen|minus|plus|underscore|(?:forward )?slash|um|uh|er)\b/g, "")
     .replace(/[^\p{L}\p{N}]/gu, "");
 
+// "gmail dot com" is gmail.com, but "the dot com boom" is not an address.
+const joinDots = (text: string) =>
+  text.replace(/(?<!\b(?:the|a|this|that))(?<=\w) dot (?=\w)/gi, ".");
+
+const withoutScheme = (address: string) => address.replace(/^https?:\/\//i, "");
+
 function keepsAddress(original: string, cleaned: string, address: string): boolean {
-  const spoken = lettersOf(original);
-  // The speaker says how to write it, so the dots may move.
-  if (/\bseparated by\b/i.test(original)) return lettersOf(cleaned).includes(lettersOf(address));
   const escaped = address.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const whole = new RegExp(String.raw`[\w.+@-]*${escaped}[\w/-]*(?:\.\w[\w/-]*)*`, "gi");
+  // "annabmiller@example.com separated by dots": the dots may move.
+  const mayMove = /\bseparated by (?:an? )?(?:dot|period|point|dash|hyphen|underscore)/i.test(
+    original
+  );
+  const found: string[] = cleaned.match(mayMove ? WRITTEN_ADDRESS : whole) ?? [];
+  const spoken = lettersOf(original);
   // A longer address is fine only when the speaker said the rest too. The sides of "@"
-  // can stand apart: "anna.b@example.com, no, sorry, example.org".
-  const longer: string[] = cleaned.match(whole) ?? [];
-  return longer.some((found) => found.split("@").every((part) => spoken.includes(lettersOf(part))));
+  // can stand apart: "anna.b@example.com, no, sorry, example.org". A name that was only
+  // said in words can get another spelling.
+  return found
+    .map(withoutScheme)
+    .some(
+      (item) =>
+        lettersOf(item).includes(lettersOf(address)) &&
+        ((mayMove && !address.includes("@")) ||
+          item.split("@").every((part) => spoken.includes(lettersOf(part))))
+    );
 }
 
 // All that a speaker says between a wrong address and the right one.
 const CORRECTION_WORDS =
-  /^(?:no|not|wait|sorry|oops|mean|meant|actually|scratch|rather|correction|make|hold)$/;
-const FILLER_WORDS = /^(?:um|uh|oh|ah|er|well|i|i'm|or|on|that|that's|it|it's|is|should|be|to)$/;
+  /^(?:no|nope|wait|sorry|oops|mean|meant|actually|scratch|rather|correction|make|hold)$/;
+const FILLER_WORDS =
+  /^(?:um|uh|oh|ah|er|well|not|i|i'm|my|or|on|that|that's|it|it's|is|should|be|to|the|right|one|use|send|say|email|address|please|let's)$/;
 
 function isCorrection(between: string): boolean {
   const words =
@@ -95,9 +112,11 @@ function isCorrection(between: string): boolean {
  * it and the next address. When that is not clear, every address must stay.
  */
 export function losesAddress(original: string, cleaned: string): boolean {
+  original = joinDots(original);
+  cleaned = joinDots(cleaned);
   const found = [...original.matchAll(WRITTEN_ADDRESS)];
   return found.some((match, index) => {
-    const address = match[0].replace(/^https?:\/\//i, "").replace(/[^\w]+$/, "");
+    const address = withoutScheme(match[0]).replace(/[^\w]+$/, "");
     if (!address || keepsAddress(original, cleaned, address)) return false;
     const next = found[index + 1];
     return !next || !isCorrection(original.slice(match.index + match[0].length, next.index));

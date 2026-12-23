@@ -24,6 +24,8 @@ test("a spoken email becomes a real address", () => {
     ],
     ["Ask a dot miller at example dot com", "Ask a.miller@example.com"],
     ["It came from no.reply at example.com", "It came from no.reply@example.com"],
+    ["Ask anna dot c at example dot com", "Ask anna.c@example.com"],
+    ["Ask sarah.h at example.com", "Ask sarah.h@example.com"],
     ["Ask anna-maria.miller at example.com", "Ask anna-maria.miller@example.com"],
     ["Ask anna.miller at example.com.au", "Ask anna.miller@example.com.au"],
     ["Ask anna dot miller@example dot com", "Ask anna.miller@example.com"],
@@ -56,6 +58,9 @@ test("other text with at and dot stays as it is", () => {
     "Open index.html at example.com.",
     "Open index.php at example.com.",
     "Open config.toml at example.com.",
+    "Open favicon.ico at example.com.",
+    "Get archive.tar.gz at example.com.",
+    "Version two dot five at example dot com",
     "Get python3.12 at example.org.",
     "The well-known at example.com",
     "Write to Anna.Miller@Example.com.",
@@ -90,6 +95,16 @@ test("cleanup may not lose or change a full address", () => {
     // Two addresses, one of them gone.
     [`Add ${MAIL} and tom@example.org.`, `Add ${MAIL}.`],
     [`Add ${MAIL} and tom@example.org.`, "Add tom@example.org."],
+    // The address is said in words, and all of it is gone.
+    [
+      "The plan is ready. My email is anna b miller separated by dots at example dot com.",
+      "The plan is ready.",
+    ],
+    ["The plan is on example dot com slash setup, so read it.", "The plan is ready, so read it."],
+    // "Separated by" is about something else, or the address is still wrong.
+    [`Values are separated by commas. Send it to ${MAIL}.`, "Send it to annabmiller@example.com."],
+    [`Write it separated by dots. Send it to ${MAIL}.`, "Send it to Anna B Miller at example.com."],
+    ["It is miller@example.com separated by dots.", "It is tom.miller@example.com.br."],
     // Nobody said these parts.
     ["Look at example.com.", "Look at info@example.com."],
     ["Open example.com.", "Open example.com/wrong."],
@@ -118,9 +133,18 @@ test("an address that is still there is not a loss", () => {
     ["It is annabmiller@example.com separated by dots.", "It is anna.b.miller@example.com."],
     ["It is anna b miller at my company.com.", "It is anna.b.miller@mycompany.com."],
     ["It is anna underscore miller@example.com.", "It is anna_miller@example.com."],
+    ["It is anna dot b dot, um, miller at example.com.", "It is anna.b.miller@example.com."],
+    ["It is anna plus test at example.com.", "It is anna+test@example.com."],
+    ["It is anna minus miller at example.com.", "It is anna-miller@example.com."],
+    ["Open example.com forward slash setup.", "Open example.com/setup."],
     ["Open docs dot example.com.", "Open docs.example.com."],
     ["Open my dash example.com.", "Open my-example.com."],
     ["Open example.co dot uk.", "Open example.co.uk."],
+    // Said in words and kept as words, or written with another spelling of the name.
+    ["Look at example dot com.", "Look at example dot com."],
+    ["Look at example dot com.", "Look at example.com."],
+    ["It is anabmiller separated by dots at example dot com.", "It is anna.b.miller@example.com."],
+    ["It was the dot com boom.", "It was the dot-com boom."],
     // Nothing to protect. An address of the field is not looked for.
     ["Send it to her.", "Send it to her."],
     ["Fix it.it fails in main.py and Node.js.", "Fix it. It fails in main and Node."],
@@ -146,6 +170,11 @@ test("a corrected address may go, the last one stays", () => {
     ", hold on, ",
     ", ah no, ",
     ", not that, sorry, ",
+    ", no, sorry, send it to ",
+    ", no wait, let's use ",
+    ", sorry, the right one is ",
+    ", nope, my email is ",
+    ", I meant to say ",
   ]) {
     const spoken = `Send it to ${old}${words}${right} today.`;
     assert.equal(losesAddress(spoken, `Send it to ${right} today.`), false, words);
@@ -170,6 +199,8 @@ test("a corrected address may go, the last one stays", () => {
     `Use ${old} and ${right}, no, wait.`,
     `Use ${old}, sorry that this took so long for all of you, and ${right}.`,
     `Use ${old}, no, sorry, the other one.`,
+    `Use ${old}, not ${right}.`,
+    `Use ${old}. Please send it to ${right}.`,
     `Use ${old}. Actually, also add ${right}.`,
     `Use ${old}. No rush. Use ${right} too.`,
     `Use ${old}. Sorry for the delay. Also ${right}.`,

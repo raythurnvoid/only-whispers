@@ -108,7 +108,7 @@ test("local cleanup routing", async (t) => {
         await new Promise((resolve) => setTimeout(resolve, 20));
         calls.push({ name: "localCleanupSettled" });
         if (local === "fail") return { success: false, error: "Local cleanup is not ready." };
-        if (typeof local === "function") return { success: true, ready: true, text: local() };
+        if (typeof local === "function") return { success: true, ready: true, text: local(text) };
         if (local === "reply")
           return { success: true, ready: true, text: "Sure, I can help you with that." };
         const transcript = text.match(/<transcript>\n?([\s\S]*?)\n?<\/transcript>/)?.[1] ?? text;
@@ -1427,6 +1427,24 @@ test("local cleanup routing", async (t) => {
     assert.equal(luna.result.text, WRITTEN);
     assert.equal(luna.result.cleanupFailure?.messageKey, ADDRESS_LOST);
     assert.equal(argsOf("logCleanupOutcome")[0][0].backstop, "address_lost");
+
+    // Signed out with saved instructions, Qwen runs twice, and each answer is checked.
+    const settings = { cleanupInstructions: "Leave out the last period." };
+    const run = (lossy) =>
+      dictate({
+        final: SPOKEN,
+        signedIn: false,
+        settings,
+        local: (user) =>
+          user.includes("Saved instructions") === lossy ? without() : tidy(WRITTEN),
+      });
+    const first = await run(false);
+    assert.equal(first.result.text, WRITTEN);
+    assert.equal(first.result.cleanupFailure?.messageKey, ADDRESS_LOST);
+    const second = await run(true);
+    assert.equal(second.result.text, tidy(WRITTEN), "the text of the first step stays");
+    assert.equal(second.result.rawText, SPOKEN);
+    assert.equal(second.result.cleanupFailure?.messageKey, INSTRUCTIONS_FAILED);
   });
 
   await t.test("four or five words use only Qwen without field text", async () => {
