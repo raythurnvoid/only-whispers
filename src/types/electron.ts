@@ -1006,6 +1006,7 @@ declare global {
           startedAt?: number;
         }
       ) => Promise<{ success: boolean; ready?: boolean; text?: string; error?: string }>;
+      wakeLocalSpeech: () => Promise<void>;
       warmLocalModel: {
         (): Promise<boolean>;
         (details: "waitForGpu"): Promise<boolean>;

@@ -217,6 +217,55 @@ test("a long CPU recording still starts at 24 seconds", async (t) => {
   );
 });
 
+test("only fresh Kiita audio wakes the card, until release or cancel", async (t) => {
+  const { manager, api, add } = await setup(t);
+  api.wakeLocalSpeech = t.mock.fn();
+  add("parakeet");
+  manager.cancelLiveLocalRecording();
+  api.warmLocalModel = async () => ({ provider: "kiita", gpuReady: true });
+  manager.warmLocalRecording();
+  await tick();
+  add("speaking");
+  assert.equal(api.wakeLocalSpeech.mock.callCount(), 1, "fresh Kiita audio wakes the card");
+  manager.stopRequestedAt = performance.now();
+  add("last");
+  manager.stopRequestedAt = null;
+  manager.cancelLiveLocalRecording();
+  add("late");
+  assert.equal(api.wakeLocalSpeech.mock.callCount(), 1);
+});
+
+test("Kiita stops waking before the first Luna draft and stays quiet for long recordings", async (t) => {
+  const { manager, api, add } = await setup(t);
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  api.warmLocalModel = async () => ({ provider: "kiita", gpuReady: true });
+  api.wakeLocalSpeech = t.mock.fn();
+  for (const [route, start] of [
+    ["luna", 3000],
+    [null, 10000],
+  ]) {
+    manager.cancelLiveLocalRecording();
+    manager.cleanupMode = "local-and-luna";
+    manager.cleanupRoute = route;
+    manager._localLive = { startedAt: now };
+    manager.warmLocalRecording();
+    await tick();
+    assert.ok(manager.liveLocalRecording.draftId);
+    api.wakeLocalSpeech.mock.resetCalls();
+    now += start - 1500;
+    add("early");
+    assert.equal(api.wakeLocalSpeech.mock.callCount(), 1);
+    now += 1250;
+    add("about to draft");
+    assert.equal(api.wakeLocalSpeech.mock.callCount(), 1, "no wake just before a Luna draft");
+    now += 600000;
+    add("still recording");
+    assert.equal(api.wakeLocalSpeech.mock.callCount(), 1);
+    await tick();
+  }
+});
+
 test("a short recording is written live, also when signed out", async (t) => {
   const { manager, recorder, add, writes, batches, results } = await setup(t);
   manager._lunaMayClean = () => false;
@@ -353,8 +402,10 @@ test("switching microphones drops the live session and transcribes the merged fi
   assert.equal(writes.length, 2, "nothing from the new microphone");
 });
 
-test("a late Voxtral failure feeds Parakeet the capture from before and after the switch", async (t) => {
-  const { manager, advance, writes, batches, results } = await setup(t);
+test("a late Voxtral failure feeds Kiita both parts and wakes it only after the switch", async (t) => {
+  const { manager, api, advance, writes, batches, results } = await setup(t);
+  api.warmLocalModel = async () => ({ provider: "kiita", gpuReady: true });
+  api.wakeLocalSpeech = t.mock.fn();
   manager.cancelLiveLocalRecording();
   writes.length = 0;
   installMediaRecorder(t);
@@ -372,11 +423,13 @@ test("a late Voxtral failure feeds Parakeet the capture from before and after th
   recorder.ondataavailable({ data: header });
   advance(35000);
   recorder.ondataavailable({ data: new Blob(["before"]) });
+  assert.equal(api.wakeLocalSpeech.mock.callCount(), 0);
   assert.deepEqual(writes, []);
   manager._streamingFailoverReason = "stream_no_final";
   manager.warmLocalRecording();
   await tick();
   recorder.ondataavailable({ data: new Blob(["after"]) });
+  assert.equal(api.wakeLocalSpeech.mock.callCount(), 1, "fresh fallback audio wakes Kiita");
   await manager.stopStreamingRecording();
   assert.equal(writes.map(([, text]) => text).join(""), (await header.text()) + "beforeafter");
   assert.deepEqual(batches, []);

@@ -38,9 +38,11 @@ export function createLiveLocalRecording(chunks, startedAt, api, recordingId) {
     get draftId() {
       return drafts && !closed ? id : null;
     },
-    update(source) {
+    update(source, recording = false) {
       // A cancelled MediaRecorder can still emit a last chunk after a new start.
       if (closed || source !== chunks) return;
+      // Only new audio wakes the card. No timer survives a cancel or crash.
+      if (recording && performance.now() < this.wakeUntil) void api.wakeLocalSpeech();
       if (!started && nextChunk === 0 && Date.now() - startedAt < START_AFTER_MS) return;
       if (nextChunk === chunks.length) return;
       const audio = new Blob(chunks.slice(nextChunk));

@@ -287,6 +287,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 
   getLocalModelStatus: () => ipcRenderer.invoke("get-local-model-status"),
   warmLocalModel: (details) => ipcRenderer.invoke("warm-local-model", details),
+  wakeLocalSpeech: () => ipcRenderer.invoke("wake-local-speech"),
   downloadLocalModel: () => ipcRenderer.invoke("download-local-model"),
   getLocalCleanupStatus: () => ipcRenderer.invoke("get-local-cleanup-status"),
   getSetupState: () => ipcRenderer.invoke("get-setup-state"),

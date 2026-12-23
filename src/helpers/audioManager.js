@@ -1404,7 +1404,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         this._receivedAudioData = true;
         segmentChunks.push(event.data);
         spoolChunk?.(event.data);
-        this.liveLocalRecording?.update(segmentChunks);
+        this.liveLocalRecording?.update(
+          segmentChunks,
+          this.isRecording && this.stopRequestedAt == null
+        );
       }
     };
 
@@ -3084,6 +3087,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
             );
             this.liveLocalRecording.update(chunks);
             const local = this.liveLocalRecording;
+            local.wakeUntil = ready.provider === "kiita" ? Infinity : 0;
             // The CPU would take the whole recording from a GPU runner that still starts.
             const gpuReady =
               ready.gpuReady ||
@@ -3097,7 +3101,12 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
             local.start();
             if (this.isStreaming || !this._localLive) return;
             await this._cleanupModePromise;
-            if (!ended() && this._lunaMayClean()) local.enableDrafts();
+            if (!ended() && this._localLive && this._lunaMayClean()) {
+              // A draft waits behind a wake. Leave one draft gap before the first one.
+              if (local.wakeUntil)
+                local.wakeUntil = this._firstDraftAt(this._localLive) - LOCAL_LIVE_GAP_MS;
+              local.enableDrafts();
+            }
           }
         }
       })
@@ -3219,7 +3228,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         if (event.data?.size > 0) {
           chunks.push(event.data);
           spoolChunk?.(event.data);
-          this.liveLocalRecording?.update(chunks);
+          this.liveLocalRecording?.update(chunks, this.isRecording && this.stopRequestedAt == null);
         }
       };
       if (!prepared?.recorder) recorder.start(RECORDING_TIMESLICE_MS);
@@ -3952,6 +3961,13 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     this._localLive = live;
   }
 
+  _firstDraftAt(live) {
+    return (
+      live.startedAt +
+      (this.cleanupRoute === "luna" ? LOCAL_LIVE_START_MS : LOCAL_LIVE_START_WITH_QWEN_MS)
+    );
+  }
+
   async _decodeLocalLiveText(live) {
     // Ended: released (the GPU is for the final decode), cancelled, a new
     // recording, or a mic swap (the chunks no longer hold the whole recording).
@@ -3981,8 +3997,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       live.decoding ||
       !this._lunaMayClean() ||
       chunks.length === live.chunks ||
-      now - live.startedAt <
-        (this.cleanupRoute === "luna" ? LOCAL_LIVE_START_MS : LOCAL_LIVE_START_WITH_QWEN_MS) ||
+      now < this._firstDraftAt(live) ||
       (now - live.doneAt < live.gapMs && !paused)
     ) {
       return;

@@ -208,6 +208,7 @@ class LocalCleanup {
     // The old switch wrote an empty file. Only Remove writes a marker with content.
     this.removed = fs.statSync(this.preference, { throwIfNoEntry: false })?.size > 0;
     this.retries = 0;
+    this.priming = 0;
     this.failures = new Set();
     this.downloadedBytes = 0;
     this.runtimeBytes = 0;
@@ -1100,12 +1101,14 @@ class LocalCleanup {
     }
     this.primedPrompt = systemPrompt;
     const { signal } = this.controller;
+    this.priming++;
     try {
       await this.complete(connection, systemPrompt, "ok", 1, REQUEST_MS, signal, examples);
     } catch (error) {
       if (this.connection === connection) this.primedPrompt = null;
       if (check) this.runnerFailed(connection, signal, error);
     } finally {
+      this.priming--;
       if (check) connection.slow--;
     }
   }

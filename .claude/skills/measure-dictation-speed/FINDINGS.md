@@ -95,6 +95,7 @@ Laptop with an RTX 2060 (6 GB), Ryzen 9 4900H and the "Power saver" plan. The pr
 | 20 s of silence, 0.7 s rest | 18, processor 79–100% | 245 / 680 | 145 / 1,066 | 14 of 18 |
 
 - 1 s of silence once a second did nothing: the card stayed at 300 MHz.
+- In the 19 pairs with 10 s of silence, the first wake took 332 / 694 / 1,782 ms (median / p90 / worst). 3 exceeded 500 ms. The 48 later completed wakes took 121 / 300 / 648 ms. Only one exceeded 500 ms. No two slow wakes were consecutive in a pair. Three interrupted wakes took 173 / 179 / 179 ms. These times include CPU and pipe waits. Power was not logged. The pairs predate the observed slowdown. The six speech pairs saved only wake counts. Let a slow wake recover once. Stop after two slow wakes in a row.
 - The two rows ran at other times and loads, so they do not compare 10 s with 20 s. 10 s is used because it is less work.
 - A final that came inside a wake took 138 to 258 ms with 10 s (6 cases) and 104 to 597 ms with 20 s (15 cases).
 - 6 s with 0.3 s rest was not better: 128 to 354 ms (6 runs).

@@ -10,6 +10,7 @@ const electron = {
   app: { getPath: () => "/tmp", getVersion: () => "test", on() {} },
   ipcMain: { handle: (name, fn) => handlers.set(name, fn), on() {} },
   systemPreferences: { getMediaAccessStatus: () => "granted" },
+  powerMonitor: { isOnBatteryPower: () => false },
 };
 const load = Module._load;
 let IPCHandlers;
@@ -63,6 +64,18 @@ function setup() {
     cancel,
   };
 }
+
+test("only the dictation window on mains power can wake speech", (t) => {
+  const { event } = setup();
+  model.wakeLocalSpeech = t.mock.fn();
+  const wake = handlers.get("wake-local-speech");
+  wake({ ...event, senderFrame: {} });
+  wake(event);
+  assert.equal(model.wakeLocalSpeech.mock.callCount(), 1);
+  t.mock.method(electron.powerMonitor, "isOnBatteryPower", () => true);
+  wake(event);
+  assert.equal(model.wakeLocalSpeech.mock.callCount(), 1);
+});
 
 test("a live CUDA result keeps its source", async () => {
   const { result, write, event, id, session } = setup();

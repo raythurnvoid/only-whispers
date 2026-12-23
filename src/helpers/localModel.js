@@ -403,6 +403,10 @@ class LocalSpeechModel {
     // reach the same worker as soon as the key is released.
     this.gpu?.warm({ forRecording: true });
     if (this.usesCuda) {
+      if (details) {
+        this.wakeTerms = null;
+        this.cuda.wakes = { slow: 0 };
+      }
       return this.startCuda().then(() =>
         details ? { gpuReady: true, starting: false, provider: "kiita" } : true
       );
@@ -456,6 +460,13 @@ class LocalSpeechModel {
         .map((word) => word.replace(/[\r\n\0]/g, " "))
         .join("\n")
     );
+  }
+
+  wakeLocalSpeech() {
+    if (!this.cuda?.ready || this.cuda.slow) return;
+    if (this.cleanup.starting || this.cleanup.priming || this.cleanup.connection?.slow) return;
+    this.wakeTerms ??= this.speechTerms();
+    void this.cuda.wake(this.wakeTerms);
   }
 
   startRecording(early = false, recordingId) {
@@ -553,6 +564,7 @@ class LocalSpeechModel {
         try {
           await this.waitForCuda(signal);
           const terms = this.speechTerms();
+          if (live) this.wakeTerms = terms;
           const reply = await this.decode(
             input,
             ffmpeg,
@@ -789,6 +801,7 @@ module.exports = {
     getModel().getDictionary = read;
   },
   warmLocalModel: (details) => getModel().warm(details),
+  wakeLocalSpeech: () => getModel().wakeLocalSpeech(),
   startLocalRecording: (early, recordingId) => getModel().startRecording(early, recordingId),
   downloadLocalModel: () => getModel().install(),
   upgradeGpuSpeech: async () => {

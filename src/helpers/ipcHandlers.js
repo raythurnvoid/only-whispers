@@ -1,4 +1,12 @@
-const { ipcMain, app, shell, BrowserWindow, systemPreferences, net } = require("electron");
+const {
+  ipcMain,
+  app,
+  shell,
+  BrowserWindow,
+  systemPreferences,
+  net,
+  powerMonitor,
+} = require("electron");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
@@ -1486,6 +1494,9 @@ class IPCHandlers {
       event.sender === this.windowManager.mainWindow?.webContents &&
       event.senderFrame &&
       event.senderFrame === event.sender.mainFrame;
+    ipcMain.handle("wake-local-speech", (event) => {
+      if (isPillFrame(event) && !powerMonitor.isOnBatteryPower()) localModel.wakeLocalSpeech();
+    });
     ipcMain.handle("send-to-plugin", (event, plugin, text) =>
       isPillFrame(event) ? this.pluginManager.send(plugin, text) : null
     );

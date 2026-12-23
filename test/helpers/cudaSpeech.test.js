@@ -904,3 +904,196 @@ test("Kiita leaves Qwen running, and a slow or broken draft never hurts the reco
   assert.equal(worker.kill.mock.callCount(), 0);
   assert.equal(stop.mock.callCount(), 0);
 });
+
+test("a wake waits for Qwen to read the rules without blocking cleanup", async (t) => {
+  const { promise, resolve } = Promise.withResolvers();
+  const model = await setup(t);
+  const { cuda, cleanup } = model;
+  running(t, cuda, "OUT ");
+  const wake = t.mock.method(cuda, "wake", async () => {});
+  cleanup.controller = new AbortController();
+  cleanup.connection = { slow: 0 };
+  t.mock.method(cleanup, "complete", () => promise);
+  cleanup.starting = promise;
+  model.wakeLocalSpeech();
+  assert.equal(wake.mock.callCount(), 0, "no wake while Qwen starts");
+  cleanup.starting = null;
+  const reading = cleanup.prime("rules");
+  assert.ok(cleanup.isReady());
+  model.wakeLocalSpeech();
+  assert.equal(wake.mock.callCount(), 0, "no wake while Qwen reads the rules");
+  resolve();
+  await reading;
+  model.wakeLocalSpeech();
+  assert.equal(wake.mock.callCount(), 1);
+});
+
+test("a wake waits for recovery and the Qwen check without allowing a restart loop", async (t) => {
+  const model = await recovery(t);
+  const { cuda, cleanup } = model;
+  t.mock.method(performance, "now", () => 20000);
+  cleanup.controller = new AbortController();
+  cleanup.connection = { slow: 0 };
+  t.mock.method(cleanup, "complete", async () => {});
+  const old = cuda.child;
+  cuda.fail(old);
+  model.wakeLocalSpeech();
+  assert.equal(old.stdin.write.mock.callCount(), 0);
+  await model.cudaStart;
+  const checking = cleanup.prime("rules");
+  model.wakeLocalSpeech();
+  assert.equal(cuda.child.stdin.write.mock.callCount(), 0, "no wake during the Qwen check");
+  await checking;
+  model.wakeLocalSpeech();
+  await new Promise(setImmediate);
+  assert.equal(cuda.child.stdin.write.mock.callCount(), 1);
+  cuda.fail(cuda.child);
+  assert.equal(model.cudaStart, null, "wake text cannot allow a second restart");
+});
+
+test("a wake keeps the card fast, never repeats while it is awake and says nothing about the load", async (t) => {
+  const { cuda } = await setup(t);
+  let now = 5000;
+  let ms = 200;
+  t.mock.method(performance, "now", () => now);
+  const terms = Buffer.from("é");
+  const child = running(t, cuda, "OUT ");
+  child.stdin.write.mock.mockImplementation(() => (now += ms));
+  cuda.slow = false;
+  await cuda.wake(terms);
+  const [data] = child.stdin.write.mock.calls[0].arguments;
+  assert.equal(data.readUInt32LE(4), 0x80000002, "a draft, so the final text stops it");
+  assert.equal(cuda.slow, false, "a sleeping card is slow, not busy");
+  now += 499;
+  await cuda.wake(terms);
+  assert.equal(child.stdin.write.mock.callCount(), 1, "still awake");
+  now += 1;
+  await cuda.wake(terms);
+  assert.equal(child.stdin.write.mock.callCount(), 2);
+  now += 5000;
+  const working = Promise.withResolvers();
+  cuda.lines.next = () => working.promise;
+  const final = cuda.decode(Buffer.alloc(1280), terms);
+  now += 5000;
+  void cuda.wake(terms);
+  assert.equal(child.stdin.write.mock.callCount(), 3, "no wake while the card works");
+  working.resolve({ value: "OUT 6f6b" });
+  assert.equal(await final, "ok");
+  now += 5000;
+  const lines = [Promise.withResolvers(), Promise.withResolvers()];
+  let read = 0;
+  cuda.lines.next = () => lines[read++].promise;
+  const draft = cuda.decode(Buffer.alloc(1280), terms, true);
+  const next = cuda.decode(Buffer.alloc(1280), terms);
+  lines[0].resolve({ value: "STOP" });
+  assert.equal(await draft, null);
+  now += 5000;
+  void cuda.wake(terms);
+  assert.equal(child.stdin.write.mock.callCount(), 5, "the final text still runs");
+  lines[1].resolve({ value: "OUT 6f6b" });
+  assert.equal(await next, "ok");
+  now += 5000;
+  ms = 0;
+  lines.push(Promise.withResolvers(), Promise.withResolvers());
+  const wake = cuda.wake(terms);
+  const later = cuda.decode(Buffer.alloc(1280), terms, true);
+  now += 400;
+  lines[2].resolve({ value: "OUT " });
+  await wake;
+  await cuda.wake(terms);
+  now += 600;
+  void cuda.wake(terms);
+  assert.equal(child.stdin.write.mock.callCount(), 7, "no wake behind a draft");
+  lines[3].resolve({ value: "OUT 6f6b" });
+  assert.equal(await later, "ok");
+  assert.equal(cuda.slow, false, "the wait for a wake is not load");
+  now += 5000;
+  running(t, cuda, undefined);
+  await cuda.wake(terms); // The program stopped.
+  const restarted = running(t, cuda, "OUT ");
+  now += 5000;
+  await cuda.wake(terms);
+  assert.equal(restarted.stdin.write.mock.callCount(), 1, "a restarted program is woken too");
+});
+
+test("a slow first wake can recover, but two slow wakes stop a long recording's wakes", async (t) => {
+  const model = await setup(t);
+  const { cuda } = model;
+  cuda.selected = "kiita";
+  let now = 5000;
+  t.mock.method(performance, "now", () => now);
+  const child = running(t, cuda, "OUT ");
+  let ms = 531;
+  child.stdin.write.mock.mockImplementation(() => (now += ms));
+  const wake = async (duration) => {
+    now += 750;
+    ms = duration;
+    await cuda.wake(Buffer.alloc(0));
+  };
+  await model.warm(true);
+  await wake(531);
+  await wake(236);
+  await wake(118);
+  assert.equal(child.stdin.write.mock.callCount(), 3, "a fast second wake keeps wakes on");
+  await wake(648);
+  await wake(601);
+  for (let i = 0; i < 80; i++) await wake(600);
+  assert.equal(child.stdin.write.mock.callCount(), 5, "no more wakes on a busy card");
+  assert.ok(!cuda.slow);
+  await model.warm(true);
+  await wake(120);
+  assert.equal(child.stdin.write.mock.callCount(), 6);
+});
+
+test("a wake cannot kill Kiita during the final request", async (t) => {
+  const { cuda } = await setup(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(performance, "now", () => 5000);
+  const child = running(t, cuda);
+  const lines = [Promise.withResolvers(), Promise.withResolvers()];
+  let next = 0;
+  cuda.lines.next = () => lines[next++].promise;
+  const wake = cuda.wake(Buffer.alloc(0));
+  t.mock.timers.tick(14000);
+  const final = cuda.decode(Buffer.alloc(64000), Buffer.alloc(0), false, true);
+  t.mock.timers.tick(1001);
+  assert.equal(child.kill.mock.callCount(), 0, "the wake has no deadline of its own");
+  lines[0].resolve({ value: "STOP" });
+  await wake;
+  lines[1].resolve({ value: "OUT 6f6b" });
+  assert.equal(await final, "ok");
+});
+
+test("wake checks read the dictionary only once per recording", async (t) => {
+  const model = await setup(t);
+  model.getDictionary = t.mock.fn(() => ["Zapfen"]);
+  model.cuda.selected = "kiita";
+  running(t, model.cuda, "OUT ");
+  for (const n of [1, 2]) {
+    await model.warm(true);
+    for (let chunk = 0; chunk < 4; chunk++) model.wakeLocalSpeech();
+    assert.equal(model.getDictionary.mock.callCount(), n, "one dictionary read per recording");
+  }
+});
+
+test("a wake skips startup, a busy card, a crash and shutdown", async (t) => {
+  const model = await setup(t);
+  model.getDictionary = () => ["Zapfen"];
+  model.cuda.selected = "kiita";
+  const child = running(t, model.cuda, "OUT ");
+  const wake = t.mock.method(model.cuda, "wake", async () => {});
+  await model.warm(true);
+  assert.equal(wake.mock.callCount(), 0, "a late warm-up never wakes the card");
+  model.wakeLocalSpeech();
+  assert.equal(wake.mock.callCount(), 1);
+  assert.equal(String(wake.mock.calls[0].arguments[0]), "Zapfen");
+  model.cuda.slow = true;
+  model.wakeLocalSpeech();
+  model.cuda.slow = false;
+  model.cuda.fail(child);
+  model.wakeLocalSpeech();
+  running(t, model.cuda, "OUT ");
+  await model.cuda.close();
+  model.wakeLocalSpeech();
+  assert.equal(wake.mock.callCount(), 1);
+});
