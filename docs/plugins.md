@@ -166,6 +166,7 @@ The app calls these places targets.
 - **The app keeps the list** and the picked target, also when it is closed. Switching works while your plugin is busy, and no code of yours runs.
 - **`onDictation`** gets `target`, the `id` that was picked when the user stopped speaking. The user can switch until then. The target can be gone from your list when the text arrives, so check it when that matters.
 - **The hotkey** has the type `"next-target"`. After the last target comes the first one. The user picks its key too.
+- On Windows and Linux, the "next" key also works while Shift, Ctrl, Alt or Win is held down.
 - On macOS, the "next" key can do nothing while another hotkey with more than one key is held down.
 
 ### A page in Settings

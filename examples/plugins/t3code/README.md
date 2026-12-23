@@ -6,7 +6,7 @@ Say something with your agent hotkey. The text goes to a chat in T3 Code, and to
 
 1. Settings > Plugins > T3 Code > Turn on.
 2. Pick the account and model for new chats. The list has the ones that your "No project" chats already use.
-3. Pick a hotkey for "Talk to the agent" and one for "Next chat".
+3. Pick a hotkey for "Talk to the agent" and one for "Next chat". For Next chat, take a key that you use for nothing else: on Windows and Linux, it also works while Shift, Ctrl, Alt or Win is held down.
 
 ## Use it
 
