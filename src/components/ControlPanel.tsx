@@ -10,6 +10,8 @@ import { usePalazzoTheme } from "../hooks/usePalazzoTheme";
 import {
   useTranscriptions,
   useShowDiscarded,
+  useRetryingIds,
+  setRetryingIds,
   initializeTranscriptions,
   removeTranscription as removeFromStore,
   updateTranscription as updateInStore,
@@ -67,8 +69,7 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
     item: TranscriptionItem;
     field: "text" | "reference";
   } | null>(null);
-  // Kept here, so it also covers an upload and survives a page change.
-  const [retryingIds, setRetryingIds] = useState<number[]>([]);
+  const retryingIds = useRetryingIds();
   const navItems = useControlPanelNavItems();
   const {
     collapsed: sidebarCollapsed,

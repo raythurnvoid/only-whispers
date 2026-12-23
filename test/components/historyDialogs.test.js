@@ -88,7 +88,8 @@ async function setup(t, electronAPI = {}) {
       : element;
   };
   const mount = (vite, element) =>
-    vite.ssrLoadModule("/components/ui/Toast.tsx").then(({ ToastProvider }) => {
+    vite.ssrLoadModule("/components/ui/Toast.tsx").then(async ({ ToastProvider }) => {
+      if (root) await React.act(async () => root.unmount());
       root = createRoot(container);
       return React.act(async () => root.render(React.createElement(ToastProvider, null, element)));
     });
@@ -123,15 +124,17 @@ async function showHome(t, { items = [row()], ...electronAPI } = {}) {
   const vite = await page.load();
   const { default: ControlPanel } = await vite.ssrLoadModule("/components/ControlPanel.tsx");
   const { SettingsProvider } = await vite.ssrLoadModule("/hooks/useSettings.ts");
-  await page.mount(
-    vite,
-    React.createElement(
-      SettingsProvider,
-      null,
-      React.createElement(ControlPanel, { setupNeeds: { speech: false, cleanup: false } })
-    )
-  );
-  return page;
+  const open = () =>
+    page.mount(
+      vite,
+      React.createElement(
+        SettingsProvider,
+        null,
+        React.createElement(ControlPanel, { setupNeeds: { speech: false, cleanup: false } })
+      )
+    );
+  await open();
+  return { ...page, reopen: open };
 }
 
 test("play and copy path send only the history id, and need a recording", async (t) => {
@@ -274,6 +277,9 @@ test("an item can't be edited while it is transcribed again, also after a page c
   await React.act(async () => showWord());
   await React.act(async () => showHomePage());
   assert.deepEqual(locked(), [true, true], "after a page change");
+  word = null;
+  await page.reopen();
+  assert.deepEqual(locked(), [true, true], "after the microphone screen replaced the page");
   await React.act(async () => finish({ success: false }));
   assert.deepEqual(locked(), [false, false], "when it ends");
 
@@ -302,7 +308,7 @@ test("an item stays locked while Qwen takes over from Luna, and a later edit is 
     },
   });
   const cleanups = [];
-  window.cleanUp = (_text, model) =>
+  globalThis.window.cleanUp = (_text, model) =>
     new Promise((resolve, reject) => cleanups.push({ model, resolve, reject }));
   const waitFor = async (count) => {
     for (let i = 0; i < 500 && cleanups.length < count; i++)
@@ -318,6 +324,7 @@ test("an item stays locked while Qwen takes over from Luna, and a later edit is 
     ["uploadAudio", true],
   ]) {
     cleanups.length = 0;
+    text = raw;
     await page.click(page.button(`${H}${button}`));
     const luna = await waitFor(1);
     assert.equal(luna.model, "gpt-6-luna");

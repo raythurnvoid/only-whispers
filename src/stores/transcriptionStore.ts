@@ -4,11 +4,13 @@ import type { TranscriptionItem } from "../types/electron";
 interface TranscriptionState {
   transcriptions: TranscriptionItem[];
   includeDiscarded: boolean;
+  retryingIds: number[];
 }
 
 const useTranscriptionStore = create<TranscriptionState>()(() => ({
   transcriptions: [],
   includeDiscarded: false,
+  retryingIds: [],
 }));
 
 let hasBoundIpcListeners = false;
@@ -108,6 +110,15 @@ export function updateTranscription(item: TranscriptionItem) {
 export function clearTranscriptions() {
   if (useTranscriptionStore.getState().transcriptions.length === 0) return;
   useTranscriptionStore.setState({ transcriptions: [] });
+}
+
+// Kept here, since a retry goes on when the microphone screen replaces the page.
+export function setRetryingIds(update: (ids: number[]) => number[]) {
+  useTranscriptionStore.setState(({ retryingIds }) => ({ retryingIds: update(retryingIds) }));
+}
+
+export function useRetryingIds() {
+  return useTranscriptionStore((state) => state.retryingIds);
 }
 
 export function useTranscriptions() {
