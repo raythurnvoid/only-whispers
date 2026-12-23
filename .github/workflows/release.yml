@@ -16,6 +16,10 @@ name: Release
 # Squirrel.Mac only installs an update whose signature matches the running app,
 # and macOS keeps the Microphone and Accessibility permissions only then.
 #
+# No free Mac, or a failed Mac build, does not stop the Windows release. Then
+# `gh run rerun <run id> --failed` builds the Mac app later and adds its files
+# to the same release.
+#
 # Run with publish off to build and check everything without a release.
 
 on:
@@ -223,7 +227,7 @@ jobs:
 
   publish:
     needs: [windows, macos]
-    if: inputs.publish
+    if: ${{ !cancelled() && inputs.publish && needs.windows.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
