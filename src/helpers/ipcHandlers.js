@@ -1015,7 +1015,16 @@ class IPCHandlers {
         ? await this.selectionManager.isFocusWritable({ withContext })
         : true;
       if (withContext ? !focus.writable : !focus) {
-        debugLogger.info("No text field in focus, paste skipped", {}, "clipboard");
+        debugLogger.warn(
+          "No text field in focus, paste skipped",
+          {
+            ...recording(options),
+            reason: "no-text-field",
+            focusCheckMs: Date.now() - focusCheckStart,
+            ...focus.check,
+          },
+          "clipboard"
+        );
         return { success: true, pasted: false, reason: "no-text-field" };
       }
       const pasteStart = Date.now();
@@ -1110,7 +1119,10 @@ class IPCHandlers {
     });
 
     ipcMain.handle("write-clipboard", async (event, text) => {
-      return this.clipboardManager.writeClipboard(text, event.sender);
+      // Wait for a running paste, or it would paste this text.
+      return this.clipboardManager.runClipboardOperation(() =>
+        this.clipboardManager.writeClipboard(text, event.sender)
+      );
     });
 
     ipcMain.handle("check-paste-tools", async () => {

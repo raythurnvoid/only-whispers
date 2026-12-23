@@ -370,6 +370,23 @@ test("a paste held back after the next recording started keeps the transcript qu
   assert.equal(harness.lifecycle.at(-1), "recording");
 });
 
+test("the pill works through a slow paste check, and a new recording takes it over", async (t) => {
+  const paste = deferredPaste();
+  const harness = await mountHarness(t, { pasteOutcome: paste.outcome });
+  await harness.complete(undefined, { detach: true });
+  assert.equal(harness.api.isProcessing, true, "the pill shows work while the check waits");
+
+  await harness.startRecording();
+  await harness.setRecording(true);
+  assert.equal(harness.api.isProcessing, false, "the new recording owns the pill");
+  await paste.settle({ pasted: false, reason: "no-text-field" });
+  await harness.flush();
+
+  assert.deepEqual(harness.clipboardWrites, ["held too long"]);
+  assert.deepEqual(errorToasts(harness), []);
+  assert.equal(harness.lifecycle.at(-1), "recording");
+});
+
 test("a paste held back behind the next recording reports no cleanup failure", async (t) => {
   const paste = deferredPaste();
   const harness = await mountHarness(t, { pasteOutcome: paste.outcome });

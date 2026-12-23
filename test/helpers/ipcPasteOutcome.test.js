@@ -8,6 +8,7 @@ const originalLoad = Module._load;
 const handlers = new Map();
 const listeners = new Map();
 const dictionaryEvents = [];
+const warnings = [];
 
 const electronStub = {
   app: {
@@ -51,7 +52,11 @@ Module._load = function loadWithElectronStub(request, parent, isMain) {
       {},
       {
         get: (_, key) =>
-          key === "appendDictionaryEdit" ? (event) => dictionaryEvents.push(event) : () => {},
+          key === "appendDictionaryEdit"
+            ? (event) => dictionaryEvents.push(event)
+            : key === "warn"
+              ? (...args) => warnings.push(args)
+              : () => {},
       }
     );
   }
@@ -178,6 +183,82 @@ test("paste-text skips the paste when no text field has focus now", async (t) =>
   const result = await handlers.get("paste-text")({ sender: { id: 1 } }, "kept in history");
 
   assert.deepEqual(result, { success: true, pasted: false, reason: "no-text-field" });
+});
+
+test("a refused paste leaves one warning with the checks and no text", async (t) => {
+  t.after(() => {
+    target.selectionManager = null;
+  });
+  const recordingId = "b1946ac9-2492-4d23-8f3c-4b1a2c3d4e5f";
+  const check = { targetMs: 90, fieldMs: 2000, answer: "timeout", processName: "editor.exe" };
+  target.windowManager = {};
+  target.selectionManager = {
+    isFocusWritable: async () => ({ writable: false, context: null, check }),
+  };
+  target.clipboardManager = { pasteText: async () => assert.fail("must not paste") };
+  warnings.length = 0;
+
+  await handlers.get("paste-text")({ sender: { id: 1 } }, "secret words", {
+    fitToField: true,
+    recordingId,
+  });
+
+  assert.equal(warnings.length, 1);
+  const { focusCheckMs, ...meta } = warnings[0][1];
+  assert.equal(typeof focusCheckMs, "number");
+  assert.deepEqual(meta, { recordingId, reason: "no-text-field", ...check });
+  assert.doesNotMatch(JSON.stringify(warnings), /secret/);
+});
+
+// A new dictation can be pasted while the old one still waits for its check.
+test("a refused old text never gets into the paste of a newer dictation", async (t) => {
+  t.after(() => {
+    target.selectionManager = null;
+  });
+  const ClipboardManager = require("../../src/helpers/clipboard");
+  const clipboardManager = Object.create(ClipboardManager.prototype);
+  clipboardManager.pasteQueue = Promise.resolve();
+  let clipboard = "";
+  const pasted = [];
+  let pressPaste;
+  clipboardManager._pasteText = async (text) => {
+    clipboard = text;
+    await new Promise((resolve) => (pressPaste = resolve));
+    pasted.push(clipboard);
+  };
+  clipboardManager.writeClipboard = async (text) => {
+    clipboard = text;
+    return { success: true };
+  };
+  target.clipboardManager = clipboardManager;
+  target.windowManager = {};
+  let refuseOld;
+  target.selectionManager = {
+    isFocusWritable: () =>
+      refuseOld
+        ? Promise.resolve({ writable: true, context: null })
+        : new Promise((resolve) => {
+            refuseOld = () => resolve({ writable: false, context: null });
+          }),
+  };
+  const paste = (text) =>
+    handlers.get("paste-text")({ sender: { id: 1 } }, text, { fitToField: true });
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+  const old = paste("old text");
+  const newer = paste("new text");
+  await settled();
+  refuseOld();
+  assert.deepEqual(await old, { success: true, pasted: false, reason: "no-text-field" });
+  // The renderer now keeps the old text on the clipboard, in the middle of the new paste.
+  const kept = handlers.get("write-clipboard")({ sender: { id: 1 } }, "old text");
+  await settled();
+  pressPaste();
+  assert.equal((await newer).pasted, true);
+  await kept;
+  assert.equal(pasted.length, 1);
+  assert.match(pasted[0], /^new text/);
+  assert.equal(clipboard, "old text");
 });
 
 test("paste-text does not schedule AutoLearn monitoring after a clipboard-only fallback", async (t) => {

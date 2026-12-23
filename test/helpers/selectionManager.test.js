@@ -1016,7 +1016,9 @@ function focusManager({
 test("a focused text field takes the paste, even with selected text", async () => {
   const { manager, probes } = focusManager({ verdict: "editable" });
   assert.equal(await manager.isFocusWritable(), true);
-  assert.deepEqual(probes, [[null, undefined, { allowSelection: true, fieldContext: null }]]);
+  assert.deepEqual(probes, [
+    [null, 2000, { allowSelection: true, fieldContext: null, details: {} }],
+  ]);
 });
 
 test("no text field in focus means no paste", async () => {
@@ -1025,6 +1027,40 @@ test("no text field in focus means no paste", async () => {
 
 test("Windows refuses a focus it cannot see", async () => {
   assert.equal(await focusManager({ verdict: "unknown" }).manager.isFocusWritable(), false);
+});
+
+test("Windows gives both paste helpers 2 seconds", async () => {
+  const { manager, probes } = focusManager({ verdict: "editable" });
+  const targetTimeouts = [];
+  manager._probeTarget = async (timeout) => targetTimeouts.push(timeout) && null;
+  await manager.isFocusWritable();
+  assert.deepEqual(targetTimeouts, [2000]);
+  assert.equal(probes[0][1], 2000);
+});
+
+test("Windows says why it refused a paste, for the log", async () => {
+  for (const [reason, ms] of [
+    ["timeout", 2000],
+    ["not_editable", 300],
+    ["no_element", 300],
+  ]) {
+    const { manager } = focusManager({ verdict: "unknown" });
+    let now = 1000;
+    manager.now = () => now;
+    manager._probeTarget = async () => ({ id: "0000F00D", exeName: "editor.exe" });
+    manager.textEditMonitor.isFocusedEditable = async (_target, _timeout, { details }) => {
+      // The window helper answers first.
+      await new Promise((resolve) => setImmediate(resolve));
+      now += ms;
+      Object.assign(details, { reason, step: "probe" });
+      return { verdict: "unknown", context: null };
+    };
+    assert.deepEqual(await manager.isFocusWritable({ withContext: true }), {
+      writable: false,
+      context: null,
+      check: { targetMs: 0, fieldMs: ms, answer: reason, step: "probe", processName: "editor.exe" },
+    });
+  }
 });
 
 test("a focused terminal takes the paste although it is not a text field", async () => {
@@ -1762,6 +1798,7 @@ test("paste time keeps a context only for a non-terminal in the same window", as
   assert.deepEqual(same.probes[0][2], {
     allowSelection: true,
     fieldContext: { before: 80, after: 40 },
+    details: {},
   });
 
   const terminal = focusManager({

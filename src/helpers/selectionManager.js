@@ -14,6 +14,8 @@ const ATSPI_TARGET_TIMEOUT_MS = 2000;
 const TARGET_CAPTURE_FRESHNESS_MS = 250;
 const ATSPI_COOLDOWN_MS = 2000;
 const FOCUS_CHECK_WAIT_MS = 800;
+// Windows: how long the paste check waits for its helpers. No answer means no paste.
+const PASTE_CHECK_TIMEOUT_MS = 2000;
 // Characters read around the cursor: at record start for the cleanup prompt,
 // at paste time only for spacing, case and the final period.
 const RECORD_FIELD_CONTEXT = { before: 600, after: 300 };
@@ -156,11 +158,11 @@ class SelectionManager {
     }
   }
 
-  async _probeTarget() {
+  async _probeTarget(timeout = 700) {
     if (this.platform === "win32") {
       const binary = this.clipboardManager.resolveWindowsFastPasteBinary();
       if (!binary) return null;
-      const result = await runSpawn(binary, ["--detect-only"], { timeout: 700 });
+      const result = await runSpawn(binary, ["--detect-only"], { timeout });
       const match = result.stdout.match(/TARGET\s+(\S+)/);
       if (!result.success || !match) return null;
       const target = {
@@ -189,6 +191,7 @@ class SelectionManager {
   // field at all (a dormant Chromium tree, an app without AT-SPI).
   // With withContext it resolves { writable, context }: the text around the
   // cursor (or null), read in the same probe and kept in the main process.
+  // A Windows refusal also has `check`: the answer and the times, for the log.
   async isFocusWritable({ withContext = false } = {}) {
     const result = await this._focusWritable(withContext);
     return withContext ? result : result.writable;
@@ -200,18 +203,36 @@ class SelectionManager {
     if (this.platform === "win32") {
       // In parallel, so the paste is not slower. A terminal's text may be read
       // here; it is dropped below, never logged or sent.
+      const start = this.now();
+      const check = {};
+      const details = {};
       const [target, probe] = await Promise.all([
-        this._probeTarget(),
-        this.textEditMonitor.isFocusedEditable(null, undefined, {
-          allowSelection: true,
-          fieldContext,
+        this._probeTarget(PASTE_CHECK_TIMEOUT_MS).then((found) => {
+          check.targetMs = this.now() - start;
+          return found;
         }),
+        this.textEditMonitor
+          .isFocusedEditable(null, PASTE_CHECK_TIMEOUT_MS, {
+            allowSelection: true,
+            fieldContext,
+            details,
+          })
+          .then((answer) => {
+            check.fieldMs = this.now() - start;
+            return answer;
+          }),
       ]);
       const verdict = withContext ? probe.verdict : probe;
+      if (verdict !== "editable" && !target?.isTerminal) {
+        check.answer = details.reason ?? verdict;
+        check.step = details.step;
+        check.processName = target?.exeName ?? null;
+        return { writable: false, context: null, check };
+      }
       const sameWindow =
         target && !target.isTerminal && probe.context?.window === parseInt(target.id, 16);
       return {
-        writable: verdict === "editable" || target?.isTerminal === true,
+        writable: true,
         context: withContext && sameWindow && "before" in probe.context ? probe.context : null,
       };
     }
