@@ -156,6 +156,8 @@
       "readyTitle": "التحديث جاهز للتثبيت",
       "readyTitleVersion": "الإصدار {{version}} جاهز للتثبيت",
       "readyDescription": "انقر فوق «تثبيت التحديث» لإعادة التشغيل باستخدام أحدث إصدار.",
+      "newerTitle": "جارٍ تنزيل تحديث أحدث",
+      "newerDescription": "سيُعاد تشغيل Only Whispers عندما يصبح جاهزًا.",
       "installButton": "تثبيت التحديث"
     },
     "accessibilityMissing": {

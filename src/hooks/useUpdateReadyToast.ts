@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { TFunction } from "i18next";
-import type { ToastContextType } from "../components/ui/useToast";
+import type { ToastContextType, ToastProps } from "../components/ui/useToast";
 
 /**
  * A downloaded update installs on quit anyway; this toast lets the user restart now.
@@ -17,30 +17,66 @@ export function useUpdateReadyToast({
   t: TFunction;
 }): void {
   const updateToastId = useRef<string | null>(null);
+  const installing = useRef(false);
+  const newerShown = useRef(false);
   useEffect(() => {
-    const showUpdateReady = () => {
+    const hide = () => {
       if (updateToastId.current) dismiss(updateToastId.current);
+      updateToastId.current = null;
+    };
+    const show = (props: ToastProps) => {
+      hide();
       updateToastId.current = toast({
-        title: t("controlPanel.update.readyTitle"),
-        description: t("controlPanel.update.readyDescription"),
         duration: 0,
         onClose: () => {
           updateToastId.current = null;
         },
-        actions: [
-          {
-            label: t("controlPanel.update.installButton"),
-            onClick: () => {
-              window.electronAPI?.installUpdate?.();
-            },
-          },
-        ],
+        ...props,
+      });
+    };
+    const install = async () => {
+      installing.current = true;
+      newerShown.current = false;
+      show({ title: t("controlPanel.update.restarting") });
+      const started = await window.electronAPI?.installUpdate?.().catch(() => false);
+      installing.current = false;
+      if (started) return;
+      show({
+        title: t("controlPanel.update.downloadError"),
+        variant: "destructive",
+        actions: [{ label: t("common.retry"), onClick: install }],
+      });
+    };
+    const showUpdateReady = () => {
+      if (installing.current) {
+        show({ title: t("controlPanel.update.restarting") });
+        return;
+      }
+      show({
+        title: t("controlPanel.update.readyTitle"),
+        description: t("controlPanel.update.readyDescription"),
+        actions: [{ label: t("controlPanel.update.installButton"), onClick: install }],
       });
     };
     window.electronAPI?.getDownloadedUpdate?.().then((version) => {
       if (version) showUpdateReady();
     });
-    const cleanup = window.electronAPI?.onUpdateDownloaded?.(showUpdateReady);
-    return () => cleanup?.();
+    const cleanups = [
+      window.electronAPI?.onUpdateDownloaded?.(showUpdateReady),
+      // A newer release is on its way, so the ready one is no longer the latest.
+      window.electronAPI?.onUpdateProgress?.((progress) => {
+        if (progress.status !== "downloading") return;
+        if (!installing.current) {
+          hide();
+        } else if (!newerShown.current) {
+          newerShown.current = true;
+          show({
+            title: t("controlPanel.update.newerTitle"),
+            description: t("controlPanel.update.newerDescription"),
+          });
+        }
+      }),
+    ];
+    return () => cleanups.forEach((cleanup) => cleanup?.());
   }, [toast, dismiss, t]);
 }

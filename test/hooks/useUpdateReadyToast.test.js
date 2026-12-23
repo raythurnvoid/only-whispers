@@ -14,6 +14,8 @@ test("a newer release replaces the update toast instead of adding a second one",
     if (root) await React.act(async () => root.unmount());
   });
   let sendUpdate = null;
+  let sendProgress = null;
+  const installs = [];
   installBrowserGlobals(t, {
     window: {
       electronAPI: {
@@ -21,6 +23,14 @@ test("a newer release replaces the update toast instead of adding a second one",
         onUpdateDownloaded: (callback) => {
           sendUpdate = callback;
           return () => {};
+        },
+        onUpdateProgress: (callback) => {
+          sendProgress = callback;
+          return () => {};
+        },
+        installUpdate: () => {
+          installs.push(Promise.withResolvers());
+          return installs.at(-1).promise;
         },
       },
     },
@@ -41,6 +51,7 @@ test("a newer release replaces the update toast instead of adding a second one",
     open.get(id)?.onClose?.();
     open.delete(id);
   };
+  const titles = () => [...open.values()].map((props) => props.title);
   const tr = (key, params) => (params ? `${key} ${params.version}` : key);
 
   function Harness() {
@@ -70,4 +81,34 @@ test("a newer release replaces the update toast instead of adding a second one",
     [...open.values()].map((props) => props.title),
     ["controlPanel.update.readyTitle"]
   );
+
+  // A newer release takes the offer away until it is ready.
+  const downloading = (percent) => ({ status: "downloading", updateVersion: "1.6.0", percent });
+  await React.act(async () => sendProgress(downloading()));
+  assert.deepEqual(titles(), [], "no offer of the older update during the download");
+  await React.act(async () => sendUpdate({ version: "1.6.0" }));
+  assert.deepEqual(titles(), ["controlPanel.update.readyTitle"]);
+
+  // A click that finds a newer release says so, once, and can be tried again.
+  const click = () =>
+    React.act(async () => {
+      const [id, props] = [...open][0];
+      dismiss(id);
+      props.actions[0].onClick();
+    });
+  await click();
+  assert.deepEqual(titles(), ["controlPanel.update.restarting"]);
+  await React.act(async () => sendProgress(downloading()));
+  assert.deepEqual(titles(), ["controlPanel.update.newerTitle"]);
+  dismiss([...open.keys()][0]);
+  await React.act(async () => sendProgress(downloading(50)));
+  assert.deepEqual(titles(), [], "a closed card stays closed during the download");
+  await React.act(async () => installs.at(-1).resolve(false));
+  assert.deepEqual(titles(), ["controlPanel.update.downloadError"]);
+  await click();
+  assert.equal(installs.length, 2);
+  await React.act(async () => sendProgress(downloading(10)));
+  assert.deepEqual(titles(), ["controlPanel.update.newerTitle"], "also when it joins a download");
+  await React.act(async () => sendUpdate({ version: "1.6.0" }));
+  assert.deepEqual(titles(), ["controlPanel.update.restarting"], "the app restarts by itself now");
 });

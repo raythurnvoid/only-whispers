@@ -175,6 +175,8 @@
       "readyTitle": "Update ready to install",
       "readyTitleVersion": "Version {{version}} is ready to install",
       "readyDescription": "Click 'Install Update' to restart with the latest version.",
+      "newerTitle": "Downloading a newer update",
+      "newerDescription": "Only Whispers restarts when it is ready.",
       "installButton": "Install Update"
     },
     "accessibilityMissing": {

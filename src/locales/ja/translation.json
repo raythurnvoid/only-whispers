@@ -175,6 +175,8 @@
       "readyTitle": "アップデートの準備完了",
       "readyTitleVersion": "バージョン {{version}} のインストール準備ができました",
       "readyDescription": "「アップデートをインストール」をクリックして最新バージョンで再起動します。",
+      "newerTitle": "より新しいアップデートをダウンロード中",
+      "newerDescription": "準備ができると Only Whispers が再起動します。",
       "installButton": "アップデートをインストール"
     },
     "accessibilityMissing": {

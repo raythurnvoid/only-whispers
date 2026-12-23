@@ -175,6 +175,8 @@
       "readyTitle": "Mise à jour prête à installer",
       "readyTitleVersion": "La version {{version}} est prête à installer",
       "readyDescription": "Cliquez sur « Installer la mise à jour » pour redémarrer avec la dernière version.",
+      "newerTitle": "Téléchargement d’une mise à jour plus récente",
+      "newerDescription": "Only Whispers redémarrera quand elle sera prête.",
       "installButton": "Installer la mise à jour"
     },
     "accessibilityMissing": {

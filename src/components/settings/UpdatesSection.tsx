@@ -23,6 +23,7 @@ export default function UpdatesSection({ visible }: { visible: boolean }) {
       window.electronAPI?.onUpdateProgress?.((progress) => {
         setCheck(progress);
         setDownloaded(undefined);
+        setInstall((value) => (value === "failed" ? "idle" : value));
       }),
     []
   );
@@ -74,7 +75,7 @@ export default function UpdatesSection({ visible }: { visible: boolean }) {
   const percent = check.status === "downloading" ? check.percent : undefined;
   const failed = check.status === "error" || check.status === "downloadError";
   const message =
-    install === "failed"
+    install === "failed" && readyVersion
       ? t("controlPanel.update.installError")
       : readyVersion
         ? t("controlPanel.update.readyTitleVersion", { version: readyVersion })

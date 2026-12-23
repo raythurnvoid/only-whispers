@@ -175,6 +175,8 @@
       "readyTitle": "Обновление готово к установке",
       "readyTitleVersion": "Версия {{version}} готова к установке",
       "readyDescription": "Нажмите «Установить обновление», чтобы перезапустить приложение с новой версией.",
+      "newerTitle": "Загружается более новое обновление",
+      "newerDescription": "Only Whispers перезапустится, когда оно будет готово.",
       "installButton": "Установить обновление"
     },
     "accessibilityMissing": {

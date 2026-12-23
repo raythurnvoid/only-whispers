@@ -2,6 +2,10 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const Module = require("node:module");
 const { EventEmitter } = require("node:events");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { gzipSync } = require("node:zlib");
 
 const updaterModulePath = require.resolve("../../src/updater.js");
 const originalLoad = Module._load;
@@ -10,10 +14,15 @@ const originalPlatform = process.platform;
 function makeAutoUpdater() {
   const autoUpdater = Object.assign(new EventEmitter(), {
     checks: 0,
+    downloads: 0,
     installs: [],
     checkForUpdates() {
       autoUpdater.checks += 1;
       return Promise.resolve({ isUpdateAvailable: false });
+    },
+    downloadUpdate() {
+      autoUpdater.downloads += 1;
+      return Promise.resolve();
     },
     quitAndInstall(...args) {
       autoUpdater.installs.push(args);
@@ -25,6 +34,7 @@ function makeAutoUpdater() {
 // updater.js requires electron lazily too, so the mocks stay until the test ends.
 function createUpdateManager(t, { isPackaged = true, platform = "win32" } = {}) {
   const autoUpdater = makeAutoUpdater();
+  const dictation = { active: false };
   const nativeUpdater = new EventEmitter();
   Object.defineProperty(process, "platform", { value: platform, configurable: true });
   delete require.cache[updaterModulePath];
@@ -48,13 +58,17 @@ function createUpdateManager(t, { isPackaged = true, platform = "win32" } = {}) 
   const sent = [];
   const manager = new UpdateManager();
   manager.setWindowManager({
+    isDictationActive: () => dictation.active,
     controlPanelWindow: {
       isDestroyed: () => false,
       webContents: { send: (channel, payload) => sent.push({ channel, payload }) },
     },
   });
-  return { manager, autoUpdater, nativeUpdater, sent };
+  return { manager, autoUpdater, nativeUpdater, sent, dictation };
 }
+
+const available = (version) => async () => ({ isUpdateAvailable: true, updateInfo: { version } });
+const tick = () => new Promise(setImmediate);
 
 test("a dev run never checks for updates", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
@@ -86,7 +100,7 @@ test("an installed app checks at launch and every 4 hours", async (t) => {
   await new Promise(setImmediate);
   t.mock.timers.tick(4 * 60 * 60 * 1000);
   assert.equal(autoUpdater.checks, 2);
-  assert.equal(autoUpdater.autoDownload, true);
+  assert.equal(autoUpdater.autoDownload, false, "the app starts each download itself");
   assert.equal(autoUpdater.autoInstallOnAppQuit, true);
   manager.cleanup();
 });
@@ -95,11 +109,8 @@ test("Settings joins a background download and keeps the ready update for restar
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const { manager, autoUpdater, sent } = createUpdateManager(t);
   const download = Promise.withResolvers();
-  const check = t.mock.method(autoUpdater, "checkForUpdates", async () => ({
-    isUpdateAvailable: true,
-    updateInfo: { version: "0.2.0" },
-    downloadPromise: download.promise,
-  }));
+  const check = t.mock.method(autoUpdater, "checkForUpdates", available("0.2.0"));
+  t.mock.method(autoUpdater, "downloadUpdate", () => download.promise);
   manager.start();
   t.mock.timers.tick(3000);
   await new Promise(setImmediate);
@@ -113,7 +124,6 @@ test("Settings joins a background download and keeps the ready update for restar
   const fromSettings = manager.checkForUpdates();
   assert.deepEqual(sent, [progress], "opening Settings replays the current percentage");
   assert.equal(check.mock.callCount(), 1);
-  assert.equal(manager.installUpdate(), false);
   download.resolve();
   const ready = { status: "ready", currentVersion: "0.1.0", updateVersion: "0.2.0" };
   assert.deepEqual(await fromSettings, ready);
@@ -125,37 +135,178 @@ test("Settings joins a background download and keeps the ready update for restar
 
 test("a later check downloads a newer release and installs only the newest", async (t) => {
   const { manager, autoUpdater, sent } = createUpdateManager(t);
-  const check = t.mock.method(autoUpdater, "checkForUpdates", async () => ({
-    isUpdateAvailable: true,
-    updateInfo: { version: "0.2.0" },
-    downloadPromise: Promise.resolve(),
-  }));
+  const check = t.mock.method(autoUpdater, "checkForUpdates", available("0.2.0"));
   await manager.checkForUpdates();
   assert.equal(manager.getDownloadedVersion(), "0.2.0");
 
-  // The same release again comes from electron-updater's cache.
   sent.length = 0;
   const ready = (updateVersion) => ({ status: "ready", currentVersion: "0.1.0", updateVersion });
   assert.deepEqual(await manager.checkForUpdates(), ready("0.2.0"));
   assert.equal(check.mock.callCount(), 2, "a later check asks again");
   assert.deepEqual(sent, [], "the same release shows no new download");
+  assert.equal(autoUpdater.downloads, 1, "the same release is not downloaded again");
 
   const download = Promise.withResolvers();
-  check.mock.mockImplementation(async () => ({
-    isUpdateAvailable: true,
-    updateInfo: { version: "0.3.0" },
-    downloadPromise: download.promise,
-  }));
+  check.mock.mockImplementation(available("0.3.0"));
+  t.mock.method(autoUpdater, "downloadUpdate", () => {
+    assert.equal(manager.getDownloadedVersion(), null, "the older one is not offered any more");
+    return download.promise;
+  });
   autoUpdater.autoInstallOnAppQuit = true;
   const newer = manager.checkForUpdates();
-  await new Promise(setImmediate);
-  assert.equal(manager.installUpdate(), false, "the older installer is gone during the download");
+  await tick();
   assert.equal(autoUpdater.autoInstallOnAppQuit, false, "no install on quit during the download");
   download.resolve();
   assert.deepEqual(await newer, ready("0.3.0"));
   assert.deepEqual(sent.at(-1), { channel: "update-downloaded", payload: { version: "0.3.0" } });
   assert.equal(autoUpdater.autoInstallOnAppQuit, true, "the newest installs on quit");
-  assert.equal(manager.installUpdate(), true);
+  assert.equal(await manager.installUpdate(), true);
+});
+
+test("Install finds a release that came out after the last check and installs that one", async (t) => {
+  const { manager, autoUpdater } = createUpdateManager(t);
+  const check = t.mock.method(autoUpdater, "checkForUpdates", available("0.2.0"));
+  await manager.checkForUpdates();
+  check.mock.mockImplementation(available("0.3.0"));
+  const download = Promise.withResolvers();
+  t.mock.method(autoUpdater, "downloadUpdate", () => download.promise);
+
+  const click = manager.installUpdate();
+  assert.equal(manager.installUpdate(), click, "a second click shares the first one");
+  await tick();
+  assert.deepEqual(autoUpdater.installs, [], "wait for the newer release");
+  download.resolve();
+  assert.equal(await click, true);
+  assert.equal(manager.getDownloadedVersion(), "0.3.0");
+  assert.deepEqual(autoUpdater.installs, [[true, true]]);
+});
+
+test("Install during a newer download waits for it instead of doing nothing", async (t) => {
+  const { manager, autoUpdater } = createUpdateManager(t);
+  const check = t.mock.method(autoUpdater, "checkForUpdates", available("0.2.0"));
+  await manager.checkForUpdates();
+  check.mock.mockImplementation(available("0.3.0"));
+  const download = Promise.withResolvers();
+  t.mock.method(autoUpdater, "downloadUpdate", () => download.promise);
+  manager.checkForUpdates();
+  await tick();
+
+  const click = manager.installUpdate();
+  await tick();
+  assert.deepEqual(autoUpdater.installs, []);
+  download.resolve();
+  assert.equal(await click, true);
+  assert.equal(check.mock.callCount(), 2, "the click joins the running download");
+  assert.equal(manager.getDownloadedVersion(), "0.3.0");
+});
+
+test("Install uses the downloaded update when the check fails", async (t) => {
+  const { manager, autoUpdater } = createUpdateManager(t);
+  const check = t.mock.method(autoUpdater, "checkForUpdates", available("0.2.0"));
+  await manager.checkForUpdates();
+  check.mock.mockImplementation(async () => {
+    throw new Error("offline");
+  });
+  assert.equal(await manager.installUpdate(), true);
+  assert.equal(manager.getDownloadedVersion(), "0.2.0");
+  assert.equal(autoUpdater.installs.length, 1);
+});
+
+test("Install uses the downloaded update when the check gives no answer", async (t) => {
+  const { manager, autoUpdater } = createUpdateManager(t);
+  const check = t.mock.method(autoUpdater, "checkForUpdates", available("0.2.0"));
+  await manager.checkForUpdates();
+  check.mock.mockImplementation(() => new Promise(() => {}));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const click = manager.installUpdate();
+  t.mock.timers.tick(9999);
+  await tick();
+  assert.equal(autoUpdater.installs.length, 0);
+  t.mock.timers.tick(1);
+  assert.equal(await click, true);
+  assert.equal(autoUpdater.installs.length, 1);
+});
+
+test("Install reports a newer download that fails, and the next click tries again", async (t) => {
+  const { manager, autoUpdater } = createUpdateManager(t);
+  const check = t.mock.method(autoUpdater, "checkForUpdates", available("0.2.0"));
+  await manager.checkForUpdates();
+  check.mock.mockImplementation(available("0.3.0"));
+  const download = t.mock.method(autoUpdater, "downloadUpdate", async () => {
+    throw new Error("connection lost");
+  });
+  assert.equal(await manager.installUpdate(), false);
+  assert.deepEqual(autoUpdater.installs, []);
+  download.mock.mockImplementation(async () => {});
+  assert.equal(await manager.installUpdate(), true);
+  assert.equal(manager.getDownloadedVersion(), "0.3.0");
+});
+
+test("Install waits for a dictation and its paste to end", async (t) => {
+  const { manager, autoUpdater, dictation } = createUpdateManager(t);
+  t.mock.method(autoUpdater, "checkForUpdates", available("0.2.0"));
+  await manager.checkForUpdates();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  dictation.active = true;
+  const click = manager.installUpdate();
+  await tick();
+  t.mock.timers.tick(500);
+  await tick();
+  dictation.active = false;
+  t.mock.timers.tick(500);
+  await tick();
+  assert.deepEqual(autoUpdater.installs, [], "the paste comes right after the dictation");
+  t.mock.timers.tick(2000);
+  assert.equal(await click, true);
+  assert.equal(autoUpdater.installs.length, 1);
+});
+
+test("the bar never goes back when a partial download starts again as a full one", async (t) => {
+  const { manager, autoUpdater, sent } = createUpdateManager(t);
+  t.mock.method(autoUpdater, "checkForUpdates", available("0.2.0"));
+  t.mock.method(autoUpdater, "downloadUpdate", async () => {
+    for (const percent of [0, 60, 0, 30, 61, 100])
+      autoUpdater.emit("download-progress", { percent });
+  });
+  await manager.checkForUpdates();
+  const bar = sent.map(({ payload }) => payload.percent).filter((percent) => percent !== undefined);
+  assert.deepEqual(bar, [0, 60, 61, 100]);
+});
+
+// electron-updater before 6.8.12 used the block map of the downloaded update with the
+// installer of the running version. The partial download then always failed at 100%
+// and the whole installer was downloaded after it.
+test("a newer release is compared with the installed version, not the waiting update", async (t) => {
+  const { NsisUpdater } = require("electron-updater");
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), "only-whispers-updater-"));
+  t.after(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
+  const blockMap = (size) =>
+    gzipSync(
+      JSON.stringify({ version: "2", files: [{ offset: 0, checksums: ["a"], sizes: [size] }] })
+    );
+  fs.writeFileSync(path.join(cacheDir, "installer.exe"), Buffer.alloc(1000)); // 0.1.0 runs
+  fs.writeFileSync(path.join(cacheDir, "current.blockmap"), blockMap(1200)); // 0.2.0 waits
+
+  const updater = new NsisUpdater(null, { version: "0.1.0" });
+  updater.logger = null;
+  updater.downloadedUpdateHelper = { cacheDir, cacheDirForPendingUpdate: path.join(cacheDir, "p") };
+  const url = (version) => new URL(`https://example.com/Setup-${version}.exe.blockmap`);
+  const requested = [];
+  updater.httpExecutor = {
+    downloadToBuffer: async ({ href }) => {
+      requested.push(href);
+      return blockMap(1000);
+    },
+  };
+  const provider = { getBlockMapFiles: () => [url("0.1.0"), url("0.3.0")] };
+  await updater.differentialDownloadInstaller(
+    { url: url("0.3.0"), info: { size: 1000 } },
+    { updateInfoAndProvider: { info: { version: "0.3.0" }, provider } },
+    path.join(cacheDir, "new.exe"),
+    provider,
+    "installer.exe"
+  );
+  assert.deepEqual(requested, [url("0.3.0").href, url("0.1.0").href]);
 });
 
 test("macOS offers restart only after Squirrel verifies the downloaded update", async (t) => {
@@ -164,16 +315,12 @@ test("macOS offers restart only after Squirrel verifies the downloaded update", 
     platform: "darwin",
   });
   const info = { version: "0.2.0" };
-  t.mock.method(autoUpdater, "checkForUpdates", async () => ({
-    isUpdateAvailable: true,
-    updateInfo: info,
-    downloadPromise: Promise.resolve(),
-  }));
+  t.mock.method(autoUpdater, "checkForUpdates", available(info.version));
   manager.start();
   const failed = manager.checkForUpdates();
   autoUpdater.emit("update-downloaded", info);
   await new Promise(setImmediate);
-  assert.equal(manager.installUpdate(), false);
+  assert.equal(manager.getDownloadedVersion(), null);
   assert.deepEqual(sent.at(-1), {
     channel: "update-progress",
     payload: { status: "preparing", currentVersion: "0.1.0", updateVersion: info.version },
@@ -191,16 +338,20 @@ test("macOS offers restart only after Squirrel verifies the downloaded update", 
     updateVersion: info.version,
   });
   assert.deepEqual(sent.at(-1), { channel: "update-downloaded", payload: info });
-  assert.equal(manager.installUpdate(), true);
 
-  // A later check of the same release waits for Squirrel to verify it again.
-  let settled = false;
-  const again = manager.checkForUpdates().then(() => (settled = true));
-  await new Promise(setImmediate);
-  assert.equal(settled, false, "wait for Squirrel's check of the cached update");
-  assert.equal(autoUpdater.autoInstallOnAppQuit, true, "Squirrel needs install on quit");
+  // Squirrel already has this release. A later check or a click must not send it again.
+  const { downloads } = autoUpdater;
+  assert.equal(await manager.installUpdate(), true);
+  assert.equal(autoUpdater.downloads, downloads);
+
+  // Squirrel keeps the older update during a newer download, and needs install on quit.
+  t.mock.method(autoUpdater, "checkForUpdates", available("0.3.0"));
+  const newer = manager.checkForUpdates();
+  await tick();
+  assert.equal(autoUpdater.autoInstallOnAppQuit, true);
+  assert.equal(manager.getDownloadedVersion(), null);
   nativeUpdater.emit("update-downloaded");
-  await again;
+  assert.equal((await newer).updateVersion, "0.3.0");
   manager.cleanup();
 });
 
@@ -211,11 +362,10 @@ test("Settings can retry a failed check and a failed download", async (t) => {
   });
   const error = { status: "error", currentVersion: "0.1.0" };
   assert.deepEqual(await manager.checkForUpdates(), error);
-  check.mock.mockImplementation(async () => ({
-    isUpdateAvailable: true,
-    updateInfo: { version: "0.2.0" },
-    downloadPromise: Promise.reject(new Error("download failed")),
-  }));
+  check.mock.mockImplementation(available("0.2.0"));
+  t.mock.method(autoUpdater, "downloadUpdate", async () => {
+    throw new Error("download failed");
+  });
   const downloadError = { status: "downloadError", currentVersion: "0.1.0" };
   assert.deepEqual(await manager.checkForUpdates(), downloadError);
   assert.deepEqual(sent.at(-1), { channel: "update-progress", payload: downloadError });
@@ -228,19 +378,15 @@ test("Settings can retry a failed check and a failed download", async (t) => {
 test("a downloaded update tells the control panel and can install now", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const { manager, autoUpdater, sent } = createUpdateManager(t);
-  t.mock.method(autoUpdater, "checkForUpdates", async () => ({
-    isUpdateAvailable: true,
-    updateInfo: { version: "0.2.0" },
-    downloadPromise: Promise.resolve(),
-  }));
+  t.mock.method(autoUpdater, "checkForUpdates", available("0.2.0"));
   manager.start();
-  assert.equal(manager.installUpdate(), false, "nothing to install yet");
+  assert.equal(manager.getDownloadedVersion(), null, "nothing to install yet");
 
   await manager.checkForUpdates();
 
   assert.deepEqual(sent.at(-1), { channel: "update-downloaded", payload: { version: "0.2.0" } });
   assert.equal(manager.getDownloadedVersion(), "0.2.0");
-  assert.equal(manager.installUpdate(), true);
+  assert.equal(await manager.installUpdate(), true);
   assert.deepEqual(autoUpdater.installs, [[true, true]]);
   manager.cleanup();
 });

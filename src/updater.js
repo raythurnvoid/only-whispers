@@ -16,6 +16,9 @@ const isUpdaterSupported =
 
 const STARTUP_DELAY_MS = 3000;
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
+const INSTALL_CHECK_LIMIT_MS = 10000;
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 class UpdateManager {
   constructor() {
@@ -23,6 +26,7 @@ class UpdateManager {
     this.downloadedVersion = null;
     this.progress = null;
     this.checking = null;
+    this.installing = null;
     this.isQuittingForUpdate = false;
     this.updateCheckInterval = null;
     this.handleBeforeQuitForUpdate = null;
@@ -37,7 +41,9 @@ class UpdateManager {
   start() {
     if (!app.isPackaged || !isUpdaterSupported) return;
 
-    autoUpdater.autoDownload = true;
+    // checkAndDownload starts each download itself, after it stops offering the
+    // older one. So a check that finds the same release again does nothing.
+    autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.on("error", (error) => {
       debugLogger.warn("Update check failed", { error: error?.message }, "updater");
@@ -79,7 +85,6 @@ class UpdateManager {
     if (!isUpdaterSupported) return { status: "unsupported", currentVersion };
 
     // Keep checking after a download, so a newer release replaces it.
-    // Electron's check resolves when the download starts. Share the download too.
     if (!this.checking) {
       this.checking = this.checkAndDownload(currentVersion).finally(() => {
         this.checking = null;
@@ -109,7 +114,8 @@ class UpdateManager {
     const onProgress = ({ percent }) => {
       if (this.progress?.status !== "downloading") return;
       const whole = Math.floor(percent);
-      if (whole !== this.progress.percent) {
+      // A partial download that fails starts again as a full one. Never go back.
+      if (whole > (this.progress.percent ?? -1)) {
         this.reportProgress({ ...this.progress, percent: whole });
       }
     };
@@ -118,14 +124,8 @@ class UpdateManager {
       const result = await autoUpdater.checkForUpdates();
       if (!result) return { status: "error", currentVersion };
       if (!result.isUpdateAvailable) return { status: "current", currentVersion };
-      if (!result.downloadPromise) return { status: "error", currentVersion };
       const version = result.updateInfo.version;
       if (version === this.downloadedVersion) {
-        // electron-updater finds this file in its cache and downloads nothing.
-        // macOS still hands it to Squirrel again; wait, so its event can't
-        // mark a later download ready.
-        await result.downloadPromise;
-        if (verified) await verified;
         return { status: "ready", currentVersion, updateVersion: version };
       }
       // A newer download deletes the older installer from electron-updater's
@@ -137,7 +137,7 @@ class UpdateManager {
       }
       this.downloadedVersion = null;
       this.reportProgress({ status: "downloading", currentVersion, updateVersion: version });
-      await result.downloadPromise;
+      await autoUpdater.downloadUpdate();
       if (verified) {
         this.reportProgress({ status: "preparing", currentVersion, updateVersion: version });
         if (!(await verified)) {
@@ -161,6 +161,27 @@ class UpdateManager {
   }
 
   installUpdate() {
+    if (!this.installing) {
+      this.installing = this.checkAndInstall().finally(() => {
+        this.installing = null;
+      });
+    }
+    return this.installing;
+  }
+
+  // Looks for a newer release first, so a click always ends with the newest one.
+  async checkAndInstall() {
+    const check = this.checkForUpdates();
+    // Without an answer in time, install the update that is already here.
+    await Promise.race([check, wait(INSTALL_CHECK_LIMIT_MS)]);
+    // A newer release took its place: wait for that download.
+    if (!this.downloadedVersion) await check;
+    // The download can take minutes. Don't cut a dictation that runs now, or its
+    // paste, which comes right after.
+    while (this.windowManager?.isDictationActive()) {
+      while (this.windowManager.isDictationActive()) await wait(500);
+      await wait(2000);
+    }
     if (!this.downloadedVersion) return false;
     // Silent on Windows, so the NSIS installer shows no wizard; relaunch after.
     // macOS ignores both arguments: Squirrel.Mac swaps the app and relaunches it.

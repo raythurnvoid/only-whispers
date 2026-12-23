@@ -12,6 +12,7 @@ test("opening Settings checks for updates and offers retry or restart", async (t
   let progress;
   let downloaded;
   let restarts = 0;
+  let restart = null;
   installBrowserGlobals(t, {
     window: {
       electronAPI: {
@@ -32,7 +33,10 @@ test("opening Settings checks for updates and offers retry or restart", async (t
             downloaded = null;
           };
         },
-        installUpdate: async () => ++restarts > 1,
+        installUpdate: () => {
+          restarts += 1;
+          return restart ? restart.promise : Promise.resolve(restarts > 1);
+        },
       },
     },
   });
@@ -128,6 +132,24 @@ test("opening Settings checks for updates and offers retry or restart", async (t
   assert.match(container.textContent, /controlPanel.update.downloading 1.2.0/);
   await React.act(async () => downloaded({ version: "1.2.0" }));
   assert.match(container.textContent, /controlPanel.update.readyTitleVersion 1.2.0/);
+
+  // Restart finds a newer release, and its download fails: say that, not "could not restart".
+  await open("restart");
+  await React.act(async () => downloaded({ version: "1.2.0" }));
+  restart = Promise.withResolvers();
+  await click("controlPanel.update.restart");
+  await React.act(async () => progress({ ...update, updateVersion: "1.3.0", percent: 5 }));
+  assert.match(container.textContent, /controlPanel.update.downloading 1.3.0/);
+  await React.act(async () => {
+    progress({ status: "downloadError", currentVersion: "1.0.0" });
+    restart.resolve(false);
+  });
+  assert.match(container.textContent, /controlPanel.update.downloadError/);
+  assert.doesNotMatch(container.textContent, /controlPanel.update.installError/);
+  await click("common.retry");
+  await React.act(async () => progress({ ...update, updateVersion: "1.3.0" }));
+  await React.act(async () => downloaded({ version: "1.3.0" }));
+  assert.match(container.textContent, /controlPanel.update.readyTitleVersion 1.3.0/);
 
   for (const status of ["dev", "unsupported"]) {
     await open(status);

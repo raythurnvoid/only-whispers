@@ -175,6 +175,8 @@
       "readyTitle": "更新已准备就绪",
       "readyTitleVersion": "版本 {{version}} 已准备好安装",
       "readyDescription": "点击“安装更新”以重启并安装最新版本。",
+      "newerTitle": "正在下载更新的版本",
+      "newerDescription": "准备就绪后，Only Whispers 会重新启动。",
       "installButton": "安装更新"
     },
     "accessibilityMissing": {

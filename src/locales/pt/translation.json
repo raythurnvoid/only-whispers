@@ -175,6 +175,8 @@
       "readyTitle": "Atualização pronta para instalar",
       "readyTitleVersion": "A versão {{version}} está pronta para instalar",
       "readyDescription": "Clique em 'Instalar atualização' para reiniciar com a versão mais recente.",
+      "newerTitle": "Baixando uma atualização mais recente",
+      "newerDescription": "O Only Whispers reinicia quando ela estiver pronta.",
       "installButton": "Instalar atualização"
     },
     "accessibilityMissing": {
