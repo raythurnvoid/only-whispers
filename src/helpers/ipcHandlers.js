@@ -1052,7 +1052,11 @@ class IPCHandlers {
       if (withContext && focus.context) {
         const isEnglishWord = fieldWordChecks()?.isEnglishWord ?? null;
         const context = normalizeFieldContext(focus.context, { checkLanguage: false });
-        const english = normalizeFieldContext(focus.context, { isEnglishWord }).status === "ok";
+        // "Hi Priya, " has only a name that the spell check does not know.
+        const isEnglishOrName =
+          isEnglishWord && ((word) => /^[A-Z]/.test(word) || isEnglishWord(word));
+        const english =
+          normalizeFieldContext(focus.context, { isEnglishWord: isEnglishOrName }).status === "ok";
         const fitted = english
           ? fitFirstLetter(text, context, isEnglishWord, this._getDictionarySafe())
           : text;

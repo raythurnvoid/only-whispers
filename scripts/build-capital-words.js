@@ -1,10 +1,11 @@
 // Makes src/helpers/capitalWords.json: how open English text writes a word in the
 // middle of a sentence. firstLetter.js needs it for words that can be a name or not.
 //
-// Usage: node scripts/build-capital-words.js <eng_sentences.tsv> <simplewiki.xml>
-// Unpack both files first:
+// Usage: node scripts/build-capital-words.js <eng_sentences.tsv> <simplewiki.xml> <softwareTerms.txt>
+// Unpack the files first:
 // - https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences.tsv.bz2 (CC BY 2.0)
 // - https://dumps.wikimedia.org/simplewiki/latest/simplewiki-latest-pages-articles.xml.bz2 (CC BY-SA 4.0)
+// - dict/softwareTerms.txt.gz in the package @cspell/dict-software-terms (MIT)
 
 const fs = require("fs");
 const path = require("path");
@@ -13,11 +14,15 @@ const { getSpellCheck } = require("../src/utils/correctionLearner");
 
 const MIN_USES = 5;
 // A dictation starts like a phrase after a comma or "and": "Mark will call", not
-// "a mark". With this many uses in that place, most of them must have a capital, and
-// enough of all uses, since lists of names have many commas ("Price", "User").
+// "a mark". With this many uses in that place, these decide, and enough of all uses
+// must have a capital, since lists of names have many commas ("Price", "User").
 const MIN_START_USES = 20;
+const MIN_START_SHARE = 0.6;
 const MIN_SHARE = 0.2;
-const MIN_SHARE_BEFORE_NAME = 0.5;
+// With fewer uses in that place: "Committee" is often in a name, but "Jupiter" always is one.
+const MIN_SHARE_ALONE = 0.8;
+// "New York" and "White House", but not "My English" or "Open Slack".
+const MIN_SHARE_BEFORE_NAME = 0.8;
 const PHRASE_START =
   /(?:, |(?:^| )(?:and|but|or|so|that|because|if|when|while|where|then|than|as) )$/;
 const WORD = /(?<=[a-z0-9],? )([A-Za-z][a-z]*)(?=['’ ,.;:?!)]|$)(?:['’]s)?(?: ([A-Za-z]))?/g;
@@ -54,31 +59,43 @@ async function read(file, textOf) {
 }
 
 async function main() {
-  const [sentences, wiki] = process.argv.slice(2);
+  const [sentences, wiki, software] = process.argv.slice(2);
   await read(sentences, (line) => line.split("\t")[2] ?? "");
   await read(wiki, wikiText);
 
   const { spell } = getSpellCheck();
   const lists = { capital: [], beforeName: [], small: [] };
-  for (const [word, uses] of counts) {
+  for (const [word, [small, capital, smallBefore, capitalBefore, ...start]] of counts) {
     if (word.length < 2) continue;
-    const at = (from, minShare) => {
-      const all = uses[from] + uses[from + 1];
-      const start = uses[from + 4] + uses[from + 5];
-      if (all < MIN_USES) return null;
-      const share = uses[from + 1] / all;
-      const isName =
-        start >= MIN_START_USES ? uses[from + 5] / start > 0.5 && share > minShare : share > 0.5;
-      return isName ? "capital" : "small";
-    };
-    const known = spell.correct(word);
-    if (known && at(0, MIN_SHARE) === "capital") lists.capital.push(word);
-    else if (known && at(2, MIN_SHARE_BEFORE_NAME) === "capital") lists.beforeName.push(word);
-    if (!known && at(0, MIN_SHARE) === "small") lists.small.push(word);
+    const share = capital / (small + capital);
+    if (!spell.correct(word)) {
+      if (small + capital >= MIN_USES && share <= 0.5) lists.small.push(word);
+      continue;
+    }
+    const isName =
+      start[0] + start[1] >= MIN_START_USES
+        ? start[1] / (start[0] + start[1]) > MIN_START_SHARE && share > MIN_SHARE
+        : small + capital >= MIN_USES && share > MIN_SHARE_ALONE;
+    const all = small + capital + smallBefore + capitalBefore;
+    if (isName) lists.capital.push(word);
+    else if (
+      smallBefore + capitalBefore >= MIN_USES &&
+      capitalBefore / (smallBefore + capitalBefore) > MIN_SHARE_BEFORE_NAME &&
+      (capital + capitalBefore) / all > MIN_SHARE
+    )
+      lists.beforeName.push(word);
   }
-  const source = "Counts from Tatoeba (CC BY 2.0) and Simple English Wikipedia (CC BY-SA 4.0)";
+  // "Webhook" and "Frontend" are too new for the other two texts.
+  for (const word of fs.readFileSync(software, "utf8").split("\n")) {
+    const [small = 0, capital = 0] = counts.get(word) ?? [];
+    if (/^[a-z]{2,}$/.test(word) && small >= capital && !spell.correct(word))
+      lists.small.push(word);
+  }
+  const source =
+    "Counts from Tatoeba (CC BY 2.0) and Simple English Wikipedia (CC BY-SA 4.0), and software terms from cSpell (MIT, Copyright (c) 2017-2025 Street Side Software)";
   const file = { source };
-  for (const [name, list] of Object.entries(lists)) file[name] = list.sort().join(" ");
+  for (const [name, list] of Object.entries(lists))
+    file[name] = [...new Set(list)].sort().join(" ");
   fs.writeFileSync(
     path.join(__dirname, "../src/helpers/capitalWords.json"),
     JSON.stringify(file, null, 2) + "\n"

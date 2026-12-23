@@ -3,7 +3,7 @@
 // Only a word that needs its capital keeps it.
 
 const { cursorPosition } = require("./fieldContext");
-// Made by scripts/build-capital-words.js from open text.
+// Made by scripts/build-capital-words.js from open texts.
 const lists = require("./capitalWords.json");
 
 const CAPITAL = new Set(lists.capital.split(" "));
@@ -13,24 +13,31 @@ const SMALL = new Set(lists.small.split(" "));
 // Words inside a sentence, where a capital means a name.
 const INSIDE = /(?<=[\p{L}\p{N},;)] )\p{L}[\p{L}\p{N}]*/gu;
 
+// "Great job! 🎉" and "Thanks. :)" end like "Great job!" and "Thanks."
+const SMILEYS =
+  /(?:\s*(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\u200d|\ufe0f|[:;]-?[()DP]))+\s*$/u;
+
 function goesOn(before) {
   const line = before.slice(before.lastIndexOf("\n") + 1).replace(/[^\S\n]+$/, "");
-  // A heading, a quoted line or a check box starts a line too.
-  if (/^\s*(?:#+|>+|[-*•]\s*\[[ x]?\])$/i.test(line)) return false;
+  // A line that has only a marker: "## ", "> ", "- [x] ", "✅ ", "// ".
+  if (!/[\p{L}\p{N}]/u.test(line) || /^\s*[-*•]\s*\[x\]$/i.test(line)) return false;
   // The start of a quote.
   if (/(?:^|[\s([{])["']$|[“‘«„]$/.test(line)) return false;
+  if (/\b(?:e\.g|i\.e|vs|approx)\.$/i.test(line)) return true;
   // "He left. (" starts a sentence, "we can (" does not.
-  before = before.replace(/[([{]\s*$/, "");
+  before = before.replace(/[([{]\s*$/, "").replace(SMILEYS, "");
   return cursorPosition({ before, after: "" }) === "mid_sentence";
 }
 
 function needsCapital(text, field, isEnglishWord, dictionary) {
   const word = /^\p{L}[\p{L}\p{N}]*/u.exec(text)[0];
   const rest = text.slice(word.length);
-  if (word === "A" && /^(?:\s|$)/.test(rest)) return false;
-  // "I", "X", "NASA", "GitHub", "Main.py".
-  if (word.length === 1 || /[\p{Lu}\p{N}]/u.test(word.slice(1)) || /^(?:[._/@\\(]+\w|_)/.test(rest))
+  // "A test", "E-mail".
+  if (/^(?:A(?=\s|$)|E(?=-\p{Ll}))/u.test(text)) return false;
+  // "I", "X-ray", "NASA", "GitHub", "Main.py".
+  if (word.length === 1 || /[\p{Lu}\p{N}]/u.test(word.slice(1)) || /^(?:[.@\\(]\w|_)/.test(rest))
     return true;
+  // Hunspell does not know the "ain" of "ain't".
   if (/^n['’]t\b/i.test(word.slice(-1) + rest)) return false;
   if (
     dictionary.some(
@@ -47,8 +54,10 @@ function needsCapital(text, field, isEnglishWord, dictionary) {
   if (same?.length) return !same.includes(small);
 
   if (CAPITAL.has(small)) return true;
-  if (BEFORE_NAME.has(small) && /^ \p{Lu}[\p{L}\p{N}]/u.test(rest)) return true;
-  // Hunspell knows "Monday" and "Anna" only with a capital.
+  // "New York", but not "New API keys".
+  if (BEFORE_NAME.has(small) && /^ \p{Lu}\p{Ll}+(?![\p{L}\p{N}])/u.test(rest)) return true;
+  // Hunspell knows "Monday" and "Anna" only with a capital. A word it does not know at all
+  // is more often a name ("Vercel") than a new word.
   return !isEnglishWord(small) && !SMALL.has(small);
 }
 

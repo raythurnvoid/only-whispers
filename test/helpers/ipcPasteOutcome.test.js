@@ -519,6 +519,8 @@ test("paste-text starts small only inside an English sentence", async (t) => {
   assert.equal(await paste("But it is late.", "I sent the mail,"), " but it is late. ");
   assert.equal(await paste("But it is late.", "I sent the mail. "), "But it is late. ");
   assert.equal(await paste("Anna is late.", "I sent the mail, "), "Anna is late. ");
+  assert.equal(await paste("But it is late.", "Hi Priya, "), "but it is late. ");
+  assert.equal(await paste("But it is late.", "First line\u000b"), "But it is late. ");
   assert.equal(await paste("But it is late.", "Ich habe das nicht gesehen, "), "But it is late. ");
 
   const { databaseManager } = target;

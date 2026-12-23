@@ -34,7 +34,8 @@ function keepStart(text, max) {
   };
 }
 
-const clean = (text) => text.replace(/\r\n?/g, "\n").replace(/￼/g, "");
+// Word and web pages have other line breaks too (\v, U+2028, U+2029).
+const clean = (text) => text.replace(/\r\n?|[\v\u2028\u2029]/g, "\n").replace(/￼/g, "");
 
 // "english", "other_language", or "not_ready" before the spell check loads.
 // Counts the all-lowercase words of 3+ letters (names and German nouns are

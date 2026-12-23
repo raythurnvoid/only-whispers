@@ -31,6 +31,8 @@ test("a dictation that goes on with the sentence starts small", () => {
     "1. I sent the mail ",
     "# The mail ",
     "Hi Anna ",
+    "I sent the mail 😀 ",
+    "Bring some fruit, e.g. ",
   ]) {
     assert.equal(fit(`${before}|`, text), small(text), before);
   }
@@ -44,6 +46,16 @@ test("a dictation that goes on with the sentence starts small", () => {
     "What Anna said is right.",
     "Refactoring takes time.",
     "Colour is optional.",
+    "Webhook calls fail.",
+    "Ain't it late.",
+    "E-mail me.",
+    "And/or we go.",
+    "Maybe...we should.",
+    "My GitHub token expired.",
+    "New API keys are needed.",
+    "Your English is good.",
+    "Open Figma first.",
+    "Docs are ready.",
     "Well-known names.",
   ]) {
     assert.equal(fit("I think, |", text), small(text), text);
@@ -75,6 +87,11 @@ test("a new sentence, line or quote keeps the capital", () => {
     'He said, "',
     "He said, \u201c",
     "He left. (",
+    "Great job! 🎉 ",
+    "Thanks. :) ",
+    "Done.\n✅ ",
+    "- [x] ",
+    "// ",
   ]) {
     assert.equal(fit(`${before}|`, text), text, JSON.stringify(before));
   }

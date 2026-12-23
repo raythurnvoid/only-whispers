@@ -86,3 +86,5 @@ Only Whispers is open source under the [MIT License](LICENSE).
 Made by Daniele Loreto ([GitHub](https://github.com/raythurnvoid), [LinkedIn](https://www.linkedin.com/in/ray-thurn-void), [X](https://x.com/raythurnvoid)).
 
 Based on [OpenWhispr](https://github.com/OpenWhispr/openwhispr) by Gabriel Stein ([LinkedIn](https://www.linkedin.com/in/gabrielste1n)). The "Sign in with ChatGPT" flow is based on [OpenCode](https://github.com/anomalyco/opencode).
+
+The list of words that need a capital letter comes from counts in [Tatoeba](https://tatoeba.org) ([CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)) and [Simple English Wikipedia](https://simple.wikipedia.org) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), and from the software terms of [cSpell](https://github.com/streetsidesoftware/cspell-dicts) ([MIT](https://github.com/streetsidesoftware/cspell-dicts/blob/main/LICENSE), Copyright (c) 2017-2025 Street Side Software).
