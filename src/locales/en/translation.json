@@ -841,8 +841,8 @@
     "cantRunSignedIn": "This computer can't run it. ChatGPT cleans up your text.",
     "restarting": "It stopped. It will start again by itself.",
     "restartingSignedIn": "It stopped. It will start again by itself. ChatGPT cleans up your text until then.",
-    "lowMemory": "Not enough free graphics memory. It will start by itself when there is enough.",
-    "lowMemorySignedIn": "Not enough free graphics memory. It will start by itself when there is enough. ChatGPT cleans up your text until then."
+    "lowMemory": "Not enough free memory. It will start by itself when there is enough.",
+    "lowMemorySignedIn": "Not enough free memory. It will start by itself when there is enough. ChatGPT cleans up your text until then."
   },
   "setupWindow": {
     "title": "Set up Only Whispers"

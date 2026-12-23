@@ -461,18 +461,20 @@ async function startApp() {
   // Await so a stale sidecar is confirmed dead before new ones can spawn and
   // contend for its port or storage lock.
   await reapStaleSidecars();
+  const localModel = require("./src/helpers/localModel");
   if (process.platform === "win32" && process.arch === "x64") {
-    const localModel = require("./src/helpers/localModel");
     sidecarRegistry.register("gpu-speech", localModel.stopGpuSpeech);
     sidecarRegistry.register("gpu-speech-v2", localModel.stopEnglishGpuSpeech);
-    sidecarRegistry.register("local-cleanup", localModel.stopLocalCleanup);
     localModel.upgradeGpuSpeech().catch((error) => {
       debugLogger.warn("GPU speech upgrade failed", { error: error.message }, "gpu-speech");
     });
-    localModel.startLocalCleanup().catch((error) => {
+  }
+  sidecarRegistry.register("local-cleanup", localModel.stopLocalCleanup);
+  localModel
+    .startLocalCleanup(() => windowManager?.isDictationActive())
+    .catch((error) => {
       debugLogger.warn("Local cleanup startup failed", { error: error.message }, "local-cleanup");
     });
-  }
 
   // Phase 1: Core managers + IPC handlers before windows
   initializeCoreManagers();

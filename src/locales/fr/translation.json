@@ -841,8 +841,8 @@
     "cantRunSignedIn": "Cet ordinateur ne peut pas l’exécuter. ChatGPT nettoie votre texte.",
     "restarting": "Il s’est arrêté. Il redémarrera tout seul.",
     "restartingSignedIn": "Il s’est arrêté. Il redémarrera tout seul. En attendant, ChatGPT nettoie votre texte.",
-    "lowMemory": "Mémoire graphique libre insuffisante. Il démarrera tout seul quand il y en aura assez.",
-    "lowMemorySignedIn": "Mémoire graphique libre insuffisante. Il démarrera tout seul quand il y en aura assez. En attendant, ChatGPT nettoie votre texte."
+    "lowMemory": "Mémoire libre insuffisante. Il démarrera tout seul quand il y en aura assez.",
+    "lowMemorySignedIn": "Mémoire libre insuffisante. Il démarrera tout seul quand il y en aura assez. En attendant, ChatGPT nettoie votre texte."
   },
   "setupWindow": {
     "title": "Configurer Only Whispers"

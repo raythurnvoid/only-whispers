@@ -115,6 +115,7 @@ export const localProvider: InferenceProvider = {
         recordingId: config.cleanupTiming?.recordingId,
         json: !!field,
         giveUpEarly: config.giveUpEarly,
+        instructionsFollow: config.applyInstructions === false,
         startedAt: config.cleanupStartedAt,
         examples: instructions
           ? [...start.examples, ...exampleTurns(instructionExamples)]

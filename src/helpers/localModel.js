@@ -8,6 +8,7 @@ const { getSafeTempDir } = require("./safeTempDir");
 const { downloadSpeechFile } = require("./speechModelDownload");
 const { GpuSpeech, GPU_REVISION, V2_REVISION } = require("./gpuSpeech");
 const { LocalCleanup } = require("./localCleanup");
+const { cleanupBuild } = require("./cleanupRuntime");
 const { CudaSpeech, MODEL: KIITA, REVISION: KIITA_REVISION } = require("./cudaSpeech");
 const { writeDictationTiming } = require("./startTimingLog");
 
@@ -68,6 +69,25 @@ class LocalSpeechModel {
 
   get usesCuda() {
     return this.cuda?.selected === "kiita";
+  }
+
+  // Only cleanup can fall back to Vulkan, Metal or CPU. Speech still asks runsKiita.
+  async cleanupRunner() {
+    this.runnerChoice ??= this.chooseCleanup();
+    return this.runnerChoice;
+  }
+
+  async chooseCleanup() {
+    if (await this.runsKiita()) return (this.qwen = this.cleanup);
+    this.cleanup?.allowEnglish();
+    const info = await require("electron")
+      .app.getGPUInfo("basic")
+      .catch(() => null);
+    const devices = info?.gpuDevice || [];
+    const build = cleanupBuild(process.platform, process.arch, devices);
+    if (!build) return null;
+    this.qwen = new LocalCleanup(this.userDataPath, this.logger, undefined, build);
+    return this.qwen;
   }
 
   // Without an NVIDIA card the app keeps Parakeet.
@@ -742,17 +762,21 @@ module.exports = {
   },
   stopEnglishGpuSpeech: () => getModel().gpu?.english.shutdown(),
   transcribeLocalAudio: (audio, options) => getModel().transcribe(audio, options),
-  getLocalCleanupStatus: () => getModel().cleanup?.getStatus() ?? null,
-  downloadLocalCleanup: () => getModel().cleanup?.install() ?? null,
-  removeLocalCleanup: () => getModel().cleanup?.remove() ?? null,
-  isLocalCleanupReady: () => !!getModel().cleanup?.isReady(),
-  startLocalCleanup: () => getModel().cleanup.install({ automatic: true }),
+  getLocalCleanupStatus: async () => (await getModel().cleanupRunner())?.getStatus() ?? null,
+  downloadLocalCleanup: async () => (await getModel().cleanupRunner())?.install() ?? null,
+  removeLocalCleanup: async () => (await getModel().cleanupRunner())?.remove() ?? null,
+  isLocalCleanupReady: () => getModel().qwen?.availability() ?? false,
+  startLocalCleanup: async (dictating) => {
+    const runner = await getModel().cleanupRunner();
+    if (!runner) return;
+    runner.dictating = dictating;
+    return runner.install({ automatic: true });
+  },
   warmLocalCleanup: (systemPrompt, examples) => {
-    const cleanup = getModel().cleanup;
+    const cleanup = getModel().qwen;
     cleanup?.warm();
     if (systemPrompt) cleanup?.prime(systemPrompt, examples);
   },
-  cleanLocally: (systemPrompt, text, options) =>
-    getModel().cleanup.clean(systemPrompt, text, options),
-  stopLocalCleanup: () => getModel().cleanup?.shutdown(),
+  cleanLocally: (systemPrompt, text, options) => getModel().qwen.clean(systemPrompt, text, options),
+  stopLocalCleanup: async () => (await getModel().runnerChoice)?.shutdown(),
 };

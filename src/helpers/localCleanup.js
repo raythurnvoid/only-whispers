@@ -8,10 +8,16 @@ const { promisify } = require("util");
 const { downloadSpeechFile } = require("./speechModelDownload");
 const { localPort } = require("./gpuSpeech");
 const { nvidiaMemory } = require("./gpuMemory");
+const os = require("os");
+const { cleanupRuntime, pickGraphics, installBuild } = require("./cleanupRuntime");
+const {
+  requestStart,
+  PRESERVE_LANGUAGE,
+  cleanupTranscriptStart,
+  JSON_ASK,
+} = require("./localCleanupPrompt");
 
-// Optional cleanup on this PC: llama.cpp's llama-server (MIT) runs Qwen3.5-4B
-// (Apache-2.0) on an NVIDIA GPU with CUDA. Its Vulkan build was slow (7 tokens/s
-// instead of 65) in about half of the starts on an RTX 4060, so NVIDIA only for now.
+// llama.cpp (MIT) and Qwen (Apache-2.0). Windows NVIDIA stays on CUDA.
 // Speed and quality tests: .claude/skills/measure-dictation-speed/FINDINGS.md.
 const execFileAsync = promisify(execFile);
 const BUILD = "b13146";
@@ -98,6 +104,7 @@ const SIDECAR = "local-cleanup";
 // %APPDATA%\NVIDIA\ComputeCache, so later starts take seconds.
 const START_MS = 10 * 60000;
 const REQUEST_MS = 15000;
+const SLOW_TIMEOUT_MS = 30000;
 // Signed in, nobody waits longer than this for Qwen: Luna takes over. 9 of 273
 // real calls took longer (5.5 s or more), the others up to 4.1 s (FINDINGS, 2026-12-23).
 const SLOW_MS = 4500;
@@ -120,6 +127,11 @@ const CLEANUP_JSON = {
   },
 };
 const WORDS = new Intl.Segmenter("und", { granularity: "word" });
+
+// Count words even in languages without spaces.
+function wordCount(text) {
+  return [...WORDS.segment(text)].filter((part) => part.isWordLike).length;
+}
 
 // "  CUDA0: NVIDIA GeForce RTX 4060 Laptop GPU (8187 MiB, 7179 MiB free)"
 // With two NVIDIA GPUs, the one with the most free memory.
@@ -147,10 +159,36 @@ const MEMORY_RETRY_MINUTES = 5;
 const MAX_REPAIRS = 2;
 const SILENT = { info() {}, warn() {} };
 
+function defaultRules(field) {
+  const { cleanupPrompt } = require("../locales/en/prompts.json");
+  const { systemPrompt, examples } = requestStart(
+    cleanupPrompt + PRESERVE_LANGUAGE + "\n\nLANGUAGE CONTEXT: The user speaks English.",
+    field
+  );
+  const filename =
+    createHash("sha256")
+      .update(JSON.stringify([BUILD, MODEL_REVISION, systemPrompt, examples]))
+      .digest("hex") + ".bin";
+  return { systemPrompt, examples, filename };
+}
+
+async function folderBytes(directory) {
+  const files = await fs.promises
+    .readdir(directory, { recursive: true, withFileTypes: true })
+    .catch(ignoreMissing);
+  if (!files) return 0;
+  const stats = await Promise.all(
+    files
+      .filter((file) => !file.isDirectory())
+      .map((file) => fs.promises.lstat(path.join(file.parentPath, file.name)).catch(ignoreMissing))
+  );
+  return stats.reduce((total, stat) => total + (stat?.size || 0), 0);
+}
+
 class LocalCleanup {
   // `logger` is the app's debugLogger; tests and scripts leave it out. Logs
   // never hold dictated text.
-  constructor(userData, logger = SILENT, gpu) {
+  constructor(userData, logger = SILENT, gpu, build) {
     this.logger = logger;
     this.gpu = gpu;
     if (gpu) gpu.waitForCleanup = true;
@@ -158,6 +196,14 @@ class LocalCleanup {
     // One revision can contain several models. Keep the old one until install succeeds.
     this.directory = path.join(this.root, `${BUILD}-${MODEL_REVISION}-${path.parse(MODEL).name}`);
     this.executable = path.join(this.directory, "llama-server.exe");
+    if (build) {
+      this.runtime = cleanupRuntime(this.root, build);
+      this.executable = path.join(this.runtime.directory, this.runtime.executable);
+      this.cacheDir = path.join(this.root, "rules");
+      this.requested = path.join(this.root, "runtimes", "requested");
+      this.queue = Promise.resolve();
+      this.installedRuntimeBytes = 0;
+    }
     this.preference = path.join(this.root, "disabled");
     // The old switch wrote an empty file. Only Remove writes a marker with content.
     this.removed = fs.statSync(this.preference, { throwIfNoEntry: false })?.size > 0;
@@ -174,8 +220,9 @@ class LocalCleanup {
     this.startSpeech = () => {};
   }
 
-  // The llama.cpp and CUDA files, without the model.
+  // The runner and its libraries, without the model.
   async hasRuntime() {
+    if (this.runtime) return fs.existsSync(this.executable);
     const files = await fs.promises.readdir(this.directory).catch(ignoreMissing);
     return (
       !!files &&
@@ -232,10 +279,17 @@ class LocalCleanup {
           ? "ready"
           : "missing";
     if (state === "missing") this.needsRuntime = !(await this.hasRuntime());
-    const totalBytes = state === "ready" || this.needsRuntime ? TOTAL_BYTES : MODEL_BYTES;
+    let totalBytes = state === "ready" || this.needsRuntime ? TOTAL_BYTES : MODEL_BYTES;
+    let installedBytes = this.speechUsesRuntime() ? MODEL_BYTES : INSTALLED_BYTES;
+    if (this.runtime) {
+      totalBytes =
+        (this.needsRuntime ? this.runtime.size : 0) +
+        ((await this.hasModel()) && state === "missing" ? 0 : MODEL_BYTES);
+      installedBytes = MODEL_BYTES + this.installedRuntimeBytes + (this.cacheBytes || 0);
+    }
     return {
       state,
-      ...(await this.checkGpu()),
+      ...(this.runtime ? { slow: !!this.slowDevice } : await this.checkGpu()),
       // By the user, so the app does not download it again by itself.
       removed: this.removed,
       starting: !!this.starting,
@@ -252,7 +306,7 @@ class LocalCleanup {
           ? totalBytes
           : this.downloadedBytes + (this.needsRuntime ? this.runtimeBytes : 0),
       // What Remove frees: the CUDA files stay while speech uses them.
-      installedBytes: this.speechUsesRuntime() ? MODEL_BYTES : INSTALLED_BYTES,
+      installedBytes,
     };
   }
 
@@ -278,9 +332,212 @@ class LocalCleanup {
     return this.gpuCheck;
   }
 
-  // Ready for a dictation now; a dictation never waits for a start.
+  // A CPU process can be asleep while the model is available.
   isReady() {
     return !!this.connection && !this.runtimeError && !this.connection.slow;
+  }
+
+  availability() {
+    if (!this.slowDevice) return this.isReady();
+    return !this.removed && !this.removing && !this.runtimeError && !this.shuttingDown && "slow";
+  }
+
+  idle() {
+    clearTimeout(this.idleTimer);
+    if (this.shuttingDown || this.removing || !this.slowDevice) return;
+    this.idleTimer = setTimeout(() => {
+      if (this.dictating?.()) this.idle();
+      else this.queue = this.stop();
+    }, 5 * 60000);
+    this.idleTimer.unref();
+  }
+
+  async listGraphics(options) {
+    const { stdout } = await execFileAsync(this.executable, ["--list-devices"], {
+      ...options,
+      timeout: 30000,
+    });
+    return pickGraphics(stdout);
+  }
+
+  async startPortable(signal) {
+    // The Mac ran with 3.1 GiB available. Leave room above the Windows peak of 3,285 MiB.
+    if (process.availableMemory() < (process.platform === "darwin" ? 3 : 3.5) * 1024 ** 3) {
+      throw Object.assign(new Error("Not enough available memory."), { problem: "memory" });
+    }
+    const { directory, graphics } = this.runtime;
+    const env =
+      process.platform === "win32"
+        ? {
+            SystemRoot: process.env.SystemRoot,
+            TEMP: process.env.TEMP,
+            APPDATA: process.env.APPDATA,
+            LOCALAPPDATA: process.env.LOCALAPPDATA,
+          }
+        : {
+            HOME: process.env.HOME,
+            TMPDIR: process.env.TMPDIR,
+            XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
+            LD_LIBRARY_PATH: directory,
+          };
+    const options = { cwd: directory, env, windowsHide: true, signal };
+    // Only a sleeping slow device is reused. Each app launch checks graphics afresh.
+    if (graphics && this.slowDevice !== "none") {
+      let probe;
+      let watch;
+      try {
+        const device = await this.listGraphics(options);
+        if (device && device.freeMiB >= MIN_FREE_MIB) {
+          for (let attempt = 0; attempt < 2; attempt++) {
+            signal.throwIfAborted();
+            probe = new AbortController();
+            const trial = AbortSignal.any([signal, probe.signal]);
+            if (this.slowDevice) {
+              if (device.id !== this.slowDevice) break;
+              return await this.launch({ ...options, signal: trial }, device);
+            }
+            if (this.dictating?.()) throw new Error("Recording in progress.");
+            if (this.dictating) {
+              watch = setInterval(() => {
+                if (this.dictating()) probe.abort();
+              }, 100);
+            }
+            const connection = await this.launch({ ...options, signal: trial }, device);
+            const fast = await this.testSpeed(connection, trial);
+            trial.throwIfAborted();
+            if (fast || attempt === 1) {
+              this.slowDevice = fast ? null : device.id;
+              return connection;
+            }
+            // Vulkan can be slow on one launch and fast on the next.
+            clearInterval(watch);
+            probe.abort();
+            await this.closed;
+          }
+        }
+      } catch (error) {
+        const interrupted = probe?.signal.aborted;
+        probe?.abort();
+        await this.closed;
+        signal.throwIfAborted();
+        if (interrupted || (!this.slowDevice && this.dictating?.())) throw error;
+        this.logger.warn(
+          "Local graphics cleanup failed, trying CPU",
+          { error: error instanceof SyntaxError ? "Invalid runner JSON." : error.message },
+          "local-cleanup"
+        );
+      } finally {
+        clearInterval(watch);
+      }
+    }
+    await fs.promises.mkdir(this.cacheDir, { recursive: true, mode: 0o700 });
+    const connection = await this.launch(options, { id: "none", name: "CPU" });
+    await this.prepareRules(connection, signal);
+    this.slowDevice = "none";
+    return connection;
+  }
+
+  async testSpeed(connection, signal) {
+    const { systemPrompt, examples } = defaultRules(true);
+    await this.complete(connection, systemPrompt, "ok", 1, 60000, signal, examples);
+    let fast = true;
+    for (const first of ["please", "kindly"]) {
+      if (this.dictating?.()) throw new Error("Recording in progress.");
+      const text =
+        first +
+        " check the blue folder before we send the report to the team on friday and make sure the new totals include the last delivery because the old file was missing several items from the order we placed at the start of the month after our visit to the store";
+      const user =
+        cleanupTranscriptStart(text, { before: "Thanks. ", after: "", selected: "" }) + JSON_ASK;
+      const start = Date.now();
+      const answer = await this.complete(
+        connection,
+        systemPrompt,
+        user,
+        180,
+        SLOW_MS,
+        signal,
+        examples,
+        true
+      ).catch((error) => {
+        if (error.name === "TimeoutError")
+          throw new Error(`Graphics trial exceeded ${SLOW_MS} ms.`);
+        throw error;
+      });
+      const elapsed = Date.now() - start;
+      if (elapsed > SLOW_MS) throw new Error("Graphics trial took " + elapsed + " ms.");
+      if (answer.finish_reason !== "stop") throw new Error("Graphics trial was incomplete.");
+      let result;
+      try {
+        result = JSON.parse(answer.message.content);
+      } catch {
+        throw new Error("Graphics trial returned invalid JSON.");
+      }
+      // Count each expected word once. Small wording and punctuation changes are fine.
+      const words = text.split(" ");
+      const missing = [...words];
+      const output =
+        typeof result?.text === "string" ? (result.text.toLowerCase().match(/[a-z]+/g) ?? []) : [];
+      for (const word of output) {
+        const index = missing.indexOf(word);
+        if (index >= 0) missing.splice(index, 1);
+      }
+      // Matching words in a scrambled answer do not prove the model works.
+      const pairs = new Set(output.slice(1).map((word, i) => output[i] + " " + word));
+      const broken = words.slice(1).filter((word, i) => !pairs.has(words[i] + " " + word));
+      if (missing.length > 2 || output.length > words.length + 2 || broken.length > 5) {
+        throw new Error(
+          `Graphics trial missing ${missing.length} of ${words.length} words, got ${output.length}, ${broken.length} broken pairs.`
+        );
+      }
+      if (elapsed > 1500) fast = false;
+    }
+    return fast;
+  }
+
+  async slot(connection, action, filename, signal) {
+    const response = await fetch(connection.url + "/slots/0?action=" + action, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+      headers: { Authorization: "Bearer " + connection.key, "Content-Type": "application/json" },
+      body: JSON.stringify({ filename }),
+    });
+    await response.body?.cancel();
+    if (!response.ok) throw new Error("Could not " + action + " cleanup rules.");
+  }
+
+  // This runs before the connection is published. Only built-in text has used this slot.
+  async prepareRules(connection, signal) {
+    this.rules = new Map();
+    for (const field of [false, true]) {
+      const { systemPrompt, examples, filename } = defaultRules(field);
+      const file = path.join(this.cacheDir, filename);
+      try {
+        if (fs.existsSync(file)) {
+          try {
+            await this.slot(connection, "restore", filename, signal);
+            this.rules.set(systemPrompt, filename);
+            this.primedPrompt = systemPrompt;
+            continue;
+          } catch {
+            signal.throwIfAborted();
+            await fs.promises.rm(file, { force: true });
+          }
+        }
+        await this.complete(connection, systemPrompt, "ok", 1, 90000, signal, examples);
+        this.primedPrompt = systemPrompt;
+        await this.slot(connection, "save", filename, signal);
+        this.rules.set(systemPrompt, filename);
+      } catch (error) {
+        signal.throwIfAborted();
+        this.logger.warn(
+          "CPU cleanup rules unavailable",
+          { error: error.message },
+          "local-cleanup"
+        );
+      }
+    }
+    this.cacheBytes = await folderBytes(this.cacheDir);
   }
 
   // A failure that comes back gives one line in Logs, until the next good answer.
@@ -324,16 +581,19 @@ class LocalCleanup {
   }
 
   async prepare({ automatic = false } = {}) {
-    if ((await this.checkGpu()).unsupported) {
+    if (!this.runtime && (await this.checkGpu()).unsupported) {
       if (automatic) return;
       throw new Error(`Local cleanup needs an NVIDIA GPU with driver ${MIN_DRIVER} or newer.`);
     }
     const installed = await this.isInstalled();
     if (this.shuttingDown || this.removing || (automatic && this.removed)) return;
+    if (this.runtime && automatic && !installed && !fs.existsSync(this.requested)) return;
+    const retry = !!this.retryAt;
     clearTimeout(this.retryTimer);
     if (!automatic) this.retries = 0;
     if (this.runtimeError) {
       await this.stop();
+      if (this.removing || this.shuttingDown || (automatic && this.removed)) return;
       this.runtimeError = false;
     }
     this.retryAt = null;
@@ -343,8 +603,13 @@ class LocalCleanup {
       this.downloadController = new AbortController();
       const { signal } = this.downloadController;
       this.downloadedBytes = 0;
+      if (this.runtime) this.runtimeBytes = 0;
       const startedAt = Date.now();
-      this.logger.info("Local cleanup download started", { bytes: TOTAL_BYTES }, "local-cleanup");
+      this.logger.info(
+        "Local cleanup download started",
+        { bytes: this.runtime ? this.runtime.size + MODEL_BYTES : TOTAL_BYTES },
+        "local-cleanup"
+      );
       this.installing = this.installFiles(signal)
         .then(() => {
           if (signal.aborted) return;
@@ -376,32 +641,65 @@ class LocalCleanup {
         });
     }
     await this.installing;
-    if (!this.installError && !this.removing && !this.shuttingDown) {
-      this.warm();
+    if (!this.installError && !this.removing && !this.removed && !this.shuttingDown) {
+      if (this.runtime) {
+        this.installedRuntimeBytes = await folderBytes(path.join(this.root, "runtimes"));
+        this.cacheBytes = await folderBytes(this.cacheDir);
+        // A CPU installation with saved rules can sleep until the next recording.
+        if (!this.controller) {
+          const saved =
+            installed &&
+            !this.runtime.graphics &&
+            [false, true].every((field) =>
+              fs.existsSync(path.join(this.cacheDir, defaultRules(field).filename))
+            );
+          this.slowDevice = saved ? "none" : null;
+          this.rules = null;
+        }
+      }
+      if (!this.slowDevice || !automatic || retry) this.warm();
       // Windows can lock an old folder during an update. Try again on launch.
-      await this.removeOldVersions().catch((error) => {
-        this.logger.warn(
-          "Could not remove an old local cleanup version",
-          { error: error.message },
-          "local-cleanup"
-        );
-      });
+      if (!this.runtime)
+        await this.removeOldVersions().catch((error) => {
+          this.logger.warn(
+            "Could not remove an old local cleanup version",
+            { error: error.message },
+            "local-cleanup"
+          );
+        });
     }
     return this.getStatus();
   }
 
   async installFiles(signal) {
+    if (this.runtime) {
+      // Remember the click even if the app quits between downloads. Remove deletes runtimes.
+      await fs.promises.mkdir(path.dirname(this.requested), { recursive: true });
+      await fs.promises.writeFile(this.requested, "");
+    }
     await fs.promises.rm(this.preference, { force: true });
     this.removed = false;
     this.needsRuntime = !(await this.hasRuntime());
     signal.throwIfAborted();
-    // Remove must not wait for a download that speech still needs.
-    await Promise.race([
-      this.installRuntime(),
-      new Promise((_resolve, reject) => {
-        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-      }),
-    ]);
+    if (this.runtime) {
+      await fs.promises.mkdir(this.directory, { recursive: true });
+      if (this.needsRuntime)
+        await installBuild(
+          this.runtime,
+          (bytes) => {
+            this.runtimeBytes += bytes;
+          },
+          signal
+        );
+    } else {
+      // Remove must not wait for a download that speech still needs.
+      await Promise.race([
+        this.installRuntime(),
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        }),
+      ]);
+    }
     signal.throwIfAborted();
     const [file, url, size, checksum] = MODEL_DOWNLOAD;
     await downloadSpeechFile(
@@ -500,8 +798,13 @@ class LocalCleanup {
       await fs.promises.mkdir(this.root, { recursive: true });
       await fs.promises.writeFile(this.preference, "removed");
       this.removed = true;
-      await this.removeOldVersions();
-      if (keepRuntime) {
+      if (!this.runtime) await this.removeOldVersions();
+      for (const dir of ["rules", "runtimes"]) {
+        await fs.promises.rm(path.join(this.root, dir), { recursive: true, force: true });
+      }
+      this.slowDevice = null;
+      this.tokensPerSecond = undefined;
+      if (keepRuntime || this.runtime) {
         for (const folder of [this.directory, this.directory + ".partial"]) {
           for (const file of MODEL_FILES) {
             await fs.promises.rm(path.join(folder, file), { force: true });
@@ -542,7 +845,9 @@ class LocalCleanup {
         if (!installed || controller.signal.aborted) return;
         const connection = await this.start(controller.signal);
         if (!controller.signal.aborted) {
+          if (connection.closed) throw new Error("Local cleanup stopped during startup.");
           this.connection = connection;
+          if (this.slowDevice) this.idle();
           this.logger.info(
             "Local cleanup ready",
             { device: connection.device, ms: Date.now() - startedAt },
@@ -557,7 +862,8 @@ class LocalCleanup {
           this.scheduleRetry();
           controller.abort();
           // Not on every later try, since it reads 1.4 GB.
-          if (!error.problem && this.retries <= RETRY_MINUTES.length) await this.checkRuntime();
+          if (!this.runtime && !error.problem && this.retries <= RETRY_MINUTES.length)
+            await this.checkRuntime();
           this.logger[this.failureLevel(error.message)](
             "Local cleanup could not start",
             {
@@ -581,6 +887,7 @@ class LocalCleanup {
   }
 
   async start(signal) {
+    if (this.runtime) return this.startPortable(signal);
     // APPDATA: where CUDA keeps its compiled code between starts.
     const env = {
       SystemRoot: process.env.SystemRoot,
@@ -605,24 +912,33 @@ class LocalCleanup {
     if (device.freeMiB < MIN_FREE_MIB) {
       throw Object.assign(new Error("Not enough free GPU memory."), { problem: "memory" });
     }
+    return this.launch(options, device);
+  }
+
+  async launch(options, device) {
+    const { signal, env } = options;
+    const cpu = device.id === "none";
     const port = await localPort();
     signal.throwIfAborted();
     const url = `http://127.0.0.1:${port}`;
     const key = randomUUID();
     const connection = { url, key, device: device.name, slow: 0 };
     // Measured settings (FINDINGS.md): one slot keeps the system prompt cached,
-    // thinking off, 8 threads, plain decoding.
+    // thinking off, up to 4 CPU threads or 8 for graphics, plain decoding.
     const child = spawn(
       this.executable,
       [
         "-m",
-        MODEL,
+        this.runtime ? path.join(this.directory, MODEL) : MODEL,
+        // With an absolute -m path, llama-server can report that whole path as its id.
+        // Keep only the active slot in memory.
+        ...(this.runtime ? ["--alias", MODEL, "--cache-ram", "0"] : []),
         "--host",
         "127.0.0.1",
         "--port",
         String(port),
         "-ngl",
-        "99",
+        cpu ? "0" : "99",
         "--device",
         device.id,
         "--ctx-size",
@@ -634,7 +950,8 @@ class LocalCleanup {
         "off",
         "--no-webui",
         "-t",
-        "8",
+        cpu ? String(Math.min(4, os.availableParallelism())) : "8",
+        ...(cpu ? ["--slot-save-path", this.cacheDir] : []),
       ],
       // The key goes in the environment, so it is not on the command line.
       { ...options, env: { ...env, LLAMA_API_KEY: key }, stdio: "ignore" }
@@ -646,8 +963,19 @@ class LocalCleanup {
     child.on("error", (error) => {
       childError = error;
     });
+    const kill = () => {
+      const timer = setTimeout(() => {
+        if (child.exitCode === null && !child.signalCode) child.kill("SIGKILL");
+      }, 4000);
+      timer.unref();
+      child.once("close", () => clearTimeout(timer));
+    };
+    if (this.runtime && process.platform !== "win32")
+      signal.addEventListener("abort", kill, { once: true });
     this.closed = new Promise((resolve) => {
       child.once("close", (code) => {
+        connection.closed = true;
+        signal.removeEventListener("abort", kill);
         pidFile.clear(SIDECAR);
         if (this.connection === connection) {
           this.connection = null;
@@ -667,10 +995,12 @@ class LocalCleanup {
 
     // /health answers without the key, so check the key on /v1/models: the
     // fresh key must work and no key must get 401, in case another app took the port.
-    const deadline = Date.now() + START_MS;
+    const timeout = this.runtime ? 60000 : START_MS;
+    const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
       signal.throwIfAborted();
-      if (childError || child.exitCode !== null) throw new Error("Local cleanup stopped.");
+      if (childError || connection.closed || child.exitCode !== null)
+        throw new Error("Local cleanup stopped.");
       const request = () => ({
         redirect: "error",
         signal: AbortSignal.any([signal, AbortSignal.timeout(1000)]),
@@ -684,6 +1014,7 @@ class LocalCleanup {
         const protectedRoute = await fetch(url + "/v1/models", request());
         await protectedRoute.body?.cancel();
         if (
+          connection.closed ||
           child.exitCode !== null ||
           protectedRoute.status !== 401 ||
           !data?.some((model) => model.id === MODEL)
@@ -691,7 +1022,7 @@ class LocalCleanup {
           throw new Error("Could not verify the local cleanup runner.");
         }
         // The first request sets up the GPU, so a dictation never pays for it.
-        await this.complete(connection, "Hi", "ok", 1, START_MS, signal);
+        await this.complete(connection, "Hi", "ok", 1, timeout, signal);
         return connection;
       }
       await response?.body?.cancel();
@@ -746,29 +1077,112 @@ class LocalCleanup {
   // Fills the prompt cache with the start of the next request while the user
   // speaks. Each kind of request has its own system prompt, so that names it.
   prime(systemPrompt, examples) {
+    if (!this.slowDevice) return this.primePrompt(systemPrompt, examples);
+    this.idle();
+    if (this.slowDevice === "none") return;
+    // A slow card may still be waking up. Queue the read before the final request.
+    this.queue = this.queue.then(async () => {
+      this.warm();
+      await this.starting;
+      if (this.slowDevice !== "none") await this.primePrompt(systemPrompt, examples);
+    });
+  }
+
+  primePrompt(systemPrompt, examples) {
     const connection = this.isReady() && this.connection;
     if (!connection || this.primedPrompt === systemPrompt) return;
     this.primedPrompt = systemPrompt;
     const { signal } = this.controller;
-    this.complete(connection, systemPrompt, "ok", 1, REQUEST_MS, signal, examples).catch(() => {
-      this.primedPrompt = null;
+    return this.complete(connection, systemPrompt, "ok", 1, REQUEST_MS, signal, examples).catch(
+      () => {
+        this.primedPrompt = null;
+      }
+    );
+  }
+
+  async clean(systemPrompt, userText, options = {}) {
+    if (!this.slowDevice) return this.answer(systemPrompt, userText, options);
+    if (!this.availability()) throw new Error("Local cleanup is not ready.");
+    const now = Date.now();
+    const remaining = SLOW_TIMEOUT_MS - Math.max(0, now - (options.startedAt ?? now));
+    if (remaining <= 0) throw new Error("Local cleanup timed out.");
+    // Allow time to read the input and write the JSON around a field answer.
+    const words = wordCount(options.budgetText ?? userText);
+    const tokens = words * 1.4 + (options.json ? 10 : 0);
+    const checkTime = () => {
+      const left = remaining - (Date.now() - now);
+      if (this.tokensPerSecond && tokens * 1000 > left * this.tokensPerSecond)
+        throw new Error("Local cleanup would take too long.");
+    };
+    checkTime();
+    const deadline = AbortSignal.timeout(remaining);
+    clearTimeout(this.idleTimer);
+    const answer = this.queue.then(async () => {
+      deadline.throwIfAborted();
+      this.warm();
+      await this.starting;
+      deadline.throwIfAborted();
+      if (!this.isReady()) throw new Error("Local cleanup is not ready.");
+      const signal = AbortSignal.any([this.controller.signal, deadline]);
+      const file = this.rules?.get(systemPrompt);
+      if (file && this.primedPrompt !== systemPrompt) {
+        this.primedPrompt = null;
+        try {
+          await this.slot(this.connection, "restore", file, signal);
+        } catch {
+          // A lost cache only costs another read of the prompt.
+          signal.throwIfAborted();
+          this.rules.delete(systemPrompt);
+        }
+      }
+      signal.throwIfAborted();
+      checkTime();
+      return this.answer(systemPrompt, userText, options, signal);
     });
+    this.queue = answer.catch(() => {}).finally(() => this.idle());
+    const timeout = new Promise((_, reject) => {
+      deadline.addEventListener("abort", () => reject(new Error("Local cleanup timed out.")), {
+        once: true,
+      });
+    });
+    try {
+      return await Promise.race([answer, timeout]);
+    } catch (error) {
+      // The deadline can also expire during startup or while reading rules.
+      if (
+        deadline.aborted &&
+        this.controller &&
+        !this.controller.signal.aborted &&
+        !this.runtimeError
+      ) {
+        this.runtimeError = true;
+        this.scheduleRetry();
+        void this.stop();
+      }
+      throw error;
+    }
   }
 
   // budgetText: the text the answer's length is measured against (the user
   // text without the field context); defaults to the whole user text.
   // giveUpEarly: stop waiting for a slow answer after SLOW_MS. The runner is not
   // used again until that answer is done, and then it is back without a restart.
-  async clean(
+  async answer(
     systemPrompt,
     userText,
-    { budgetText = userText, examples = [], json = false, recordingId, giveUpEarly = false } = {}
+    {
+      budgetText = userText,
+      examples = [],
+      json = false,
+      recordingId,
+      giveUpEarly = false,
+      instructionsFollow,
+    } = {},
+    signal
   ) {
     const connection = this.isReady() && this.connection;
     if (!connection) throw new Error("Local cleanup is not ready.");
-    // Words as the routing counts them, so Chinese or Japanese text without
-    // spaces gets a fair budget too.
-    const words = [...WORDS.segment(budgetText)].filter((part) => part.isWordLike).length;
+    const words = wordCount(budgetText);
     // The same budget as the tests; a cut answer throws, so it is never pasted.
     const maxTokens = Math.min(1500, Math.round(words * 2.2 + 64));
     const startedAt = Date.now();
@@ -778,7 +1192,7 @@ class LocalCleanup {
       giveUp = reject;
     });
     const timer = setTimeout(() => {
-      card = this.readCard(connection.pid);
+      card = this.runtime ? {} : this.readCard(connection.pid);
       if (!giveUpEarly) return;
       connection.slow++;
       giveUp(new Error("Local cleanup is too slow."));
@@ -794,8 +1208,8 @@ class LocalCleanup {
       userText,
       maxTokens,
       // A long answer takes longer: 30 ms per token is half the normal speed.
-      giveUpEarly ? STUCK_MS : REQUEST_MS + maxTokens * 30,
-      this.controller.signal,
+      signal ? SLOW_TIMEOUT_MS : giveUpEarly ? STUCK_MS : REQUEST_MS + maxTokens * 30,
+      signal ?? this.controller.signal,
       examples,
       json
     )
@@ -806,7 +1220,8 @@ class LocalCleanup {
       .then(
         (choice) => {
           this.primedPrompt = systemPrompt;
-          this.retries = 0;
+          // A good first step must not reset the delay for repeated instruction timeouts.
+          if (!signal || !instructionsFollow) this.retries = 0;
           this.failures.clear();
           const text = choice?.message?.content?.trim();
           // The time that is not reading (promptMs) or writing (outputMs) was waiting.
@@ -824,6 +1239,9 @@ class LocalCleanup {
           if (choice?.finish_reason !== "stop" || !text) {
             throw new Error("Local cleanup returned an incomplete answer.");
           }
+          if (signal && choice.timings?.predicted_per_second > 0) {
+            this.tokensPerSecond = choice.timings.predicted_per_second;
+          }
           return text;
         },
         (error) => {
@@ -831,7 +1249,7 @@ class LocalCleanup {
             error: error.message,
           });
           // A runner that does not answer is not used again until it is restarted.
-          if (error.runnerFailure !== false && this.connection === connection) {
+          if (!signal?.aborted && error.runnerFailure !== false && this.connection === connection) {
             this.runtimeError = true;
             this.scheduleRetry();
             void this.stop();
@@ -865,6 +1283,7 @@ class LocalCleanup {
     if (this.controller) this.logger.info("Local cleanup stopping", {}, "local-cleanup");
     this.connection = null;
     this.primedPrompt = null;
+    clearTimeout(this.idleTimer);
     this.controller?.abort();
     await this.starting;
     await this.closed;

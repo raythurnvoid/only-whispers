@@ -27,7 +27,7 @@ export default function LocalCleanupSettings({
   const [signedIn, setSignedIn] = useState(false);
 
   const installed = status?.state === "ready";
-  const ready = installed && !status.runtimeError && !!status.device;
+  const ready = installed && !status.runtimeError && (status.slow || !!status.device);
 
   useEffect(() => {
     void window.electronAPI.chatgptStatus().then((current) => setSignedIn(current.signedIn));
@@ -88,7 +88,7 @@ export default function LocalCleanupSettings({
   } else if (!installed) {
     message = t("localCleanup.missing");
     action = t("localCleanup.download", { size: size.format(status.totalBytes / 1e9) });
-  } else if (!ready || setup) {
+  } else if (!ready || setup || (status.slow && signedIn)) {
     message = t(ready ? "localSpeech.ready" : "localSpeech.starting");
   } else {
     const mode = cleanupModeFor(ready, signedIn, instructions);

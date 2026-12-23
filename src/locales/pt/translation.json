@@ -841,8 +841,8 @@
     "cantRunSignedIn": "Não funciona neste computador. O ChatGPT limpa seu texto.",
     "restarting": "Ela parou. Vai iniciar de novo sozinha.",
     "restartingSignedIn": "Ela parou. Vai iniciar de novo sozinha. Até lá, o ChatGPT limpa seu texto.",
-    "lowMemory": "Não há memória gráfica livre suficiente. Ela vai iniciar sozinha quando houver.",
-    "lowMemorySignedIn": "Não há memória gráfica livre suficiente. Ela vai iniciar sozinha quando houver. Até lá, o ChatGPT limpa seu texto."
+    "lowMemory": "Não há memória livre suficiente. Ela vai iniciar sozinha quando houver.",
+    "lowMemorySignedIn": "Não há memória livre suficiente. Ela vai iniciar sozinha quando houver. Até lá, o ChatGPT limpa seu texto."
   },
   "setupWindow": {
     "title": "Configure o Only Whispers"

@@ -1526,7 +1526,7 @@ class IPCHandlers {
       ) {
         return { success: false, error: "Local cleanup request refused." };
       }
-      const ready = localModel.isLocalCleanupReady();
+      const ready = !!localModel.isLocalCleanupReady();
       try {
         return {
           success: true,
@@ -1537,6 +1537,8 @@ class IPCHandlers {
             examples: cleanTurns(examples),
             json: options?.json === true,
             giveUpEarly: options?.giveUpEarly === true,
+            instructionsFollow: options?.instructionsFollow === true,
+            startedAt: Number.isSafeInteger(options?.startedAt) ? options.startedAt : undefined,
           }),
         };
       } catch (error) {

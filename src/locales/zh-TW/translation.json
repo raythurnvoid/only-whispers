@@ -841,8 +841,8 @@
     "cantRunSignedIn": "此電腦無法執行它。ChatGPT 會整理你的文字。",
     "restarting": "清理已停止，會自動重新啟動。",
     "restartingSignedIn": "清理已停止，會自動重新啟動。在此之前，ChatGPT 會整理你的文字。",
-    "lowMemory": "可用的顯示記憶體不足。記憶體足夠時會自動啟動。",
-    "lowMemorySignedIn": "可用的顯示記憶體不足。記憶體足夠時會自動啟動。在此之前，ChatGPT 會整理你的文字。"
+    "lowMemory": "可用的記憶體不足。記憶體足夠時會自動啟動。",
+    "lowMemorySignedIn": "可用的記憶體不足。記憶體足夠時會自動啟動。在此之前，ChatGPT 會整理你的文字。"
   },
   "setupWindow": {
     "title": "設定 Only Whispers"

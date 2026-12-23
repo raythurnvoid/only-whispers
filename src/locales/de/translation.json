@@ -841,8 +841,8 @@
     "cantRunSignedIn": "Auf diesem Computer läuft sie nicht. ChatGPT bereinigt deinen Text.",
     "restarting": "Sie wurde beendet. Sie startet von selbst neu.",
     "restartingSignedIn": "Sie wurde beendet. Sie startet von selbst neu. Bis dahin bereinigt ChatGPT deinen Text.",
-    "lowMemory": "Nicht genug freier Grafikspeicher. Sie startet von selbst, sobald genug frei ist.",
-    "lowMemorySignedIn": "Nicht genug freier Grafikspeicher. Sie startet von selbst, sobald genug frei ist. Bis dahin bereinigt ChatGPT deinen Text."
+    "lowMemory": "Nicht genug freier Speicher. Sie startet von selbst, sobald genug frei ist.",
+    "lowMemorySignedIn": "Nicht genug freier Speicher. Sie startet von selbst, sobald genug frei ist. Bis dahin bereinigt ChatGPT deinen Text."
   },
   "setupWindow": {
     "title": "Only Whispers einrichten"

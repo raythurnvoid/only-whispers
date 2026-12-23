@@ -1002,6 +1002,7 @@ declare global {
           examples?: { role: "user" | "assistant"; content: string }[];
           json?: boolean;
           giveUpEarly?: boolean;
+          instructionsFollow?: boolean;
           startedAt?: number;
         }
       ) => Promise<{ success: boolean; ready?: boolean; text?: string; error?: string }>;

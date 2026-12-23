@@ -54,10 +54,30 @@ function processCommand(pid) {
   }
 }
 
-function ownsProcessUnder(pid, folder, timeout) {
-  if (process.platform !== "win32") return false;
+function ownsProcessUnder(pid, folder, timeout, start) {
   try {
     const root = path.join(require("electron").app.getPath("userData"), folder);
+    if (process.platform !== "win32") {
+      if (folder !== "local-cleanup" || !start || start !== sidecarPidFile.processStart(pid))
+        return false;
+      const fs = require("fs");
+      // The first txt file on macOS is the executable. Never trust argv.
+      const executable =
+        process.platform === "linux"
+          ? fs.readlinkSync(`/proc/${pid}/exe`)
+          : execFileSync("/usr/sbin/lsof", ["-a", "-p", String(pid), "-d", "txt", "-Fn"], {
+              encoding: "utf8",
+              timeout,
+              stdio: ["ignore", "pipe", "ignore"],
+            })
+              .split("\n")
+              .find((line) => line.startsWith("n"))
+              ?.slice(1);
+      const relative = path.relative(fs.realpathSync(root), executable).split(path.sep).join("/");
+      return /^runtimes\/llama-b\d+-bin-(ubuntu-(vulkan-)?x64|macos-arm64)\/llama-server$/.test(
+        relative
+      );
+    }
     const powershell = path.join(
       process.env.SystemRoot,
       "System32",
@@ -105,12 +125,22 @@ async function waitForExit(pid, timeoutMs) {
   return true;
 }
 
-async function killStaleSidecar(name, pid, { sigtermGraceMs, sigkillGraceMs }) {
+async function killStaleSidecar(
+  name,
+  pid,
+  { sigtermGraceMs, sigkillGraceMs, ownershipTimeoutMs, start }
+) {
   debugLogger.warn("Reaping stale sidecar", { name, pid });
   signalProcess(pid, "SIGTERM");
   if (await waitForExit(pid, sigtermGraceMs)) return true;
 
   debugLogger.warn("Stale sidecar ignored SIGTERM, escalating to SIGKILL", { name, pid });
+  if (
+    name === "local-cleanup" &&
+    process.platform !== "win32" &&
+    !ownsProcessUnder(pid, name, ownershipTimeoutMs, start)
+  )
+    return false;
   signalProcess(pid, "SIGKILL");
   if (await waitForExit(pid, sigkillGraceMs)) return true;
 
@@ -128,16 +158,23 @@ async function reapStaleSidecars({
 } = {}) {
   const entries = sidecarPidFile.readAll();
   await Promise.all(
-    entries.map(async ({ name, pid }) => {
+    entries.map(async ({ name, pid, start }) => {
       const fragments = EXPECTED_BINARY_FRAGMENTS[name];
       if (fragments && isProcessAlive(pid)) {
-        const command = processCommand(pid);
-        if (fragments.some((fragment) => command.includes(fragment))) {
+        // Unix cleanup verifies the executable itself below. No need to read argv.
+        const checkPath = name === "local-cleanup" && process.platform !== "win32";
+        const command = checkPath ? "" : processCommand(pid);
+        if (checkPath || fragments.some((fragment) => command.includes(fragment))) {
           const folder = OWNED_FOLDERS[name];
-          const owned = !folder || ownsProcessUnder(pid, folder, ownershipTimeoutMs);
+          const owned = !folder || ownsProcessUnder(pid, folder, ownershipTimeoutMs, start);
           if (owned === null) return; // Keep the PID for another check after a timeout.
           if (owned) {
-            const dead = await killStaleSidecar(name, pid, { sigtermGraceMs, sigkillGraceMs });
+            const dead = await killStaleSidecar(name, pid, {
+              sigtermGraceMs,
+              sigkillGraceMs,
+              ownershipTimeoutMs,
+              start,
+            });
             if (!dead) return;
           }
         }

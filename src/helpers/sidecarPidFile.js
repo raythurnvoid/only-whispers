@@ -4,6 +4,24 @@ const { app } = require("electron");
 
 const SUBDIR = "sidecar-pids";
 
+// A PID can be reused before the next launch.
+function processStart(pid) {
+  try {
+    if (process.platform === "linux") {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+      return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
+    }
+    return require("child_process")
+      .execFileSync("/bin/ps", ["-p", String(pid), "-o", "lstart="], {
+        encoding: "utf8",
+        timeout: 1000,
+      })
+      .trim();
+  } catch {
+    return "";
+  }
+}
+
 function pidDir() {
   return path.join(app.getPath("userData"), SUBDIR);
 }
@@ -16,7 +34,8 @@ function write(name, pid) {
   if (!Number.isInteger(pid)) return;
   try {
     fs.mkdirSync(pidDir(), { recursive: true });
-    fs.writeFileSync(pidPath(name), String(pid), "utf-8");
+    const start = name === "local-cleanup" && process.platform !== "win32" ? processStart(pid) : "";
+    fs.writeFileSync(pidPath(name), start ? pid + "\n" + start : String(pid), "utf-8");
   } catch {
     // Best-effort; the registry is the primary shutdown path.
   }
@@ -45,9 +64,10 @@ function readAll() {
     try {
       const name = path.basename(file, ".pid");
       const raw = fs.readFileSync(path.join(dir, file), "utf-8").trim();
-      const pid = Number(raw);
+      const [id, start] = raw.split("\n");
+      const pid = Number(id);
       if (!Number.isInteger(pid) || pid <= 0) continue;
-      entries.push({ name, pid });
+      entries.push(start ? { name, pid, start } : { name, pid });
     } catch {
       // Best-effort recovery metadata; skip entries that vanished or cannot be read.
     }
@@ -55,4 +75,4 @@ function readAll() {
   return entries;
 }
 
-module.exports = { write, clear, readAll };
+module.exports = { write, clear, readAll, processStart };
