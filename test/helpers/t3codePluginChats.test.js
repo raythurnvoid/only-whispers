@@ -232,44 +232,29 @@ describe("the chats of the T3 Code plugin", { concurrency: 4 }, () => {
 // Version 1 had one chat, and the user wrote settings.json.
 describe("the T3 Code plugin after version 1", { concurrency: 4 }, () => {
   const account = '\uFEFF{ "provider": "claudeAgent", "model": "old-model" }';
-  const copy = "../../plugins/t3code/data";
 
-  for (const [name, folder] of [
-    ["its own folder", "."],
-    ["the user's copy", copy],
-  ]) {
-    it(`goes on with the chat and the account from ${name}`, async (t) => {
-      const files = {
-        [`${folder}/chat.json`]: '{"id":"mcp:old"}',
-        [`${folder}/settings.json`]: account,
-      };
-      const { say, home, world, names, pick, restart, dataDir } = await setup(t, files);
-      world(({ chats }) => chats.push(otherChat("mcp:old")));
-      assert.deepEqual(names(), ["Voice chat", "New chat"]);
-      assert.equal(await say("one"), "Sent");
-      assert.deepEqual(world().chats[0].messages, ["one"], "its agent has the note already");
-      pick("New chat");
-      await say("two");
-      assert.equal(world().chats[0].model, "old-model");
-      await restart();
-      assert.deepEqual(names(), ["Voice chat", "two", "New chat"], "it reads them only once");
-      for (const [file, content] of Object.entries(files)) {
-        assert.equal(fs.readFileSync(path.join(dataDir, file), "utf8"), content);
-      }
-      if (folder === copy) {
-        assert.deepEqual(fs.readdirSync(path.join(home, "plugins/t3code/data")).sort(), [
-          "chat.json",
-          "settings.json",
-        ]);
-      }
-    });
-  }
+  it("goes on with its chat and account", async (t) => {
+    const files = { "chat.json": '{"id":"mcp:old"}', "settings.json": account };
+    const { say, world, names, pick, restart, dataDir } = await setup(t, files);
+    world(({ chats }) => chats.push(otherChat("mcp:old")));
+    assert.deepEqual(names(), ["Voice chat", "New chat"]);
+    assert.equal(await say("one"), "Sent");
+    assert.deepEqual(world().chats[0].messages, ["one"], "its agent has the note already");
+    pick("New chat");
+    await say("two");
+    assert.equal(world().chats[0].model, "old-model");
+    await restart();
+    assert.deepEqual(names(), ["Voice chat", "two", "New chat"], "it reads them only once");
+    for (const [file, content] of Object.entries(files)) {
+      assert.equal(fs.readFileSync(path.join(dataDir, file), "utf8"), content);
+    }
+  });
 
   it("finds the chat whose start had no answer", async (t) => {
     const title = "Voice chat 2026-12-22 10:41:05";
     const { say, world } = await setup(t, {
-      [`${copy}/chat.json`]: JSON.stringify({ starting: title, at: Date.now() }),
-      [`${copy}/settings.json`]: account,
+      "chat.json": JSON.stringify({ starting: title, at: Date.now() }),
+      "settings.json": account,
     });
     world(({ chats }) => chats.push(otherChat("mcp:old", { title })));
     assert.equal(await say("one"), "Sent");
@@ -278,8 +263,8 @@ describe("the T3 Code plugin after version 1", { concurrency: 4 }, () => {
 
   it("starts empty when the old files are broken", async (t) => {
     const { say, names } = await setup(t, {
-      [`${copy}/chat.json`]: '{"id":',
-      [`${copy}/settings.json`]: '{"provider":"a b"}',
+      "chat.json": '{"id":',
+      "settings.json": '{"provider":"a b"}',
     });
     assert.deepEqual(names(), ["New chat"]);
     assert.match(await say("one"), /Pick an account/);

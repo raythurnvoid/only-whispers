@@ -49,7 +49,7 @@ For development on Windows x64, install the Visual Studio 2022 C++ tools and run
 
 A plugin gets its own hotkey and does something else with your words. Turn it on in **Settings → Plugins**.
 
-- **T3 Code** comes with the app. Hold its hotkey, say a task, and an agent in [T3 Code](https://t3.codes) starts on it. The text is in the clipboard too. A second hotkey switches between your chats. [How it works](examples/plugins/t3code/README.md)
+- **T3 Code** comes with the app, as a folder that you can read and copy. Hold its hotkey, say a task, and an agent in [T3 Code](https://t3.codes) starts on it. The text is in the clipboard too. A second hotkey switches between your chats. [How it works](examples/plugins/t3code/README.md)
 - **Your own:** a plugin is a folder with a small manifest and a JavaScript file. [Write a plugin](docs/plugins.md)
 
 ## Privacy

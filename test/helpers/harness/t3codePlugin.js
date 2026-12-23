@@ -18,8 +18,7 @@ function replace(source, from, to) {
 async function setupT3Plugin(t, files) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "ow-t3code-"));
   const inHome = (...parts) => path.join(home, ...parts);
-  // As in the app: userData/plugin-data/app-t3code.
-  const dataDir = inHome("plugin-data", "app-t3code");
+  const dataDir = inHome("data");
   for (const folder of [inHome(".t3/bin"), inHome(".t3/scratch"), dataDir]) {
     fs.mkdirSync(folder, { recursive: true });
   }

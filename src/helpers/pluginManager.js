@@ -13,19 +13,18 @@ const isId = (value) => typeof value === "string" && /^[a-z0-9-]{1,50}$/.test(va
 // The plugin's own data, and folders and files that git, pnpm, macOS and Windows write.
 const FOLDERS_NOT_CHECKED = new Set(["data", ".git", "node_modules"]);
 const FILES_NOT_CHECKED = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
-// The plugins that come with the app. An update of the app changes their code, so their files are
-// not checked. They are outside app.asar, like pluginRunner.mjs.
-const APP_PLUGINS = new Map([
-  [
-    "app-t3code",
-    path
-      .join(__dirname, "../../examples/plugins/t3code")
-      .replace(/app\.asar([/\\])/, "app.asar.unpacked$1"),
-  ],
-]);
+// The plugin that comes with the app. The app writes it to the plugins folder, and there it is a
+// plugin like any other. It is outside app.asar, like pluginRunner.mjs.
+const APP_PLUGIN = path
+  .join(__dirname, "../../examples/plugins/t3code")
+  .replace(/app\.asar([/\\])/, "app.asar.unpacked$1");
+const APP_PLUGIN_ID = "t3code";
+// Up to version 0.1.65 it ran from the app's own folder, with this id.
+const OLD_APP_PLUGIN_ID = "app-t3code";
 const REMOVE_HOTKEYS_DELAY_MS = 500;
 const SAVE_RETRY_MS = 1000;
 const READ_RETRY_MS = 200;
+const RENAME_TRIES = 10;
 
 const slotName = (id, hotkeyId) => `plugin:${id}:${hotkeyId}`;
 
@@ -94,6 +93,10 @@ function readManifest(folder) {
   };
 }
 
+const isNotChecked = (name) =>
+  // On Windows and macOS, "Data" is the data folder too.
+  FOLDERS_NOT_CHECKED.has(name.toLowerCase()) || FILES_NOT_CHECKED.has(name);
+
 async function hashFolder(folder, { main, page }) {
   const hash = crypto.createHash("sha256");
   const add = async (directory) => {
@@ -101,8 +104,7 @@ async function hashFolder(folder, { main, page }) {
     for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
       const file = path.join(directory, entry.name);
       if (FILES_NOT_CHECKED.has(entry.name)) continue;
-      // On Windows and macOS, "Data" is the data folder too.
-      if (directory === folder && FOLDERS_NOT_CHECKED.has(entry.name.toLowerCase())) continue;
+      if (directory === folder && isNotChecked(entry.name)) continue;
       if (entry.isDirectory()) {
         await add(file);
         continue;
@@ -120,8 +122,59 @@ async function hashFolder(folder, { main, page }) {
   return hash.digest("hex");
 }
 
-// Plugins are folders with code: the app's own and the ones in userData/plugins. The user turns
-// each one on.
+// Another program, for example a virus scanner, can hold a new file for a moment.
+async function rename(from, to) {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await fs.promises.rename(from, to);
+    } catch (error) {
+      if (tries === RENAME_TRIES) throw error;
+      await new Promise((resolve) => setTimeout(resolve, READ_RETRY_MS));
+    }
+  }
+}
+
+async function moveNotChecked(from, to) {
+  for (const name of await fs.promises.readdir(from)) {
+    if (isNotChecked(name)) await rename(path.join(from, name), path.join(to, name));
+  }
+}
+
+// The new and the old version of a folder during replaceFiles. The list skips names with a dot.
+const besideFolder = (folder) =>
+  ["new", "old"].map((version) =>
+    path.join(path.dirname(folder), `.${path.basename(folder)}.update-${version}`)
+  );
+
+// Puts new files in the folder and keeps the user's data there. The folder is always whole: it has
+// the old version or the new one.
+async function replaceFiles(folder, source) {
+  const [next, last] = besideFolder(folder);
+  try {
+    await fs.promises.cp(source, next, { recursive: true });
+    await rename(folder, last);
+    await moveNotChecked(last, next);
+    await rename(next, folder);
+  } catch (error) {
+    await cleanUp(folder);
+    throw error;
+  }
+  await cleanUp(folder).catch(() => {}); // The next start tries again.
+}
+
+// Also undoes a replaceFiles that an error or the end of the app cut.
+async function cleanUp(folder) {
+  const [next, last] = besideFolder(folder);
+  if (fs.existsSync(last) && !fs.existsSync(folder)) {
+    if (fs.existsSync(next)) await moveNotChecked(next, last);
+    await rename(last, folder);
+  }
+  for (const rest of [next, last]) {
+    await fs.promises.rm(rest, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+// Plugins are folders with code in userData/plugins. The user turns each one on.
 class PluginManager {
   constructor(
     userDataPath,
@@ -131,12 +184,12 @@ class PluginManager {
       confirmTurnOn,
       onHotkeysChanged,
       onFilesChanged,
-      appPlugins = APP_PLUGINS,
+      appPlugin = APP_PLUGIN,
     }
   ) {
-    this.appPlugins = appPlugins;
+    this.appPlugin = appPlugin;
     this.root = path.join(userDataPath, "plugins");
-    this.appPluginData = path.join(userDataPath, "plugin-data");
+    this.oldAppPluginData = path.join(userDataPath, "plugin-data", OLD_APP_PLUGIN_ID);
     this.stateFile = path.join(userDataPath, "plugins.json");
     this.hotkeyManager = hotkeyManager;
     this.windowManager = windowManager;
@@ -148,8 +201,8 @@ class PluginManager {
     this.failed = new Map(); // Why the last Turn on did not work.
     this.turningOn = new Map(); // The host while it loads.
     this.lastRun = 0;
-    // Per plugin: hotkeys (id to key), hash of the files while it is on, changed, and the
-    // targets with the id of the chosen one.
+    // Per plugin: hotkeys (id to key), hash of the files while it is on, changed, the targets
+    // with the id of the chosen one, and written: the hash of the files that the app wrote.
     this.state = new Map();
     try {
       const saved = JSON.parse(fs.readFileSync(this.stateFile, "utf8"));
@@ -190,7 +243,7 @@ class PluginManager {
   }
 
   _folder(id) {
-    return this.appPlugins.get(id) ?? path.join(this.root, id);
+    return path.join(this.root, id);
   }
 
   _readManifest(id) {
@@ -200,15 +253,12 @@ class PluginManager {
 
   _createHost(id, manifest, hash) {
     const folder = this._folder(id);
-    const fromApp = this.appPlugins.has(id);
     const host = new PluginHost({
       main: manifest.main,
-      // An update of the app replaces the folders of its own plugins.
-      dataDir: fromApp ? path.join(this.appPluginData, id) : path.join(folder, "data"),
+      dataDir: path.join(folder, "data"),
       ended: this.ended.get(id),
       onTargets: (targets, chosen) => this._setTargets(id, targets, chosen),
       verify: async () => {
-        if (fromApp) return;
         const read = () => hashFolder(folder, manifest);
         // Another program can hold a file for a moment. After that, a folder that is gone or
         // cannot be read is a change too.
@@ -225,10 +275,68 @@ class PluginManager {
     return host;
   }
 
+  // Writes the app's plugin when its folder is missing. After an update of the app, it gets the
+  // new files, but only when it still has the ones that the app wrote.
+  async _writeAppPlugin() {
+    const hash = await hashFolder(this.appPlugin, readManifest(this.appPlugin));
+    const old = this.state.get(OLD_APP_PLUGIN_ID);
+    const isUsers =
+      fs.existsSync(this._folder(APP_PLUGIN_ID)) && !this.state.get(APP_PLUGIN_ID)?.written;
+    // The user has an own plugin with this name, so the app's one keeps its old id. Both work.
+    const id = old && (old.written || isUsers) ? OLD_APP_PLUGIN_ID : APP_PLUGIN_ID;
+    const folder = this._folder(id);
+    await cleanUp(folder);
+
+    if (fs.existsSync(folder)) {
+      const saved = this.state.get(id);
+      // The user's own folder, or a link to one.
+      if (!saved?.written || !fs.lstatSync(folder).isDirectory()) return;
+      const read = async () => hashFolder(folder, readManifest(folder));
+      const now = await read().catch(() => null);
+      if (now !== hash) {
+        if (now !== saved.written) return; // The user changed it.
+        await replaceFiles(folder, this.appPlugin);
+      }
+      if (saved.written === hash) return;
+      if (saved.hash === saved.written) saved.hash = hash; // It stays on.
+      saved.written = hash;
+      this._save();
+      return;
+    }
+
+    const [next] = besideFolder(folder);
+    const isMove = fs.existsSync(this.oldAppPluginData);
+    await fs.promises.cp(this.appPlugin, next, { recursive: true });
+    if (isMove) {
+      await fs.promises.cp(this.oldAppPluginData, path.join(next, "data"), { recursive: true });
+    }
+    // The folder comes last: without it, the next start does all of this again.
+    const saved = old ?? this._entry(id);
+    this.state.delete(OLD_APP_PLUGIN_ID);
+    this.state.set(id, saved);
+    const wasOn = saved === old ? saved.hash : saved.hash && saved.hash === saved.written;
+    Object.assign(saved, {
+      hash: isMove && wasOn ? hash : undefined,
+      changed: undefined,
+      written: hash,
+    });
+    this._save();
+    await rename(next, folder);
+    if (isMove && !this.saveRetry) {
+      await fs.promises.rm(this.oldAppPluginData, { recursive: true, force: true });
+    }
+  }
+
   // Startup. The app does not wait for a plugin to load.
   async restore() {
+    this.writing = this._writeAppPlugin().catch((error) =>
+      this._warn("Could not write the T3 Code plugin", error)
+    );
+    await this.writing;
     for (const [id, saved] of this.state) {
       if (!saved.hash) continue;
+      // The app's plugin could not be written. It stays on for the next start.
+      if ((saved.written || id === OLD_APP_PLUGIN_ID) && !fs.existsSync(this._folder(id))) continue;
       try {
         this.hosts.set(id, this._createHost(id, this._readManifest(id), saved.hash));
       } catch {
@@ -291,11 +399,11 @@ class PluginManager {
 
   // The rows in Settings. Also finds changed files, so an author sees them at once.
   async list() {
+    await this.writing;
     const entries = await fs.promises.readdir(this.root, { withFileTypes: true }).catch(() => []);
-    const names = entries
+    const ids = entries
       .filter((entry) => !entry.isFile() && !entry.name.startsWith("."))
       .map((entry) => entry.name);
-    const ids = [...new Set([...this.appPlugins.keys(), ...names])];
     // The user removed or renamed the folder of a plugin that is on.
     for (const id of this.hosts.keys()) if (!ids.includes(id)) this._turnOffChanged(id);
     return Promise.all(ids.map((id) => this._row(id)));
@@ -349,9 +457,9 @@ class PluginManager {
     try {
       const manifest = this._readManifest(id);
       const folder = this._folder(id);
-      const fromApp = this.appPlugins.has(id);
       // Before the question, so the yes is for these files.
-      const hash = fromApp ? "not checked" : await hashFolder(folder, manifest);
+      const hash = await hashFolder(folder, manifest);
+      const fromApp = hash === this.state.get(id)?.written;
       if (!(await this.confirmTurnOn({ name: manifest.name, folder, fromApp }))) return;
       const host = this._createHost(id, manifest, hash);
       this.turningOn.set(id, host);

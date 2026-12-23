@@ -1,4 +1,6 @@
 // Sends what you say to your chats in T3 Code.
+// You can start your own plugin from a copy of this folder: see README.md. All rules are in the
+// guide: https://github.com/raythurnvoid/only-whispers/blob/main/docs/plugins.md
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -117,7 +119,7 @@ function readChatId(value) {
   }
 }
 
-// The first version of this plugin had one chat, and the user copied its folder into "plugins".
+// The first version of this plugin had one chat, in these two files.
 function readFirstVersion(dataDir) {
   const read = (file) => {
     try {
@@ -128,8 +130,7 @@ function readFirstVersion(dataDir) {
     }
   };
   const [account, chat] = ["settings.json", "chat.json"].map(
-    (name) =>
-      read(join(dataDir, name)) ?? read(join(dataDir, "../../plugins/t3code/data", name)) ?? {}
+    (name) => read(join(dataDir, name)) ?? {}
   );
   const { id, starting, at } = chat;
   return {
@@ -150,7 +151,10 @@ function readList(file) {
   }
 }
 
+// The app calls this each time the plugin starts. The object at the end has what it calls later:
+// onDictation for each text, and onPage for each message of page.html.
 export default function (app) {
+  // What chats.json in the data folder has:
   // account  { provider, model } for new chats. The user picks it, so a chat never starts on a
   //          wrong account: T3 Code may have no default, and its default can move by itself.
   // chats    The list. id is our own, chat is the id in T3 Code. made: by this plugin.
@@ -177,7 +181,8 @@ export default function (app) {
     }
   }
 
-  // Saves the list and shows it in the app. pick is the id of the chat to go to now.
+  // Saves the list and gives it to the app, for the pill, the "Next chat" hotkey and the page.
+  // pick is the id of the chat to go to now.
   function save(pick) {
     write();
     app.setTargets([...data.chats, { id: data.next, name: "New chat" }], pick);

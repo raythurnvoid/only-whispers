@@ -6,6 +6,8 @@ const path = require("node:path");
 const PluginManager = require("../../src/helpers/pluginManager");
 const removeFolder = require("./harness/removeFolder");
 
+const SHIPPED = path.join(__dirname, "../../examples/plugins/t3code");
+
 const MANIFEST = {
   api: 1,
   name: "T3 Code",
@@ -53,7 +55,7 @@ const PAGE_CODE = `
 const NEXT = { id: "next", title: "Next chat", type: "next-target" };
 const targets = (ids) => [...ids].map((id) => ({ id, name: id.toUpperCase() }));
 
-function setup(t, { code = CODE, manifest = MANIFEST, appPlugins = new Map() } = {}) {
+function setup(t, { code = CODE, manifest = MANIFEST } = {}) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), "ow-plugins-"));
   const folder = path.join(userData, "plugins", "t3code");
   fs.mkdirSync(folder, { recursive: true });
@@ -77,7 +79,7 @@ function setup(t, { code = CODE, manifest = MANIFEST, appPlugins = new Map() } =
     registerMs: 0,
   };
   const managers = [];
-  const create = () => {
+  const create = (options) => {
     const manager = new PluginManager(userData, {
       hotkeyManager: {
         registerSlot: async (slot, key, _callback, { plugin }) => {
@@ -109,7 +111,7 @@ function setup(t, { code = CODE, manifest = MANIFEST, appPlugins = new Map() } =
       },
       onHotkeysChanged: () => {},
       onFilesChanged: (name) => world.changed.push(name),
-      appPlugins,
+      ...options,
     });
     managers.push(manager);
     return manager;
@@ -686,69 +688,9 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     fs.rmSync(folder, { recursive: true, maxRetries: 10, retryDelay: 100 });
     const next = create();
     await next.restore();
-    assert.deepEqual(await next.list(), []);
+    const [row, ...others] = await next.list();
+    assert.deepEqual([row.on, row.problem, others], [false, null, []]);
     assert.deepEqual(world.changed, []);
-  });
-
-  test("a plugin of the app stays on after an update, next to the user's own copy", async (t) => {
-    const app = fs.mkdtempSync(path.join(os.tmpdir(), "ow-app-plugin-"));
-    t.after(() => fs.rmSync(app, { recursive: true, force: true }));
-    const description = `Talk to\nan agent. ${"x".repeat(99)}`;
-    const writeApp = (code) => fs.writeFileSync(path.join(app, "plugin.mjs"), code);
-    fs.writeFileSync(
-      path.join(app, "only-whispers-plugin.json"),
-      JSON.stringify({ ...MANIFEST, description })
-    );
-    writeApp(CODE);
-    const { userData, folder, write, world, manager, create, got } = setup(t, {
-      appPlugins: new Map([["app-t3code", app]]),
-    });
-    // A folder of the user with the id of an app plugin does not count.
-    fs.cpSync(folder, path.join(userData, "plugins", "app-t3code"), { recursive: true });
-    const rows = await manager.list();
-    assert.deepEqual(
-      rows.map(({ id, on }) => [id, on]),
-      [
-        ["app-t3code", false],
-        ["t3code", false],
-      ]
-    );
-    assert.equal(rows[0].description, `Talk to an agent. ${"x".repeat(62)}`, "one line of 80");
-
-    await manager.turnOn("app-t3code");
-    assert.deepEqual(world.asked, [{ name: "T3 Code", folder: app, fromApp: true }]);
-    assert.equal((await manager.list())[1].on, false, "the copy needs its own yes");
-    await manager.setHotkey("app-t3code", "talk", "F22");
-    const appSlot = () => world.slots.get("plugin:app-t3code:talk").plugin;
-    assert.deepEqual(await manager.send(appSlot(), "hello"), { text: "Got it" });
-    const data = path.join(userData, "plugin-data", "app-t3code");
-    assert.equal(fs.readFileSync(path.join(data, "got"), "utf8"), "talk hello\n");
-    assert.deepEqual(got(), []);
-    assert.deepEqual(fs.readdirSync(app).sort(), ["only-whispers-plugin.json", "plugin.mjs"]);
-    await manager.turnOn("t3code");
-    await manager.stopAll();
-
-    writeApp(CODE.replace("Got it", "Got it, new"));
-    write("plugin.mjs", `${CODE}// new`);
-    const next = create();
-    await next.restore();
-    assert.deepEqual(
-      (await next.list()).map(({ id, on, problem }) => [id, on, problem?.code]),
-      [
-        ["app-t3code", true, undefined],
-        ["t3code", false, "changed"],
-      ]
-    );
-    assert.deepEqual(await next.send(appSlot(), "again"), { text: "Got it, new" });
-  });
-
-  test("the app has the T3 Code plugin, turned off", async (t) => {
-    const { userData } = setup(t);
-    const manager = new PluginManager(userData, {});
-    const [row] = await manager.list();
-    assert.deepEqual([row.id, row.name, row.on], ["app-t3code", "T3 Code", false]);
-    assert.ok(row.description);
-    assert.equal(row.problem, null);
   });
 
   test("bad manifests show a reason and cannot be turned on", async (t) => {
@@ -789,5 +731,402 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     assert.match((await problem()).detail, /folder name/);
     await assert.rejects(manager.turnOn("../plugins/t3code"), /folder name/);
     assert.deepEqual(world.asked, []);
+  });
+});
+
+// The app's own plugin, but small. ship() is a new version of the app. A start gives what
+// Settings lists.
+function setupApp(t) {
+  const app = fs.mkdtempSync(path.join(os.tmpdir(), "ow-app-plugin-"));
+  t.after(() => fs.rmSync(app, { recursive: true, force: true }));
+  const ship = (name, content) => fs.writeFileSync(path.join(app, name), content);
+  ship("only-whispers-plugin.json", JSON.stringify(MANIFEST));
+  ship("plugin.mjs", CODE);
+  const { userData, folder, world, create, manager: unused, ...rest } = setup(t);
+  fs.rmSync(folder, { recursive: true });
+
+  let manager = unused;
+  const list = async () =>
+    (await manager.list()).map(({ id, on, problem }) => [id, on, problem?.code]);
+  const start = async () => {
+    world.slots.clear();
+    manager = create({ appPlugin: app });
+    await manager.restore();
+    return list();
+  };
+  const stop = () => Promise.all([manager.stopAll(), ...manager.ended.values()]);
+  const say = (text, slot = SLOT) => manager.send(world.slots.get(slot).plugin, text);
+  // The files of a folder with their content, without the data of the plugin.
+  const read = (directory) =>
+    Object.fromEntries(
+      fs
+        .readdirSync(directory, { withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map(({ name }) => [name, fs.readFileSync(path.join(directory, name), "utf8")])
+    );
+  const inPlugins = () => fs.readdirSync(path.join(userData, "plugins")).sort();
+  // On, with a hotkey and with data.
+  const turnOn = async (id = "t3code", key = "F22") => {
+    await manager.turnOn(id);
+    await manager.setHotkey(id, "talk", key);
+  };
+  const state = (change) => {
+    const file = path.join(userData, "plugins.json");
+    if (change) fs.writeFileSync(file, JSON.stringify(change));
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  };
+  return {
+    ...{ ...rest, app, ship, userData, folder, world, start, stop, list, say, read, inPlugins },
+    ...{ turnOn, state, manager: () => manager },
+  };
+}
+const NEW_CODE = CODE.replace("Got it", "Got it, new");
+
+// What 0.1.65 leaves: the plugin is on with two hotkeys and two chats.
+function writeOldVersion({ userData, state }, { on = true } = {}) {
+  const data = path.join(userData, "plugin-data", "app-t3code");
+  fs.mkdirSync(data, { recursive: true });
+  fs.writeFileSync(path.join(data, "chats.json"), '{"chats":[1,2]}');
+  fs.writeFileSync(path.join(data, "plugin.log"), "");
+  const entry = {
+    hotkeys: { talk: "F22", next: "F23" },
+    targets: targets("ab"),
+    chosen: "b",
+    ...(on && { hash: "not checked" }),
+  };
+  state({ "app-t3code": entry });
+}
+
+describe("the app's own plugin", { concurrency: 4 }, () => {
+  test("is a folder in the plugins folder, turned off", async (t) => {
+    const { userData, create } = setup(t);
+    fs.rmSync(path.join(userData, "plugins"), { recursive: true });
+    const manager = create();
+    await manager.restore();
+    const [row, ...others] = await manager.list();
+    assert.deepEqual([row.id, row.name, row.on, others], ["t3code", "T3 Code", false, []]);
+    assert.ok(row.description);
+    assert.equal(row.problem, null);
+    const folder = path.join(userData, "plugins", "t3code");
+    assert.deepEqual(fs.readdirSync(folder).sort(), fs.readdirSync(SHIPPED).sort());
+  });
+
+  test("runs from its folder and has its data there", async (t) => {
+    const { app, folder, world, start, turnOn, say, got } = setupApp(t);
+    await start();
+    await turnOn();
+    assert.deepEqual(world.asked, [{ name: "T3 Code", folder, fromApp: true }]);
+    assert.deepEqual(await say("hello"), { text: "Got it" });
+    assert.deepEqual(got(), ["talk hello"]);
+    assert.deepEqual(fs.readdirSync(app).sort(), ["only-whispers-plugin.json", "plugin.mjs"]);
+  });
+
+  test("comes back as the original, turned off, when its folder is deleted", async (t) => {
+    const { app, folder, write, world, start, stop, turnOn, read } = setupApp(t);
+    await start();
+    write("plugin.mjs", NEW_CODE);
+    await turnOn();
+    await stop();
+    await removeFolder(folder);
+    assert.deepEqual(await start(), [["t3code", false, undefined]]);
+    assert.deepEqual(read(folder), read(app));
+    assert.deepEqual(world.changed, []);
+  });
+
+  for (const on of [true, false]) {
+    test(`gets the new files of an update and stays ${on ? "on" : "off"}`, async (t) => {
+      const all = setupApp(t);
+      const { app, ship, folder, write, world, start, stop, turnOn, say, read, got } = all;
+      ship("old.txt", "x");
+      await start();
+      await turnOn();
+      await say("before");
+      fs.mkdirSync(path.join(folder, ".git"));
+      write(path.join(".git", "HEAD"), "x");
+      if (!on) all.manager().turnOff("t3code");
+      await stop();
+
+      ship("plugin.mjs", NEW_CODE);
+      fs.rmSync(path.join(app, "old.txt"));
+      for (const what of ["the update", "the next start"]) {
+        assert.deepEqual(await start(), [["t3code", on, undefined]], what);
+        assert.deepEqual(read(folder), read(app));
+        await stop();
+      }
+      assert.deepEqual(got(), ["talk before"]);
+      assert.equal(fs.readFileSync(path.join(folder, ".git", "HEAD"), "utf8"), "x");
+      assert.deepEqual(all.inPlugins(), ["t3code"], "nothing is left next to it");
+      assert.deepEqual([world.asked.length, world.changed], [1, []]);
+      if (!on) return;
+      await start();
+      assert.deepEqual(await say("after"), { text: "Got it, new" });
+    });
+  }
+
+  for (const [what, change] of [
+    ["a changed file", ({ write }) => write("plugin.mjs", CODE + "// mine")],
+    ["a new file", ({ write }) => write("mine.mjs", "")],
+    ["a removed file", ({ folder }) => fs.rmSync(path.join(folder, "plugin.mjs"))],
+    ["a broken manifest", ({ write }) => write("only-whispers-plugin.json", "{")],
+    [
+      "a link to a folder",
+      ({ folder, userData }) => {
+        fs.renameSync(folder, path.join(userData, "elsewhere"));
+        fs.symlinkSync(path.join(userData, "elsewhere"), folder, "junction");
+      },
+    ],
+  ]) {
+    test(`an update never replaces ${what} of the user`, async (t) => {
+      const all = setupApp(t);
+      const { ship, folder, world, start, stop, read } = all;
+      await start();
+      await stop();
+      change(all);
+      const mine = read(folder);
+      ship("plugin.mjs", NEW_CODE);
+      for (let i = 0; i < 2; i++) {
+        const [[id, on]] = await start();
+        assert.deepEqual([id, on, read(folder)], ["t3code", false, mine]);
+        await stop();
+      }
+      assert.deepEqual([all.inPlugins(), world.changed], [["t3code"], []]);
+    });
+  }
+
+  test("changed code runs only after its own yes, and that stays after an update", async (t) => {
+    const { ship, write, world, start, stop, list, turnOn, say, got } = setupApp(t);
+    await start();
+    await turnOn();
+    await stop();
+    const mine = CODE.replace("Got it", "Mine");
+    write("plugin.mjs", mine);
+    ship("plugin.mjs", NEW_CODE);
+    await start();
+    await until(() => world.changed.length === 1);
+    assert.deepEqual(await list(), [["t3code", false, "changed"]]);
+    assert.deepEqual(got(), []);
+
+    await turnOn();
+    assert.deepEqual(world.asked.at(-1).fromApp, false);
+    await stop();
+    ship("plugin.mjs", NEW_CODE + "// 2");
+    assert.deepEqual(await start(), [["t3code", true, undefined]]);
+    assert.deepEqual(await say("hello"), { text: "Mine" });
+    assert.equal(world.changed.length, 1);
+  });
+
+  test("never replaces a t3code folder that the user made", async (t) => {
+    const { ship, folder, write, world, start, stop, turnOn, say, inPlugins } = setupApp(t);
+    fs.mkdirSync(folder);
+    write("only-whispers-plugin.json", JSON.stringify(MANIFEST));
+    write("plugin.mjs", CODE); // Even with the same files.
+    assert.deepEqual(await start(), [["t3code", false, undefined]]);
+    await turnOn();
+    assert.equal(world.asked[0].fromApp, false);
+    await stop();
+    ship("plugin.mjs", NEW_CODE);
+    assert.deepEqual(await start(), [["t3code", true, undefined]]);
+    assert.deepEqual(await say("hello"), { text: "Got it" });
+    assert.deepEqual(inPlugins(), ["t3code"]);
+  });
+
+  for (const on of [true, false]) {
+    test(`keeps everything of 0.1.65 and stays ${on ? "on" : "off"}`, async (t) => {
+      const all = setupApp(t);
+      const { userData, folder, world, start, stop } = all;
+      writeOldVersion(all, { on });
+      for (const what of ["the first start", "the next start"]) {
+        assert.deepEqual(await start(), [["t3code", on, undefined]], what);
+        const { hotkeys, targets: list, chosen } = all.state().t3code;
+        assert.deepEqual(
+          [hotkeys.talk, hotkeys.next, list, chosen],
+          ["F22", "F23", targets("ab"), "b"]
+        );
+        assert.equal(world.slots.get(SLOT)?.key, on ? "F22" : undefined);
+        const chats = fs.readFileSync(path.join(folder, "data", "chats.json"), "utf8");
+        assert.equal(chats, '{"chats":[1,2]}');
+        await stop();
+      }
+      assert.deepEqual([world.asked, world.changed], [[], []], "no dialog and no message");
+      assert.deepEqual(Object.keys(all.state()), ["t3code"]);
+      assert.ok(!fs.existsSync(path.join(userData, "plugin-data", "app-t3code")));
+    });
+  }
+
+  test("works next to a t3code folder of the user, also after the next updates", async (t) => {
+    const all = setupApp(t);
+    const { app, ship, userData, folder, write, world, start, stop, say, read, got } = all;
+    fs.mkdirSync(folder);
+    write("only-whispers-plugin.json", JSON.stringify(MANIFEST));
+    write("plugin.mjs", CODE.replace("Got it", "Mine"));
+    const mine = read(folder);
+    await all.manager().turnOn("t3code");
+    await stop();
+    const own = all.state().t3code;
+    writeOldVersion(all);
+    all.state({ ...all.state(), t3code: { ...own, hotkeys: { talk: "F24" } } });
+
+    const both = [
+      ["app-t3code", true, undefined],
+      ["t3code", true, undefined],
+    ];
+    const appFolder = path.join(userData, "plugins", "app-t3code");
+    for (const answer of ["Got it", "Got it, new"]) {
+      ship("plugin.mjs", CODE.replace("Got it", answer));
+      assert.deepEqual(await start(), both);
+      assert.deepEqual(await say("to the app's", "plugin:app-t3code:talk"), { text: answer });
+      assert.deepEqual(await say("to mine"), { text: "Mine" });
+      assert.deepEqual([read(folder), read(appFolder)], [mine, read(app)]);
+      await stop();
+    }
+    assert.deepEqual(got(), ["talk to mine", "talk to mine"]);
+    assert.ok(fs.existsSync(path.join(appFolder, "data", "chats.json")));
+    assert.deepEqual([world.asked.length, world.changed], [1, []]);
+  });
+
+  test("a copy with a new name is a second plugin", async (t) => {
+    const all = setupApp(t);
+    const { ship, userData, folder, world, start, stop, list, turnOn, say, got } = all;
+    await start();
+    await turnOn();
+    await say("one");
+    const copy = path.join(userData, "plugins", "my-plugin");
+    fs.cpSync(folder, copy, {
+      recursive: true,
+      filter: (file) => path.basename(file) !== "data",
+    });
+    const manifest = JSON.stringify({ ...MANIFEST, name: "Mine" });
+    fs.writeFileSync(path.join(copy, "only-whispers-plugin.json"), manifest);
+    assert.deepEqual(await list(), [
+      ["my-plugin", false, undefined],
+      ["t3code", true, undefined],
+    ]);
+    await turnOn("my-plugin", "F23");
+    assert.deepEqual(world.asked[1], { name: "Mine", folder: copy, fromApp: false });
+    await stop();
+
+    ship("plugin.mjs", NEW_CODE);
+    assert.deepEqual(await start(), [
+      ["my-plugin", true, undefined],
+      ["t3code", true, undefined],
+    ]);
+    assert.deepEqual([...world.slots.values()].map(({ key }) => key).sort(), ["F22", "F23"]);
+    assert.deepEqual(await say("two", "plugin:my-plugin:talk"), { text: "Got it" });
+    assert.deepEqual(await say("three"), { text: "Got it, new" });
+    assert.deepEqual(got(), ["talk one", "talk three"]);
+    assert.equal(fs.readFileSync(path.join(copy, "data", "got"), "utf8"), "talk two\n");
+    assert.deepEqual([world.asked.length, world.changed], [2, []]);
+  });
+});
+
+// One at a time: these change fs for the whole process.
+describe("the app's own plugin when a step fails", () => {
+  // On, with a hotkey and with data, and the app has new files for it.
+  async function prepareUpdate(all) {
+    await all.start();
+    const saved = all.state().t3code;
+    all.state({ t3code: { ...saved, hash: saved.written, hotkeys: { talk: "F22" } } });
+    fs.mkdirSync(path.join(all.folder, "data"));
+    all.write(path.join("data", "chats.json"), '{"chats":[1,2]}');
+    all.ship("plugin.mjs", NEW_CODE);
+  }
+
+  // Stops the app at each step that changes files: the step does not run and nothing comes after
+  // it. A copy that stops has made a part of the files.
+  const CHANGES = ["cp", "rename", "rm"];
+  async function cutAt(t, step, run) {
+    let steps = 0;
+    let cut;
+    const isCut = new Promise((resolve) => (cut = resolve));
+    const mocks = CHANGES.map((name) => {
+      const real = fs.promises[name];
+      return t.mock.method(fs.promises, name, async (from, to, ...more) => {
+        if (steps++ !== step) return real.call(fs.promises, from, to, ...more);
+        if (name === "cp") {
+          fs.mkdirSync(to, { recursive: true });
+          const [file] = fs.readdirSync(from);
+          fs.copyFileSync(path.join(from, file), path.join(to, file));
+        }
+        cut();
+        return new Promise(() => {});
+      });
+    });
+    const ended = await Promise.race([run().then(() => "done"), isCut]);
+    for (const { mock } of mocks) mock.restore();
+    return ended !== "done";
+  }
+
+  for (const [what, prepare] of [
+    ["an update", prepareUpdate],
+    ["the first start after 0.1.65", async (all) => writeOldVersion(all)],
+  ]) {
+    test(`the end of the app at any step of ${what} loses nothing`, async (t) => {
+      let step = 0;
+      for (; ; step++) {
+        const all = setupApp(t);
+        await prepare(all);
+        if (!(await cutAt(t, step, all.start))) break;
+        // Whole or not there, never a half-written plugin.
+        if (fs.existsSync(all.folder)) {
+          assert.deepEqual(Object.keys(all.read(all.folder)).length, 2, `step ${step}`);
+        }
+        assert.deepEqual(await all.start(), [["t3code", true, undefined]], `step ${step}`);
+        assert.deepEqual(all.read(all.folder), all.read(all.app), `step ${step}`);
+        const chats = fs.readFileSync(path.join(all.folder, "data", "chats.json"), "utf8");
+        assert.equal(chats, '{"chats":[1,2]}', `step ${step}`);
+        assert.equal(all.world.slots.get(SLOT).key, "F22");
+        assert.deepEqual(all.inPlugins(), ["t3code"], `step ${step}`);
+        assert.deepEqual([all.world.asked, all.world.changed], [[], []]);
+        await all.stop();
+      }
+      assert.ok(step >= 4, `it was stopped at ${step} steps`);
+    });
+  }
+
+  // Each step of an update that Windows or a full disk can refuse.
+  for (const [what, name, isRefused] of [
+    ["a full disk", "cp", () => true],
+    ["a folder in use", "rename", (from) => path.basename(from) === "t3code"],
+    ["data in use", "rename", (from) => path.basename(from) === "data"],
+    ["new files in use", "rename", (from) => from.endsWith("new")],
+  ]) {
+    test(`${what} keeps the old version and its data`, async (t) => {
+      const all = setupApp(t);
+      const { app, folder, world, start, stop, say, read } = all;
+      await prepareUpdate(all);
+      const old = read(folder);
+      const real = fs.promises[name];
+      const { mock } = t.mock.method(fs.promises, name, async (from, to, ...more) => {
+        if (!isRefused(from)) return real.call(fs.promises, from, to, ...more);
+        if (name === "cp") fs.mkdirSync(to);
+        throw Object.assign(new Error("refused"), { code: name === "cp" ? "ENOSPC" : "EPERM" });
+      });
+      assert.deepEqual(await start(), [["t3code", true, undefined]]);
+      mock.restore();
+      assert.deepEqual(await say("one"), { text: "Got it" });
+      assert.deepEqual([read(folder), all.inPlugins()], [old, ["t3code"]]);
+      const chats = fs.readFileSync(path.join(folder, "data", "chats.json"), "utf8");
+      assert.equal(chats, '{"chats":[1,2]}');
+      await stop();
+      assert.deepEqual(await start(), [["t3code", true, undefined]]);
+      assert.deepEqual(read(folder), read(app));
+      assert.deepEqual([world.asked, world.changed], [[], []]);
+    });
+  }
+
+  test("a full disk at the first start after 0.1.65 changes nothing", async (t) => {
+    const all = setupApp(t);
+    writeOldVersion(all);
+    const before = all.state();
+    const { mock } = t.mock.method(fs.promises, "cp", async () => {
+      throw Object.assign(new Error("full"), { code: "ENOSPC" });
+    });
+    assert.deepEqual(await all.start(), []);
+    mock.restore();
+    assert.deepEqual(all.state(), before);
+    await all.stop();
+    assert.deepEqual(await all.start(), [["t3code", true, undefined]]);
+    assert.ok(fs.existsSync(path.join(all.folder, "data", "chats.json")));
+    assert.deepEqual([all.world.asked, all.world.changed], [[], []]);
   });
 });

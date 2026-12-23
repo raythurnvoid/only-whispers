@@ -1,6 +1,6 @@
 # T3 Code plugin
 
-Say something with your agent hotkey. The text goes to a chat in T3 Code, and to the clipboard. This plugin comes with Only Whispers, so there is nothing to copy.
+Say something with your agent hotkey. The text goes to a chat in T3 Code, and to the clipboard. Only Whispers puts this folder in your plugins folder, so there is nothing to install.
 
 ## Set up
 
@@ -22,3 +22,17 @@ Say something with your agent hotkey. The text goes to a chat in T3 Code, and to
 - What the agent may do is your T3 Code setting for new chats. You can change it in T3 Code, also for one chat only.
 - While the agent works, a new message waits for its turn. To stop the agent, use Stop in T3 Code.
 - When the agent fails, for example without internet, the error is in the chat. Messages that wait stay there and go on after your next message.
+
+## Make your own plugin from this folder
+
+1. Copy the folder, next to this one, and give the copy a new name, for example `my-plugin`. Delete `data` in the copy: it has your chats.
+2. Change `name` in `only-whispers-plugin.json`.
+3. Settings > Plugins: turn on your plugin and pick its hotkeys. It works next to this one, with its own data.
+
+The files:
+
+- `only-whispers-plugin.json` has the name and the hotkeys.
+- `plugin.mjs` gets what you say.
+- `page.html` is what Settings shows. A plugin can also have no page.
+
+[Write a plugin](https://github.com/raythurnvoid/only-whispers/blob/main/docs/plugins.md) has the smallest plugin, all rules, and how to get the original of this folder back.

@@ -36,7 +36,19 @@ A plugin is a folder with a small manifest and a JavaScript file. There is nothi
 4. Pick a key for "Count my words".
 5. Use that key like your normal dictation key: hold it while you speak, or press it to start and press it again to stop. The pill, the small bar at the bottom of the screen, shows `WORD COUNT is listening` while you speak. Then it shows your answer: `WORD COUNT 7 words`.
 
-[`examples/plugins/t3code`](../examples/plugins/t3code) is a complete plugin, and it comes with the app. It sends what you say to your agent chats in T3 Code. It uses everything on this page.
+## Start from the T3 Code plugin
+
+The folder `t3code` in your plugins folder is a complete plugin that comes with the app ([the same files on GitHub](../examples/plugins/t3code)). It sends what you say to your agent chats in T3 Code, and it uses everything on this page.
+
+To make your own plugin from it, copy the folder and give the copy a new name, for example `my-plugin`. Delete `data` in the copy, change `name` in `only-whispers-plugin.json`, and turn it on in Settings. Both plugins work next to each other, each with its own hotkeys and data.
+
+Change the copy, not `t3code`: updates of the app bring new files for `t3code` only while its files are the original ones. The app never writes over your changes.
+
+To get the original back:
+
+1. Quit Only Whispers (right-click its icon in the tray or menu bar).
+2. Delete or rename the folder `t3code`. Its chats are in `data`, so keep that folder if you want them.
+3. Open Only Whispers. It writes the folder again, turned off. Put your `data` back in, then turn it on in Settings.
 
 ## The manifest
 
