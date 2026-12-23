@@ -191,9 +191,13 @@ test("Install during a newer download waits for it instead of doing nothing", as
   manager.checkForUpdates();
   await tick();
 
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let settled = false;
   const click = manager.installUpdate();
+  click.then(() => (settled = true));
+  t.mock.timers.tick(60000);
   await tick();
-  assert.deepEqual(autoUpdater.installs, []);
+  assert.equal(settled, false, "the limit is for the check, not for the download");
   download.resolve();
   assert.equal(await click, true);
   assert.equal(check.mock.callCount(), 2, "the click joins the running download");
@@ -207,6 +211,11 @@ test("Install uses the downloaded update when the check fails", async (t) => {
   check.mock.mockImplementation(async () => {
     throw new Error("offline");
   });
+  assert.deepEqual(
+    await manager.checkForUpdates(),
+    { status: "ready", currentVersion: "0.1.0", updateVersion: "0.2.0" },
+    "Settings still offers the restart"
+  );
   assert.equal(await manager.installUpdate(), true);
   assert.equal(manager.getDownloadedVersion(), "0.2.0");
   assert.equal(autoUpdater.installs.length, 1);
@@ -223,8 +232,9 @@ test("Install uses the downloaded update when the check gives no answer", async 
   await tick();
   assert.equal(autoUpdater.installs.length, 0);
   t.mock.timers.tick(1);
+  await tick();
+  assert.equal(autoUpdater.installs.length, 1, "do not wait for the check any longer");
   assert.equal(await click, true);
-  assert.equal(autoUpdater.installs.length, 1);
 });
 
 test("Install reports a newer download that fails, and the next click tries again", async (t) => {
@@ -259,6 +269,32 @@ test("Install waits for a dictation and its paste to end", async (t) => {
   t.mock.timers.tick(2000);
   assert.equal(await click, true);
   assert.equal(autoUpdater.installs.length, 1);
+});
+
+test("Install waits for a newer release that a check finds during the dictation", async (t) => {
+  const { manager, autoUpdater, dictation } = createUpdateManager(t);
+  const check = t.mock.method(autoUpdater, "checkForUpdates", available("0.2.0"));
+  await manager.checkForUpdates();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  dictation.active = true;
+  let settled = false;
+  const click = manager.installUpdate();
+  click.then(() => (settled = true));
+  await tick();
+  check.mock.mockImplementation(available("0.3.0"));
+  const download = Promise.withResolvers();
+  t.mock.method(autoUpdater, "downloadUpdate", () => download.promise);
+  manager.checkForUpdates();
+  await tick();
+  dictation.active = false;
+  t.mock.timers.tick(500);
+  await tick();
+  t.mock.timers.tick(2000);
+  await tick();
+  assert.equal(settled, false, "the newer download still runs");
+  download.resolve();
+  assert.equal(await click, true);
+  assert.equal(manager.getDownloadedVersion(), "0.3.0");
 });
 
 test("the bar never goes back when a partial download starts again as a full one", async (t) => {

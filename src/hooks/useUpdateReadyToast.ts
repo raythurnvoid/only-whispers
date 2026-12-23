@@ -26,15 +26,18 @@ export function useUpdateReadyToast({
     };
     const show = (props: ToastProps) => {
       hide();
-      updateToastId.current = toast({
+      const id = toast({
         duration: 0,
         onClose: () => {
-          updateToastId.current = null;
+          if (updateToastId.current === id) updateToastId.current = null;
         },
         ...props,
       });
+      updateToastId.current = id;
     };
     const install = async () => {
+      // A fast second press reaches the closing card.
+      if (installing.current) return;
       installing.current = true;
       newerShown.current = false;
       show({ title: t("controlPanel.update.restarting") });

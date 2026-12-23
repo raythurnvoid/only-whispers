@@ -96,8 +96,14 @@ test("a newer release replaces the update toast instead of adding a second one",
       dismiss(id);
       props.actions[0].onClick();
     });
+  const closing = [...open.values()][0];
   await click();
-  assert.deepEqual(titles(), ["controlPanel.update.restarting"]);
+  await React.act(async () => {
+    closing.onClose();
+    closing.actions[0].onClick();
+  });
+  assert.deepEqual(titles(), ["controlPanel.update.restarting"], "a second press adds nothing");
+  assert.equal(installs.length, 1);
   await React.act(async () => sendProgress(downloading()));
   assert.deepEqual(titles(), ["controlPanel.update.newerTitle"]);
   dismiss([...open.keys()][0]);

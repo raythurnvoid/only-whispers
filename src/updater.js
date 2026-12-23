@@ -152,6 +152,10 @@ class UpdateManager {
       return { status: "ready", currentVersion, updateVersion: version };
     } catch {
       if (this.progress) return this.reportProgress({ status: "downloadError", currentVersion });
+      // Without internet, the downloaded update can still be installed.
+      if (this.downloadedVersion) {
+        return { status: "ready", currentVersion, updateVersion: this.downloadedVersion };
+      }
       return { status: "error", currentVersion };
     } finally {
       autoUpdater.removeListener("download-progress", onProgress);
@@ -171,14 +175,14 @@ class UpdateManager {
 
   // Looks for a newer release first, so a click always ends with the newest one.
   async checkAndInstall() {
-    const check = this.checkForUpdates();
     // Without an answer in time, install the update that is already here.
-    await Promise.race([check, wait(INSTALL_CHECK_LIMIT_MS)]);
-    // A newer release took its place: wait for that download.
-    if (!this.downloadedVersion) await check;
-    // The download can take minutes. Don't cut a dictation that runs now, or its
-    // paste, which comes right after.
-    while (this.windowManager?.isDictationActive()) {
+    await Promise.race([this.checkForUpdates(), wait(INSTALL_CHECK_LIMIT_MS)]);
+    for (;;) {
+      // A newer release took its place: wait for that download.
+      if (!this.downloadedVersion) await this.checking;
+      if (!this.windowManager?.isDictationActive()) break;
+      // Don't cut a dictation that runs now, or its paste, which comes right after.
+      // A check can find a newer release in this time, so look again.
       while (this.windowManager.isDictationActive()) await wait(500);
       await wait(2000);
     }
