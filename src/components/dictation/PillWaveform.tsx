@@ -86,7 +86,8 @@ export function PillWaveform({
           ref={(el) => {
             barRefs.current[i] = el;
           }}
-          className="w-0.5 rounded-full bg-current transition-[height] duration-75 ease-out motion-reduce:transition-none"
+          // When space is short, the outer bars are cut off. Without this, all bars shrink to nothing.
+          className="shrink-0 w-0.5 rounded-full bg-current transition-[height] duration-75 ease-out motion-reduce:transition-none"
           style={{ height: WAVEFORM_BAR_MIN_PX }}
         />
       ))}
