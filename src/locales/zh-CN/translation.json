@@ -833,8 +833,7 @@
     "restarting": "清理已停止，会自动重新启动。",
     "restartingSignedIn": "清理已停止，会自动重新启动。在此之前，ChatGPT 会整理你的文字。",
     "lowMemory": "可用显存不足。显存足够时会自动启动。",
-    "lowMemorySignedIn": "可用显存不足。显存足够时会自动启动。在此之前，ChatGPT 会整理你的文字。",
-    "failed": "清理无法工作。详细信息见“日志”。"
+    "lowMemorySignedIn": "可用显存不足。显存足够时会自动启动。在此之前，ChatGPT 会整理你的文字。"
   },
   "localSpeech": {
     "title": "语音",

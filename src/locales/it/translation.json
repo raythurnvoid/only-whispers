@@ -833,8 +833,7 @@
     "restarting": "Si è fermata. Ripartirà da sola.",
     "restartingSignedIn": "Si è fermata. Ripartirà da sola. Nel frattempo, ChatGPT sistema il tuo testo.",
     "lowMemory": "Memoria grafica libera insufficiente. Partirà da sola quando ce ne sarà abbastanza.",
-    "lowMemorySignedIn": "Memoria grafica libera insufficiente. Partirà da sola quando ce ne sarà abbastanza. Nel frattempo, ChatGPT sistema il tuo testo.",
-    "failed": "La pulizia non funziona. I dettagli sono in Log."
+    "lowMemorySignedIn": "Memoria grafica libera insufficiente. Partirà da sola quando ce ne sarà abbastanza. Nel frattempo, ChatGPT sistema il tuo testo."
   },
   "localSpeech": {
     "title": "Voce",

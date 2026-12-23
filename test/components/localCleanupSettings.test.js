@@ -62,12 +62,6 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
       container.querySelectorAll("button")[0].dispatchEvent({ type: "click", bubbles: true })
     );
 
-  await show("ready", { runtimeError: true });
-  assert.match(container.textContent, /localCleanup\.failed/);
-  assert.deepEqual(buttons(), ["common.tryAgain", "localCleanup.remove 3.9 GB"]);
-  await click();
-  assert.equal(download.mock.callCount(), 1);
-
   await show("ready", { runtimeError: true, retrying: true });
   assert.match(container.textContent, /localCleanup\.restartingSignedIn/);
   assert.deepEqual(buttons(), ["localCleanup.remove 3.9 GB"], "nothing for the user to do");
@@ -101,7 +95,10 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
   assert.equal(container.querySelectorAll("progress").length, 1);
   assert.deepEqual(buttons(), ["common.tryAgain", "common.remove"]);
   await click();
-  assert.equal(download.mock.callCount(), 3);
+  assert.equal(download.mock.callCount(), 2);
+  await show("error", { error: "terminated", retrying: true });
+  assert.match(container.textContent, /localCleanup\.restartingSignedIn/);
+  assert.deepEqual(buttons(), ["common.remove"], "the download starts again by itself");
 
   await show("missing", { unsupported: "gpu" });
   assert.match(container.textContent, /localCleanup\.cantRunSignedIn/);

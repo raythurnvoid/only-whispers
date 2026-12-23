@@ -324,9 +324,8 @@ test("Qwen keeps a running v2 when 3072 MiB is free", async (t) => {
   assert.ok(runner.isReady(), "Qwen starts at 3072 MiB");
 });
 
-for (const automatic of [false, true]) {
-  const source = automatic ? "timer" : "manual";
-  test(source + " Retry releases v2 for Qwen, then checks memory again", async (t) => {
+for (const v2Fits of [true, false]) {
+  test("Qwen's retry releases v2, which returns only if it fits: " + v2Fits, async (t) => {
     const { gpu, runner, onChange } = withSpeech(t);
     t.mock.timers.enable({ apis: ["setTimeout"] });
     deviceListing = new Error("device check failed");
@@ -347,20 +346,18 @@ for (const automatic of [false, true]) {
     const start = runner.start.bind(runner);
     t.mock.method(runner, "start", async (signal) => {
       const connection = await start(signal);
-      freeMiB = automatic ? 1100 : 1600;
+      freeMiB = v2Fits ? 1600 : 1100;
       return connection;
     });
-    if (automatic) {
-      const install = t.mock.method(runner, "install");
-      t.mock.timers.tick(60000);
-      await install.mock.calls[0].result;
-    } else await runner.install();
+    const install = t.mock.method(runner, "install");
+    t.mock.timers.tick(60000);
+    await install.mock.calls[0].result;
     await runner.starting;
-    assert.equal(stop.mock.callCount(), 1, source + " Retry releases v2 below 3072 MiB");
+    assert.equal(stop.mock.callCount(), 1, "v2 is released below 3072 MiB");
     assert.ok(onChange.mock.callCount() > changes, "stopping v2 restarts Sherpa preload");
     assert.ok(runner.isReady(), "Qwen rechecks free memory after releasing v2");
     await gpu.english.starting;
-    assert.equal(!!gpu.english.connection, !automatic, "v2 returns only if it still fits");
+    assert.equal(!!gpu.english.connection, v2Fits, "v2 returns only if it still fits");
   });
 }
 
@@ -395,8 +392,9 @@ test("a failed device check retries after one minute and starts the installed ru
   assert.ok(!runner.retryAt);
 });
 
-test("a persistent start failure stops after three retries", async (t) => {
-  const runner = new LocalCleanup(setup(t));
+test("a start that keeps failing is tried every 15 minutes, with one line in Logs", async (t) => {
+  const warn = t.mock.fn();
+  const runner = new LocalCleanup(setup(t), { info() {}, warn });
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   t.mock.method(runner, "isInstalled", async () => true);
   const install = t.mock.method(runner, "install");
@@ -405,24 +403,32 @@ test("a persistent start failure stops after three retries", async (t) => {
   });
   await runner.install({ automatic: true });
   await runner.starting;
-  for (const [index, minutes] of [1, 5, 15].entries()) {
+  for (const [index, minutes] of [1, 5, 15, 15, 15, 15].entries()) {
     t.mock.timers.tick(minutes * 60000 - 1);
     assert.equal(install.mock.callCount(), index + 1);
     t.mock.timers.tick(1);
+    assert.equal(install.mock.callCount(), index + 2, "no last try");
     await install.mock.calls.at(-1).result;
     await runner.starting;
     assert.equal(start.mock.callCount(), index + 2);
   }
-  t.mock.timers.tick(3600000);
-  assert.equal(install.mock.callCount(), 4);
-  assert.ok(!runner.retryAt);
-  const status = await runner.getStatus();
-  assert.deepEqual([status.runtimeError, status.retrying], [true, false], "now the user must act");
+  assert.equal((await runner.getStatus()).retrying, true);
+  const lines = () =>
+    warn.mock.calls.filter(({ arguments: [m] }) => m.includes("could not start")).length;
+  assert.equal(lines(), 1, "one line in Logs");
+  start.mock.mockImplementation(async () => {
+    throw new Error("Local cleanup took too long to start.");
+  });
+  t.mock.timers.tick(15 * 60000);
+  await install.mock.calls.at(-1).result;
+  await runner.starting;
+  assert.equal(lines(), 2, "a new failure gets its own line");
+  await runner.shutdown();
 });
 
-test("manual Retry, Remove and shutdown cancel a pending runner retry", async (t) => {
+test("Remove and shutdown cancel a pending runner retry", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  for (const action of ["install", "remove", "shutdown"]) {
+  for (const action of ["remove", "shutdown"]) {
     const runner = new LocalCleanup(setup(t));
     t.mock.method(runner, "isInstalled", async () => true);
     const install = t.mock.method(runner, "install");
@@ -434,7 +440,7 @@ test("manual Retry, Remove and shutdown cancel a pending runner retry", async (t
     await runner[action]();
     await runner.starting;
     t.mock.timers.tick(30000);
-    assert.equal(install.mock.callCount(), action === "install" ? 2 : 1, action);
+    assert.equal(install.mock.callCount(), 1, action);
     await runner.shutdown();
   }
 });
@@ -952,7 +958,7 @@ test("Remove aborts a running download before deleting the files", async (t) => 
   assert.equal((await runner.getStatus()).state, "missing");
 });
 
-test("network retries wait 1, 5 and 15 minutes, then stop until restart", async (t) => {
+test("network retries wait 1, 5 and 15 minutes, then stop until a click or a restart", async (t) => {
   const dir = setup(t);
   const warn = t.mock.fn();
   const runner = new LocalCleanup(dir, { info() {}, warn });
@@ -967,6 +973,7 @@ test("network retries wait 1, 5 and 15 minutes, then stop until restart", async 
   for (const [index, minutes] of [1, 5, 15].entries()) {
     const status = await runner.getStatus();
     assert.equal(minutesToRetry(runner), minutes, "retry delay in minutes");
+    assert.equal(status.retrying, true, "no Try again while it starts by itself");
     assert.equal(status.downloadedBytes, 123);
     t.mock.timers.tick(minutes * 60000 - 1);
     assert.equal(install.mock.callCount(), index + 1);
@@ -975,15 +982,18 @@ test("network retries wait 1, 5 and 15 minutes, then stop until restart", async 
     assert.equal(downloads.length, index + 2);
   }
   assert.equal(warn.mock.calls[0].arguments[1].code, "ECONNRESET");
-  assert.ok(!runner.retryAt);
+  assert.equal((await runner.getStatus()).retrying, false, "now the user can click Try again");
   t.mock.timers.tick(3600000);
   assert.equal(install.mock.callCount(), 4);
+  await runner.install();
+  assert.equal(minutesToRetry(runner), 1, "a click gives the download all its retries again");
+  await runner.shutdown();
   const restart = new LocalCleanup(dir);
   await restart.install({ automatic: true });
-  assert.equal(downloads.length, 5);
+  assert.equal(downloads.length, 6);
   await restart.shutdown();
   t.mock.timers.tick(60000);
-  assert.equal(downloads.length, 5);
+  assert.equal(downloads.length, 6);
 });
 
 test("Remove cancels a paused download's retry and deletes the partial files", async (t) => {
@@ -1034,9 +1044,9 @@ test("a runner that exits after it was ready is not used until it starts again",
   assert.equal(status.runtimeError, true);
   assert.equal(status.retrying, true, "it comes back by itself");
 
-  await runner.install();
+  await runner.install({ automatic: true });
   await runner.starting;
-  assert.equal(runner.isReady(), true, "Retry starts a new runner");
+  assert.equal(runner.isReady(), true, "the retry starts a new runner");
   assert.equal(spawned.length, 2);
 });
 
@@ -1159,7 +1169,7 @@ test("signed out, a slow answer is still used", async (t) => {
 for (const giveUpEarly of [true, false]) {
   const who = giveUpEarly ? "signed in" : "signed out";
   test(who + ", a stuck runner starts again after one minute", async (t) => {
-    const { runner, limits, retry } = await slowRunner(t);
+    const { runner, limits, warn, retry } = await slowRunner(t);
     const answer = assert.rejects(runner.clean("Clean up.", "send the report", { giveUpEarly }));
     t.mock.timers.tick(5000);
     limits[0].end();
@@ -1171,11 +1181,19 @@ for (const giveUpEarly of [true, false]) {
     await retry(1);
     assert.equal(runner.isReady(), true, "back without a click");
     assert.equal(spawned.length, 2);
+
+    const again = assert.rejects(runner.clean("Clean up.", "send the report", { giveUpEarly }));
+    t.mock.timers.tick(5000);
+    limits.at(-1).end();
+    await again;
+    await settle();
+    const lines = warn.mock.calls.filter(({ arguments: [m] }) => m.includes("request failed"));
+    assert.equal(lines.length, 1, "one line in Logs");
   });
 }
 
-test("a runner that keeps failing waits longer each time, then needs the user", async (t) => {
-  const { runner, calls, retry, crash } = await slowRunner(t);
+test("a runner that keeps failing waits longer each time, then 15 minutes with no last try", async (t) => {
+  const { runner, calls, warn, retry, crash } = await slowRunner(t);
   for (const minutes of [1, 5]) {
     await crash();
     await retry(minutes);
@@ -1185,21 +1203,14 @@ test("a runner that keeps failing waits longer each time, then needs the user", 
   const good = runner.clean("Clean up.", "send the report");
   calls.at(-1).answer("Send the report.");
   await good;
-  for (const minutes of [1, 5, 15]) {
+  for (const minutes of [1, 5, 15, 15, 15, 15]) {
     await crash();
     assert.equal((await runner.getStatus()).retrying, true);
     await retry(minutes);
+    assert.equal(runner.isReady(), true);
   }
-  await crash();
-  const status = await runner.getStatus();
-  assert.deepEqual([status.runtimeError, status.retrying], [true, false]);
-
-  await runner.install();
-  await runner.starting;
-  assert.equal(runner.isReady(), true, "Try again starts it");
-  await crash();
-  await retry(1);
-  assert.equal(runner.isReady(), true, "and gives it all its retries again");
+  const lines = warn.mock.calls.filter(({ arguments: [m] }) => m.includes("stopped by itself"));
+  assert.equal(lines.length, 2, "one line in Logs before the good answer and one after it");
 });
 
 test("a full card is checked every 5 minutes until the runner fits again", async (t) => {

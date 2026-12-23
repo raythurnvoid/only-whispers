@@ -140,8 +140,8 @@ const ignoreMissing = (error) => {
   if (error.code !== "ENOENT") throw error;
 };
 
+// After the last wait, a runner keeps this wait and a download stops trying.
 const RETRY_MINUTES = [1, 5, 15];
-// Another app can fill the card for hours, so this check has no last try.
 const MEMORY_RETRY_MINUTES = 5;
 // Repairs of the 0.8 GB runtime in one app run. A broken disk damages each new file too.
 const MAX_REPAIRS = 2;
@@ -162,6 +162,7 @@ class LocalCleanup {
     // The old switch wrote an empty file. Only Remove writes a marker with content.
     this.removed = fs.statSync(this.preference, { throwIfNoEntry: false })?.size > 0;
     this.retries = 0;
+    this.failures = new Set();
     this.downloadedBytes = 0;
     this.runtimeBytes = 0;
     this.damaged = false;
@@ -238,8 +239,8 @@ class LocalCleanup {
       starting: !!this.starting,
       device: this.connection?.device,
       runtimeError: !!this.runtimeError,
-      // It starts again by itself.
-      retrying: !!this.runtimeError && !!this.retryAt,
+      // The runner or the download starts again by itself.
+      retrying: !!this.retryAt,
       // "gpu": no dedicated GPU; "memory": not enough free GPU memory.
       problem: this.runtimeError ? this.problem : undefined,
       error: this.installError,
@@ -280,9 +281,18 @@ class LocalCleanup {
     return !!this.connection && !this.runtimeError && !this.connection.slow;
   }
 
+  // A failure that comes back gives one line in Logs, until the next good answer.
+  failureLevel(failure) {
+    if (this.failures.has(failure)) return "info";
+    this.failures.add(failure);
+    return "warn";
+  }
+
   scheduleRetry() {
     const lowMemory = this.runtimeError && this.problem === "memory";
-    const minutes = lowMemory ? MEMORY_RETRY_MINUTES : RETRY_MINUTES[this.retries];
+    const minutes = lowMemory
+      ? MEMORY_RETRY_MINUTES
+      : (RETRY_MINUTES[this.retries] ?? (this.runtimeError && RETRY_MINUTES.at(-1)));
     if (!minutes) return;
     if (!lowMemory) this.retries++;
     this.retryAt = Date.now() + minutes * 60000;
@@ -521,7 +531,6 @@ class LocalCleanup {
     }
     const controller = new AbortController();
     this.controller = controller;
-    const lastProblem = this.problem;
     this.problem = undefined;
     if (this.gpu) this.gpu.waitForCleanup = true;
     const startedAt = Date.now();
@@ -545,9 +554,7 @@ class LocalCleanup {
           this.scheduleRetry();
           controller.abort();
           if (!error.problem) await this.checkRuntime();
-          // A card can stay full for hours. One line in Logs is enough.
-          const known = error.problem === "memory" && lastProblem === "memory";
-          this.logger[known ? "info" : "warn"](
+          this.logger[this.failureLevel(error.message)](
             "Local cleanup could not start",
             {
               problem: error.problem,
@@ -581,7 +588,7 @@ class LocalCleanup {
       ...options,
       timeout: 30000,
     });
-    // A v2 start may already have passed its memory check when Retry was pressed.
+    // A v2 start may already have passed its memory check when Qwen starts again.
     if (this.gpu?.english.starting) await this.gpu.english.starting;
     let device = pickDevice(stdout, await nvidiaMemory(signal));
     if (device && device.freeMiB < MIN_FREE_MIB && this.gpu?.english.connection) {
@@ -641,7 +648,11 @@ class LocalCleanup {
         if (this.connection === connection) {
           this.connection = null;
           if (!signal.aborted) {
-            this.logger.warn("Local cleanup stopped by itself", { code }, "local-cleanup");
+            this.logger[this.failureLevel("exit " + code)](
+              "Local cleanup stopped by itself",
+              { code },
+              "local-cleanup"
+            );
             this.runtimeError = true;
             this.scheduleRetry();
           }
@@ -768,10 +779,10 @@ class LocalCleanup {
       connection.slow++;
       giveUp(new Error("Local cleanup is too slow."));
     }, SLOW_MS);
-    // Saved at every log level only for a slow or failed call. Never text.
+    // Never text.
     const log = async (level, message, details) => {
       const entry = { recordingId, ms: Date.now() - startedAt, maxTokens, ...details };
-      this.logger[card ? "warn" : level](message, { ...entry, ...(await card) }, "local-cleanup");
+      this.logger[level](message, { ...entry, ...(await card) }, "local-cleanup");
     };
     const answer = this.complete(
       connection,
@@ -792,9 +803,11 @@ class LocalCleanup {
         (choice) => {
           this.primedPrompt = systemPrompt;
           this.retries = 0;
+          this.failures.clear();
           const text = choice?.message?.content?.trim();
           // The time that is not reading (promptMs) or writing (outputMs) was waiting.
-          void log("info", "Local cleanup done", {
+          // Saved at every log level only for a slow call.
+          void log(card ? "warn" : "info", "Local cleanup done", {
             inputChars: userText.length,
             outputChars: text?.length ?? 0,
             finish: choice?.finish_reason,
@@ -810,7 +823,9 @@ class LocalCleanup {
           return text;
         },
         (error) => {
-          void log("warn", "Local cleanup request failed", { error: error.message });
+          void log(this.failureLevel(error.message), "Local cleanup request failed", {
+            error: error.message,
+          });
           // A runner that does not answer is not used again until it is restarted.
           if (error.runnerFailure !== false && this.connection === connection) {
             this.runtimeError = true;

@@ -833,8 +833,7 @@
     "restarting": "Il s’est arrêté. Il redémarrera tout seul.",
     "restartingSignedIn": "Il s’est arrêté. Il redémarrera tout seul. En attendant, ChatGPT nettoie votre texte.",
     "lowMemory": "Mémoire graphique libre insuffisante. Il démarrera tout seul quand il y en aura assez.",
-    "lowMemorySignedIn": "Mémoire graphique libre insuffisante. Il démarrera tout seul quand il y en aura assez. En attendant, ChatGPT nettoie votre texte.",
-    "failed": "Le nettoyage ne fonctionne pas. Les détails sont dans Journaux."
+    "lowMemorySignedIn": "Mémoire graphique libre insuffisante. Il démarrera tout seul quand il y en aura assez. En attendant, ChatGPT nettoie votre texte."
   },
   "localSpeech": {
     "title": "Voix",

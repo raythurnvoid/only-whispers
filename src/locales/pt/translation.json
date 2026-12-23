@@ -833,8 +833,7 @@
     "restarting": "Ela parou. Vai iniciar de novo sozinha.",
     "restartingSignedIn": "Ela parou. Vai iniciar de novo sozinha. Até lá, o ChatGPT limpa seu texto.",
     "lowMemory": "Não há memória gráfica livre suficiente. Ela vai iniciar sozinha quando houver.",
-    "lowMemorySignedIn": "Não há memória gráfica livre suficiente. Ela vai iniciar sozinha quando houver. Até lá, o ChatGPT limpa seu texto.",
-    "failed": "A limpeza não está funcionando. Os detalhes estão em Logs."
+    "lowMemorySignedIn": "Não há memória gráfica livre suficiente. Ela vai iniciar sozinha quando houver. Até lá, o ChatGPT limpa seu texto."
   },
   "localSpeech": {
     "title": "Voz",

@@ -44,7 +44,7 @@ export interface LocalCleanupStatus {
   starting: boolean;
   device?: string;
   runtimeError: boolean;
-  // It starts again by itself.
+  // The runner or the download starts again by itself.
   retrying: boolean;
   problem?: "gpu" | "memory";
   // Found before any download: no NVIDIA GPU, or a driver older than 551.61.

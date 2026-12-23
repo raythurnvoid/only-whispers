@@ -72,18 +72,15 @@ export default function LocalCleanupSettings({
     message = t(signedIn ? "localCleanup.cantRunSignedIn" : "localCleanup.cantRun");
   } else if (downloading) {
     message = t("localSpeech.downloading", { percent });
+  } else if (status.runtimeError || (stopped && status.retrying)) {
+    const key = status.problem === "memory" ? "lowMemory" : "restarting";
+    message = t(`localCleanup.${key}${signedIn ? "SignedIn" : ""}`);
   } else if (stopped) {
     message = t("localSpeech.downloadStopped");
     action = t("common.tryAgain");
   } else if (!installed) {
     message = t("localCleanup.missing");
     action = t("localCleanup.download", { size: size.format(status.totalBytes / 1e9) });
-  } else if (status.retrying) {
-    const key = status.problem === "memory" ? "lowMemory" : "restarting";
-    message = t(`localCleanup.${key}${signedIn ? "SignedIn" : ""}`);
-  } else if (status.runtimeError) {
-    message = t("localCleanup.failed");
-    action = t("common.tryAgain");
   } else {
     message = t(ready ? "localSpeech.ready" : "localSpeech.starting");
   }
