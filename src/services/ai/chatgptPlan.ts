@@ -115,12 +115,10 @@ async function streamPlanResponse({
     throw new Error(viaSocket.error);
   }
   if (isRequestCancelled(config.requestId)) throw requestCancelledError();
-  // A second transport cannot fix an exhausted plan or a missing sign-in.
+  // HTTP can use a refreshed login, but it shares the same usage limit.
   if (
     viaSocket?.success === false &&
-    (viaSocket.error === "Not signed in with ChatGPT" ||
-      viaSocket.error === "ChatGPT socket refused (HTTP 401)" ||
-      /^ChatGPT socket error: subscription_sharing_usage_limit_exceeded\b/.test(viaSocket.error))
+    /^ChatGPT socket error: subscription_sharing_usage_limit_exceeded\b/.test(viaSocket.error)
   ) {
     logger.warn("ChatGPT socket failed", { model, error: viaSocket.error, socketMs }, "reasoning");
     throw new Error(viaSocket.error);

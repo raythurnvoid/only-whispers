@@ -76,6 +76,13 @@ test("HTTP fallback respects sign-out and uses refreshed tokens", async (t) => {
   assert.ok(cleanupTiming.httpFirstTokenMs >= cleanupTiming.httpHeadersMs);
   assert.ok(cleanupTiming.httpMs >= cleanupTiming.httpFirstTokenMs);
 
+  window.electronAPI.chatgptSocketResponse = async () => {
+    window.electronAPI.getChatGPTAccessToken = async () => "new-login";
+    return { success: false, error: "ChatGPT socket refused (HTTP 401)" };
+  };
+  assert.equal(await service.processText(RAW, "gpt-6-luna", null, { provider: "openai" }), CLEAN);
+  assert.equal(fetch.mock.calls[1].arguments[1].headers.Authorization, "Bearer new-login");
+
   for (const end of ["", 'data: {"type":"response.incomplete"}\n\n']) {
     fetch.mock.mockImplementation(
       async () =>

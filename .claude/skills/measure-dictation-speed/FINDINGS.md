@@ -4,7 +4,7 @@ Keep this file current. After each measurement, add or fix the numbers here, wit
 
 ## Luna failures (2026-12-23)
 
-Fake clock, five runs per case before and after. No live model calls. We replayed the old usage limit delay with a 600 ms socket error and HTTP failures after another 1,300 to 2,000 ms. Time to raw text was 2,200 ms median and 2,600 ms p90. Time to start Qwen is now 600 ms for both. These are simulated waits. They exclude Qwen's own time. Missing sign-in and HTTP 401 also skipped all five HTTP retries. Offline and server failures still tried HTTP five times each.
+Fake clock, five runs per case before and after. No live model calls. We replayed the old usage limit delay with a 600 ms socket error and HTTP failures after another 1,300 to 2,000 ms. Time to raw text was 2,200 ms median and 2,600 ms p90. Time to start Qwen is now 600 ms for both. These are simulated waits. They exclude Qwen's own time. Only the plan limit skips HTTP. Offline, server and sign-in errors still allow a retry with a fresh login.
 
 ## How much fits in 30 seconds (2026-12-23)
 

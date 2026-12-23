@@ -24,6 +24,7 @@ export interface ReasoningConfig {
   /** Local cleanup only: do not wait long for a slow answer, since Luna can take over. */
   giveUpEarly?: boolean;
   cleanupStartedAt?: number;
+  wasCancelled?: () => boolean;
   // Filled by the provider for this request only. Never sent to a model.
   cleanupTiming?: {
     recordingId?: string;

@@ -2429,9 +2429,17 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           fieldContext: short ? null : config.fieldContext,
           provider: "local",
           giveUpEarly: canUseLuna,
+          wasCancelled,
         });
-        if (recording === this._cleanupModePromise) window.electronAPI?.cancelCleanupReads?.();
+        if (!wasCancelled() && recording === this._cleanupModePromise)
+          window.electronAPI?.cancelCleanupReads?.();
         return result;
+      } catch (error) {
+        if (!error.cleanedText || wasCancelled()) throw error;
+        // Cleanup succeeded. Only the instruction step failed.
+        outcome.cleanupFailed = true;
+        this.pendingCleanupFailure = cleanupFailureFromError(error);
+        return error.cleanedText;
       } finally {
         metrics.qwenMs = Math.round(performance.now() - outcome.startedAt);
         outcome.startedAt = null;
@@ -2444,10 +2452,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         outcome.backstop = error.fieldContextRejection ?? null;
         if (wasCancelled() || short || !canUseLuna) {
           outcome.cleanupFailed = true;
-          if (outcome.lunaFallback || !error.cleanedText || wasCancelled()) throw error;
-          // Clean text, without the saved instructions.
-          this.pendingCleanupFailure = cleanupFailureFromError(error);
-          return error.cleanedText;
+          throw error;
         }
         logger.warn("Local cleanup failed, using Luna", { error: error.message }, "notes");
         this.cleanupRoute = "luna";

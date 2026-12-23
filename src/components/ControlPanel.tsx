@@ -332,21 +332,22 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
                       : {}),
                   }
                 );
+              const cleanLocally = () =>
+                clean(true).catch((error) => {
+                  if (!error.cleanedText) throw error;
+                  showCleanupFailed(error);
+                  return error.cleanedText as string;
+                });
               const reasonedText =
                 route === "local"
-                  ? await clean(true).catch((error) => {
-                      if (error.cleanedText) {
-                        // Clean text, without the saved instructions.
-                        showCleanupFailed(error);
-                        return error.cleanedText as string;
-                      }
+                  ? await cleanLocally().catch((error) => {
                       if (mode !== "local-and-luna" || isShortDictation(rawText)) throw error;
                       return clean(false);
                     })
                   : route === "luna"
                     ? await clean(false).catch(async (error) => {
                         if (!(await canRetryLocally(model, rawText))) throw error;
-                        return clean(true);
+                        return cleanLocally();
                       })
                     : rawText;
               if (hasTextContent(reasonedText) && reasonedText !== rawText) {

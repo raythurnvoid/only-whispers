@@ -403,7 +403,8 @@ export const useAudioRecording = (toast, options = {}) => {
           if (wasRecordingRef.current) preparationGenerationRef.current += 1;
           // The recording can end by itself. With no processing, it can start again on another mic.
           if (isProcessing) openPluginRef.current = null;
-          window.electronAPI?.unregisterCancelHotkey?.();
+          if (isCleaningUp) window.electronAPI?.registerCancelHotkey?.("Escape");
+          else window.electronAPI?.unregisterCancelHotkey?.();
           // Resume media the instant recording ends, not after transcription.
           if (wasRecordingRef.current && getSettings().pauseMediaOnDictation) {
             window.electronAPI?.resumeMediaPlayback?.();
@@ -1018,20 +1019,20 @@ export const useAudioRecording = (toast, options = {}) => {
     [reportLifecycle]
   );
 
+  const cancelProcessing = useCallback(() => {
+    if (!audioManagerRef.current?.cancelProcessing()) return false;
+    window.electronAPI?.unregisterCancelHotkey?.();
+    return true;
+  }, []);
+
   useEffect(() => {
-    // A lone tap clears preparation before this event. Check the actual start.
+    // A silent input reset can stop recording, but only Escape cancels cleanup.
     return window.electronAPI?.onCancelHotkeyPressed?.((options) => {
       const state = audioManagerRef.current?.getState();
       if (state?.isRecording || state?.isStreamingStartInProgress) void cancelRecording(options);
+      else if (state?.isProcessing && options?.fromHotkey) cancelProcessing();
     });
-  }, [cancelRecording]);
-
-  const cancelProcessing = useCallback(() => {
-    if (audioManagerRef.current) {
-      return audioManagerRef.current.cancelProcessing();
-    }
-    return false;
-  }, []);
+  }, [cancelRecording, cancelProcessing]);
 
   const getAudioLevel = useCallback(() => {
     const manager = audioManagerRef.current;

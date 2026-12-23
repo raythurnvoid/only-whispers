@@ -1160,15 +1160,26 @@ test("local cleanup routing", async (t) => {
     await retryRow(task, { ready: true, signedIn: false, settings, local });
     assert.deepEqual(lunaCalls(), []);
     assert.equal(saved, "- Send the report");
-    let step = 0;
-    await retryRow("um please send the report to Mira", {
-      ready: true,
-      signedIn: false,
-      settings,
-      local: () => (step++ ? "" : "Please send the report to Mira."),
-    });
-    assert.equal(saved, "Please send the report to Mira.");
-    assert.ok(toasts.some((toast) => toast.description === INSTRUCTIONS_FAILED));
+    for (const [signedIn, upload] of [
+      [false, false],
+      [true, false],
+      [true, true],
+    ]) {
+      let step = 0;
+      await retryRow("um please send the report to Mira", {
+        ready: true,
+        signedIn,
+        upload,
+        socketFails: signedIn,
+        settings,
+        local: () => (step++ ? "" : "Please send the report to Mira."),
+      });
+      assert.equal(saved, "Please send the report to Mira.");
+      assert.deepEqual(
+        toasts.filter((toast) => toast.variant === "destructive").map((toast) => toast.description),
+        [INSTRUCTIONS_FAILED]
+      );
+    }
   });
 
   // The field context: text around the cursor, captured at recording start.
@@ -1196,8 +1207,8 @@ test("local cleanup routing", async (t) => {
     for (const [error, http] of [
       ["getaddrinfo ENOTFOUND", 1],
       ["ChatGPT socket error: subscription_sharing_usage_limit_exceeded Limit reached", 0],
-      ["Not signed in with ChatGPT", 0],
-      ["ChatGPT socket refused (HTTP 401)", 0],
+      ["Not signed in with ChatGPT", 1],
+      ["ChatGPT socket refused (HTTP 401)", 1],
       ["ChatGPT socket error: server_error", 1],
     ]) {
       const { result } = await dictate({ final: LONG, field: FIELD, socketFails: error });
@@ -1236,7 +1247,8 @@ test("local cleanup routing", async (t) => {
 
   await t.test("both models fail once and only once, or Qwen is ineligible", async () => {
     for (const final of [LONG, SHORT]) {
-      const { result } = await dictate({ final, socketFails: true, local: "reply" });
+      const { result, providers } = await dictate({ final, socketFails: true, local: "reply" });
+      assert.deepEqual(providers, final === LONG ? ["openai", "local"] : ["local", "openai"]);
       assert.equal(result.text, final);
       assert.ok(result.cleanupFailure);
       assert.equal(count("chatgptSocketResponse"), 1);
@@ -1305,8 +1317,9 @@ test("local cleanup routing", async (t) => {
             ? second
             : '{"position":"new_sentence","text":"The gray paint goes on both of the doors."}',
       });
-      assert.equal(result.text, second || final);
-      assert.equal(!!result.cleanupFailure, !second);
+      assert.equal(result.text, second || "The gray paint goes on both of the doors.");
+      assert.equal(result.cleanupApplied, true);
+      assert.equal(result.cleanupFailure?.messageKey, second ? undefined : INSTRUCTIONS_FAILED);
       const [first, last] = argsOf("localCleanupRequest");
       assert.ok(first[1].startsWith(BLOCK));
       assert.ok(last[0].includes(settings.cleanupInstructions));
@@ -1832,16 +1845,23 @@ test("local cleanup routing", async (t) => {
     const suffix = fallback ? " after Qwen" : afterLuna ? " after Luna" : "";
     await t.test(`cancel ${mode} ${active} cleanup${suffix}`, async (t) => {
       t.mock.method(performance, "now", () => now);
-      const manager = await dictate({ final, local, prepareOnly: true, socketFails: afterLuna });
+      const manager = await dictate({
+        final,
+        local,
+        prepareOnly: true,
+        socketFails: afterLuna,
+        settings: afterLuna ? { cleanupInstructions: "Use short sentences." } : {},
+      });
       const { recordingId } = manager.startTiming;
       const started = Promise.withResolvers();
       const reply = Promise.withResolvers();
       const api = window.electronAPI;
       const method = active === "local" ? "localCleanupRequest" : "chatgptSocketResponse";
-      api[method] = () => {
+      const request = t.mock.fn(() => {
         started.resolve("started");
         return reply.promise;
-      };
+      });
+      api[method] = request;
       const completed = t.mock.fn();
       manager.onTranscriptionComplete = completed;
       manager._streamingCancellationGeneration = 0;
@@ -1872,6 +1892,8 @@ test("local cleanup routing", async (t) => {
       const expected = [[recordingId, 125]];
       if (mode === "batch") {
         manager.startTiming = { recordingId: crypto.randomUUID() };
+        useSettingsStore.setState(baseSettings);
+        await manager.beginCleanupMode();
         await batch("just two");
         expected.push([manager.startTiming.recordingId, undefined]);
       } else {
@@ -1881,6 +1903,7 @@ test("local cleanup routing", async (t) => {
       if (active === "luna") reply.reject(new Error("late failure"));
       else reply.resolve({ success: true, ready: true, text: tidy(final), requestMs: 1025 });
       await work;
+      assert.equal(request.mock.callCount(), 1, "no second request after cancel");
       if (active === "luna" && !fallback) assert.equal(count("localCleanupRequest"), 0);
       assert.equal(completed.mock.callCount(), mode === "batch" ? 1 : 0);
       assert.deepEqual(

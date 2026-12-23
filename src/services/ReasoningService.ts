@@ -139,6 +139,7 @@ class ReasoningService extends BaseReasoningService {
       const step = (input: string, applyInstructions: boolean) =>
         this.processText(input, model, agentName, { ...config, applyInstructions });
       const cleaned = isShortDictation(text, 3) ? text : await step(text, false);
+      if (config.wasCancelled?.()) return cleaned;
       return step(cleaned, true).catch((error) => {
         throw Object.assign(error, {
           cleanedText: cleaned,

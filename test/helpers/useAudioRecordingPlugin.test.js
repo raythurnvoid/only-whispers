@@ -51,6 +51,10 @@ export default class FakeAudioManager {
     this.setState({});
     return true;
   }
+  cancelProcessing() {
+    this.setState({});
+    return true;
+  }
   async saveTranscription(...args) {
     return globalThis.window.__history(...args);
   }
@@ -95,6 +99,12 @@ async function mount(t) {
     },
     __log: t.mock.fn(),
     electronAPI: {
+      registerCancelHotkey: (key) => {
+        events.hotkey = key;
+      },
+      unregisterCancelHotkey: () => {
+        events.hotkey = null;
+      },
       onToggleDictation: listen("toggle"),
       onToggleVoiceAgent: () => () => {},
       onStartDictation: listen("start"),
@@ -199,6 +209,13 @@ test("a plugin gets the clean text after the clipboard and Home, and nothing is 
   await app.record(PLUGIN);
   assert.equal(app.manager.fieldCaptures, 0, "the text around the cursor is not read");
   await app.stop();
+  for (const cleanupProvider of ["openai", "local"]) {
+    await app.act(() =>
+      app.manager.setState({ isProcessing: true, isCleaningUp: true, cleanupProvider })
+    );
+    assert.match(app.pillText(), cleanupProvider === "local" ? /Qwen 3\.5/ : /GPT-6 Luna/);
+    assert.equal(app.pillButtons(), 1);
+  }
   await app.finish("Clean text.");
   assert.deepEqual(app.steps, [
     "history Clean text.",
@@ -208,6 +225,24 @@ test("a plugin gets the clean text after the clipboard and Home, and nothing is 
   ]);
   assert.deepEqual(app.api.sendToPlugin.mock.calls[0].arguments, [PLUGIN, "Clean text."]);
   assert.deepEqual(app.toasts, []);
+});
+
+test("Escape cancels cleanup while another app has focus, input resets do not", async (t) => {
+  const app = await mount(t);
+  await app.record(PLUGIN);
+  await app.stop();
+  await app.act(() =>
+    app.manager.setState({ isProcessing: true, isCleaningUp: true, cleanupProvider: "local" })
+  );
+  assert.equal(app.events.hotkey, "Escape");
+  await app.act(() => app.events.cancel());
+  assert.equal(app.manager.state.isProcessing, true);
+  await app.act(() => app.events.cancel({ fromHotkey: true }));
+  assert.equal(app.manager.state.isProcessing, false);
+  assert.equal(app.events.hotkey, null);
+  await app.record();
+  assert.doesNotMatch(app.pillText(), /Qwen|Luna/);
+  assert.deepEqual(app.steps, []);
 });
 
 test("Hold passes the plugin with the press and with the start", async (t) => {

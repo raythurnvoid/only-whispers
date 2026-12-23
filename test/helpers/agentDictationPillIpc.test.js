@@ -192,6 +192,21 @@ test.after(() => {
   Module._load = originalLoad;
 });
 
+test("the Escape binding marks a user cancel, unlike an input reset", async (t) => {
+  const { stub, mainContents } = makeWindowManagerStub();
+  mainContents.send = t.mock.fn();
+  stub.hotkeyManager = { registerSlot: t.mock.fn() };
+  installWindowManager(stub);
+  await handlers.get("register-cancel-hotkey")({}, "Escape");
+  const [slot, key, press] = stub.hotkeyManager.registerSlot.mock.calls[0].arguments;
+  assert.deepEqual([slot, key], ["cancel", "Escape"]);
+  press();
+  assert.deepEqual(mainContents.send.mock.calls[0].arguments, [
+    "cancel-hotkey-pressed",
+    { fromHotkey: true },
+  ]);
+});
+
 test("pill-scoped handlers reject foreign senders", async () => {
   const { stub, calls } = makeWindowManagerStub();
   installWindowManager(stub);
