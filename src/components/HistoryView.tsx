@@ -26,6 +26,7 @@ interface HistoryViewProps {
   onShowAudioInFolder: (id: number) => void;
   onCopyAudioPath: (id: number) => void;
   onRetryTranscription: (id: number, options?: { isRecover?: boolean }) => Promise<void>;
+  retryingIds: number[];
   onUploadAudio: () => void;
   isUploading: boolean;
   showDiscarded: boolean;
@@ -45,6 +46,7 @@ export default function HistoryView({
   onShowAudioInFolder,
   onCopyAudioPath,
   onRetryTranscription,
+  retryingIds,
   onUploadAudio,
   isUploading,
   showDiscarded,
@@ -202,6 +204,7 @@ export default function HistoryView({
                         onShowAudioInFolder={onShowAudioInFolder}
                         onCopyAudioPath={onCopyAudioPath}
                         onRetryTranscription={onRetryTranscription}
+                        isRetrying={retryingIds.includes(item.id)}
                         onOpenSettings={onOpenSettings}
                       />
                     ))}

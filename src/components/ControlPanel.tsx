@@ -67,6 +67,8 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
     item: TranscriptionItem;
     field: "text" | "reference";
   } | null>(null);
+  // Kept here, so it also covers an upload and survives a page change.
+  const [retryingIds, setRetryingIds] = useState<number[]>([]);
   const navItems = useControlPanelNavItems();
   const {
     collapsed: sidebarCollapsed,
@@ -334,6 +336,7 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
 
   const retryTranscription = useCallback(
     async (id: number, options?: { isRecover?: boolean }) => {
+      setRetryingIds((ids) => [...ids, id]);
       try {
         const s = getSettings();
         const result = await window.electronAPI.retryTranscription(id, {
@@ -472,6 +475,8 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
           title: t("controlPanel.history.retryError"),
           variant: "destructive",
         });
+      } finally {
+        setRetryingIds((ids) => ids.filter((retrying) => retrying !== id));
       }
     },
     [toast, t]
@@ -636,6 +641,7 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
                   onShowAudioInFolder={showAudioInFolder}
                   onCopyAudioPath={copyAudioPath}
                   onRetryTranscription={retryTranscription}
+                  retryingIds={retryingIds}
                   onUploadAudio={uploadAudioFile}
                   isUploading={isUploading}
                   showDiscarded={showDiscarded}

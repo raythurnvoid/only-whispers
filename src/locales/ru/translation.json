@@ -194,7 +194,7 @@
       "deleteDescription": "Эта транскрипция будет удалена безвозвратно.",
       "couldNotDeleteTitle": "Не удалось удалить",
       "couldNotDeleteDescription": "Эта транскрипция, возможно, уже была удалена.",
-      "couldNotDeleteDescriptionGeneric": "Что-то пошло не так. Попробуйте снова.",
+      "couldNotDeleteDescriptionGeneric": "Что-то пошло не так. Если запись открыта в другом приложении, закройте его и попробуйте снова.",
       "empty": "Начните первую диктовку",
       "emptyDescription": "Здесь появится ваш надиктованный текст.",
       "shortcutHint": "Нажмите {{shortcut}} и начните говорить.",

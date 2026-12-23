@@ -194,7 +194,7 @@
       "deleteDescription": "此转录记录将被永久删除。",
       "couldNotDeleteTitle": "无法删除",
       "couldNotDeleteDescription": "此转录记录可能已被删除。",
-      "couldNotDeleteDescriptionGeneric": "出了点问题，请重试。",
+      "couldNotDeleteDescriptionGeneric": "出了点问题。如果录音正在其他应用中打开，请将其关闭后重试。",
       "empty": "开始你的第一次听写",
       "emptyDescription": "你听写的文字会显示在这里。",
       "shortcutHint": "按 {{shortcut}} 开始说话。",

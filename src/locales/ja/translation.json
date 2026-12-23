@@ -194,7 +194,7 @@
       "deleteDescription": "この文字起こしは完全に削除されます。",
       "couldNotDeleteTitle": "削除できませんでした",
       "couldNotDeleteDescription": "この文字起こしは既に削除されている可能性があります。",
-      "couldNotDeleteDescriptionGeneric": "問題が発生しました。もう一度お試しください。",
+      "couldNotDeleteDescriptionGeneric": "問題が発生しました。録音がほかのアプリで開かれている場合は、閉じてからもう一度お試しください。",
       "empty": "最初のディクテーションを始めましょう",
       "emptyDescription": "ディクテーションしたテキストがここに表示されます。",
       "shortcutHint": "{{shortcut}} を押して話し始めてください。",

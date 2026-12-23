@@ -30,7 +30,7 @@ export function hasLayerAbove(
 ): boolean {
   if (!content) return false;
   // Toasts lie above every dialog.
-  if (clicked?.closest("[data-toast-input-region]")) return true;
+  if (clicked?.closest(".toast-surface")) return true;
   // Radix only writes `none` here when a higher layer disabled outside pointer
   // events — the exact condition that misroutes the click onto the overlay.
   if (content.style.pointerEvents === "none") return true;

@@ -72,6 +72,7 @@ interface TranscriptionItemProps {
   onShowAudioInFolder?: (id: number) => void;
   onCopyAudioPath?: (id: number) => void;
   onRetryTranscription?: (id: number, options?: { isRecover?: boolean }) => Promise<void>;
+  isRetrying?: boolean;
   onOpenSettings?: (section?: string) => void;
 }
 
@@ -84,11 +85,11 @@ export default function TranscriptionItem({
   onShowAudioInFolder,
   onCopyAudioPath,
   onRetryTranscription,
+  isRetrying = false,
   onOpenSettings,
 }: TranscriptionItemProps) {
   const { t, i18n } = useTranslation();
   const [isRawOpen, setIsRawOpen] = useState(false);
-  const [isRetrying, setIsRetrying] = useState(false);
   const { copied, confirmCopied } = useCopyFeedback(item.text, { resetMs: 2000 });
   const moreButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -107,15 +108,8 @@ export default function TranscriptionItem({
     .trim();
   const dayPeriod = timeParts.find((part) => part.type === "dayPeriod")?.value;
 
-  const handleRetry = async () => {
-    if (isRetrying || !onRetryTranscription) return;
-    setIsRetrying(true);
-    try {
-      await onRetryTranscription(item.id, { isRecover: item.status === "discarded" });
-    } finally {
-      setIsRetrying(false);
-    }
-  };
+  const handleRetry = () =>
+    onRetryTranscription?.(item.id, { isRecover: item.status === "discarded" });
 
   const isFailed = item.status === "failed";
   const isDiscarded = item.status === "discarded";

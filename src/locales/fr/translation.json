@@ -194,7 +194,7 @@
       "deleteDescription": "Cette transcription sera supprimée définitivement.",
       "couldNotDeleteTitle": "Impossible de supprimer",
       "couldNotDeleteDescription": "Cette transcription a peut-être déjà été supprimée.",
-      "couldNotDeleteDescriptionGeneric": "Une erreur est survenue. Veuillez réessayer.",
+      "couldNotDeleteDescriptionGeneric": "Une erreur est survenue. Si l'enregistrement est ouvert dans une autre application, fermez-la et réessayez.",
       "empty": "Commencez votre première dictée",
       "emptyDescription": "Votre texte dicté apparaîtra ici.",
       "shortcutHint": "Appuyez sur {{shortcut}} et commencez à parler.",

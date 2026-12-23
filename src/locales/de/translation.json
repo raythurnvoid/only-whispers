@@ -194,7 +194,7 @@
       "deleteDescription": "Diese Transkription wird dauerhaft entfernt.",
       "couldNotDeleteTitle": "Löschen fehlgeschlagen",
       "couldNotDeleteDescription": "Diese Transkription wurde möglicherweise bereits entfernt.",
-      "couldNotDeleteDescriptionGeneric": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
+      "couldNotDeleteDescriptionGeneric": "Etwas ist schiefgelaufen. Wenn die Aufnahme in einer anderen App geöffnet ist, schließen Sie diese und versuchen Sie es erneut.",
       "empty": "Starte dein erstes Diktat",
       "emptyDescription": "Dein diktierter Text erscheint hier.",
       "shortcutHint": "Drücke {{shortcut}} und sprich los.",

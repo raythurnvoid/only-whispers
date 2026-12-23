@@ -251,6 +251,37 @@ for (const [name, open, title] of [
   });
 }
 
+test("an item can't be edited while it is transcribed again, also after a page change", async (t) => {
+  let finish, showWord, showHomePage;
+  let word = null;
+  const page = await showHome(t, {
+    retryTranscription: () => new Promise((resolve) => (finish = resolve)),
+    onShowDictionaryWord: (callback) => (showWord = callback),
+    getPendingDictionaryWord: async () => word,
+    onShowHome: (callback) => (showHomePage = callback),
+    importAudioFile: async () => ({ success: true, transcription: row({ id: 6 }) }),
+  });
+  const locked = () =>
+    [`${H}editItem`, `${H}reviewWords`].map(
+      (label) => page.button(label).getAttribute("disabled") != null
+    );
+
+  await page.click(page.button(`${H}retryTranscription`));
+  assert.deepEqual(locked(), [true, true], "Retry");
+  word = "Kiita";
+  await React.act(async () => showWord());
+  await React.act(async () => showHomePage());
+  assert.deepEqual(locked(), [true, true], "after a page change");
+  await React.act(async () => finish({ success: false }));
+  assert.deepEqual(locked(), [false, false], "when it ends");
+
+  // The uploaded file is the first row.
+  await page.click(page.button(`${H}uploadAudio`));
+  assert.deepEqual(locked(), [true, true], "Upload");
+  await React.act(async () => finish({ success: false }));
+  assert.deepEqual(locked(), [false, false], "when the upload ends");
+});
+
 test("the review dialog can play the recording", async (t) => {
   const played = [];
   const page = await showHome(t, { openTranscriptionAudio: async (id) => played.push(id) });

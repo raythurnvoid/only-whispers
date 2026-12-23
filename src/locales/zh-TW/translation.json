@@ -194,7 +194,7 @@
       "deleteDescription": "這筆轉錄記錄將被永久移除。",
       "couldNotDeleteTitle": "無法刪除",
       "couldNotDeleteDescription": "這筆轉錄記錄可能已被移除。",
-      "couldNotDeleteDescriptionGeneric": "發生錯誤，請再試一次。",
+      "couldNotDeleteDescriptionGeneric": "發生錯誤。如果錄音正在其他應用程式中開啟，請將其關閉後再試一次。",
       "empty": "開始你的第一次聽寫",
       "emptyDescription": "你聽寫的文字會顯示在這裡。",
       "shortcutHint": "按 {{shortcut}} 開始說話。",

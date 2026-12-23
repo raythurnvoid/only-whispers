@@ -194,7 +194,7 @@
       "deleteDescription": "This transcription will be permanently removed.",
       "couldNotDeleteTitle": "Couldn't delete",
       "couldNotDeleteDescription": "This transcription may have already been removed.",
-      "couldNotDeleteDescriptionGeneric": "Something went wrong. Please try again.",
+      "couldNotDeleteDescriptionGeneric": "Something went wrong. If the recording is open in another app, close it and try again.",
       "empty": "Start your first dictation",
       "emptyDescription": "Your dictated text will appear here.",
       "shortcutHint": "Press {{shortcut}} and start speaking.",

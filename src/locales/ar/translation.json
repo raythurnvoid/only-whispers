@@ -175,7 +175,7 @@
       "deleteDescription": "ستتم إزالة هذا النص المفرَّغ بشكل دائم.",
       "couldNotDeleteTitle": "تعذر الحذف",
       "couldNotDeleteDescription": "ربما تمت إزالة هذا النص المفرَّغ بالفعل.",
-      "couldNotDeleteDescriptionGeneric": "حدث خطأ ما. يرجى المحاولة مرة أخرى.",
+      "couldNotDeleteDescriptionGeneric": "حدث خطأ ما. إذا كان التسجيل مفتوحًا في تطبيق آخر، فأغلقه وحاول مرة أخرى.",
       "empty": "ابدأ أول إملاء لك",
       "emptyDescription": "سيظهر النص الذي تمليه هنا.",
       "shortcutHint": "اضغط على {{shortcut}} وابدأ في التحدث.",

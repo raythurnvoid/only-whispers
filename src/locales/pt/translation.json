@@ -194,7 +194,7 @@
       "deleteDescription": "Esta transcrição será removida permanentemente.",
       "couldNotDeleteTitle": "Não foi possível excluir",
       "couldNotDeleteDescription": "Esta transcrição pode já ter sido removida.",
-      "couldNotDeleteDescriptionGeneric": "Algo deu errado. Tente novamente.",
+      "couldNotDeleteDescriptionGeneric": "Algo deu errado. Se a gravação estiver aberta em outro aplicativo, feche-o e tente novamente.",
       "empty": "Comece seu primeiro ditado",
       "emptyDescription": "Seu texto ditado aparecerá aqui.",
       "shortcutHint": "Pressione {{shortcut}} e comece a falar.",

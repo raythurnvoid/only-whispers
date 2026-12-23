@@ -209,7 +209,7 @@
       "deleteDescription": "Esta transcripción se eliminará permanentemente.",
       "couldNotDeleteTitle": "No se pudo eliminar",
       "couldNotDeleteDescription": "Puede que esta transcripción ya se haya eliminado.",
-      "couldNotDeleteDescriptionGeneric": "Algo salió mal. Inténtalo de nuevo.",
+      "couldNotDeleteDescriptionGeneric": "Algo salió mal. Si la grabación está abierta en otra aplicación, ciérrala e inténtalo de nuevo.",
       "empty": "Empieza tu primer dictado",
       "emptyDescription": "Tu texto dictado aparecerá aquí.",
       "shortcutHint": "Pulsa {{shortcut}} y empieza a hablar.",
