@@ -1399,7 +1399,7 @@ class IPCHandlers {
       const hotkeyManager = this.windowManager.hotkeyManager;
       const mainWindow = this.windowManager.mainWindow;
       return hotkeyManager.registerSlot("cancel", key, () => {
-        mainWindow?.webContents?.send("cancel-hotkey-pressed", { fromHotkey: true });
+        mainWindow?.webContents?.send("cancel-hotkey-pressed");
       });
     });
 

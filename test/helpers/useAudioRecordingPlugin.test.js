@@ -51,10 +51,6 @@ export default class FakeAudioManager {
     this.setState({});
     return true;
   }
-  cancelProcessing() {
-    this.setState({});
-    return true;
-  }
   async saveTranscription(...args) {
     return globalThis.window.__history(...args);
   }
@@ -227,22 +223,18 @@ test("a plugin gets the clean text after the clipboard and Home, and nothing is 
   assert.deepEqual(app.toasts, []);
 });
 
-test("Escape cancels cleanup while another app has focus, input resets do not", async (t) => {
+test("global Escape is released after recording and stays free during cleanup", async (t) => {
   const app = await mount(t);
   await app.record(PLUGIN);
-  await app.stop();
-  await app.act(() =>
-    app.manager.setState({ isProcessing: true, isCleaningUp: true, cleanupProvider: "local" })
-  );
   assert.equal(app.events.hotkey, "Escape");
-  await app.act(() => app.events.cancel());
-  assert.equal(app.manager.state.isProcessing, true);
-  await app.act(() => app.events.cancel({ fromHotkey: true }));
-  assert.equal(app.manager.state.isProcessing, false);
+  await app.stop();
   assert.equal(app.events.hotkey, null);
-  await app.record();
-  assert.doesNotMatch(app.pillText(), /Qwen|Luna/);
-  assert.deepEqual(app.steps, []);
+  for (const cleanupProvider of ["openai", "local"]) {
+    await app.act(() =>
+      app.manager.setState({ isProcessing: true, isCleaningUp: true, cleanupProvider })
+    );
+    assert.equal(app.events.hotkey, null, cleanupProvider);
+  }
 });
 
 test("Hold passes the plugin with the press and with the start", async (t) => {
