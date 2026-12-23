@@ -140,8 +140,8 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     page.field.onclick();
     assert.equal(page.problem.textContent, "", "it goes away at once");
     page.press("ArrowDown");
+    assert.equal(page.pageCalls(), 1, "one look at a time");
     await page.pageSettled();
-    assert.equal(page.world().calls.length, 2, "one look at a time");
     assert.equal(page.options().length, 3);
     assert.equal(page.marked(), LOGS_ROW, "the same chat, below the new one");
     page.press("Enter", { isComposing: true }); // It ends a Japanese word.

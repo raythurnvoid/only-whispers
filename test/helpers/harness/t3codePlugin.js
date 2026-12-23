@@ -119,6 +119,7 @@ async function setupT3Plugin(t, files) {
     },
     // The fake T3 Code of a call must end before the next one starts or the test changes the world.
     pageSettled: () => until(() => !pageCalls),
+    pageCalls: () => pageCalls,
     chatCount: () => world().chats.length,
     // How often this text is in a chat.
     timesSent: (text) =>
