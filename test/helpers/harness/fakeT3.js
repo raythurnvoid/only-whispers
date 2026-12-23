@@ -95,7 +95,7 @@ if (mode === "closed") {
   let out = "";
   try {
     out = JSON.stringify(run[command]());
-    save();
+    if (text) save(); // The others change nothing, and the test can change the world now.
   } catch (cause) {
     error = cause.message;
   }
