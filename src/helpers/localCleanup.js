@@ -98,6 +98,11 @@ const SIDECAR = "local-cleanup";
 // %APPDATA%\NVIDIA\ComputeCache, so later starts take seconds.
 const START_MS = 10 * 60000;
 const REQUEST_MS = 15000;
+// Signed in, nobody waits longer than this for Qwen: Luna takes over. 9 of 273
+// real calls took longer (5.5 s or more), the others up to 4.1 s (FINDINGS, 2026-12-23).
+const SLOW_MS = 4500;
+// Then the slow answer can finish in the background. A runner that needs longer is stuck.
+const STUCK_MS = 60000;
 // The cleanup answer with a field context: the position first, then the text.
 const CLEANUP_JSON = {
   type: "json_schema",
@@ -136,6 +141,8 @@ const ignoreMissing = (error) => {
 };
 
 const RETRY_MINUTES = [1, 5, 15];
+// Another app can fill the card for hours, so this check has no last try.
+const MEMORY_RETRY_MINUTES = 5;
 // Repairs of the 0.8 GB runtime in one app run. A broken disk damages each new file too.
 const MAX_REPAIRS = 2;
 const SILENT = { info() {}, warn() {} };
@@ -231,6 +238,8 @@ class LocalCleanup {
       starting: !!this.starting,
       device: this.connection?.device,
       runtimeError: !!this.runtimeError,
+      // It starts again by itself.
+      retrying: !!this.runtimeError && !!this.retryAt,
       // "gpu": no dedicated GPU; "memory": not enough free GPU memory.
       problem: this.runtimeError ? this.problem : undefined,
       error: this.installError,
@@ -268,13 +277,14 @@ class LocalCleanup {
 
   // Ready for a dictation now; a dictation never waits for a start.
   isReady() {
-    return !!this.connection && !this.runtimeError;
+    return !!this.connection && !this.runtimeError && !this.connection.slow;
   }
 
   scheduleRetry() {
-    const minutes = RETRY_MINUTES[this.retries];
+    const lowMemory = this.runtimeError && this.problem === "memory";
+    const minutes = lowMemory ? MEMORY_RETRY_MINUTES : RETRY_MINUTES[this.retries];
     if (!minutes) return;
-    this.retries++;
+    if (!lowMemory) this.retries++;
     this.retryAt = Date.now() + minutes * 60000;
     this.retryTimer = setTimeout(() => {
       this.install({ automatic: true }).catch((cause) => {
@@ -309,11 +319,12 @@ class LocalCleanup {
     const installed = await this.isInstalled();
     if (this.shuttingDown || this.removing || (automatic && this.removed)) return;
     clearTimeout(this.retryTimer);
-    this.retryAt = null;
+    if (!automatic) this.retries = 0;
     if (this.runtimeError) {
       await this.stop();
       this.runtimeError = false;
     }
+    this.retryAt = null;
     if (!installed && !this.installing) {
       this.downloadController = new AbortController();
       const { signal } = this.downloadController;
@@ -519,7 +530,6 @@ class LocalCleanup {
         const connection = await this.start(controller.signal);
         if (!controller.signal.aborted) {
           this.connection = connection;
-          this.retries = 0;
           this.logger.info(
             "Local cleanup ready",
             { device: connection.device, ms: Date.now() - startedAt },
@@ -531,9 +541,9 @@ class LocalCleanup {
         if (!controller.signal.aborted) {
           this.problem = error.problem;
           this.runtimeError = true;
+          this.scheduleRetry();
           controller.abort();
           if (!error.problem) await this.checkRuntime();
-          if (error.problem !== "memory") this.scheduleRetry();
           this.logger.warn(
             "Local cleanup could not start",
             {
@@ -585,7 +595,7 @@ class LocalCleanup {
     signal.throwIfAborted();
     const url = `http://127.0.0.1:${port}`;
     const key = randomUUID();
-    const connection = { url, key, device: device.name };
+    const connection = { url, key, device: device.name, slow: 0 };
     // Measured settings (FINDINGS.md): one slot keeps the system prompt cached,
     // thinking off, 8 threads, plain decoding.
     const child = spawn(
@@ -617,16 +627,21 @@ class LocalCleanup {
     );
     const pidFile = require("./sidecarPidFile");
     pidFile.write(SIDECAR, child.pid);
+    connection.pid = child.pid;
     let childError;
     child.on("error", (error) => {
       childError = error;
     });
     this.closed = new Promise((resolve) => {
-      child.once("close", () => {
+      child.once("close", (code) => {
         pidFile.clear(SIDECAR);
         if (this.connection === connection) {
           this.connection = null;
-          if (!signal.aborted) this.runtimeError = true;
+          if (!signal.aborted) {
+            this.logger.warn("Local cleanup stopped by itself", { code }, "local-cleanup");
+            this.runtimeError = true;
+            this.scheduleRetry();
+          }
         }
         resolve();
       });
@@ -724,10 +739,12 @@ class LocalCleanup {
 
   // budgetText: the text the answer's length is measured against (the user
   // text without the field context); defaults to the whole user text.
+  // giveUpEarly: stop waiting for a slow answer after SLOW_MS. The runner is not
+  // used again until that answer is done, and then it is back without a restart.
   async clean(
     systemPrompt,
     userText,
-    { budgetText = userText, examples = [], json = false, recordingId } = {}
+    { budgetText = userText, examples = [], json = false, recordingId, giveUpEarly = false } = {}
   ) {
     const connection = this.isReady() && this.connection;
     if (!connection) throw new Error("Local cleanup is not ready.");
@@ -737,49 +754,89 @@ class LocalCleanup {
     // The same budget as the tests; a cut answer throws, so it is never pasted.
     const maxTokens = Math.min(1500, Math.round(words * 2.2 + 64));
     const startedAt = Date.now();
-    let choice;
-    try {
-      choice = await this.complete(
-        connection,
-        systemPrompt,
-        userText,
-        maxTokens,
-        // A long answer takes longer: 30 ms per token is half the normal speed.
-        REQUEST_MS + maxTokens * 30,
-        this.controller.signal,
-        examples,
-        json
+    let card;
+    let giveUp;
+    const slow = new Promise((_resolve, reject) => {
+      giveUp = reject;
+    });
+    const timer = setTimeout(() => {
+      card = this.readCard(connection.pid);
+      if (!giveUpEarly) return;
+      connection.slow++;
+      giveUp(new Error("Local cleanup is too slow."));
+    }, SLOW_MS);
+    // Saved at every log level only for a slow or failed call. Never text.
+    const log = async (level, message, details) => {
+      const entry = { recordingId, ms: Date.now() - startedAt, maxTokens, ...details };
+      this.logger[card ? "warn" : level](message, { ...entry, ...(await card) }, "local-cleanup");
+    };
+    const answer = this.complete(
+      connection,
+      systemPrompt,
+      userText,
+      maxTokens,
+      // A long answer takes longer: 30 ms per token is half the normal speed.
+      giveUpEarly ? STUCK_MS : REQUEST_MS + maxTokens * 30,
+      this.controller.signal,
+      examples,
+      json
+    )
+      .finally(() => {
+        clearTimeout(timer);
+        if (card && giveUpEarly) connection.slow--;
+      })
+      .then(
+        (choice) => {
+          this.primedPrompt = systemPrompt;
+          this.retries = 0;
+          const text = choice?.message?.content?.trim();
+          // The time that is not reading (promptMs) or writing (outputMs) was waiting.
+          void log("info", "Local cleanup done", {
+            inputChars: userText.length,
+            outputChars: text?.length ?? 0,
+            finish: choice?.finish_reason,
+            promptTokens: choice?.timings?.prompt_n,
+            promptMs: Math.round(choice?.timings?.prompt_ms ?? 0),
+            outputTokens: choice?.timings?.predicted_n,
+            outputMs: Math.round(choice?.timings?.predicted_ms ?? 0),
+            tokensPerSecond: Math.round(choice?.timings?.predicted_per_second ?? 0),
+          });
+          if (choice?.finish_reason !== "stop" || !text) {
+            throw new Error("Local cleanup returned an incomplete answer.");
+          }
+          return text;
+        },
+        (error) => {
+          void log("warn", "Local cleanup request failed", { error: error.message });
+          // A runner that does not answer is not used again until it is restarted.
+          if (error.runnerFailure !== false && this.connection === connection) {
+            this.runtimeError = true;
+            this.scheduleRetry();
+            void this.stop();
+          }
+          throw error;
+        }
       );
-    } catch (error) {
-      const failed = { recordingId, error: error.message, ms: Date.now() - startedAt };
-      this.logger.warn("Local cleanup request failed", failed, "local-cleanup");
-      // A runner that does not answer is not used again until it is restarted.
-      if (error.runnerFailure !== false && this.connection === connection) {
-        this.runtimeError = true;
-        void this.stop();
-      }
-      throw error;
-    }
-    this.primedPrompt = systemPrompt;
-    const text = choice?.message?.content?.trim();
-    this.logger.info(
-      "Local cleanup done",
-      {
-        recordingId,
-        ms: Date.now() - startedAt,
-        inputChars: userText.length,
-        outputChars: text?.length ?? 0,
-        finish: choice?.finish_reason,
-        promptTokens: choice?.timings?.prompt_n,
-        promptMs: Math.round(choice?.timings?.prompt_ms ?? 0),
-        tokensPerSecond: Math.round(choice?.timings?.predicted_per_second ?? 0),
-      },
-      "local-cleanup"
-    );
-    if (choice?.finish_reason !== "stop" || !text) {
-      throw new Error("Local cleanup returned an incomplete answer.");
-    }
-    return text;
+    return Promise.race([answer, slow]);
+  }
+
+  // Read during a slow call. Windows can move the runner's memory off a full
+  // card, so this says how much of it is still there.
+  async readCard(pid) {
+    const run = async (file, args) => {
+      const program = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", file);
+      const options = { windowsHide: true, timeout: 10000 };
+      return (await execFileAsync(program, args, options)).stdout;
+    };
+    const query = ["--query-gpu=utilization.gpu,memory.free", "--format=csv,noheader"];
+    const counter = `\\GPU Process Memory(pid_${pid}_*)\\Dedicated Usage`;
+    const [card, memory] = await Promise.all([
+      run("nvidia-smi.exe", query).catch(() => ""),
+      // A Windows in another language has another name for this counter.
+      run("typeperf.exe", [counter, "-sc", "1"]).catch(() => ""),
+    ]);
+    const bytes = memory.match(/:\d\d\.\d+","([\d.]+)"/)?.[1];
+    return { card: card.trim(), runnerMiB: bytes && Math.round(bytes / 1048576) };
   }
 
   async stop() {

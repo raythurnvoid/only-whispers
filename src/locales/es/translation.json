@@ -830,6 +830,8 @@
     "missing": "Sin instalar.",
     "cantRun": "No funciona en este equipo. ChatGPT limpia tu texto si inicias sesión.",
     "cantRunSignedIn": "No funciona en este equipo. ChatGPT limpia tu texto.",
+    "restarting": "Se detuvo. Volverá a iniciarse sola.",
+    "restartingSignedIn": "Se detuvo. Volverá a iniciarse sola. Mientras tanto, ChatGPT limpia tu texto.",
     "failed": "La limpieza no funciona. Los detalles están en Registros."
   },
   "localSpeech": {

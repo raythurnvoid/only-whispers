@@ -319,7 +319,7 @@ export default function ControlPanel() {
                     disableThinking: getSettings().cleanupDisableThinking,
                     reasoningEffort: getSettings().cleanupReasoningEffort,
                     requireCompleteOutput: true,
-                    ...(local ? { provider: "local" } : {}),
+                    ...(local ? { provider: "local", giveUpEarly: mode === "local-and-luna" } : {}),
                   }
                 );
               const reasonedText =

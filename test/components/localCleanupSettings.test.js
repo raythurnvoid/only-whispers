@@ -68,7 +68,13 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
   await click();
   assert.equal(download.mock.callCount(), 1);
 
-  await show("ready", { runtimeError: true, problem: "memory" });
+  await show("ready", { runtimeError: true, retrying: true });
+  assert.match(container.textContent, /localCleanup\.restartingSignedIn/);
+  assert.deepEqual(buttons(), ["localCleanup.remove 3.9 GB"], "nothing for the user to do");
+  await React.act(async () => sendStatus({ signedIn: false }));
+  assert.match(container.textContent, /localCleanup\.restarting(?!SignedIn)/);
+
+  await show("ready", { runtimeError: true, retrying: true, problem: "memory" });
   assert.match(container.textContent, /localSpeech\.lowMemory/);
   assert.equal(buttons()[0], "common.tryAgain");
 

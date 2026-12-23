@@ -2425,6 +2425,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           ...config,
           fieldContext: short ? null : config.fieldContext,
           provider: "local",
+          giveUpEarly: this.cleanupMode === "local-and-luna",
         });
         if (recording === this._cleanupModePromise) window.electronAPI?.cancelCleanupReads?.();
         return result;

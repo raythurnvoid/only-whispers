@@ -830,6 +830,8 @@
     "missing": "Nicht installiert.",
     "cantRun": "Auf diesem Computer läuft sie nicht. ChatGPT bereinigt deinen Text, wenn du dich anmeldest.",
     "cantRunSignedIn": "Auf diesem Computer läuft sie nicht. ChatGPT bereinigt deinen Text.",
+    "restarting": "Sie wurde beendet. Sie startet von selbst neu.",
+    "restartingSignedIn": "Sie wurde beendet. Sie startet von selbst neu. Bis dahin bereinigt ChatGPT deinen Text.",
     "failed": "Die Bereinigung funktioniert nicht. Details findest du unter Protokolle."
   },
   "localSpeech": {

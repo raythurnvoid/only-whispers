@@ -830,6 +830,8 @@
     "missing": "未インストールです。",
     "cantRun": "このコンピューターでは動作しません。サインインすると、ChatGPT が文章を整えます。",
     "cantRunSignedIn": "このコンピューターでは動作しません。ChatGPT が文章を整えます。",
+    "restarting": "停止しました。自動的に再起動します。",
+    "restartingSignedIn": "停止しました。自動的に再起動します。それまでは ChatGPT が文章を整えます。",
     "failed": "クリーンアップが動作していません。詳細は「ログ」にあります。"
   },
   "localSpeech": {

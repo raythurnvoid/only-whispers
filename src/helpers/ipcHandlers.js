@@ -1500,6 +1500,7 @@ class IPCHandlers {
             budgetText,
             examples: cleanTurns(examples),
             json: options?.json === true,
+            giveUpEarly: options?.giveUpEarly === true,
           }),
         };
       } catch (error) {

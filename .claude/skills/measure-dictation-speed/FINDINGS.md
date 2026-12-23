@@ -1148,6 +1148,19 @@ Before the fixes: same clips in turns, RTX 4060 Laptop, load read before each cl
   - Same text in every pair. Another app and Kiita were not slower at the median. Their slowest cases were a bit slower in one run (another app 99%: 96 against 87 ms, Kiita 90%: 382 against 321 ms).
   - So we found no sign that its priority makes Qwen slow in real use. The likely cause left is the card: Blender fills it or pushes Qwen off. Not proven.
 
+## Qwen calls of 5 to 19 s (2026-12-23)
+
+From the app's logs: 273 Qwen calls, 20 to 23 Dec, RTX 4060 with 8 GB. Median 1,144 ms, p90 2,270, p95 3,405, worst 19,693.
+
+- **9 calls (3.3%) took 5.5 s or more.** No call was between 4,086 and 5,497 ms. So the limit is 4.5 s: a normal call does not reach it.
+- **It is not endless writing.** The call that failed at 18.6 s had a limit of 121 tokens, about 2 s of writing at the normal speed. A longer answer ends as "incomplete", not as a timeout.
+- **It is not one long wait behind an old request.** The slow call at 10:11:38 UTC came 10 s after an answer of 646 ms.
+- **The likely cause is another program on the card, not proven.** Another project rendered full-size frames in Blender. The 12,846 ms call ran from 10:09:27.6 to 10:09:40.5, inside a frame that took 27 s and was saved at 10:09:40. The 18.6 s call ran inside the next film-size frame (10:11:28 to 10:12:16). On 22 Dec all 5 calls over 4.5 s had two or more frames saved within a minute, but so had 19 of the 25 faster ones. A call at 10:10:42 took 617 ms during a frame of the same size, and nothing read the card's memory in those seconds. From 23 Dec a slow call logs it.
+- The full test suite ran from 10:10:53 to 10:11:59. It can add to the second slow call, not to the first. A full processor alone did not slow Qwen down in the test above.
+- **After a slow call the next one is mostly normal** (1,691 ms after the 12.8 s one). So the app now lets the slow answer finish and uses the runner again. A restart needs 3 GB free, which Blender often takes.
+- **Replay of the 273 calls with the 4.5 s limit** (Luna after a failed Qwen call: median 1,662 ms, 4 cases, 1,002 to 2,932): 9 go to Luna. Worst wait 21.4 s before, about 6.2 s after. Median and p90 stay the same.
+- Idea, not tried: a one-token request at each recording start, also when the prompt is already loaded, could bring Qwen back on the card while the user speaks. It needs a test on the card.
+
 ## Known issues to fix later
 
 - On a usage-limit (`subscription_sharing_usage_limit_exceeded`) or sign-in error, the socket fails and `chatgptPlan.ts` still tries HTTP, which fails the same way. That adds 1.3–2 s before the raw text is pasted. The user called this an exception, to handle later.

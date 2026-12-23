@@ -23,6 +23,8 @@ let freeMiB;
 let downloads = [];
 let downloadOverride;
 let spawned = [];
+// The fake runner also ends when it is stopped, as the real one does.
+let closeOnStop = false;
 const sourcePath = require.resolve("../../src/helpers/localCleanup");
 const speechPath = require.resolve("../../src/helpers/gpuSpeech");
 const memoryPath = require.resolve("../../src/helpers/gpuMemory");
@@ -37,8 +39,17 @@ execFile[util.promisify.custom] = async (file, args) => {
     if (args[0] === "--query-gpu=name,memory.free") {
       return { stdout: `NVIDIA GeForce RTX 4060 Laptop GPU, ${freeMiB}\r\n` };
     }
+    if (args[0] === "--query-gpu=utilization.gpu,memory.free") {
+      return { stdout: "97 %, 213 MiB\r\n" };
+    }
     assert.deepEqual(args, ["--query-gpu=driver_version", "--format=csv,noheader"]);
     return { stdout: `${driverVersion}\r\n`, stderr: "" };
+  }
+  if (file.endsWith("typeperf.exe")) {
+    assert.equal(args[0], "\\GPU Process Memory(pid_4242_*)\\Dedicated Usage");
+    return {
+      stdout: `"(PDH-CSV 4.0)","\\\\PC\\GPU Process Memory(pid_4242_luid_0_phys_0)\\Dedicated Usage"\r\n"12/23/2026 10:27:08.699","95420416.000000"\r\n`,
+    };
   }
   if (args[0] === "doctor") {
     const device = {
@@ -56,7 +67,8 @@ execFile[util.promisify.custom] = async (file, args) => {
 };
 const spawn = (file, args, options) => {
   const child = Object.assign(new EventEmitter(), { pid: 4242, exitCode: null });
-  if (args[0] === "serve") options.signal.addEventListener("abort", () => child.emit("close"));
+  if (args[0] === "serve" || closeOnStop)
+    options.signal.addEventListener("abort", () => child.emit("close"));
   spawned.push({ file, args, options, child });
   return child;
 };
@@ -127,6 +139,7 @@ function setup(t) {
   downloads = [];
   downloadOverride = null;
   spawned = [];
+  closeOnStop = false;
   deviceListing = `Available devices:\n${NVIDIA}\n`;
   driverVersion = "621.24";
   freeMiB = 7179;
@@ -135,7 +148,8 @@ function setup(t) {
 
 // llama-server's answers, as start() reads them. `openRoute` is the status the
 // server gives a request without the key.
-function mockServer(t, { openRoute = 401, cleanStatus = 200 } = {}) {
+// `clean` answers the cleanups instead.
+function mockServer(t, { openRoute = 401, cleanStatus = 200, clean } = {}) {
   const requests = [];
   t.mock.method(globalThis, "fetch", async (url, init = {}) => {
     const auth = init.headers?.Authorization;
@@ -150,6 +164,7 @@ function mockServer(t, { openRoute = 401, cleanStatus = 200 } = {}) {
       return Response.json({ data: [{ id: MODEL }] });
     }
     if (auth !== `Bearer ${key}`) return new Response("", { status: 401 });
+    if (clean && !init.body.includes('"Hi"')) return clean(init);
     // The start's "Hi" request always works; the cleanups answer cleanStatus.
     if (cleanStatus !== 200 && !init.body.includes('"Hi"')) {
       return new Response("", { status: cleanStatus });
@@ -198,7 +213,8 @@ test("a PC without a CUDA GPU, or without free memory, reports why", async (t) =
     const status = await runner.getStatus();
     assert.equal(status.problem, problem, "Qwen checks real free memory, even when CUDA says 7179");
     assert.equal(status.runtimeError, true, listing);
-    if (problem === "memory") assert.ok(!runner.retryAt);
+    assert.equal(minutesToRetry(runner), problem === "memory" ? 5 : 1);
+    assert.equal(status.retrying, true);
     assert.equal(runner.isReady(), false);
     assert.equal(spawned.length, 0, "the server never starts");
     await runner.shutdown();
@@ -400,6 +416,8 @@ test("a persistent start failure stops after three retries", async (t) => {
   t.mock.timers.tick(3600000);
   assert.equal(install.mock.callCount(), 4);
   assert.ok(!runner.retryAt);
+  const status = await runner.getStatus();
+  assert.deepEqual([status.runtimeError, status.retrying], [true, false], "now the user must act");
 });
 
 test("manual Retry, Remove and shutdown cancel a pending runner retry", async (t) => {
@@ -412,9 +430,10 @@ test("manual Retry, Remove and shutdown cancel a pending runner retry", async (t
     await runner.install({ automatic: true });
     await runner.starting;
     assert.equal(minutesToRetry(runner), 1);
+    t.mock.timers.tick(30000);
     await runner[action]();
     await runner.starting;
-    t.mock.timers.tick(60000);
+    t.mock.timers.tick(30000);
     assert.equal(install.mock.callCount(), action === "install" ? 2 : 1, action);
     await runner.shutdown();
   }
@@ -590,8 +609,9 @@ test("the runner is ready only when a request without its key gets 401", async (
   assert.notEqual(spawned.at(-1).options.env.LLAMA_API_KEY, key);
 });
 
-test("a failed request stops the runner until Retry; a request too big for it does not", async (t) => {
+test("a failed request stops the runner until its retry; a request too big for it does not", async (t) => {
   const dir = setup(t);
+  closeOnStop = true;
   for (const [cleanStatus, stops] of [
     [500, true],
     [400, false],
@@ -604,7 +624,10 @@ test("a failed request stops the runner until Retry; a request too big for it do
     assert.equal(runner.isReady(), true);
     await assert.rejects(runner.clean("Clean up.", "send the report"), /HTTP/);
     assert.equal(runner.isReady(), !stops, `HTTP ${cleanStatus}`);
-    assert.equal((await runner.getStatus()).runtimeError, stops);
+    const status = await runner.getStatus();
+    assert.equal(status.runtimeError, stops);
+    assert.equal(status.retrying, stops, "it comes back by itself");
+    await runner.shutdown();
     globalThis.fetch.mock.restore();
   }
 });
@@ -993,7 +1016,7 @@ test("Remove stops a start in progress and blocks new starts", async (t) => {
   assert.equal(runner.isReady(), false);
 });
 
-test("a runner that exits after it was ready is not used until Retry", async (t) => {
+test("a runner that exits after it was ready is not used until it starts again", async (t) => {
   const dir = setup(t);
   const runner = new LocalCleanup(dir);
   t.mock.method(runner, "isInstalled", async () => true);
@@ -1008,10 +1031,215 @@ test("a runner that exits after it was ready is not used until Retry", async (t)
   await runner.closed;
   assert.equal(runner.isReady(), false, "the next dictation sees no runner");
   const status = await runner.getStatus();
-  assert.equal(status.runtimeError, true, "Settings shows Retry");
+  assert.equal(status.runtimeError, true);
+  assert.equal(status.retrying, true, "it comes back by itself");
 
   await runner.install();
   await runner.starting;
   assert.equal(runner.isReady(), true, "Retry starts a new runner");
   assert.equal(spawned.length, 2);
 });
+
+// A ready runner whose cleanups wait for the test. The 60 s and 15 s limits of a
+// request are signals that the test ends itself.
+async function slowRunner(t) {
+  const warn = t.mock.fn();
+  const runner = new LocalCleanup(setup(t), { info() {}, warn });
+  closeOnStop = true;
+  t.after(() => runner.shutdown());
+  t.mock.method(runner, "isInstalled", async () => true);
+  const install = t.mock.method(runner, "install");
+  const calls = [];
+  mockServer(t, {
+    clean: ({ signal }) =>
+      new Promise((resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason));
+        calls.push({
+          answer: (content = "ok") =>
+            resolve(
+              Response.json({
+                choices: [{ finish_reason: "stop", message: { content } }],
+                timings: { prompt_n: 900, prompt_ms: 8000, predicted_n: 9, predicted_ms: 150 },
+              })
+            ),
+        });
+      }),
+  });
+  await runner.install({ automatic: true });
+  await runner.starting;
+  const limits = [];
+  t.mock.method(AbortSignal, "timeout", (ms) => {
+    const limit = new AbortController();
+    limits.push({
+      ms,
+      end: () => limit.abort(new DOMException("aborted due to timeout", "TimeoutError")),
+    });
+    return limit.signal;
+  });
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const retry = async (minutes) => {
+    const before = install.mock.callCount();
+    t.mock.timers.tick(minutes * 60000 - 1);
+    assert.equal(install.mock.callCount(), before, "not before " + minutes + " min");
+    t.mock.timers.tick(1);
+    assert.equal(install.mock.callCount(), before + 1, "retry after " + minutes + " min");
+    await install.mock.calls.at(-1).result;
+    await runner.starting;
+  };
+  const crash = async () => {
+    spawned.at(-1).child.exitCode = 1;
+    spawned.at(-1).child.emit("close", 1);
+    await runner.closed;
+  };
+  return { runner, calls, limits, warn, retry, crash };
+}
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test("signed in, nobody waits for a slow answer, and the runner is back without a restart", async (t) => {
+  const { runner, calls, limits, warn } = await slowRunner(t);
+  const options = { giveUpEarly: true, recordingId: "rec-1" };
+  const first = assert.rejects(runner.clean("Clean up.", "send the report", options), /too slow/);
+  assert.equal(limits[0].ms, 60000);
+  t.mock.timers.tick(1000);
+  // A second dictation right after the first one waits in the same runner.
+  const second = assert.rejects(runner.clean("Clean up.", "call Tom", options), /too slow/);
+  t.mock.timers.tick(3499);
+  assert.equal(runner.isReady(), true);
+  t.mock.timers.tick(1);
+  await first;
+  assert.equal(runner.isReady(), false, "the next dictation does not wait behind it");
+  await assert.rejects(runner.clean("Clean up.", "third", options), /not ready/);
+  t.mock.timers.tick(1000);
+  await second;
+
+  calls[0].answer("Send the report.");
+  await settle();
+  assert.equal(runner.isReady(), false, "the second answer still runs");
+  calls[1].answer("Call Tom.");
+  await settle();
+  assert.equal(runner.isReady(), true, "back as soon as the last slow answer is done");
+  assert.equal(spawned.length, 1, "without a restart");
+  assert.equal((await runner.getStatus()).runtimeError, false);
+
+  const [, entry] = warn.mock.calls.find(
+    ({ arguments: [message, details] }) =>
+      message === "Local cleanup done" && details.recordingId === "rec-1"
+  ).arguments;
+  assert.deepEqual(entry, {
+    recordingId: "rec-1",
+    ms: 5500,
+    maxTokens: 71,
+    inputChars: 15,
+    outputChars: 16,
+    finish: "stop",
+    promptTokens: 900,
+    promptMs: 8000,
+    outputTokens: 9,
+    outputMs: 150,
+    tokensPerSecond: 0,
+    card: "97 %, 213 MiB",
+    runnerMiB: 91,
+  });
+
+  const next = runner.clean("Clean up.", "send it", options);
+  calls[2].answer("Send it.");
+  assert.equal(await next, "Send it.");
+});
+
+test("signed out, a slow answer is still used", async (t) => {
+  const { runner, calls, limits } = await slowRunner(t);
+  const answer = runner.clean("Clean up.", "send the report");
+  assert.equal(limits[0].ms, 15000 + 71 * 30);
+  t.mock.timers.tick(12846);
+  assert.equal(runner.isReady(), true);
+  calls[0].answer("Send the report.");
+  assert.equal(await answer, "Send the report.");
+});
+
+for (const giveUpEarly of [true, false]) {
+  const who = giveUpEarly ? "signed in" : "signed out";
+  test(who + ", a stuck runner starts again after one minute", async (t) => {
+    const { runner, limits, retry } = await slowRunner(t);
+    const answer = assert.rejects(runner.clean("Clean up.", "send the report", { giveUpEarly }));
+    t.mock.timers.tick(5000);
+    limits[0].end();
+    await answer;
+    await settle();
+    assert.equal(runner.isReady(), false);
+    const status = await runner.getStatus();
+    assert.deepEqual([status.runtimeError, status.retrying], [true, true]);
+    await retry(1);
+    assert.equal(runner.isReady(), true, "back without a click");
+    assert.equal(spawned.length, 2);
+  });
+}
+
+test("a runner that keeps failing waits longer each time, then needs the user", async (t) => {
+  const { runner, calls, retry, crash } = await slowRunner(t);
+  for (const minutes of [1, 5]) {
+    await crash();
+    await retry(minutes);
+    assert.equal(runner.isReady(), true);
+  }
+  // A good answer starts the waits again at one minute.
+  const good = runner.clean("Clean up.", "send the report");
+  calls.at(-1).answer("Send the report.");
+  await good;
+  for (const minutes of [1, 5, 15]) {
+    await crash();
+    assert.equal((await runner.getStatus()).retrying, true);
+    await retry(minutes);
+  }
+  await crash();
+  const status = await runner.getStatus();
+  assert.deepEqual([status.runtimeError, status.retrying], [true, false]);
+
+  await runner.install();
+  await runner.starting;
+  assert.equal(runner.isReady(), true, "Try again starts it");
+  await crash();
+  await retry(1);
+  assert.equal(runner.isReady(), true, "and gives it all its retries again");
+});
+
+test("a full card is checked every 5 minutes until the runner fits again", async (t) => {
+  const { runner, retry, crash } = await slowRunner(t);
+  await crash();
+  freeMiB = 491;
+  await retry(1);
+  for (let i = 0; i < 6; i++) {
+    const status = await runner.getStatus();
+    assert.deepEqual([status.problem, status.retrying], ["memory", true]);
+    await retry(5);
+  }
+  freeMiB = 4135;
+  await retry(5);
+  assert.equal(runner.isReady(), true);
+  await crash();
+  await retry(5);
+  assert.equal(runner.isReady(), true, "the checks of a full card use up no retries");
+});
+
+for (const action of ["remove", "shutdown"]) {
+  test(action + " ends a slow answer and a waiting retry for good", async (t) => {
+    for (const moment of ["slow answer", "retry"]) {
+      const { runner, crash } = await slowRunner(t);
+      if (moment === "retry") await crash();
+      else {
+        const slow = assert.rejects(
+          runner.clean("Clean up.", "hello there", { giveUpEarly: true })
+        );
+        t.mock.timers.tick(4500);
+        await slow;
+      }
+      await runner[action]();
+      await settle();
+      t.mock.timers.tick(3600000);
+      await settle();
+      assert.equal(spawned.length, 1, "no new start after " + action + " during a " + moment);
+      assert.equal(runner.isReady(), false);
+      t.mock.reset();
+      t.mock.timers.reset();
+    }
+  });
+}

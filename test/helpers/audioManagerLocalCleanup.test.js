@@ -744,6 +744,11 @@ test("local cleanup routing", async (t) => {
     const run = await dictate({ local: "fail", speech: growing(SHORT), final: SHORT });
     assert.equal(run.mode, "local-and-luna");
     assert.equal(count("localCleanupRequest"), 1);
+    assert.equal(
+      calls.find((call) => call.name === "localCleanupRequest").args[2].giveUpEarly,
+      true,
+      "Luna can take over"
+    );
     assert.equal(count("chatgptSocketResponse"), 1);
     assert.ok(
       indexOf("chatgptSocketResponse") > indexOf("localCleanupSettled"),
@@ -761,6 +766,11 @@ test("local cleanup routing", async (t) => {
     const run = await dictate({ signedIn: false, local: "fail", speech: [SHORT], final: SHORT });
     assert.equal(run.mode, "local-only");
     assert.equal(count("localCleanupRequest"), 1);
+    assert.equal(
+      calls.find((call) => call.name === "localCleanupRequest").args[2].giveUpEarly,
+      false,
+      "a slow answer is used"
+    );
     assert.deepEqual(lunaCalls(), [], "no Luna call in local-only");
     assert.equal(run.result.text, SHORT);
     assert.equal(run.result.cleanupFailure?.messageKey, LOCAL_FAILED);
@@ -1061,6 +1071,10 @@ test("local cleanup routing", async (t) => {
 
     await retryRow(SHORT, { ready: true, signedIn: true, local: "fail" });
     assert.equal(count("chatgptSocketResponse"), 1, "a failed local retry goes to Luna once");
+    assert.equal(
+      calls.find((call) => call.name === "localCleanupRequest").args[2].giveUpEarly,
+      true
+    );
     assert.ok(indexOf("chatgptSocketResponse") > indexOf("localCleanupSettled"));
     assert.equal(saved, LUNA_TEXT);
 

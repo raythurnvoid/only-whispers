@@ -830,6 +830,8 @@
     "missing": "未安装。",
     "cantRun": "此电脑无法运行它。登录后，ChatGPT 会整理你的文字。",
     "cantRunSignedIn": "此电脑无法运行它。ChatGPT 会整理你的文字。",
+    "restarting": "清理已停止，会自动重新启动。",
+    "restartingSignedIn": "清理已停止，会自动重新启动。在此之前，ChatGPT 会整理你的文字。",
     "failed": "清理无法工作。详细信息见“日志”。"
   },
   "localSpeech": {

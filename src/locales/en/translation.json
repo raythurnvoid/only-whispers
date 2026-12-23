@@ -830,6 +830,8 @@
     "missing": "Not installed.",
     "cantRun": "This computer can't run it. ChatGPT cleans up your text if you sign in.",
     "cantRunSignedIn": "This computer can't run it. ChatGPT cleans up your text.",
+    "restarting": "It stopped. It will start again by itself.",
+    "restartingSignedIn": "It stopped. It will start again by itself. ChatGPT cleans up your text until then.",
     "failed": "Cleanup is not working. Details are in Logs."
   },
   "localSpeech": {

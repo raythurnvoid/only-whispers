@@ -44,6 +44,8 @@ export interface LocalCleanupStatus {
   starting: boolean;
   device?: string;
   runtimeError: boolean;
+  // It starts again by itself.
+  retrying: boolean;
   problem?: "gpu" | "memory";
   // Found before any download: no NVIDIA GPU, or a driver older than 551.61.
   unsupported?: "gpu" | "driver";
@@ -979,6 +981,7 @@ declare global {
           recordingId?: string;
           examples?: { role: "user" | "assistant"; content: string }[];
           json?: boolean;
+          giveUpEarly?: boolean;
         }
       ) => Promise<{ success: boolean; ready?: boolean; text?: string; error?: string }>;
       warmLocalModel: {

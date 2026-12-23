@@ -228,6 +228,7 @@ export const localProvider: InferenceProvider = {
         budgetText: wrapCleanupTranscript(input) + note,
         recordingId: config.cleanupTiming?.recordingId,
         json: !!field,
+        giveUpEarly: config.giveUpEarly,
         examples: instructions
           ? [...start.examples, ...exampleTurns(instructionExamples)]
           : start.examples,
