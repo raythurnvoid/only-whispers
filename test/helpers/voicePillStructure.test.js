@@ -128,7 +128,7 @@ test("a long name of a plugin's target is cut by itself, in its own direction", 
     },
   });
   assert.match(pill, /<span dir="auto" class="[^"]*\btruncate\b[^"]*">בדוק/);
-  assert.match(pill, /<div class="shrink-0 w-0\.5 /, "the wave stays visible next to it");
+  assert.match(pill, /\bmin-w-7\.5\b.*<div class="shrink-0 /, "the wave stays visible next to it");
 });
 
 test("local dictation shows Parakeet with the app's microphone", async () => {
