@@ -69,22 +69,16 @@ const withoutScheme = (address: string) => address.replace(/^https?:\/\//i, "");
 function keepsAddress(original: string, cleaned: string, address: string): boolean {
   const escaped = address.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const whole = new RegExp(String.raw`[\w.+@-]*${escaped}[\w/-]*(?:\.\w[\w/-]*)*`, "gi");
-  // "annabmiller@example.com separated by dots": the dots may move.
-  const mayMove = /\bseparated by (?:an? )?(?:dot|period|point|dash|hyphen|underscore)/i.test(
-    original
-  );
-  const found: string[] = cleaned.match(mayMove ? WRITTEN_ADDRESS : whole) ?? [];
+  const found: string[] = cleaned.match(whole) ?? [];
   const spoken = lettersOf(original);
   // A longer address is fine only when the speaker said the rest too. The sides of "@"
-  // can stand apart: "anna.b@example.com, no, sorry, example.org". A name that was only
-  // said in words can get another spelling.
+  // can stand apart: "anna.b@example.com, no, sorry, example.org".
   return found
     .map(withoutScheme)
     .some(
       (item) =>
         lettersOf(item).includes(lettersOf(address)) &&
-        ((mayMove && !address.includes("@")) ||
-          item.split("@").every((part) => spoken.includes(lettersOf(part))))
+        item.split("@").every((part) => spoken.includes(lettersOf(part)))
     );
 }
 

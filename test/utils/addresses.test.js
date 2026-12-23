@@ -70,9 +70,8 @@ test("other text with at and dot stays as it is", () => {
     "anna dash b dot miller at example dot com",
     "anna dot b, no, sorry, dot c dot miller at example dot com",
     "anna dot miller at example dot com dot zz",
-    // The next job: the models should read this direction.
-    "So my email is anna b miller separated by dots at gmail dot com, but check it.",
-    "So my email is annabmiller separated by dots at gmail.com.",
+    "So my email is anna b miller at gmail dot com, but check it.",
+    "So my email is annabmiller at gmail.com.",
   ]) {
     assert.equal(writeSpokenEmails(text), text);
   }
@@ -96,17 +95,16 @@ test("cleanup may not lose or change a full address", () => {
     [`Add ${MAIL} and tom@example.org.`, `Add ${MAIL}.`],
     [`Add ${MAIL} and tom@example.org.`, "Add tom@example.org."],
     // The address is said in words, and all of it is gone.
-    [
-      "The plan is ready. My email is anna b miller separated by dots at example dot com.",
-      "The plan is ready.",
-    ],
+    ["The plan is ready. My email is anna b miller at example dot com.", "The plan is ready."],
     ["The plan is on example dot com slash setup, so read it.", "The plan is ready, so read it."],
-    // "Separated by" is about something else, or the address is still wrong.
-    [`Values are separated by commas. Send it to ${MAIL}.`, "Send it to annabmiller@example.com."],
-    [`Write it separated by dots. Send it to ${MAIL}.`, "Send it to Anna B Miller at example.com."],
-    ["It is miller@example.com separated by dots.", "It is tom.miller@example.com.br."],
+    // Other signs in the address, or words in place of it.
+    [`Send it to ${MAIL}.`, "Send it to annabmiller@example.com."],
+    ["It is annabmiller@example.com.", "It is anna.b.miller@example.com."],
+    [`Send it to ${MAIL}.`, "Send it to Anna B Miller at example.com."],
+    ["It is miller@example.com.", "It is tom.miller@example.com.br."],
     // Nobody said these parts.
     ["Look at example.com.", "Look at info@example.com."],
+    ["It is anabmiller at example dot com.", "It is anna.b.miller@example.com."],
     ["Open example.com.", "Open example.com/wrong."],
     // The field text has another address, and the model took that one.
     [`Send it to ${MAIL}.`, "Send it to tom@example.org."],
@@ -126,11 +124,10 @@ test("an address that is still there is not a loss", () => {
     [`Add ${MAIL} and tom@example.org.`, `- tom@example.org\n- ${MAIL}`],
     // Not a full address in the speech, so the models may write it.
     ["Meet kate at example.com.", "Meet kate@example.com."],
-    ["It is anna b miller separated by dots at gmail.com.", "It is anna.b.miller@gmail.com."],
-    ["It is anna b miller separated by dots at gmail dot com.", "It is anna.b.miller@gmail.com."],
+    ["It is anna b miller at gmail.com.", "It is anna.b.miller@gmail.com."],
+    ["It is anna b miller at gmail dot com.", "It is anna.b.miller@gmail.com."],
     // The speaker said the rest of the address in words, before or after it.
-    ["It is anna b miller@example.com separated by dots.", "It is anna.b.miller@example.com."],
-    ["It is annabmiller@example.com separated by dots.", "It is anna.b.miller@example.com."],
+    ["It is anna b miller@example.com.", "It is anna.b.miller@example.com."],
     ["It is anna b miller at my company.com.", "It is anna.b.miller@mycompany.com."],
     ["It is anna underscore miller@example.com.", "It is anna_miller@example.com."],
     ["It is anna dot b dot, um, miller at example.com.", "It is anna.b.miller@example.com."],
@@ -140,10 +137,9 @@ test("an address that is still there is not a loss", () => {
     ["Open docs dot example.com.", "Open docs.example.com."],
     ["Open my dash example.com.", "Open my-example.com."],
     ["Open example.co dot uk.", "Open example.co.uk."],
-    // Said in words and kept as words, or written with another spelling of the name.
+    // Said in words, and kept as words.
     ["Look at example dot com.", "Look at example dot com."],
     ["Look at example dot com.", "Look at example.com."],
-    ["It is anabmiller separated by dots at example dot com.", "It is anna.b.miller@example.com."],
     ["It was the dot com boom.", "It was the dot-com boom."],
     // Nothing to protect. An address of the field is not looked for.
     ["Send it to her.", "Send it to her."],
