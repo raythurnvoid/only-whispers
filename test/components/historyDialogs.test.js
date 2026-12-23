@@ -149,8 +149,8 @@ test("play and copy path send only the history id, and need a recording", async 
 
 test("an item without a recording has no play and no copy path", async (t) => {
   const page = await showRow(t, { item: row({ has_audio: 0 }) });
-  assert.equal(page.button(`${H}playAudio`), null);
-  assert.equal(page.button(`${H}copyPath`), null);
+  assert.ok(!page.button(`${H}playAudio`));
+  assert.ok(!page.button(`${H}copyPath`));
   assert.ok(page.button(`${H}viewRawTranscript`));
 });
 
@@ -167,7 +167,7 @@ test("the raw transcript opens in a dialog that names it and copies it", async (
   await page.click(page.button(`${H}copyRawTranscript`));
   assert.deepEqual(copied, ["um clean words"]);
   await page.dismiss();
-  assert.equal(page.container.querySelector("section"), null);
+  assert.ok(!page.container.querySelector("section"));
 });
 
 test("an edit is saved from the dialog", async (t) => {
@@ -185,7 +185,7 @@ test("an edit is saved from the dialog", async (t) => {
   await page.type("Better words.");
   await page.click(page.button("common.save"));
   assert.deepEqual(saved, [[5, "Better words.", "um clean words"]]);
-  assert.equal(page.container.querySelector("section"), null, "the dialog closes after a save");
+  assert.ok(!page.container.querySelector("section"), "the dialog closes after a save");
 });
 
 for (const [name, open, title] of [
@@ -199,24 +199,24 @@ for (const [name, open, title] of [
     await page.click(page.button(open));
     assert.ok(page.container.querySelector("section").textContent.includes(title));
     await page.dismiss();
-    assert.equal(field(), null, "unchanged text closes at once");
+    assert.ok(!field(), "unchanged text closes at once");
 
     await page.click(page.button(open));
     await page.type("Typed for a long time");
     await page.dismiss();
     assert.equal(field()?.value, "Typed for a long time", "the text is still there");
     await page.click(page.button(`${H}keepEditing`));
-    assert.equal(page.button(`${H}discard`), null);
+    assert.ok(!page.button(`${H}discard`));
     assert.equal(field().value, "Typed for a long time");
 
     await page.dismiss();
     await page.click(page.button(`${H}discard`));
-    assert.equal(field(), null, "Discard closes the editor");
+    assert.ok(!field(), "Discard closes the editor");
 
     await page.click(page.button(open));
     await page.type("Not wanted");
     await page.click(page.button("common.cancel"));
-    assert.equal(field(), null, "Cancel does not ask");
+    assert.ok(!field(), "Cancel does not ask");
   });
 }
 
