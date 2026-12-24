@@ -9,7 +9,7 @@ const PASTE = {
   restoreClipboard: true,
   allowClipboardFallback: false,
 };
-// Keep Transcription in Clipboard on: the caret delivery may leave the answer there.
+// What the app sends now: the pasted answer stays on the clipboard.
 const PASTE_KEEPING_ANSWER = { ...PASTE, restoreClipboard: false };
 
 function handlers(deliverResult = { pasted: true, copied: false }) {

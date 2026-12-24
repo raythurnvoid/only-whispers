@@ -36,6 +36,10 @@ const RESTORE_DELAYS = {
   linux_kde_wayland: 1200,
 };
 
+// An app can read the clipboard some time after the paste keys. The next text waits
+// this long, or the app would paste that one.
+const READ_DELAYS = { darwin: 450, win32: 500, linux: 1200 };
+
 // Window classes that identify terminal emulators, which expect
 // Ctrl+Shift+V/C instead of Ctrl+V/C. Mirrors terminal_classes in
 // resources/linux-fast-paste.c — keep the two lists in sync.
@@ -1089,6 +1093,10 @@ class ClipboardManager {
         elapsedMs: Date.now() - startTime,
         textLength: text.length,
       });
+      if (!shouldRestore && pasteResult?.pasted !== false) {
+        const appHasRead = new Promise((resolve) => setTimeout(resolve, READ_DELAYS[platform]));
+        return { ...pasteResult, restoreComplete: appHasRead };
+      }
       return pasteResult || { restoreComplete: Promise.resolve() };
     } catch (error) {
       this.safeLog("❌ Paste operation failed", {

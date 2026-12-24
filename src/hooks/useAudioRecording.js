@@ -548,7 +548,7 @@ export const useAudioRecording = (toast, options = {}) => {
                 ? { image: screenContext.data, mediaType: screenContext.mediaType }
                 : null,
             };
-            const { autoPasteEnabled, keepTranscriptionInClipboard } = getSettings();
+            const { autoPasteEnabled } = getSettings();
             onAssistantCommandRef.current?.({
               ...command,
               selectedContext: selectedContext ?? null,
@@ -557,7 +557,7 @@ export const useAudioRecording = (toast, options = {}) => {
                 deliverySessionId,
                 acceptsMarkdown: deliveryAcceptsMarkdown,
                 appCategory: deliveryAppCategory,
-                restoreClipboard: !keepTranscriptionInClipboard,
+                restoreClipboard: false,
                 allowClipboardFallback: isAccessibilitySkipped(),
               }),
             });
@@ -574,7 +574,7 @@ export const useAudioRecording = (toast, options = {}) => {
           }
 
           const isStreaming = result.source?.includes("streaming");
-          const { autoPasteEnabled, keepTranscriptionInClipboard } = getSettings();
+          const { autoPasteEnabled } = getSettings();
 
           const persistencePromise = audioManagerRef.current
             .saveTranscription(result.text, result.rawText ?? result.text, {
@@ -638,8 +638,9 @@ export const useAudioRecording = (toast, options = {}) => {
             }
           };
 
+          // The dictated text stays on the clipboard. The old content never comes back.
           const pasteOptions = {
-            restoreClipboard: !keepTranscriptionInClipboard,
+            restoreClipboard: false,
             allowClipboardFallback: isAccessibilitySkipped(),
           };
 
@@ -775,9 +776,7 @@ export const useAudioRecording = (toast, options = {}) => {
                 );
               } else if (!pasteSucceeded) {
                 window.electronAPI?.hideDictationPreview?.();
-                if (keepTranscriptionInClipboard) {
-                  await keepInClipboard("selection-edit-fallback");
-                }
+                await keepInClipboard("selection-edit-fallback");
                 const detailKey =
                   SELECTION_EDIT_DETAIL_KEY_BY_CODE[replacement?.code] || "unavailable";
                 reportDictationError({
@@ -809,7 +808,7 @@ export const useAudioRecording = (toast, options = {}) => {
             }
             pasted = pasteSucceeded;
             deliveryTiming.pasted = pasted;
-          } else if (keepTranscriptionInClipboard && !result.assistantConversation) {
+          } else if (!result.assistantConversation) {
             await keepInClipboard("clipboard-only");
           }
 
@@ -890,7 +889,7 @@ export const useAudioRecording = (toast, options = {}) => {
       const last = rows?.find((row) => row.status === "completed" && row.text?.trim());
       if (!last) return;
       await audioManagerRef.current.safePaste(last.text, {
-        restoreClipboard: !getSettings().keepTranscriptionInClipboard,
+        restoreClipboard: false,
         fitToField: true,
       });
     });

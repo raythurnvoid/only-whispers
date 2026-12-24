@@ -109,7 +109,6 @@ const BOOLEAN_SETTINGS = new Set([
   "muteAppsOnDictation",
   "startMinimized",
   "autoPasteEnabled",
-  "keepTranscriptionInClipboard",
   "dataRetentionEnabled",
   "saveDiscardedTranscriptions",
   "showTranscriptionPreview",
@@ -340,7 +339,6 @@ export interface SettingsState
   panelStartPosition: "bottom-right" | "center" | "bottom-left";
   showTranscriptionPreview: boolean;
   autoPasteEnabled: boolean;
-  keepTranscriptionInClipboard: boolean;
 
   cleanupMode: InferenceMode;
   cleanupRemoteUrl: string;
@@ -663,8 +661,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   })(),
   showTranscriptionPreview: readBoolean("showTranscriptionPreview", false),
   autoPasteEnabled: readBoolean("autoPasteEnabled", true),
-  keepTranscriptionInClipboard: readBoolean("keepTranscriptionInClipboard", false),
-  // A dictation with no text field to paste into goes to the clipboard.
 
   cleanupMode: "providers" as InferenceMode,
   cleanupRemoteUrl: readString("cleanupRemoteUrl", ""),

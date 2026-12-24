@@ -61,6 +61,7 @@ export default {
 const TRANSLATION_SOURCE = `
 const translate = (key) => key;
 export const useTranslation = () => ({ t: translate });
+export const initReactI18next = { type: "3rdParty", init() {} };
 `;
 
 const NOOP = () => {};
@@ -69,6 +70,7 @@ async function mountCompletionHarness(
   t,
   {
     settings,
+    savedSettings,
     writeClipboard = async () => ({ success: true }),
     replaceSelectedText = async () => ({ success: true }),
     saveTranscription = async () => true,
@@ -106,6 +108,7 @@ async function mountCompletionHarness(
   let pasteLastListener = null;
   const noopDispose = () => () => {};
   installBrowserGlobals(t, {
+    initialStorage: savedSettings,
     window: {
       electronAPI: {
         onToggleDictation: noopDispose,
@@ -135,7 +138,6 @@ async function mountCompletionHarness(
 
   globalThis.__clipboardPersistenceSettings = {
     autoPasteEnabled: false,
-    keepTranscriptionInClipboard: true,
     showTranscriptionPreview: false,
     snippets: [],
     useLocalWhisper: false,
@@ -158,7 +160,7 @@ async function mountCompletionHarness(
     noExternal: ["react-i18next"],
     mockModules: {
       "/helpers/audioManager": FAKE_AUDIO_MANAGER_SOURCE,
-      "/stores/settingsStore": SETTINGS_STORE_SOURCE,
+      ...(!savedSettings && { "/stores/settingsStore": SETTINGS_STORE_SOURCE }),
       "/utils/logger": LOGGER_SOURCE,
       "react-i18next": TRANSLATION_SOURCE,
     },
@@ -447,7 +449,6 @@ test("a dictation with no text field to paste into goes to the clipboard", async
   const harness = await mountCompletionHarness(t, {
     settings: {
       autoPasteEnabled: true,
-      keepTranscriptionInClipboard: false,
     },
     safePaste: async () => ({ pasted: false, reason: "no-text-field" }),
   });
@@ -466,7 +467,6 @@ test("a dictation with no text field to paste into goes to the clipboard", async
 
 test("the paste-last hotkey pastes the newest completed transcript", async (t) => {
   const harness = await mountCompletionHarness(t, {
-    settings: { keepTranscriptionInClipboard: false },
     transcriptions: [
       { status: "failed", text: "" },
       { status: "completed", text: "Newest finished text" },
@@ -477,8 +477,39 @@ test("the paste-last hotkey pastes the newest completed transcript", async (t) =
   await harness.pasteLast();
 
   assert.deepEqual(harness.pastes, [
-    ["Newest finished text", { restoreClipboard: true, fitToField: true }],
+    ["Newest finished text", { restoreClipboard: false, fitToField: true }],
   ]);
+});
+
+// The switch is gone, so a value saved by an old version must not count.
+for (const [name, savedSettings] of [
+  ["with no saved setting", {}],
+  ["with the old switch saved as off", { keepTranscriptionInClipboard: "false" }],
+]) {
+  test(`pasted text stays on the clipboard ${name}`, async (t) => {
+    const harness = await mountCompletionHarness(t, {
+      savedSettings,
+      transcriptions: [{ status: "completed", text: "From the history" }],
+    });
+    await harness.complete({ success: true, text: "Dictated text", source: "openai" });
+    await harness.pasteLast();
+
+    assert.deepEqual(
+      harness.pastes.map(([text, { restoreClipboard }]) => [text, restoreClipboard]),
+      [
+        ["Dictated text", false],
+        ["From the history", false],
+      ]
+    );
+    assert.deepEqual(harness.bridgeWrites, [], "no second write after the paste");
+  });
+}
+
+test("an empty dictation leaves the clipboard alone", async (t) => {
+  const harness = await mountCompletionHarness(t, { settings: { autoPasteEnabled: true } });
+  await harness.complete({ success: true, text: " ", source: "openai" });
+  assert.deepEqual(harness.pastes, []);
+  assert.deepEqual(harness.bridgeWrites, []);
 });
 
 test("the paste-last hotkey does nothing without a finished transcript", async (t) => {
@@ -493,7 +524,7 @@ test("the paste-last hotkey does nothing without a finished transcript", async (
 
 test("a dictation's paste fits the field", async (t) => {
   const harness = await mountCompletionHarness(t, {
-    settings: { autoPasteEnabled: true, keepTranscriptionInClipboard: false },
+    settings: { autoPasteEnabled: true },
   });
   await harness.complete({
     success: true,
