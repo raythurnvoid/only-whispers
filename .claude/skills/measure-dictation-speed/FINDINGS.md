@@ -56,9 +56,23 @@ Time from the first question until the field shows, asked again and again with t
 | 6,018 | 1,007 / 1,358 / 1,358 | 0 | 1 | 7 | **8** | 8 | 8 | 8 |
 | 12,018 | 2,977 / 3,346 / 4,761 (2 never in 2.5 s) | 0 | 0 | 1 | **1** | 1 | 12 at most | 16 |
 
-- **So the app asks again for 900 ms.** It is the shortest limit that finds every page up to 6,018 elements, and 1,200 finds no more. Very big pages stay refused: 15 of 16. The whole 2 s could find up to 12 of them. That is not measured: the "yes" must also arrive before the 2 s end.
-- **The price is a later "no".** A real "no text field" in a Chromium window, 20 checks each in turns at 100% CPU, median / p90: 179 / 229 before, 1,139 / 1,257 with 900 ms, 2,028 / 2,057 with the whole 2 s. Until then the text is not on the clipboard yet. Other windows and terminals pay nothing.
-- With the fix and the real focus, on pages of 18 and 1,018 elements: the field was found on 45 of 45, always with the second check, 240 / 904 ms. Old code in turns: 1 of 45. (Measured with a limit of 700 ms.)
+- **So the app asks again for 900 ms.** It is the shortest limit that finds every page up to 6,018 elements, and 1,200 finds no more. Very big pages mostly stay refused, see the next table.
+
+Old and new code in turns, real focus, each page asked for the first time, median CPU 100%. A row does not count when less than 3 GB of memory was free right before or after it, or when one question took over 2.2 s. The rule was written before the run. It dropped 5 of 305 rows (2 old, 3 new), and without it the picture is the same.
+
+| Page | Old found | New found | New, median / p90 / worst ms |
+|---|---|---|---|
+| 18 elements, a dictation from another window | 0 of 16 | **16 of 16** | 207 / 235 / 443 |
+| 18 elements, paste-last | 0 of 16 | **16 of 16** | 234 / 1,737 / 1,794 |
+| 1,018 | 0 of 8 | **8 of 8** | 271 / 894 / 894 |
+| 3,018 | 0 of 12 | **12 of 12** | 523 / 545 / 585 |
+| 3,018 inside an iframe of another site | 0 of 8 | **7 of 8** | 465 / 1,006 / 1,006 |
+| 6,018 | 0 of 12 | **11 of 12** | 1,416 / 1,712 / 1,720 |
+| 12,018 | 0 of 12 | **2 of 12** | 2,321 / 2,618 / 2,618 |
+
+- In the two refused pages below 12,000 elements, one question hung 0.9 and 1.4 s while the page woke up, past the 900 ms. Asking for the whole 2 s found 3 of 8 very big pages.
+- **The price is a later "no".** A real "no text field" in a Chromium window (no field, a button, a password and a read-only field, 8 each): 85 / 144 / 1,024 before, 1,636 / 1,878 / 2,038 now. None of them got a "yes". Measured earlier without the focus, also at 100% CPU: 179 / 229 before and 1,139 / 1,257 now. Until then the text is not on the clipboard yet. Other windows and terminals pay nothing.
+- **No answer says that a page is awake, so the app can't stop asking earlier.** While it sleeps, the focus is on a `Pane` that can't take the focus. A page without a field then shows its `Document`. But with the text field in an iframe, the outer `Document` comes first too, the same in every value we read: in 11 of 16 pages, for 0.5 to 0.8 s with 3,018 elements in the frame. Stopping there would refuse a real text field. Only a focus on a button could be a safe sign.
 - Scripts and raw data: `paste-faster-2026-12-24/chromium` in the personal folder.
 
 ## Luna failures (2026-12-23)
