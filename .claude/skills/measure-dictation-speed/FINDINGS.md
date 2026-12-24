@@ -75,6 +75,21 @@ Old and new code in turns, real focus, each page asked for the first time, media
 - **No answer says that a page is awake, so the app can't stop asking earlier.** While it sleeps, the focus is on a `Pane` that can't take the focus. A page without a field then shows its `Document`. But with the text field in an iframe, the outer `Document` comes first too, the same in every value we read: in 11 of 16 pages, for 0.5 to 0.8 s with 3,018 elements in the frame. Stopping there would refuse a real text field. Only a focus on a button could be a safe sign.
 - Scripts and raw data: `paste-faster-2026-12-24/chromium` in the personal folder.
 
+## A paste while the hotkey is held (2026-12-24)
+
+The paste helper lets go of the held keys, sends Ctrl+V and presses them again. The real helper and the real key listener on GitHub's Windows Server 2022 and 2025, with keys sent by a test program. Half of the runs on each system.
+
+| Ctrl+Win held with key repeat, random moment | Listener says "let go" too early | Text lost |
+| --- | --- | --- |
+| Before | 972 of 972 | 16 of 972 |
+| Helper marks its keys, listener skips them (kept) | 0 of 972 | 11 of 972 |
+| The same, and all keys in one `SendInput` call | 0 of 972 | 11 of 972 |
+
+- One `SendInput` call does not help: a key repeat still gets between the keys. It opened the Start menu 0 times, the other two 6 times each.
+- With the kept version, 300 of 300 runs over 14 other cases were right (such as Ctrl+Shift in a terminal, Ctrl+Shift+F9, F9, Ctrl+Alt, right Ctrl, and no key held). Before, Ctrl+Shift+V in a terminal also started a Ctrl+Shift hotkey with no key held (20 of 20).
+- In the log, 2 of 353 pastes had a press during the paste. One cut the recording, and the other very likely locked it.
+- Scripts and raw data: `paste-hotkey-2026-12-24` in the personal folder.
+
 ## Luna failures (2026-12-23)
 
 Fake clock, five runs per case before and after. No live model calls. We replayed the old usage limit delay with a 600 ms socket error and HTTP failures after another 1,300 to 2,000 ms. Time to raw text was 2,200 ms median and 2,600 ms p90. Time to start Qwen is now 600 ms for both. These are simulated waits. They exclude Qwen's own time. Only the plan limit skips HTTP. Offline, server and sign-in errors still allow a retry with a fresh login.
