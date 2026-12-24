@@ -33,9 +33,33 @@ RTX 4060 laptop PC, i9-14900HX, 51 to 75% CPU busy with a film render. Median / 
 - Since 16 Dec (b6854beb) the app waits for the program to close, not only for its answer. With the old mode that added about 90 ms to each paste, with the new one about 4.
 - The read at recording start uses the same program: 433 / 747 (491 reads in the log, old mode). It runs while the user speaks.
 - Same answers, old against new, with the real focus on own windows with made-up text (Win32, WPF, a WinUI-style XAML island, an Electron page): 151 of 152 checks had the same lines, also the text around the cursor. The other one ran right after the page opened (next point). The watch after a paste gave the same lines in 23 of 27 fields. Three others are password fields, which it no longer reads on purpose, and one was the first field of a new page.
-- **Chromium needs two checks.** Its accessibility tree sleeps until someone asks. The first check on a page finds no field: old 1 of 15 found it, new 0 of 15. One second later both found it in 12 of 12. The read at recording start wakes the tree, so the paste works. A user who moves to another Chromium window while speaking can get no paste there, with both programs.
+- **The first check in a Chromium program finds no field.** Old 1 of 15 found it, new 0 of 15. One second later both found it in 12 of 12. See the next section.
 - `dictation-timing.jsonl` now splits `pasteMs` into `focusCheckMs`, `pasteHelperMs` and `pasteRestMs`. Next: compare real pastes before and after the change.
 - Scripts and raw data: `paste-faster-2026-12-24/phase1` and `phase2` in the personal folder.
+
+## The first check in a Chromium program (2026-12-24)
+
+Chromium builds its accessibility tree only after somebody asks. Until then the paste check finds no field and nothing is pasted. Own Electron pages with made-up text, the app's own check code. The PC was busy (often 100% CPU, 0 to 20 GB of memory free), so compare only rows of the same table.
+
+- **It sleeps per program, not per page.** After one question to a program, the first check in a second window found the field in 8 of 8, also in a window opened later. A tab that was in the background at that time sleeps until it is shown: right after that 0 of 8, then found within 190 to 340 ms (3,018 elements). Chromium's source says the same, and that a tab hidden for 5 minutes can fall asleep again when more than five others were hidden after it.
+- A normal dictation asks the front window at its start (never for the voice assistant or a plugin). So the gap is left when the user ends in another Chromium program that nobody asked since its start, or in a tab shown just before, and for paste-last there. A very short dictation adds a rare case: 28 of 341 pastes came within 3 s of that first question, but it only matters in a program that slept until then and on a very big page.
+- Real focus, old code: a dictation that starts in another window found the field on 0 of 16 pages, the first check on a small page on 3 of 96.
+- In the log: 1 refusal in 44 pastes since 0.1.63 (when the reason was added). It started in T3 Code and ended in Edge: `not_editable` after 671 ms. Edge had been asked 44 times since its start, so it was more likely a real "no field" than a sleeping page.
+
+Time from the first question until the field shows, asked again and again with the real focus, and how many pages each limit after the first "no" would find (counted from the same rows):
+
+| Elements on the page | Median / p90 / worst ms | 300 | 500 | 700 | **900** | 1,200 | Whole 2 s | Pages |
+|---|---|---|---|---|---|---|---|---|
+| 18 | 227 / 1,064 / 1,091 | 16 | 16 | 16 | **16** | 16 | 16 | 16 |
+| 1,018 | 218 / 838 / 838 | 8 | 8 | 8 | **8** | 8 | 8 | 8 |
+| 3,018 | 516 / 1,011 / 1,011 | 6 | 6 | 6 | **8** | 8 | 8 | 8 |
+| 6,018 | 1,007 / 1,358 / 1,358 | 0 | 1 | 7 | **8** | 8 | 8 | 8 |
+| 12,018 | 2,977 / 3,346 / 4,761 (2 never in 2.5 s) | 0 | 0 | 1 | **1** | 1 | 12 at most | 16 |
+
+- **So the app asks again for 900 ms.** It is the shortest limit that finds every page up to 6,018 elements, and 1,200 finds no more. Very big pages stay refused: 15 of 16. The whole 2 s could find up to 12 of them. That is not measured: the "yes" must also arrive before the 2 s end.
+- **The price is a later "no".** A real "no text field" in a Chromium window, 20 checks each in turns at 100% CPU, median / p90: 179 / 229 before, 1,139 / 1,257 with 900 ms, 2,028 / 2,057 with the whole 2 s. Until then the text is not on the clipboard yet. Other windows and terminals pay nothing.
+- With the fix and the real focus, on pages of 18 and 1,018 elements: the field was found on 45 of 45, always with the second check, 240 / 904 ms. Old code in turns: 1 of 45. (Measured with a limit of 700 ms.)
+- Scripts and raw data: `paste-faster-2026-12-24/chromium` in the personal folder.
 
 ## Luna failures (2026-12-23)
 
