@@ -28,7 +28,7 @@ Module._load = function loadWithMocks(request, parent, isMain) {
     BrowserWindow: { getAllWindows: () => [] },
     shell: electronShell,
     net: {},
-    systemPreferences: {},
+    systemPreferences: { getMediaAccessStatus: () => "granted" },
   };
 };
 
