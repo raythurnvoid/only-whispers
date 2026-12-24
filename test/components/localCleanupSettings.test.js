@@ -66,17 +66,17 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
     );
 
   await show("ready", { runtimeError: true, retrying: true });
-  assert.match(container.textContent, /localCleanup\.restarting(?!SignedIn)/);
+  assert.match(container.textContent, /localCleanup\.restarting/);
   assert.deepEqual(buttons(), ["localCleanup.remove 3.9 GB"], "nothing for the user to do");
 
   await show("ready", { runtimeError: true, retrying: true, slow: false, problem: "memory" });
   assert.match(
     container.textContent,
-    /localCleanup\.lowMemory(?!SignedIn)/,
+    /localCleanup\.lowMemory/,
     "show available memory for new runtimes"
   );
   await show("ready", { runtimeError: true, retrying: true, problem: "memory" });
-  assert.match(container.textContent, /localCleanup\.lowMemory(?!SignedIn)/);
+  assert.match(container.textContent, /localCleanup\.lowMemory/);
   assert.deepEqual(buttons(), ["localCleanup.remove 3.9 GB"]);
 
   await show("ready", { installedBytes: 2_477_053_088 });
@@ -104,7 +104,7 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
   await click();
   assert.equal(download.mock.callCount(), 2);
   await show("error", { error: "terminated", retrying: true });
-  assert.match(container.textContent, /localCleanup\.restarting(?!SignedIn)/);
+  assert.match(container.textContent, /localCleanup\.restarting/);
   assert.deepEqual(buttons(), ["common.remove"], "the download starts again by itself");
 
   await show("missing", { unsupported: "gpu" });

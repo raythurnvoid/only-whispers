@@ -75,6 +75,11 @@ test("setup starts with Speech and one of the two Cleanup models", async (t) => 
     return [button.textContent.replace("appSetup.start", ""), canStart];
   };
   const text = () => container.textContent;
+  // Whether the ring of each section is a check.
+  const checks = () =>
+    [...container.querySelectorAll("section")].map(
+      (section) => section.querySelectorAll("h3")[0].parentNode.querySelectorAll("svg").length === 1
+    );
   const LOADING = { state: "downloading", percent: 42 };
   const READY = { state: "ready" };
   const MISSING = { state: "missing" };
@@ -83,6 +88,7 @@ test("setup starts with Speech and one of the two Cleanup models", async (t) => 
   assert.equal(download.mock.callCount(), 1, "Speech needs no click");
   assert.equal(downloadQwen.mock.callCount(), 0, "Qwen waits for a click");
   assert.deepEqual(start(), ["0/2", false]);
+  assert.deepEqual(checks(), [false, false]);
   assert.equal(
     text(),
     "Only Whispers" +
@@ -97,10 +103,12 @@ test("setup starts with Speech and one of the two Cleanup models", async (t) => 
 
   await show(LOADING, { state: "downloading" });
   assert.deepEqual(start(), ["1/2", false], "Speech is still downloading");
+  assert.deepEqual(checks(), [false, true]);
   await show(LOADING, MISSING, true);
   assert.deepEqual(start(), ["1/2", false]);
   await show(READY, MISSING);
   assert.deepEqual(start(), ["1/2", false], "Cleanup is not set up");
+  assert.deepEqual(checks(), [true, false]);
   await show(READY, { state: "error" });
   assert.deepEqual(start(), ["1/2", false], "the Qwen download stopped");
 

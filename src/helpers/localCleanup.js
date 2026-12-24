@@ -778,6 +778,8 @@ class LocalCleanup {
     await fs.promises.rm(this.directory, { recursive: true, force: true });
     await fs.promises.rename(staging, this.directory);
     this.damaged = false;
+    // Without Qwen, nothing else removes the files of an older version.
+    if (!(await this.wasRequested())) await this.removeOldVersions().catch(() => {});
     if (wasRunning) this.warm();
     if (speechRan) this.startSpeech();
   }
@@ -795,6 +797,7 @@ class LocalCleanup {
     this.removing = true;
     clearTimeout(this.retryTimer);
     this.retryAt = null;
+    this.installError = undefined;
     this.downloadController?.abort();
     const keepRuntime = this.speechUsesRuntime();
     if (!keepRuntime) this.runtimeController?.abort();
@@ -826,7 +829,6 @@ class LocalCleanup {
     }
     this.retries = 0;
     this.runtimeError = false;
-    this.installError = undefined;
     this.downloadedBytes = 0;
     this.allowEnglish();
     return this.getStatus();

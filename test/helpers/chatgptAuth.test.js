@@ -382,6 +382,10 @@ test("the browser can reopen the same reconnect with the saved client, host and 
   const saved = JSON.parse(fs.readFileSync(loginFile));
   assert.ok(saved.signedInAt >= start && saved.signedInAt <= Date.now());
   assert.equal(saved.refreshedAt, undefined);
+  await auth.signOut();
+  assert.equal((await auth.status()).signedOut, true);
+  await auth.signIn();
+  assert.equal((await auth.status()).signedOut, false, "a new sign-in ends the choice");
 });
 
 test("sign-out revokes once with a five-second limit even if OpenAI fails", async (t) => {

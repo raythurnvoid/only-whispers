@@ -55,7 +55,7 @@ export default function LocalCleanupSettings({
     ) : null;
   }
   // Nothing to do here on a computer that can't run it, unless there are files to remove.
-  if (!setup && status.unsupported === "gpu" && !installed) return null;
+  if (status.unsupported === "gpu" && !installed) return null;
 
   async function change(action: "download" | "remove") {
     setPending(action);

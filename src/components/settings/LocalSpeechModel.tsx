@@ -43,7 +43,10 @@ export default function LocalSpeechModel({
     message = t(status.usable ? "localSpeech.updating" : "localSpeech.downloading", {
       percent: status.percent,
     });
-  } else if (status.state === "ready" || (status.state === "starting" && status.usable)) {
+  } else if (
+    status.state === "ready" ||
+    (status.usable && (setup || status.state === "starting"))
+  ) {
     if (setup) message = t("localSpeech.ready");
     else message = t(`settingsPage.aiModels.${backup ? "onThisComputerBackup" : "onThisComputer"}`);
   } else if (status.state === "starting" || status.state === "missing") {
@@ -53,7 +56,7 @@ export default function LocalSpeechModel({
     // No button in Settings when the next dictation starts it again. A stopped
     // download keeps it, so nobody has to dictate to download.
     canRetry = setup || !status.retries || status.problem === "download";
-    if (status.usable) message = t(`localSpeech.${settingUp ? "ready" : "updateStopped"}`);
+    if (status.usable) message = t("localSpeech.updateStopped");
     else if (status.problem === "memory") message = t("localSpeech.lowMemory");
     else if (status.problem === "runtime")
       message = t(settingUp ? "common.error" : "localSpeech.failed");

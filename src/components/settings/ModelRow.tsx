@@ -34,11 +34,10 @@ export default function ModelRow({
       >
         <div className={cn("flex-1", setup ? "min-w-24" : "min-w-0 basis-48")}>
           <p className="text-base font-medium text-foreground">{title}</p>
-          {status && (
-            <p role="status" className="mt-0.5 text-sm break-words text-muted-foreground">
-              {status}
-            </p>
-          )}
+          {/* Always there, so a screen reader also reads the first status. */}
+          <p role="status" className="text-sm break-words text-muted-foreground not-empty:mt-0.5">
+            {status}
+          </p>
         </div>
         {/* In a narrow window, the badge and the button share one line. */}
         <div

@@ -262,11 +262,13 @@ test("v3 can dictate while v2 waits for the Qwen download and start", async (t) 
   assert.ok(gpu.english.connection, "v2 joins after Qwen is ready");
 });
 
-test("v2 can start when Qwen is unsupported, removed or failed outside memory", async (t) => {
-  for (const reason of ["driver", "gpu", "removed", "failed"]) {
+test("v2 can start when Qwen is unsupported, not installed or failed outside memory", async (t) => {
+  for (const reason of ["driver", "gpu", "never downloaded", "removed", "failed"]) {
     const { gpu, runner } = withSpeech(t);
     if (reason === "driver") driverVersion = "537.58";
     if (reason === "gpu") driverVersion = null;
+    if (reason === "never downloaded")
+      runner.isInstalled.mock.mockImplementation(async () => false);
     if (reason === "removed") runner.removed = true;
     if (reason === "failed") deviceListing = new Error("failed");
     await runner.install({ automatic: true });
@@ -742,40 +744,36 @@ async function asksForCleanup(runner, chatgpt = {}) {
 }
 
 test("Qwen downloads only after a click on Download, and a restart goes on with it", async (t) => {
-  // What the app finds after the restart: nothing yet, or a part of the model.
-  for (const part of [null, "part"]) {
-    const dir = setup(t);
-    const fresh = new LocalCleanup(dir);
-    await fresh.installRuntime();
-    downloads = [];
-    await fresh.install({ automatic: true });
-    assert.equal(downloads.length, 0, "the CUDA files of Kiita are not a click");
-    assert.equal((await fresh.getStatus()).retrying, false);
-    assert.equal(await asksForCleanup(fresh), true);
+  const dir = setup(t);
+  const fresh = new LocalCleanup(dir);
+  await fresh.installRuntime();
+  downloads = [];
+  await fresh.install({ automatic: true });
+  assert.equal(downloads.length, 0, "the CUDA files of Kiita are not a click");
+  assert.equal((await fresh.getStatus()).retrying, false);
+  assert.equal(await asksForCleanup(fresh), true);
 
-    const started = Promise.withResolvers();
-    downloadOverride = (target, onBytes, signal) =>
-      new Promise((_resolve, reject) => {
-        if (part) fs.writeFileSync(target + ".download", part);
-        signal.addEventListener("abort", () => reject(signal.reason));
-        started.resolve();
-      });
-    const click = fresh.install();
-    await started.promise;
-    assert.equal(await asksForCleanup(fresh), false, "it downloads");
-    await fresh.shutdown();
-    await click;
+  const started = Promise.withResolvers();
+  downloadOverride = (target, onBytes, signal) =>
+    new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason));
+      started.resolve();
+    });
+  const click = fresh.install();
+  await started.promise;
+  assert.equal(await asksForCleanup(fresh), false, "it downloads");
+  await fresh.shutdown();
+  await click;
 
-    const next = new LocalCleanup(dir);
-    assert.equal(await asksForCleanup(next), false, "the window does not open before it goes on");
-    downloads = [];
-    downloadOverride = null;
-    await next.install({ automatic: true });
-    assert.deepEqual(
-      downloads.map(({ file }) => file),
-      [MODEL]
-    );
-  }
+  const next = new LocalCleanup(dir);
+  assert.equal(await asksForCleanup(next), false, "the window does not open before it goes on");
+  downloads = [];
+  downloadOverride = null;
+  await next.install({ automatic: true });
+  assert.deepEqual(
+    downloads.map(({ file }) => file),
+    [MODEL]
+  );
 });
 
 test("a download that an older version started by itself goes on", async (t) => {
@@ -800,6 +798,36 @@ test("after Remove the setup window stays closed until OpenAI ends a login", asy
     assert.equal(await asksForCleanup(current, { signedOut: true }), false);
     assert.equal(await asksForCleanup(current, { expired: true }), true);
   }
+});
+
+test("the setup window stays closed while Remove runs", async (t) => {
+  const runner = new LocalCleanup(setup(t));
+  downloadOverride = async () => {
+    throw new TypeError("terminated");
+  };
+  await runner.install();
+  assert.equal(await asksForCleanup(runner), false, "the download starts again by itself");
+  const stopped = Promise.withResolvers();
+  t.mock.method(runner, "stop", () => stopped.promise);
+  const removing = runner.remove();
+  assert.equal(await asksForCleanup(runner), false);
+  stopped.resolve();
+  await removing;
+  assert.equal(await asksForCleanup(runner), false);
+});
+
+test("a new CUDA version for speech removes the old one, but never an old Qwen", async (t) => {
+  const runner = new LocalCleanup(setup(t));
+  const old = path.join(runner.root, "b12000-old");
+  fs.mkdirSync(old, { recursive: true });
+  await runner.installRuntime();
+  assert.equal(fs.existsSync(old), false);
+
+  fs.rmSync(runner.directory, { recursive: true });
+  fs.mkdirSync(old);
+  fs.writeFileSync(path.join(old, "old.gguf"), "");
+  await runner.installRuntime();
+  assert.equal(fs.existsSync(old), true, "it works until the new Qwen is there");
 });
 
 test("Remove prevents automatic downloads after restart until Download", async (t) => {

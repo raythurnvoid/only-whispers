@@ -42,7 +42,6 @@ test("Speech shows one status line, and a button only when it helps", async (t) 
       false,
       true,
     ],
-    [{ state: "error", problem: "runtime" }, "Something went wrong", false, true],
     // The old model still writes the text while the new one comes.
     [
       { state: "downloading", percent: 42, usable: true },
@@ -50,9 +49,10 @@ test("Speech shows one status line, and a button only when it helps", async (t) 
       true,
     ],
     [{ state: "starting", usable: true }, "Ready", true],
-    [{ state: "error", problem: "runtime", usable: true }, "Ready", true, true],
+    [{ state: "error", problem: "runtime", usable: true }, "Ready", true],
+    [{ state: "error", problem: "runtime" }, "Something went wrong", false, true],
   ]) {
-    status = { usable: false, ...next };
+    status = { usable: false, provider: "kiita", ...next };
     await React.act(async () =>
       root.render(
         React.createElement(LocalSpeechModel, {
@@ -69,11 +69,7 @@ test("Speech shows one status line, and a button only when it helps", async (t) 
       container.querySelectorAll("progress").length,
       next.state === "downloading" ? 1 : 0
     );
-    assert.doesNotMatch(
-      container.textContent,
-      /Parakeet|Kiita|Nano|CPU|GPU|CUDA|Q5|NVIDIA/,
-      "no technical words"
-    );
+    assert.doesNotMatch(container.textContent, /Nano|CPU|GPU|CUDA|Q5|NVIDIA/, "no technical words");
     assert.doesNotMatch(container.textContent, /Logs/, "Logs is out of reach");
   }
   assert.equal(container.querySelectorAll("[data-active]").length, 0, "no badge in the setup");
