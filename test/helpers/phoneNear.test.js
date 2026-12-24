@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { createSocket } = require("node:dgram");
 const { createHash, randomBytes } = require("node:crypto");
 const {
+  Connection,
   Endpoint,
   EndpointAddr,
   EndpointId,
@@ -81,22 +82,37 @@ async function startLaptop(t, { phones = [], isOpen = true, ...options } = {}) {
   return laptop;
 }
 
-async function newPhone(t, key = SecretKey.generate()) {
-  const builder = Endpoint.builder();
-  presetMinimal(builder);
-  builder.secretKey(key.toBytes());
-  builder.alpns([NEAR_ALPN]);
-  builder.bindAddr("127.0.0.1:0");
-  const endpoint = await builder.bind();
-  t.after(() => endpoint.close());
-  return { key, endpoint, id: endpoint.id().toString() };
+// Like the app, a phone needs a new endpoint for each connection. An old one also tries the other
+// addresses of the laptop, and nobody answers at the one of a VPN.
+function newPhone(t) {
+  const key = SecretKey.generate();
+  const bind = async () => {
+    const builder = Endpoint.builder();
+    presetMinimal(builder);
+    builder.secretKey(key.toBytes());
+    builder.alpns([NEAR_ALPN]);
+    builder.bindAddr("127.0.0.1:0");
+    const endpoint = await builder.bind();
+    t.after(() => endpoint.close());
+    return endpoint;
+  };
+  return { id: key.public().toString(), bind };
 }
 
-const connect = (phone, laptop, alpn = NEAR_ALPN) =>
-  phone.endpoint.connect(
-    new EndpointAddr(EndpointId.fromString(laptop.id), null, [`127.0.0.1:${laptop.port}`]),
-    alpn
-  );
+// Like the app, it tries again: one address has 3 places, and a slow laptop needs a moment to see
+// the end of the last connection.
+async function connect(phone, laptop, alpn = NEAR_ALPN) {
+  const endpoint = await phone.bind();
+  const addresses = [`127.0.0.1:${laptop.port}`];
+  const address = new EndpointAddr(EndpointId.fromString(laptop.id), null, addresses);
+  for (;;) {
+    try {
+      return await endpoint.connect(address, alpn);
+    } catch (error) {
+      if (!error.message.includes("refused to accept a new connection")) throw error;
+    }
+  }
+}
 
 // The phone up to the 6 digits.
 async function compare(phone, laptop, { random = newRandom(), commit = commitOf(random) } = {}) {
@@ -118,20 +134,29 @@ const endOf = async (work) => {
 
 const confirm = ({ send }, name = "Pixel 8") => send.writeAll(frame({ name }));
 
-function search(text, findPort) {
+// The laptop's end of each connection. Only the laptop accepts streams, the phones open them.
+function laptopEnds(t) {
+  const { mock } = t.mock.method(Connection.prototype, "acceptBi");
+  return () => [...new Set(mock.calls.map((call) => call.this))];
+}
+
+// Asks again until there is an answer. A slow PC can need long for it. isSilent: there is none.
+function search(text, findPort, { isSilent = false } = {}) {
   return new Promise((resolve) => {
     const socket = createSocket("udp4");
     const done = (answer) => {
-      clearTimeout(timer);
+      clearInterval(timer);
       socket.close();
       resolve(answer);
     };
-    const timer = setTimeout(done, 300, null);
-    socket.on("message", (answer) => done(answer.toString()));
-    socket.send(text, findPort, "127.0.0.1");
+    const ask = () => socket.send(text, findPort, "127.0.0.1");
+    const timer = setInterval(() => (isSilent ? done(null) : ask()), 300);
+    socket.once("message", (answer) => done(answer.toString()));
+    ask();
   });
 }
-const findNew = (laptop) => search("only-whispers/find-new/1", laptop.findPort);
+const findNew = (laptop, options) => search("only-whispers/find-new/1", laptop.findPort, options);
+const SILENT = { isSilent: true };
 
 test("the digits of the example in the contract", () => {
   const random = "a481bfbf4b0640f280161404f64f4a03";
@@ -146,7 +171,7 @@ test("the digits of the example in the contract", () => {
 test("a phone pairs after a click on both sides, in any order", async (t) => {
   for (const isLaptopFirst of [true, false]) {
     const laptop = await startLaptop(t);
-    const phone = await newPhone(t);
+    const phone = newPhone(t);
     const pairing = await compare(phone, laptop);
     await waitFor(() => laptop.digits);
     assert.equal(laptop.digits, pairing.digits);
@@ -163,7 +188,7 @@ test("a phone pairs after a click on both sides, in any order", async (t) => {
     assert.equal(id, pairing.connection.remoteId().toString());
     // Before the phone says "paired", it is on the list. And the code is used up.
     assert.deepEqual(laptop.phones, [{ id: phone.id, name: "Pixel 8" }]);
-    assert.equal(await findNew(laptop), null);
+    assert.equal(await findNew(laptop, SILENT), null);
     pairing.connection.close(0n, Buffer.from("paired"));
     await waitFor(() => laptop.log.some((entry) => entry.event === "paired"));
     assert.equal(laptop.shown.at(-1), null);
@@ -172,7 +197,7 @@ test("a phone pairs after a click on both sides, in any order", async (t) => {
 
 test("the laptop shows its random number only after the commit, and digits only for the right number", async (t) => {
   const laptop = await startLaptop(t);
-  const phone = await newPhone(t);
+  const phone = newPhone(t);
   const early = await connect(phone, laptop);
   const { send, recv } = await early.openBi();
   let hasRandom = false;
@@ -196,7 +221,7 @@ test("the laptop shows its random number only after the commit, and digits only 
 });
 
 test("bad messages are refused, and show no digits", async (t) => {
-  const phone = await newPhone(t);
+  const phone = newPhone(t);
   const good = commitOf("a");
   for (const first of [
     "no JSON",
@@ -225,12 +250,13 @@ test("bad messages are refused, and show no digits", async (t) => {
 // They answer the search with their own ID, and use the real laptop at the same time.
 test("somebody in the middle gets other digits on the two screens, and nothing is saved", async (t) => {
   const laptop = await startLaptop(t);
-  const phone = await newPhone(t);
-  const middle = await newPhone(t);
-  const port = middle.endpoint.boundSockets()[0].split(":").at(-1);
+  const phone = newPhone(t);
+  const middle = newPhone(t);
+  const endpoint = await middle.bind();
+  const port = endpoint.boundSockets()[0].split(":").at(-1);
   // They pass on each message unchanged.
   const between = (async () => {
-    const fromPhone = await (await (await middle.endpoint.acceptNext()).accept()).connect();
+    const fromPhone = await (await (await endpoint.acceptNext()).accept()).connect();
     const left = await fromPhone.acceptBi();
     const right = await (await connect(middle, laptop)).openBi();
     await right.send.writeAll(frame(await read(left.recv)));
@@ -249,13 +275,14 @@ test("somebody in the middle gets other digits on the two screens, and nothing i
 
   laptop.answerDigits(laptop.digits, false);
   await assert.rejects(read(answer));
+  await waitFor(() => !laptop.digits);
   assert.deepEqual(laptop.phones, []);
   assert.deepEqual(laptop.shown.at(-1), { result: "mismatch" });
 });
 
 test("a click counts only for the digits that were on the screen", async (t) => {
   const laptop = await startLaptop(t);
-  const [phone, stranger] = [await newPhone(t), await newPhone(t)];
+  const [phone, stranger] = [newPhone(t), newPhone(t)];
   const first = await compare(phone, laptop);
   await waitFor(() => laptop.digits);
   const seen = laptop.digits;
@@ -273,7 +300,7 @@ test("a click counts only for the digits that were on the screen", async (t) => 
 
 test("one phone at a time, but the same phone takes the place of its lost connection", async (t) => {
   const laptop = await startLaptop(t);
-  const [phone, other] = [await newPhone(t), await newPhone(t)];
+  const [phone, other] = [newPhone(t), newPhone(t)];
   const lost = await compare(phone, laptop);
   await waitFor(() => laptop.digits);
   const { digits } = laptop;
@@ -292,7 +319,7 @@ test("one phone at a time, but the same phone takes the place of its lost connec
 
 test("5 tries for each QR code, also when they stop early, and the last one may finish", async (t) => {
   const laptop = await startLaptop(t);
-  const [phone, stranger] = [await newPhone(t), await newPhone(t)];
+  const [phone, stranger] = [newPhone(t), newPhone(t)];
   for (let i = 0; i < 4; i++) {
     const connection = await connect(stranger, laptop);
     const { send, recv } = await connection.openBi();
@@ -302,10 +329,10 @@ test("5 tries for each QR code, also when they stop early, and the last one may 
     connection.close(1n, Buffer.from("cancelled"));
   }
   assert.match(await findNew(laptop), /^only-whispers\/here-new\/1 /);
-  // iroh tells the laptop about the end a moment later.
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  const last = await compare(phone, laptop);
-  assert.equal(await findNew(laptop), null, "off, also for the search");
+  // The laptop refuses the phone until it has seen the end of the last try. That is not a try.
+  let last = null;
+  while (!last) last = await compare(phone, laptop).catch(() => null);
+  assert.equal(await findNew(laptop, SILENT), null, "off, also for the search");
   assert.equal(await endOf({ connection: await connect(stranger, laptop) }), REFUSED);
   await waitFor(() => laptop.digits);
   laptop.answerDigits(last.digits, true);
@@ -319,8 +346,40 @@ test("5 tries for each QR code, also when they stop early, and the last one may 
   assert.ok((await compare(stranger, laptop)).digits);
 });
 
+test("the page says when all tries of a code are used up, and not before", async (t) => {
+  const laptop = await startLaptop(t);
+  const stranger = newPhone(t);
+  let connection;
+  for (let i = 0; i < 5; i++) {
+    // The same phone takes the place of its last try.
+    connection?.close(1n, Buffer.from("cancelled"));
+    connection = await connect(stranger, laptop);
+    const { send, recv } = await connection.openBi();
+    await send.writeAll(frame({ commit: commitOf("a") }));
+    await read(recv);
+  }
+  assert.deepEqual(laptop.shown, [], "the last one can still finish");
+  connection.close(1n, Buffer.from("cancelled"));
+  await waitFor(() => laptop.shown.length);
+  assert.deepEqual(laptop.shown, [{ isOff: true }]);
+
+  // With a new code it starts again. The result of the last try comes before it.
+  laptop.pairingLink();
+  laptop.shown = [];
+  for (let i = 0; i < 5; i++) {
+    assert.ok(!laptop.shown.some((state) => state.isOff));
+    const pairing = await compare(stranger, laptop);
+    await waitFor(() => laptop.digits);
+    laptop.answerDigits(pairing.digits, false);
+    assert.equal(await endOf(pairing), REFUSED);
+    await waitFor(() => !laptop.digits);
+  }
+  await waitFor(() => laptop.shown.at(-1).isOff);
+  assert.deepEqual(laptop.shown.slice(-2), [{ result: "mismatch" }, { isOff: true }]);
+});
+
 test("Cancel on the phone after the last message puts the list back", async (t) => {
-  const phone = await newPhone(t);
+  const phone = newPhone(t);
   for (const phones of [[], [{ id: phone.id, name: "Old name" }]]) {
     const laptop = await startLaptop(t, { phones });
     const pairing = await compare(phone, laptop);
@@ -339,7 +398,7 @@ test("Cancel on the phone after the last message puts the list back", async (t) 
 
 test("a connection that is lost at the last step keeps the phone, and says it", async (t) => {
   const laptop = await startLaptop(t);
-  const pairing = await compare(await newPhone(t), laptop);
+  const pairing = await compare(newPhone(t), laptop);
   await waitFor(() => laptop.digits);
   laptop.answerDigits(pairing.digits, true);
   await confirm(pairing);
@@ -352,9 +411,10 @@ test("a connection that is lost at the last step keeps the phone, and says it", 
 });
 
 test("a connection that is lost before the last message saves nothing", async (t) => {
-  const phone = await newPhone(t);
+  const phone = newPhone(t);
   const phones = [{ id: phone.id, name: "Old name" }];
   const { promise: saved, resolve: save } = Promise.withResolvers();
+  const ends = laptopEnds(t);
   const laptop = await startLaptop(t, {
     phones,
     addPhone: async (id, name) => {
@@ -369,7 +429,7 @@ test("a connection that is lost before the last message saves nothing", async (t
   await confirm(pairing);
   await waitFor(() => laptop.phones[0].name === "Pixel 8");
   pairing.connection.close(7n, EMPTY);
-  await new Promise((resolve) => setTimeout(resolve, 200));
+  await ends()[0].closed();
   save();
   await waitFor(() => laptop.shown.at(-1)?.result);
   assert.deepEqual(laptop.shown.at(-1), { result: "lost" });
@@ -378,13 +438,13 @@ test("a connection that is lost before the last message saves nothing", async (t
 
 test("a late end of an old pairing leaves the new digits on the page", async (t) => {
   const laptop = await startLaptop(t);
-  const old = await compare(await newPhone(t), laptop);
+  const old = await compare(newPhone(t), laptop);
   await waitFor(() => laptop.digits);
   laptop.answerDigits(old.digits, true);
   await confirm(old);
   await read(old.recv);
   laptop.pairingLink();
-  const pairing = await compare(await newPhone(t), laptop);
+  const pairing = await compare(newPhone(t), laptop);
   await waitFor(() => laptop.digits === pairing.digits);
   old.connection.close(7n, EMPTY);
   await waitFor(() => laptop.log.some((entry) => entry.event === "pairing_unsure"));
@@ -395,7 +455,7 @@ test("a second stream closes the connection, because nobody would read it", asyn
   for (const alpn of [NEAR_ALPN, PAIR_ALPN]) {
     for (const open of ["openBi", "openUni"]) {
       const laptop = await startLaptop(t);
-      const connection = await connect(await newPhone(t), laptop, alpn);
+      const connection = await connect(newPhone(t), laptop, alpn);
       const { send } = await connection.openBi();
       await send.writeAll(frame({ commit: commitOf(newRandom()) }).subarray(0, 10));
       const more = await connection[open]();
@@ -441,7 +501,7 @@ test("before the last step nothing is saved, and the page says why", async (t) =
     ["a new QR code", (_p, laptop) => laptop.pairingLink(), null],
   ]) {
     const laptop = await startLaptop(t);
-    const pairing = await compare(await newPhone(t), laptop);
+    const pairing = await compare(newPhone(t), laptop);
     await waitFor(() => laptop.digits);
     await stop(pairing, laptop);
     await pairing.connection.closed();
@@ -460,7 +520,7 @@ test("a phone that cannot be saved is refused, and gets no name", async (t) => {
       throw new Error("disk full");
     },
   });
-  const pairing = await compare(await newPhone(t), laptop);
+  const pairing = await compare(newPhone(t), laptop);
   await waitFor(() => laptop.digits);
   laptop.answerDigits(pairing.digits, true);
   await confirm(pairing);
@@ -470,17 +530,17 @@ test("a phone that cannot be saved is refused, and gets no name", async (t) => {
 });
 
 test("the QR code and pairing nearby share one page and one clock", async (t) => {
-  const phone = await newPhone(t);
+  const phone = newPhone(t);
   const closed = await startLaptop(t, { isOpen: false });
-  assert.equal(await findNew(closed), null);
+  assert.equal(await findNew(closed, SILENT), null);
   assert.equal(await endOf({ connection: await connect(phone, closed) }), REFUSED);
 
   const laptop = await startLaptop(t);
   const running = await compare(phone, laptop);
   await waitFor(() => laptop.digits);
   laptop.now += 5 * 60_000;
-  assert.equal(await findNew(laptop), null);
-  assert.equal(await endOf({ connection: await connect(await newPhone(t), laptop) }), REFUSED);
+  assert.equal(await findNew(laptop, SILENT), null);
+  assert.equal(await endOf({ connection: await connect(newPhone(t), laptop) }), REFUSED);
   laptop.answerDigits(running.digits, true);
   await confirm(running);
   await read(running.recv);
@@ -489,7 +549,7 @@ test("the QR code and pairing nearby share one page and one clock", async (t) =>
   // A phone that pairs with the QR code ends the comparison.
   const both = await startLaptop(t);
   const open = await compare(phone, both);
-  const scanner = await newPhone(t);
+  const scanner = newPhone(t);
   const connection = await connect(scanner, both, PAIR_ALPN);
   const { send, recv } = await connection.openBi();
   await send.writeAll(frame({ code: both.code, name: "Scanner" }));
@@ -507,18 +567,19 @@ test("only a search from the own networks gets the ID and the name", async (t) =
     name: "Büro\nPC <b>",
     networkInterfaces: () => networks,
   });
-  assert.equal(await findNew(laptop), null);
+  assert.equal(await findNew(laptop, SILENT), null);
   networks = { own: [own] };
-  await new Promise((resolve) => setTimeout(resolve, 1000));
+  // The laptop reads its networks once a second.
   assert.equal(
     await findNew(laptop),
     `only-whispers/here-new/1 ${laptop.id} ${laptop.port} BüroPC <b>`
   );
-  assert.equal(await search("only-whispers/find-new/2", laptop.findPort), null);
+  assert.equal(await search("only-whispers/find-new/2", laptop.findPort, SILENT), null);
 });
 
 test("each step has its time", async (t) => {
-  const [slow, silent] = [await newPhone(t), await newPhone(t)];
+  const [slow, silent] = [newPhone(t), newPhone(t)];
+  const ends = laptopEnds(t);
   const laptop = await startLaptop(t);
   // iroh itself uses other clocks.
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -527,7 +588,8 @@ test("each step has its time", async (t) => {
     await waitFor(() => performance.now() > end);
   };
   const quiet = await connect(silent, laptop);
-  await turns();
+  // Its time starts when the laptop waits for the message.
+  await waitFor(() => ends().length);
   t.mock.timers.tick(9999);
   await turns();
   assert.equal(quiet.closeReason(), null);
@@ -549,7 +611,7 @@ test("each step has its time", async (t) => {
 
 test("the log has no digits, names, IDs or addresses", async (t) => {
   const laptop = await startLaptop(t);
-  const phone = await newPhone(t);
+  const phone = newPhone(t);
   const pairing = await compare(phone, laptop);
   await waitFor(() => laptop.digits);
   const { digits } = pairing;

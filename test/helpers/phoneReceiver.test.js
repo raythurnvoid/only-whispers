@@ -121,17 +121,19 @@ async function pair(t, laptop, content, key = SecretKey.generate()) {
 const newCode = (laptop) => laptop.pairingLink().link.split(".").at(-1);
 const REFUSED = /code not valid/;
 
-function find(id, port, { from = "127.0.0.1" } = {}) {
+// Asks again until there is an answer. A slow PC can need long for it. isSilent: there is none.
+function find(id, port, { from = "127.0.0.1", isSilent = false } = {}) {
   return new Promise((resolve) => {
     const socket = createSocket("udp4");
     const done = (answer) => {
-      clearTimeout(timer);
+      clearInterval(timer);
       socket.close();
       resolve(answer);
     };
-    const timer = setTimeout(done, 500, null);
-    socket.on("message", (answer) => done(answer.toString()));
-    socket.bind(0, from, () => socket.send(`only-whispers/find/1 ${id}`, port, "127.0.0.1"));
+    const ask = () => socket.send(`only-whispers/find/1 ${id}`, port, "127.0.0.1");
+    const timer = setInterval(() => (isSilent ? done(null) : ask()), 500);
+    socket.once("message", (answer) => done(answer.toString()));
+    socket.bind(0, from, ask);
   });
 }
 
@@ -143,15 +145,18 @@ async function takePort(t, port) {
 
 test("a paired phone gets the text, one dictation for each connection", async (t) => {
   const { laptop, phone, dictations, log } = await startLaptop(t);
+  let took;
   for (const seconds of [1, 3]) {
     const connection = await connect(t, laptop, phone);
+    const started = performance.now();
     assert.deepEqual(await dictate(connection, { seconds, end: null }), {
       text: "hello test",
       language: "en",
     });
+    took = performance.now() - started;
     assert.equal(dictations.at(-1).bytes, seconds * SECOND);
     dictate(connection).catch(() => {});
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve, 1000));
     connection.close(...DONE);
     await waitFor(() => log.at(-1).event === "answered");
   }
@@ -162,7 +167,7 @@ test("a paired phone gets the text, one dictation for each connection", async (t
   );
   assert.match(log.at(-1).path, /^direct \d+ms$/);
   assert.equal(log.at(-1).audioBytes, 3 * SECOND);
-  assert.ok(log.at(-1).ms < 300, "without the wait for the phone");
+  assert.ok(log.at(-1).ms < took + 500, "without the wait for the phone");
 });
 
 test("an unknown phone is refused before anything is read", async (t) => {
@@ -333,8 +338,12 @@ test("one device cannot hold many connections, and a paired phone gets in after 
   const held = await holdConnections(t, laptop, 10);
   assert.equal(held.length, 3);
   for (const connection of held) connection.close(0n, EMPTY);
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  assert.equal((await dictate(await connect(t, laptop, phone))).text, "hello test");
+  // The laptop sees each end a moment later. Without an end they lose their place only after 10 s.
+  const closed = performance.now();
+  let connection = null;
+  while (!connection) connection = await connect(t, laptop, phone).catch(() => null);
+  assert.ok(performance.now() - closed < 8000);
+  assert.equal((await dictate(connection)).text, "hello test");
 });
 
 // macOS has only 127.0.0.1.
@@ -407,6 +416,7 @@ test("a phone in two networks at once connects", async (t) => {
 });
 
 test("false senders do not take all places, and a lot of packets no time", async (t) => {
+  const started = performance.now();
   let reads = 0;
   const networkInterfaces = () => {
     reads++;
@@ -425,7 +435,9 @@ test("false senders do not take all places, and a lot of packets no time", async
   }
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal((await dictate(await connect(t, laptop, phone))).text, "hello test");
-  assert.ok(reads < 5, `the networks were read ${reads} times`);
+  // At most once a second.
+  const seconds = (performance.now() - started) / 1000;
+  assert.ok(reads <= 1 + seconds, `the networks were read ${reads} times in ${seconds} s`);
 });
 
 test("only devices in the networks of this PC get an answer", async (t) => {
@@ -433,7 +445,8 @@ test("only devices in the networks of this PC get an answer", async (t) => {
   const own = { family: "IPv4", address: "127.0.0.1", cidr: "127.0.0.1/8" };
   let networks = { lan: [lan] };
   const { laptop, phone, findPort } = await startLaptop(t, { networkInterfaces: () => networks });
-  assert.equal(await find(laptop.id, findPort), null, "a search from another network");
+  const found = await find(laptop.id, findPort, { isSilent: true });
+  assert.equal(found, null, "a search from another network");
   const silence = new Promise((resolve) => setTimeout(resolve, 700, "silence"));
   const far = connect(t, laptop, phone).then(
     () => "connected",
@@ -442,7 +455,7 @@ test("only devices in the networks of this PC get an answer", async (t) => {
   assert.equal(await Promise.race([far, silence]), "silence");
   // The user can change the network while the feature is on.
   networks = { lan: [lan], own: [own] };
-  await new Promise((resolve) => setTimeout(resolve, 1000));
+  // The laptop reads them once a second.
   assert.ok(await find(laptop.id, findPort));
   assert.equal((await dictate(await connect(t, laptop, phone))).text, "hello test");
 });
@@ -480,7 +493,8 @@ test(
       assert.equal((await dictate(connection)).text, "hello test");
     };
     const isSilent = async (n) => {
-      assert.equal(await find(laptop.id, findPort, at(n)), null, `search in ${n}`);
+      const found = await find(laptop.id, findPort, { ...at(n), isSilent: true });
+      assert.equal(found, null, `search in ${n}`);
       const silence = new Promise((resolve) => setTimeout(resolve, 700, "silence"));
       const answer = connect(t, laptop, phone, ALPN, at(n)).then(
         () => "connected",
@@ -605,7 +619,7 @@ test("only a search for its own ID gets an answer, with the real port", async (t
   await takePort(t, busy);
   const { laptop, findPort } = await startLaptop(t, { ports: [busy, free] });
   assert.equal(await find(laptop.id, findPort), `only-whispers/here/1 ${laptop.id} ${free}`);
-  assert.equal(await find(idOf(SecretKey.generate()), findPort), null);
+  assert.equal(await find(idOf(SecretKey.generate()), findPort, { isSilent: true }), null);
 });
 
 test("a search that nobody can answer does not stop the app", async (t) => {

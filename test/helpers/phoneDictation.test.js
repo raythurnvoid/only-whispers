@@ -527,13 +527,16 @@ test("a phone pairs, dictates, stays paired after a restart, and is cut off by R
 test("a phone pairs nearby through the whole app, and a late Cancel brings the old entry back", async (t) => {
   const iroh = require("@number0/iroh");
   const { digitsOf, NEAR_ALPN } = require("../../src/helpers/phoneReceiver");
-  const builder = iroh.Endpoint.builder();
-  iroh.presetMinimal(builder);
-  const endpoint = await builder.bind();
-  t.after(() => endpoint.close());
+  const key = iroh.SecretKey.generate();
   const { phone, calls } = create(t);
   await phone.setEnabled(true);
   const pairNearby = async (name, end) => {
+    // Like the phone app, a new endpoint for each connection.
+    const builder = iroh.Endpoint.builder();
+    iroh.presetMinimal(builder);
+    builder.secretKey(key.toBytes());
+    const endpoint = await builder.bind();
+    t.after(() => endpoint.close());
     await phone.startPairing();
     const { id, port } = phone.receiver;
     const address = new iroh.EndpointAddr(iroh.EndpointId.fromString(id), null, [
@@ -729,18 +732,20 @@ test("a normal dictation stops the cleanup, and it starts again after it", async
 });
 
 test("without time or with an error, the phone gets the text without cleanup", async (t) => {
+  const time = new AbortController();
+  t.mock.method(AbortSignal, "timeout", () => time.signal);
   for (const clean of [
-    () => new Promise(() => {}),
     async () => {
       throw new Error("no model");
     },
+    // The time ends while the cleanup runs, also on a slow PC.
+    () => {
+      setImmediate(() => time.abort());
+      return new Promise(() => {});
+    },
   ]) {
-    const { phone, calls } = create(t, { clean, answerMs: 300 });
-    const dictation = phone.startDictation();
-    speak(dictation, sound(1));
-    // Keeps the test running: the limit alone does not.
-    const [answer] = await Promise.all([dictation.finish(), wait(400)]);
-    assert.deepEqual(answer, { text: "part 1", language: "en" });
+    const { phone, calls } = create(t, { clean });
+    assert.deepEqual(await finishOne(phone).answer, { text: "part 1", language: "en" });
     assert.equal(calls.rows[0].text, "part 1");
   }
 });
@@ -854,10 +859,14 @@ test("the app closes after Stop: the sound or the text is in the history", async
   assert.equal(calls.rows[0].wav.length, 44 + SECOND);
   assert.deepEqual(await answer, { error: "failed" });
 
-  const cleaning = create(t, { clean: () => new Promise(() => {}) });
+  let isCleaning = false;
+  const clean = () => {
+    isCleaning = true;
+    return new Promise(() => {});
+  };
+  const cleaning = create(t, { clean });
   finishOne(cleaning.phone);
-  await waitFor(() => cleaning.calls.pieces.length === 1);
-  await wait(50);
+  await waitFor(() => isCleaning);
   await cleaning.phone.shutdown();
   assert.equal(cleaning.calls.rows[0].text, "part 1");
 });

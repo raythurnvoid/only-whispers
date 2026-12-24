@@ -666,7 +666,7 @@
     }
   },
   "phone": {
-    "description": "Speak on your phone, and this computer writes the text. Both must be on the same network.",
+    "description": "Speak on your phone, and this computer writes the text. Both must be on the same network. It works like a dictation on this computer: with a Mistral key, your voice goes to Mistral. With a ChatGPT sign-in, the text can go to ChatGPT.",
     "turnOn": "Dictate on your phone",
     "turnOnDescription": "The text goes to your phone and to Home. Nothing is pasted here.",
     "phones": "Paired phones",
@@ -692,10 +692,11 @@
       "equal": "Codes match",
       "different": "They don't match",
       "waiting": "Now confirm on your phone too.",
-      "mismatch": "Not paired. Nothing was saved. Use the QR code.",
-      "failed": "Not paired. Nothing was saved. Try again, or use the QR code.",
-      "lost": "Connection lost. Nothing was saved. Try again, or use the QR code.",
-      "unsure": "Connection lost at the last step. Does your phone say “Paired”? Then it works. If not, pair it again."
+      "mismatch": "Not paired. This computer saved nothing. Does your phone say “Paired”? Then remove this computer there. Use the QR code.",
+      "failed": "Not paired. This computer saved nothing. Try again, or use the QR code.",
+      "lost": "Connection lost. This computer saved nothing. Try again, or use the QR code.",
+      "unsure": "Connection lost at the last step. Does your phone say “Paired”? Then it works. If not, pair it again.",
+      "off": "Finding it nearby does not work now. Use the QR code."
     }
   },
   "plugins": {

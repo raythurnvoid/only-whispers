@@ -666,7 +666,7 @@
     }
   },
   "phone": {
-    "description": "Habla en tu teléfono y este ordenador escribe el texto. Los dos deben estar en la misma red.",
+    "description": "Habla en tu teléfono y este ordenador escribe el texto. Los dos deben estar en la misma red. Funciona como un dictado en este ordenador: con una clave de Mistral, tu voz va a Mistral. Si inicias sesión con ChatGPT, el texto puede ir a ChatGPT.",
     "turnOn": "Dictar en tu teléfono",
     "turnOnDescription": "El texto va a tu teléfono y a Inicio. Aquí no se pega nada.",
     "phones": "Teléfonos vinculados",
@@ -692,10 +692,11 @@
       "equal": "Los códigos coinciden",
       "different": "No coinciden",
       "waiting": "Ahora confirma también en el teléfono.",
-      "mismatch": "No vinculado. No se guardó nada. Usa el código QR.",
-      "failed": "No vinculado. No se guardó nada. Inténtalo de nuevo o usa el código QR.",
-      "lost": "Conexión perdida. No se guardó nada. Inténtalo de nuevo o usa el código QR.",
-      "unsure": "Conexión perdida en el último paso. ¿Tu teléfono dice «Vinculado»? Entonces funciona. Si no, vincúlalo de nuevo."
+      "mismatch": "No vinculado. Este ordenador no guardó nada. ¿Tu teléfono dice «Vinculado»? Entonces quita allí este ordenador. Usa el código QR.",
+      "failed": "No vinculado. Este ordenador no guardó nada. Inténtalo de nuevo o usa el código QR.",
+      "lost": "Conexión perdida. Este ordenador no guardó nada. Inténtalo de nuevo o usa el código QR.",
+      "unsure": "Conexión perdida en el último paso. ¿Tu teléfono dice «Vinculado»? Entonces funciona. Si no, vincúlalo de nuevo.",
+      "off": "Ahora no se puede encontrar cerca. Usa el código QR."
     }
   },
   "plugins": {

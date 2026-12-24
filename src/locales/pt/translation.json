@@ -666,7 +666,7 @@
     }
   },
   "phone": {
-    "description": "Fale no celular e este computador escreve o texto. Os dois precisam estar na mesma rede.",
+    "description": "Fale no celular e este computador escreve o texto. Os dois precisam estar na mesma rede. Funciona como um ditado neste computador: com uma chave da Mistral, sua voz vai para a Mistral. Com o login do ChatGPT, o texto pode ir para o ChatGPT.",
     "turnOn": "Ditar no celular",
     "turnOnDescription": "O texto vai para o celular e para Início. Nada é colado aqui.",
     "phones": "Celulares pareados",
@@ -692,10 +692,11 @@
       "equal": "Os códigos são iguais",
       "different": "São diferentes",
       "waiting": "Agora confirme também no celular.",
-      "mismatch": "Não pareado. Nada foi salvo. Use o código QR.",
-      "failed": "Não pareado. Nada foi salvo. Tente de novo ou use o código QR.",
-      "lost": "Conexão perdida. Nada foi salvo. Tente de novo ou use o código QR.",
-      "unsure": "Conexão perdida na última etapa. O celular mostra “Pareado”? Então funciona. Se não, pareie de novo."
+      "mismatch": "Não pareado. Este computador não salvou nada. O celular mostra “Pareado”? Então remova este computador lá. Use o código QR.",
+      "failed": "Não pareado. Este computador não salvou nada. Tente de novo ou use o código QR.",
+      "lost": "Conexão perdida. Este computador não salvou nada. Tente de novo ou use o código QR.",
+      "unsure": "Conexão perdida na última etapa. O celular mostra “Pareado”? Então funciona. Se não, pareie de novo.",
+      "off": "A busca por perto não funciona agora. Use o código QR."
     }
   },
   "plugins": {

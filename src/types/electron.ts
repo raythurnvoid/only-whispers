@@ -118,10 +118,12 @@ export interface PhoneDictationState {
 
 // A phone that pairs without the QR code. digits: the user compares them with the phone.
 // "mismatch": they were different. "unsure": the connection was lost at the last step.
-export type PhoneNearState =
-  | { digits: string; result?: undefined }
-  | { digits?: undefined; result: "mismatch" | "failed" | "lost" | "unsure" }
-  | null;
+// isOff: all tries of this QR code are used up, and only the code itself still works.
+export type PhoneNearState = {
+  digits?: string;
+  result?: "mismatch" | "failed" | "lost" | "unsure";
+  isOff?: true;
+} | null;
 
 export interface PluginRow {
   id: string;

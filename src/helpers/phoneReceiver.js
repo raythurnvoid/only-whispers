@@ -36,6 +36,7 @@ const NETWORKS_MS = 1000;
 // phones: the IDs of the paired phones. addPhone(id, name) saves a new one and calls setPhones.
 // takeBackPhone() gets what addPhone() gave and undoes it.
 // showNear() is for pairing nearby: { digits } to compare, { result } when it did not work, or null.
+// { isOff: true } comes when all tries of a code are used up. It leaves the digits and the result.
 // startDictation() gives { write(sound), finish(), end(isCancelled) }. finish() gives the answer for
 // the phone. end() comes when the connection is gone.
 async function startReceiver({
@@ -272,6 +273,8 @@ async function startReceiver({
       current.show(result && { result });
     } finally {
       if (near === current) near = null;
+      // The user would wait for nothing. A stranger can use up the tries.
+      if (!near && isValid() && !isNearOn()) showNear({ isOff: true });
     }
   }
 

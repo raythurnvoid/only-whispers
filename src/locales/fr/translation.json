@@ -666,7 +666,7 @@
     }
   },
   "phone": {
-    "description": "Parlez dans votre téléphone et cet ordinateur écrit le texte. Les deux doivent être sur le même réseau.",
+    "description": "Parlez dans votre téléphone et cet ordinateur écrit le texte. Les deux doivent être sur le même réseau. Cela fonctionne comme une dictée sur cet ordinateur : avec une clé Mistral, votre voix est envoyée à Mistral. Avec une connexion ChatGPT, le texte peut être envoyé à ChatGPT.",
     "turnOn": "Dicter sur votre téléphone",
     "turnOnDescription": "Le texte va sur votre téléphone et dans Accueil. Rien n'est collé ici.",
     "phones": "Téléphones associés",
@@ -692,10 +692,11 @@
       "equal": "Les codes sont identiques",
       "different": "Ils sont différents",
       "waiting": "Confirmez maintenant aussi sur le téléphone.",
-      "mismatch": "Non associé. Rien n'a été enregistré. Utilisez le code QR.",
-      "failed": "Non associé. Rien n'a été enregistré. Réessayez ou utilisez le code QR.",
-      "lost": "Connexion perdue. Rien n'a été enregistré. Réessayez ou utilisez le code QR.",
-      "unsure": "Connexion perdue à la dernière étape. Votre téléphone affiche « Associé » ? Alors ça marche. Sinon, associez-le de nouveau."
+      "mismatch": "Non associé. Cet ordinateur n'a rien enregistré. Votre téléphone affiche « Associé » ? Alors supprimez-y cet ordinateur. Utilisez le code QR.",
+      "failed": "Non associé. Cet ordinateur n'a rien enregistré. Réessayez ou utilisez le code QR.",
+      "lost": "Connexion perdue. Cet ordinateur n'a rien enregistré. Réessayez ou utilisez le code QR.",
+      "unsure": "Connexion perdue à la dernière étape. Votre téléphone affiche « Associé » ? Alors ça marche. Sinon, associez-le de nouveau.",
+      "off": "La recherche à proximité ne fonctionne pas pour le moment. Utilisez le code QR."
     }
   },
   "plugins": {

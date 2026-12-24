@@ -54,6 +54,7 @@ export default function PhoneSection() {
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState<{ image: string; until: number } | null>(null);
   const [near, setNear] = useState<PhoneNearState>(null);
+  const [isNearOff, setIsNearOff] = useState(false);
   const [isOld, setIsOld] = useState(false);
   const [isUnsaved, setIsUnsaved] = useState(false);
   // False when the user has left the page or closed the window.
@@ -71,7 +72,15 @@ export default function PhoneSection() {
     return window.electronAPI.onPhoneDictationChanged?.(setState);
   }, []);
 
-  useEffect(() => window.electronAPI.onPhoneNearChanged?.(setNear), []);
+  useEffect(
+    () =>
+      window.electronAPI.onPhoneNearChanged?.((next) => {
+        // It must not take the place of a result that the user still has to read.
+        if (next?.isOff) setIsNearOff(true);
+        else setNear(next);
+      }),
+    []
+  );
   useEffect(() => {
     const leave = () => {
       isOpen.current = false;
@@ -114,6 +123,7 @@ export default function PhoneSection() {
   const showCode = async () => {
     isOpen.current = true;
     setNear(null);
+    setIsNearOff(false);
     const next = await window.electronAPI.startPhonePairing();
     // The code can need some seconds.
     if (isOpen.current) setCode(next);
@@ -191,6 +201,11 @@ export default function PhoneSection() {
                   <>
                     <img src={code.image} alt={t("phone.pair")} width={260} height={260} />
                     <p className="max-w-sm text-sm text-muted-foreground">{t("phone.scan")}</p>
+                    {isNearOff && (
+                      <p role="alert" className="max-w-sm text-sm text-foreground">
+                        {t("phone.near.off")}
+                      </p>
+                    )}
                   </>
                 )}
                 {/* Below the code: a stranger can start a comparison, and must not hide the code. */}

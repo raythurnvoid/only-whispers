@@ -191,6 +191,15 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
     assert.match(container.textContent, /phone\.codeOld.*phone\.near\.failed/);
     await press("phone.newCode");
     assert.doesNotMatch(container.textContent, /phone\.near/);
+    // All tries are used up. The user still reads the last result, and the code still works.
+    await showNear({ result: "mismatch" });
+    await showNear({ isOff: true });
+    assert.match(container.textContent, /phone\.scanphone\.near\.offphone\.near\.mismatch/);
+    assert.equal(codes().length, 1);
+    await look(5 * 60_000);
+    assert.doesNotMatch(container.textContent, /phone\.near\.off/, "there is no code to use");
+    await press("phone.newCode");
+    assert.doesNotMatch(container.textContent, /phone\.near/);
     t.mock.timers.reset();
     await showNear({ digits: "000002" });
     await press("common.cancel");

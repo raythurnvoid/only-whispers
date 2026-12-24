@@ -666,7 +666,7 @@
     }
   },
   "phone": {
-    "description": "Parla nel telefono e questo computer scrive il testo. Devono essere sulla stessa rete.",
+    "description": "Parla nel telefono e questo computer scrive il testo. Devono essere sulla stessa rete. Funziona come un dettato su questo computer: con una chiave Mistral, la tua voce va a Mistral. Con l'accesso a ChatGPT, il testo può andare a ChatGPT.",
     "turnOn": "Detta sul telefono",
     "turnOnDescription": "Il testo va sul telefono e in Home. Qui non viene incollato nulla.",
     "phones": "Telefoni associati",
@@ -692,10 +692,11 @@
       "equal": "I codici sono uguali",
       "different": "Sono diversi",
       "waiting": "Ora conferma anche sul telefono.",
-      "mismatch": "Non associato. Non è stato salvato nulla. Usa il codice QR.",
-      "failed": "Non associato. Non è stato salvato nulla. Riprova o usa il codice QR.",
-      "lost": "Connessione persa. Non è stato salvato nulla. Riprova o usa il codice QR.",
-      "unsure": "Connessione persa all'ultimo passo. Il telefono mostra “Associato”? Allora funziona. Se no, associalo di nuovo."
+      "mismatch": "Non associato. Questo computer non ha salvato nulla. Il telefono mostra “Associato”? Allora rimuovi questo computer dal telefono. Usa il codice QR.",
+      "failed": "Non associato. Questo computer non ha salvato nulla. Riprova o usa il codice QR.",
+      "lost": "Connessione persa. Questo computer non ha salvato nulla. Riprova o usa il codice QR.",
+      "unsure": "Connessione persa all'ultimo passo. Il telefono mostra “Associato”? Allora funziona. Se no, associalo di nuovo.",
+      "off": "La ricerca nelle vicinanze ora non funziona. Usa il codice QR."
     }
   },
   "plugins": {
