@@ -498,6 +498,25 @@ test("a second paste-last press does nothing while the first one still runs", as
   assert.equal(harness.pastes.length, 2, "a press after that pastes again");
 });
 
+test("a paste-last press does nothing while a dictation still pastes", async (t) => {
+  const checked = Promise.withResolvers();
+  const harness = await mountCompletionHarness(t, {
+    settings: { autoPasteEnabled: true },
+    transcriptions: [{ status: "completed", text: "Dictated text" }],
+    safePaste: () => checked.promise,
+  });
+
+  const dictation = harness.complete({ success: true, text: "Dictated text", source: "openai" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(harness.pastes.length, 1);
+  const press = harness.pasteLast();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(harness.pastes.length, 1, "no second paste");
+
+  checked.resolve({ pasted: true });
+  await Promise.all([dictation, press]);
+});
+
 // The switch is gone, so a value saved by an old version must not count.
 for (const [name, savedSettings] of [
   ["with no saved setting", {}],
@@ -530,13 +549,15 @@ test("an empty dictation leaves the clipboard alone", async (t) => {
 });
 
 test("the paste-last hotkey does nothing without a finished transcript", async (t) => {
-  const harness = await mountCompletionHarness(t, {
-    transcriptions: [{ status: "failed", text: "" }],
-  });
+  const transcriptions = [{ status: "failed", text: "" }];
+  const harness = await mountCompletionHarness(t, { transcriptions });
 
   await harness.pasteLast();
-
   assert.deepEqual(harness.pastes, []);
+
+  transcriptions.push({ status: "completed", text: "Finished text" });
+  await harness.pasteLast();
+  assert.equal(harness.pastes.length, 1, "the next press works");
 });
 
 test("a dictation's paste fits the field", async (t) => {

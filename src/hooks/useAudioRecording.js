@@ -881,11 +881,11 @@ export const useAudioRecording = (toast, options = {}) => {
     });
 
     // The paste-last hotkey: the newest transcript in the history goes to the
-    // text field that has focus now. Ignored while a dictation runs, and while
-    // the press before it still runs: its focus check can take 2 seconds.
+    // text field that has focus now. Ignored while a dictation runs or pastes,
+    // and while the press before it pastes: a focus check can take 2 seconds.
     let pastingLast = false;
     const disposePasteLast = window.electronAPI.onPasteLastTranscript?.(async () => {
-      if (pastingLast || !audioManagerRef.current) return;
+      if (pastingLast || pastesInFlightRef.current || !audioManagerRef.current) return;
       if (!canStartDictation(audioManagerRef.current.getState())) return;
       pastingLast = true;
       try {
