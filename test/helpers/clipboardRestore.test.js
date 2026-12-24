@@ -514,6 +514,32 @@ test("a paste without restore writes once, and its text stays on the clipboard",
   );
 });
 
+test("the next text waits until the app has read the pasted one", async (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32" });
+  t.after(() => Object.defineProperty(process, "platform", platform));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  resetClipboard({ text: "copied before" });
+  const TestClipboardManager = loadClipboardManager({ spawn: createSuccessfulSpawn([]) });
+  const manager = new TestClipboardManager();
+  manager.resolveWindowsFastPasteBinary = () => "windows-fast-paste.exe";
+
+  let pasted = false;
+  manager.pasteText("new text", { restoreClipboard: false }).then(() => (pasted = true));
+  while (!pasted) {
+    await new Promise(setImmediate);
+    t.mock.timers.tick(10);
+  }
+  const kept = manager.runClipboardOperation(() => manager.writeClipboard("refused old text"));
+  t.mock.timers.tick(450);
+  await new Promise(setImmediate);
+  assert.equal(fakeClipboard.text, "new text", "the app may still read the clipboard");
+
+  t.mock.timers.tick(50);
+  await kept;
+  assert.equal(fakeClipboard.text, "refused old text");
+});
+
 test("pasteWithFastPaste passes --restore-window <hwnd> when targetWindow is set (#859)", async () => {
   const spawnCalls = [];
   const TestClipboardManager = loadClipboardManager({
