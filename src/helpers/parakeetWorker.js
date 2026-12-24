@@ -1,5 +1,6 @@
 // The native model stays warm between recordings. A native failure in this
 // process cannot take down the app or lose a recording from history.
+const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
@@ -99,6 +100,16 @@ function newWav(bytes) {
   wav.write("data", 36);
   wav.writeUInt32LE(bytes, 40);
   return wav;
+}
+
+// The sound of a file with a header from newWav(), as float samples. null for another file.
+function readOwnWav(file) {
+  if (!file.endsWith(".wav")) return null;
+  const wav = fs.readFileSync(file);
+  if (!wav.subarray(8, 40).equals(newWav(0).subarray(8, 40))) return null;
+  const samples = new Float32Array((wav.length - 44) >> 1);
+  for (let i = 0; i < samples.length; i++) samples[i] = wav.readInt16LE(44 + 2 * i) / 32768;
+  return Buffer.from(samples.buffer);
 }
 
 async function decodeWithGpu(samples, gpu, signal = AbortSignal.timeout(30000)) {
@@ -202,40 +213,46 @@ let liveInput;
 let draft;
 
 async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
-  const child = spawn(
-    ffmpeg,
-    [
-      "-nostdin",
-      "-loglevel",
-      "error",
-      "-protocol_whitelist",
-      "file,pipe",
-      "-i",
-      live ? "pipe:0" : input,
-      "-vn",
-      "-ac",
-      "1",
-      "-ar",
-      "16000",
-      "-f",
-      "f32le",
-      "pipe:1",
-    ],
-    { windowsHide: true, stdio: [live ? "pipe" : "ignore", "pipe", "ignore"] }
-  );
+  // On a busy PC FFmpeg needs up to 3 s to start, and a phone dictation would wait for it.
+  const wav = live ? null : readOwnWav(input);
+  const child = wav
+    ? null
+    : spawn(
+        ffmpeg,
+        [
+          "-nostdin",
+          "-loglevel",
+          "error",
+          "-protocol_whitelist",
+          "file,pipe",
+          "-i",
+          live ? "pipe:0" : input,
+          "-vn",
+          "-ac",
+          "1",
+          "-ar",
+          "16000",
+          "-f",
+          "f32le",
+          "pipe:1",
+        ],
+        { windowsHide: true, stdio: [live ? "pipe" : "ignore", "pipe", "ignore"] }
+      );
   if (live) {
     liveInput = child.stdin;
     // FFmpeg may reject the container before the next input write finishes.
     // Its exit status below reports the failure to the recording.
     liveInput.on("error", () => {});
   }
-  const closed = new Promise((resolve) => {
-    child.once("error", (error) => resolve(error.message));
-    child.once("close", (code) => {
-      if (live && gpu?.cuda) timing.ffmpegClosedEpochMs = Date.now();
-      resolve(code === 0 ? null : "FFmpeg could not read this recording.");
+  const closed =
+    child &&
+    new Promise((resolve) => {
+      child.once("error", (error) => resolve(error.message));
+      child.once("close", (code) => {
+        if (live && gpu?.cuda) timing.ffmpegClosedEpochMs = Date.now();
+        resolve(code === 0 ? null : "FFmpeg could not read this recording.");
+      });
     });
-  });
   const pcm = Buffer.alloc(30 * BYTES_PER_SECOND);
   let used = 0;
   const words = [];
@@ -315,7 +332,7 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
     };
   }
   try {
-    for await (const chunk of child.stdout) {
+    for await (const chunk of wav ? [wav] : child.stdout) {
       let offset = 0;
       while (offset < chunk.length) {
         const count = chunk.copy(pcm, used, offset);
@@ -385,7 +402,7 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
   } finally {
     draft = null;
     liveInput = null;
-    child.kill();
+    child?.kill();
   }
 }
 

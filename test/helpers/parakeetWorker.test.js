@@ -1,6 +1,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { readFileSync } = fs;
 const { EventEmitter, once } = require("node:events");
 const { PassThrough } = require("node:stream");
 const { runInNewContext } = require("node:vm");
@@ -647,4 +650,28 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
   assert.equal(long.gpuMs, 180);
   assert.equal(long.lastGpuMs, 90);
   assert.equal(long.cpuState, undefined);
+});
+
+test("the app's own WAV file needs no FFmpeg, and every sample stays", async (t) => {
+  const { newWav, transcribe } = require("../../src/helpers/parakeetWorker");
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "own-wav-"));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const sent = [];
+  t.mock.method(globalThis, "fetch", async (_url, { body }) => {
+    sent.push(Buffer.from(await body.get("file").arrayBuffer()));
+    return Response.json({ text: "hello test" });
+  });
+  const wav = newWav(3 * 32000);
+  for (let i = 44; i < wav.length; i += 2) wav.writeInt16LE(((i * 7919) % 65536) - 32768, i);
+  const file = path.join(folder, "piece.wav");
+  const write = (name) =>
+    transcribe(name, "no-such-ffmpeg", false, { url: "http://gpu", key: "k" });
+  fs.writeFileSync(file, wav);
+  assert.equal((await write(file)).text, "hello test");
+  assert.ok(sent[0].equals(wav));
+
+  // Another WAV file, here with two channels, still goes through FFmpeg.
+  wav.writeUInt16LE(2, 22);
+  fs.writeFileSync(file, wav);
+  await assert.rejects(write(file), /no-such-ffmpeg/);
 });

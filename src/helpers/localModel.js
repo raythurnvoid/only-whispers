@@ -403,9 +403,11 @@ class LocalSpeechModel {
     // reach the same worker as soon as the key is released.
     this.gpu?.warm({ forRecording: true });
     if (this.usesCuda) {
-      return this.startCuda().then(() =>
-        details ? { gpuReady: true, starting: false, provider: "kiita" } : true
-      );
+      return this.startCuda().then(() => {
+        // Its start takes up to a second.
+        if (this.usesCuda) this.getWorker(this.cuda.directory, true);
+        return details ? { gpuReady: true, starting: false, provider: "kiita" } : true;
+      });
     }
     const result = this.queue.then(async () => {
       const installed = await this.installedModel();
