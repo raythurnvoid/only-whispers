@@ -151,3 +151,20 @@ test("the dictation, the field and the Dictionary show how a word is written", (
   assert.equal(fit("I think, |", "Slacking is bad.", ["Slack"]), "slacking is bad.");
   assert.equal(fit("The figma file and |", "Figma links."), "figma links.");
 });
+
+test("the small letter does not change what happens to the final period", async () => {
+  const { fitToField } = await import("../../src/helpers/fieldContext.js");
+  for (const [field, text, pasted] of [
+    ["Send | before lunch", "It.", "it"],
+    ["Send | before lunch", "Good.", "good"],
+    ["Send | before lunch", "Yes.", "yes."],
+    ["Say | …", "Yes.", "yes."],
+    ["Say | , later", "Hello.", "hello"],
+    ["Hi Anna, |", "Thanks.", "thanks. "],
+  ]) {
+    const [before, after] = field.split("|");
+    const paste = (words) => fitToField(words, { before, after }, isEnglishWord);
+    assert.equal(paste(fit(field, text)), pasted, field);
+    assert.equal(small(paste(text)), pasted, field);
+  }
+});

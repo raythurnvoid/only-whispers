@@ -999,6 +999,7 @@ test("local cleanup routing", async (t) => {
     "um send the notes to anna dot b dot miller at example dot com before lunch please";
   const WRITTEN = SPOKEN.replace(/anna.*com/, "anna.b.miller@example.com");
   const ADDRESS_LOST = "hooks.audioRecording.errorDescriptions.cleanupChangedText";
+  const LOSSY = "Send the notes to Anna before lunch, please.";
 
   await t.test("(k) history retry and upload follow the same routes", async () => {
     const source = fs.readFileSync(
@@ -1197,16 +1198,37 @@ test("local cleanup routing", async (t) => {
         {
           ready: true,
           signedIn: false,
-          local: () => "Send the notes to Anna before lunch, please.",
+          local: () => LOSSY,
         },
         WRITTEN,
         ADDRESS_LOST,
       ],
+      // Luna goes first, and Qwen gets one try after it.
+      [{ ready: "slow", signedIn: true, socketFails: true }, tidy(WRITTEN)],
+      [{ ready: "slow", signedIn: true, lunaText: LOSSY }, tidy(WRITTEN)],
+      [
+        { ready: "slow", signedIn: true, lunaText: LOSSY, local: () => LOSSY },
+        WRITTEN,
+        ADDRESS_LOST,
+      ],
+      [
+        {
+          ready: "slow",
+          signedIn: true,
+          socketFails: true,
+          settings,
+          local: (user) => (user.includes("Saved instructions") ? LOSSY : tidy(WRITTEN)),
+        },
+        tidy(WRITTEN),
+        INSTRUCTIONS_FAILED,
+      ],
     ]) {
-      await retryRow(SPOKEN, options);
-      assert.equal(saved, text);
-      assert.equal(savedRaw, SPOKEN, "the history keeps the speech text");
-      assert.equal(toasts.find((toast) => toast.variant === "destructive")?.description, failure);
+      for (const upload of [false, true]) {
+        await retryRow(SPOKEN, { ...options, upload });
+        assert.equal(saved, text);
+        assert.equal(savedRaw, SPOKEN, "the history keeps the speech text");
+        assert.equal(toasts.find((toast) => toast.variant === "destructive")?.description, failure);
+      }
     }
   });
 
@@ -1389,6 +1411,7 @@ test("local cleanup routing", async (t) => {
       ["Qwen, signed out", { signedIn: false }, tidy(WRITTEN)],
       ["Luna", { ready: false, lunaText: "Send it to anna.b.miller@example.com." }],
       ["Qwen fails, signed out", { signedIn: false, local: "fail" }, WRITTEN, LOCAL_FAILED],
+      ["Luna fails, then Qwen", { ready: "slow", socketFails: true }, tidy(WRITTEN)],
       ["no cleanup model", { ready: false, signedIn: false }, WRITTEN],
       [
         "too short for a cleanup",
@@ -1408,10 +1431,14 @@ test("local cleanup routing", async (t) => {
         assert.equal(run.result.cleanupFailure?.messageKey, failure, name);
       }
     }
+    const manager = await dictate({ ready: "slow", prepareOnly: true });
+    manager.isReasoningAvailable = async () => false;
+    assert.equal(await manager.processTranscriptionCore(SPOKEN, "local"), tidy(WRITTEN));
+    assert.equal(count("chatgptSocketResponse"), 0, "Luna is not available");
   });
 
   await t.test("a cleanup that loses an address is not used", async () => {
-    const without = () => "Send the notes to Anna before lunch, please.";
+    const without = () => LOSSY;
     const lunaText = "Please send the notes to anna.b.miller@example.com before lunch.";
     const both = await dictate({ final: SPOKEN, local: without, lunaText });
     assert.equal(count("chatgptSocketResponse"), 1, "Luna takes over once");
@@ -1445,6 +1472,28 @@ test("local cleanup routing", async (t) => {
     assert.equal(second.result.text, tidy(WRITTEN), "the text of the first step stays");
     assert.equal(second.result.rawText, SPOKEN);
     assert.equal(second.result.cleanupFailure?.messageKey, INSTRUCTIONS_FAILED);
+
+    // Luna goes first, and Qwen gets one try after it.
+    const lunaFirst = { final: SPOKEN, ready: "slow" };
+    const saved = await dictate({ ...lunaFirst, lunaText: without() });
+    assert.equal(saved.result.text, tidy(WRITTEN));
+    assert.equal(saved.result.cleanupFailure, undefined);
+    assert.equal(argsOf("logCleanupOutcome")[0][0].lunaFallback, true);
+    const neither = await dictate({ ...lunaFirst, lunaText: without(), local: without });
+    assert.equal(neither.result.text, WRITTEN);
+    assert.equal(neither.result.cleanupFailure?.messageKey, ADDRESS_LOST);
+    assert.equal(count("localCleanupRequest"), 1);
+    const offline = await dictate({ ...lunaFirst, socketFails: true, local: without });
+    assert.equal(offline.result.text, WRITTEN);
+    assert.ok(offline.result.cleanupFailure);
+    const instructions = await dictate({
+      ...lunaFirst,
+      socketFails: true,
+      settings,
+      local: (user) => (user.includes("Saved instructions") ? without() : tidy(WRITTEN)),
+    });
+    assert.equal(instructions.result.text, tidy(WRITTEN));
+    assert.equal(instructions.result.cleanupFailure?.messageKey, INSTRUCTIONS_FAILED);
   });
 
   await t.test("four or five words use only Qwen without field text", async () => {
