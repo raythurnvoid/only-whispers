@@ -30,7 +30,7 @@ function newFolder(t) {
 
 function create(t, options = {}) {
   const calls = { pieces: [], cleaned: [], rows: [], removed: [], states: [], dictating: false };
-  const phone = new PhoneDictation({
+  const phone = new (options.PhoneDictation ?? PhoneDictation)({
     userData: options.userData ?? newFolder(t),
     safeStorage,
     isDictating: () => calls.dictating,
@@ -118,6 +118,26 @@ test("the phone part starts again after a crash, but not after a turn off", asyn
   t.mock.timers.tick(5000);
   await phone.change;
   assert.equal(phone.receiver, null);
+});
+
+test("without the network library the app goes on, and Settings shows a problem", async (t) => {
+  const childProcess = require("node:child_process");
+  const { fork } = childProcess;
+  // A copy in a folder without node_modules.
+  const copy = path.join(newFolder(t), "phoneReceiver.js");
+  fs.copyFileSync(path.join(__dirname, "../../src/helpers/phoneReceiver.js"), copy);
+  t.mock.method(childProcess, "fork", (_file, ...args) => fork(copy, ...args));
+  const files = ["phoneReceiverProcess", "phoneDictation"].map((name) =>
+    require.resolve(`../../src/helpers/${name}`)
+  );
+  const loaded = files.map((file) => [file, require.cache[file]]);
+  for (const file of files) delete require.cache[file];
+  t.after(() => loaded.forEach(([file, module]) => (require.cache[file] = module)));
+
+  const { phone } = create(t, { PhoneDictation: require(files[1]) });
+  assert.deepEqual(await phone.setEnabled(true), { enabled: true, problem: "failed", phones: [] });
+  assert.equal(await phone.startPairing(), null);
+  assert.equal((await phone.setEnabled(false)).problem, null);
 });
 
 test("a phone pairs, dictates, stays paired after a restart, and is cut off by Remove", async (t) => {

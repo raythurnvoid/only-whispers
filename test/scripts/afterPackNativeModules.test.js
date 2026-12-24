@@ -1,0 +1,46 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const { verifyNativeModules } = require("../../scripts/afterPack");
+
+const IROH = {
+  "win32 x64": "node_modules/@number0/iroh-win32-x64-msvc/iroh.win32-x64-msvc.node",
+  "darwin arm64": "node_modules/@number0/iroh-darwin-arm64/iroh.darwin-arm64.node",
+  "linux x64": "node_modules/@number0/iroh-linux-x64-gnu/iroh.linux-x64-gnu.node",
+};
+const SHERPA = {
+  "win32 x64": "node_modules/sherpa-onnx-win-x64/sherpa-onnx.node",
+  "darwin arm64": "node_modules/sherpa-onnx-darwin-arm64/sherpa-onnx.node",
+  "linux x64": "node_modules/sherpa-onnx-linux-x64/sherpa-onnx.node",
+};
+
+for (const target of Object.keys(IROH)) {
+  test(`a ${target} build without a native file of speech or the phone part stops`, (t) => {
+    const unpacked = fs.mkdtempSync(path.join(os.tmpdir(), "afterpack-native-"));
+    t.after(() => fs.rmSync(unpacked, { recursive: true, force: true }));
+    const files = [
+      "src/helpers/parakeetWorker.js",
+      "src/helpers/phoneReceiver.js",
+      "node_modules/sherpa-onnx-node/sherpa-onnx.js",
+      "node_modules/@number0/iroh/index.js",
+      IROH[target],
+      SHERPA[target],
+    ].map((file) => path.join(unpacked, file));
+    for (const file of files) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "");
+    }
+    const [platform, cpu] = target.split(" ");
+    assert.doesNotThrow(() => verifyNativeModules(unpacked, platform, [cpu]));
+    for (const file of files) {
+      fs.renameSync(file, file + ".away");
+      assert.throws(() => verifyNativeModules(unpacked, platform, [cpu]), {
+        message: `afterPack: the app is missing ${path.relative(unpacked, file).replaceAll(path.sep, "/")}`,
+      });
+      fs.renameSync(file + ".away", file);
+    }
+  });
+}

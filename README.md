@@ -87,4 +87,6 @@ Made by Daniele Loreto ([GitHub](https://github.com/raythurnvoid), [LinkedIn](ht
 
 Based on [OpenWhispr](https://github.com/OpenWhispr/openwhispr) by Gabriel Stein ([LinkedIn](https://www.linkedin.com/in/gabrielste1n)). The "Sign in with ChatGPT" flow is based on [OpenCode](https://github.com/anomalyco/opencode).
 
+Dictation from a phone uses [iroh](https://github.com/n0-computer/iroh) by N0, INC., under the MIT License ([license text](src/helpers/phoneReceiver.LICENSE.txt)).
+
 One file has its own license: the list of words that need a capital letter, [capitalWords.json](src/helpers/capitalWords.json), is under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). We made it from counts in [Tatoeba](https://tatoeba.org) ([CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/)) and [Simple English Wikipedia](https://simple.wikipedia.org) (CC BY-SA 4.0), and from the software terms of [cSpell](https://github.com/streetsidesoftware/cspell-dicts/tree/main/dictionaries/software-terms) (MIT, Copyright (c) 2017-2025 Street Side Software). The [license note](src/helpers/capitalWords.LICENSE.txt) says what we changed.

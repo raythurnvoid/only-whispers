@@ -92,10 +92,12 @@
   "asarUnpack": [
     "examples/plugins/**/*",
     "src/helpers/parakeetWorker.js",
+    "src/helpers/phoneReceiver.js",
     "src/helpers/pluginRunner.mjs",
     "src/helpers/recordedDictationCue.js",
     "src/config/dictationCues.json",
     "**/node_modules/sherpa-onnx-*/**/*",
+    "**/node_modules/@number0/iroh*/**/*",
     "**/node_modules/ffmpeg-static/**/*",
     "**/node_modules/ps-list/**/*",
     "**/node_modules/better-sqlite3/**/*",
@@ -158,7 +160,8 @@
       "LSUIElement": false,
       "CFBundleIconName": "only-whispers",
       "NSMicrophoneUsageDescription": "only-whispers uses the microphone to capture your voice for transcription.",
-      "NSAccessibilityUsageDescription": "only-whispers needs accessibility permissions to paste transcribed text into other applications."
+      "NSAccessibilityUsageDescription": "only-whispers needs accessibility permissions to paste transcribed text into other applications.",
+      "NSLocalNetworkUsageDescription": "only-whispers uses the local network to get dictations from your paired phone."
     }
   },
   "win": {

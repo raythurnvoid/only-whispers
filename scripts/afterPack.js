@@ -229,23 +229,36 @@ function verifyAppPlugin(unpackedDir) {
   }
 }
 
+// Speech on the CPU, and the network part of phone dictation.
+function verifyNativeModules(unpackedDir, platform, architectures) {
+  const isWindows = platform === "win32";
+  const sherpa = isWindows ? "win" : platform;
+  const irohEnd = { win32: "-msvc", linux: "-gnu" }[platform] ?? "";
+  for (const file of [
+    "src/helpers/parakeetWorker.js",
+    "node_modules/sherpa-onnx-node/sherpa-onnx.js",
+    ...architectures.map((cpu) => `node_modules/sherpa-onnx-${sherpa}-${cpu}/sherpa-onnx.node`),
+    "src/helpers/phoneReceiver.js",
+    "node_modules/@number0/iroh/index.js",
+    ...architectures.map((cpu) => {
+      const name = `${platform}-${cpu}${irohEnd}`;
+      return `node_modules/@number0/iroh-${name}/iroh.${name}.node`;
+    }),
+  ]) {
+    if (!fs.existsSync(path.join(unpackedDir, file))) {
+      throw new Error(`afterPack: the app is missing ${file}`);
+    }
+  }
+}
+
 function verifyUnpackedBinaries(context) {
   const unpackedDir = path.join(resolveResourcesDir(context), "app.asar.unpacked");
   const unpackedModulesDir = path.join(unpackedDir, "node_modules");
 
   const isWindows = context.electronPlatformName === "win32";
-  const platform = isWindows ? "win" : context.electronPlatformName;
   const arch = Arch[context.arch];
   const architectures = arch === "universal" ? ["arm64", "x64"] : [arch];
-  for (const file of [
-    "src/helpers/parakeetWorker.js",
-    "node_modules/sherpa-onnx-node/sherpa-onnx.js",
-    ...architectures.map((cpu) => `node_modules/sherpa-onnx-${platform}-${cpu}/sherpa-onnx.node`),
-  ]) {
-    if (!fs.existsSync(path.join(unpackedDir, file))) {
-      throw new Error(`afterPack: the local speech engine is missing ${file}`);
-    }
-  }
+  verifyNativeModules(unpackedDir, context.electronPlatformName, architectures);
 
   verifyAppPlugin(unpackedDir);
 
@@ -305,3 +318,4 @@ exports.default = async function (context) {
 
 exports.verifyWindowsKeyListener = verifyWindowsKeyListener;
 exports.verifyAppPlugin = verifyAppPlugin;
+exports.verifyNativeModules = verifyNativeModules;
