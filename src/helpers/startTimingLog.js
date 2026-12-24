@@ -107,7 +107,7 @@ const speechFields = `
   .trim()
   .split(/\s+/);
 const deliveryFields = `
-  delivery rawMs pasteMs clipboardMs pasted clipboardWritten stopEpochMs stopToDeliveryMs
+  delivery rawMs pasteMs focusCheckMs pasteHelperMs pasteRestMs clipboardMs pasted clipboardWritten stopEpochMs stopToDeliveryMs
 `
   .trim()
   .split(/\s+/);
