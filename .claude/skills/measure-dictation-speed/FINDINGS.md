@@ -2,6 +2,30 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## Where the paste time goes (2026-12-24)
+
+RTX 4060 laptop PC, i9-14900HX, 60 to 67% CPU busy with a film render. Median / p90 in ms. The checks ran on the real desktop without asking for field text. The app's log has 337 pastes from 21 to 23 Dec: 473 / 703. A paste within a minute of the last one took 475, a later one 473.
+
+| Step | Median / p90 | Runs |
+|---|---|---|
+| Whole check, both programs at once | 243 / 399 | 40 |
+| Window program (`--detect-only`) | 30 / 80 | 40 |
+| Field program until its answer | 149 / 260 | 40 |
+| Field program until it has closed (the app waits for this) | 239 / 393 | 40 |
+| Clipboard save and write, text | under 1 / under 2 | 20 |
+| Clipboard save, 1920x1080 or 3840x2160 picture | 20 / 23, 110 / 149 | 20, 8 |
+| App's 10 ms wait before the paste helper | 15 / 16 | 40 |
+| Paste helper until the keys are sent (has a 10 ms sleep) | 32 / 47 | 40 |
+| Paste helper from the keys until closed (has a 20 ms sleep) | 33 / 34 | 40 |
+
+- **The slow part is COM's single-threaded mode in `windows-text-monitor`, not the program start.** Per check in a new program: start 28, COM setup 96, accessibility object 11, focused element 24, and 91 from the answer until closed. With `COINIT_MULTITHREADED`: 25, 1, 8, 19 and 4 (40 alternating runs each). Microsoft's guide asks for this mode in accessibility clients.
+- The app's real source with only that word changed: whole check 243 / 399 → 67 / 129 (40 alternating pairs, faster in all 40). After 25 s of rest: 462 / 774 → 85 / 246 (6 each, 75% CPU busy). Not shipped.
+- Both modes printed the same bytes in 18 checks on an own window: text, selection, empty, multiline, read-only, password, disabled, rich text and a button, with and without the text around the cursor. The focus lookup itself and browser, WPF and WinUI fields are not tested.
+- One check in a program that is already open takes 7 / 29 (30 runs), and 6 / 27 after a wait of 20 s (20 programs). After the one-word change an open program would save about 60 ms more.
+- Since 16 Dec (b6854beb) the app waits for the program to close, not only for its answer. That added about 90 ms to each paste. It does not explain why the first check after a start is slower (see Open questions).
+- The read at recording start uses the same program: 433 / 747 (491 reads in the log). It runs while the user speaks.
+- Scripts: `paste-faster-2026-12-24/phase1` in the personal folder.
+
 ## Luna failures (2026-12-23)
 
 Fake clock, five runs per case before and after. No live model calls. We replayed the old usage limit delay with a 600 ms socket error and HTTP failures after another 1,300 to 2,000 ms. Time to raw text was 2,200 ms median and 2,600 ms p90. Time to start Qwen is now 600 ms for both. These are simulated waits. They exclude Qwen's own time. Only the plan limit skips HTTP. Offline, server and sign-in errors still allow a retry with a fresh login.
