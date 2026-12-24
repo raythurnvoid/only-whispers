@@ -465,6 +465,26 @@ test("false senders do not take all places, and a lot of packets no time", async
   assert.ok(reads <= 1 + seconds, `the networks were read ${reads} times in ${seconds} s`);
 });
 
+test("a packet that is no search for this PC does not ask for its networks", async (t) => {
+  let reads = 0;
+  const networkInterfaces = () => {
+    reads++;
+    return { own: [{ family: "IPv4", address: "127.0.0.1", cidr: "127.0.0.1/8" }] };
+  };
+  const { laptop, findPort } = await startLaptop(t, { networkInterfaces });
+  const socket = createSocket("udp4");
+  t.after(() => socket.close());
+  const other = idOf(SecretKey.generate());
+  // Without a QR code nobody can search for a new PC.
+  for (const text of ["x", `only-whispers/find/1 ${other}`, "only-whispers/find-new/1"]) {
+    socket.send(text, findPort, "127.0.0.1");
+  }
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(reads, 0);
+  assert.ok(await find(laptop.id, findPort));
+  assert.ok(reads, "a real search does");
+});
+
 test("only devices in the networks of this PC get an answer", async (t) => {
   const lan = { family: "IPv4", address: "192.0.2.5", cidr: "192.0.2.5/24" };
   const own = { family: "IPv4", address: "127.0.0.1", cidr: "127.0.0.1/8" };

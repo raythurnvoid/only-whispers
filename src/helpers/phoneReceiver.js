@@ -116,12 +116,13 @@ async function startReceiver({
   let shown = null;
 
   const finder = await answerSearches(findPort, (search, address) => {
-    if (!isNear(address)) return null;
-    if (search === `only-whispers/find/1 ${id}`) return `only-whispers/here/1 ${id} ${port}`;
+    let answer = null;
+    if (search === `only-whispers/find/1 ${id}`) answer = `only-whispers/here/1 ${id} ${port}`;
     if (search === "only-whispers/find-new/1" && isNearOn()) {
-      return `only-whispers/here-new/1 ${id} ${port} ${cleanName(name)}`;
+      answer = `only-whispers/here-new/1 ${id} ${port} ${cleanName(name)}`;
     }
-    return null;
+    // The text comes first: the list of the networks can need time.
+    return answer && isNear(address) ? answer : null;
   }).catch(() => {
     log({ event: "search_port_busy" });
     return null;
