@@ -237,7 +237,6 @@ function useSettingsInternal() {
     showTranscriptionPreview: store.showTranscriptionPreview,
     setShowTranscriptionPreview: store.setShowTranscriptionPreview,
     autoPasteEnabled: store.autoPasteEnabled,
-    keepTranscriptionInClipboard: store.keepTranscriptionInClipboard,
     cloudBackupEnabled: store.cloudBackupEnabled,
     insightsSyncEnabled: store.insightsSyncEnabled,
     telemetryEnabled: store.telemetryEnabled,

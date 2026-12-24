@@ -71,7 +71,6 @@ test("a raw cleanup fallback is reported with whether the dictation was pasted",
   const { useCleanupFailureStore } = await vite.ssrLoadModule("/stores/cleanupFailureStore.ts");
   useSettingsStore.setState({
     autoPasteEnabled: true,
-    keepTranscriptionInClipboard: false,
     snippets: [],
   });
   useCleanupFailureStore.setState({ pending: 0, lastFailure: null });
@@ -121,7 +120,7 @@ test("a raw cleanup fallback is reported with whether the dictation was pasted",
   assert.equal(report.pending, 1);
   assert.equal(report.lastFailure.pasted, false);
 
-  useSettingsStore.setState({ autoPasteEnabled: false, keepTranscriptionInClipboard: false });
+  useSettingsStore.setState({ autoPasteEnabled: false });
   report = await recorded({ success: true, pasted: true });
   assert.equal(report.pending, 1);
   assert.equal(report.lastFailure.pasted, false);

@@ -56,7 +56,6 @@ async function mount(t) {
   await i18n.changeLanguage("en");
   useSettingsStore.setState({
     autoPasteEnabled: false,
-    keepTranscriptionInClipboard: false,
     snippets: [],
     useLocalWhisper: true,
     pauseMediaOnDictation: false,

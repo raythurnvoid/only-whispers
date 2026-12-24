@@ -132,7 +132,6 @@ async function mountHarness(
 
   globalThis.__forceStopSettings = {
     autoPasteEnabled: true,
-    keepTranscriptionInClipboard: false,
     showTranscriptionPreview: false,
     snippets: [],
     useLocalWhisper: false,
@@ -418,16 +417,15 @@ test("an ordinary dictation still pastes", async (t) => {
 });
 
 // With auto-paste off nothing was going to be injected, so there is no loss to
-// report — and overriding keepTranscriptionInClipboard would clobber a clipboard
-// the user asked to leave alone.
-test("a force stop is inert when auto-paste is disabled", async (t) => {
+// report. The text goes to the clipboard as usual.
+test("a force stop shows no error when auto-paste is disabled", async (t) => {
   const harness = await mountHarness(t, { settings: { autoPasteEnabled: false } });
 
   await harness.forceStop("timeout");
   await harness.complete();
 
   assert.deepEqual(harness.pastes, []);
-  assert.deepEqual(harness.clipboardWrites, [], "keepTranscriptionInClipboard is off");
+  assert.deepEqual(harness.clipboardWrites, ["held too long"]);
   assert.deepEqual(errorToasts(harness), [], "no paste was lost, so no error");
 });
 

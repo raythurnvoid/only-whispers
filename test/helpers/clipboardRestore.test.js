@@ -490,6 +490,30 @@ test("pasteText waits for prior clipboard restoration before starting the next p
   assert.deepEqual(events, ["start:first", "end:first", "start:second", "end:second"]);
 });
 
+test("a paste without restore writes once, and its text stays on the clipboard", async (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32" });
+  t.after(() => Object.defineProperty(process, "platform", platform));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  resetClipboard({ text: "copied before" });
+  const TestClipboardManager = loadClipboardManager({ spawn: createSuccessfulSpawn([]) });
+  const manager = new TestClipboardManager();
+  manager.resolveWindowsFastPasteBinary = () => "windows-fast-paste.exe";
+
+  const paste = manager.pasteText("dictated text", { restoreClipboard: false });
+  for (let i = 0; i < 20; i++) {
+    await new Promise(setImmediate);
+    t.mock.timers.tick(100);
+  }
+  await paste;
+
+  assert.equal(fakeClipboard.text, "dictated text");
+  assert.deepEqual(
+    fakeClipboard.writes.map(([, text]) => text),
+    ["dictated text"]
+  );
+});
+
 test("pasteWithFastPaste passes --restore-window <hwnd> when targetWindow is set (#859)", async () => {
   const spawnCalls = [];
   const TestClipboardManager = loadClipboardManager({

@@ -89,7 +89,6 @@ async function mount(t) {
     },
     __settings: {
       autoPasteEnabled: true,
-      keepTranscriptionInClipboard: true,
       dataRetentionEnabled: true,
       snippets: [],
     },
