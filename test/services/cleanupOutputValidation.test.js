@@ -211,6 +211,7 @@ test("cleanup validates completed provider output using the request's prompt set
       cleanupRouteFor: cleanupRoute.cleanupRouteFor,
       canRetryLocally: cleanupRoute.canRetryLocally,
       LOCAL_CLEANUP_MODEL: cleanupRoute.LOCAL_CLEANUP_MODEL,
+      writeSpokenEmails: (text) => text,
       getAgentName: () => "only-whispers",
       hasTextContent: (text) => typeof text === "string" && text.trim().length > 0,
       applyChineseScript: async (text) => text,

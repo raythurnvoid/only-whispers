@@ -108,7 +108,7 @@ test("local cleanup routing", async (t) => {
         await new Promise((resolve) => setTimeout(resolve, 20));
         calls.push({ name: "localCleanupSettled" });
         if (local === "fail") return { success: false, error: "Local cleanup is not ready." };
-        if (typeof local === "function") return { success: true, ready: true, text: local() };
+        if (typeof local === "function") return { success: true, ready: true, text: local(text) };
         if (local === "reply")
           return { success: true, ready: true, text: "Sure, I can help you with that." };
         const transcript = text.match(/<transcript>\n?([\s\S]*?)\n?<\/transcript>/)?.[1] ?? text;
@@ -994,6 +994,15 @@ test("local cleanup routing", async (t) => {
     assert.equal(label(reverse.providers[1]), "Qwen 3.5");
   });
 
+  // Made-up addresses, as the speaker says them and as they must be written.
+  const SPOKEN =
+    "um send the notes to anna dot b dot miller at example dot com before lunch please";
+  const WRITTEN = SPOKEN.replace(/anna.*com/, "anna.b.miller@example.com");
+  const ADDRESS_LOST = "hooks.audioRecording.errorDescriptions.cleanupChangedText";
+  const LOSSY = "Send the notes to Anna before lunch, please.";
+  // Only the address check rejects this one after the saved instructions.
+  const CHANGED = tidy(WRITTEN).replace("anna.b.miller", "anna-b-miller");
+
   await t.test("(k) history retry and upload follow the same routes", async () => {
     const source = fs.readFileSync(
       path.resolve(__dirname, "../../src/components/ControlPanel.tsx"),
@@ -1030,6 +1039,7 @@ test("local cleanup routing", async (t) => {
     const { providerErrorToastProps } = await vite.ssrLoadModule("/utils/describeProviderError.ts");
     const toasts = [];
     let saved;
+    let savedRaw;
     const [retry, uploadFile] = vm.runInNewContext(`${code}\n[retryTranscription, upload]`, {
       require: (id) => {
         if (id === "../services/ReasoningService") return { __esModule: true, default: service };
@@ -1047,6 +1057,7 @@ test("local cleanup routing", async (t) => {
       setIsUploading: () => {},
       addToStore: () => {},
       LOCAL_CLEANUP_MODEL: cleanupRoute.LOCAL_CLEANUP_MODEL,
+      writeSpokenEmails: (await vite.ssrLoadModule("/utils/addresses.ts")).writeSpokenEmails,
       getAgentName: () => "only-whispers",
       hasTextContent: (text) => typeof text === "string" && text.trim().length > 0,
       applyChineseScript: async (text) => text,
@@ -1066,8 +1077,9 @@ test("local cleanup routing", async (t) => {
         success: true,
         transcription: { id: 7, text },
       });
-      window.electronAPI.updateTranscriptionText = async (_id, cleaned) => {
+      window.electronAPI.updateTranscriptionText = async (_id, cleaned, raw) => {
         saved = cleaned;
+        savedRaw = raw;
         return { success: true, transcription: { id: 7, text: cleaned } };
       };
       if (options.upload) {
@@ -1181,6 +1193,51 @@ test("local cleanup routing", async (t) => {
         [INSTRUCTIONS_FAILED]
       );
     }
+
+    for (const [options, text, failure] of [
+      [{ ready: true, signedIn: true, local: "clean" }, tidy(WRITTEN)],
+      [{ ready: false, signedIn: false }, WRITTEN],
+      [
+        {
+          ready: true,
+          signedIn: false,
+          local: () => LOSSY,
+        },
+        WRITTEN,
+        ADDRESS_LOST,
+      ],
+      // Luna goes first, and Qwen gets one try after it.
+      [{ ready: "slow", signedIn: true, socketFails: true }, tidy(WRITTEN)],
+      [{ ready: "slow", signedIn: true, lunaText: LOSSY }, tidy(WRITTEN)],
+      [
+        { ready: "slow", signedIn: true, lunaText: LOSSY, local: () => LOSSY },
+        WRITTEN,
+        ADDRESS_LOST,
+      ],
+      [
+        {
+          ready: "slow",
+          signedIn: true,
+          socketFails: true,
+          settings,
+          local: (user) => (user.includes("Saved instructions") ? CHANGED : tidy(WRITTEN)),
+        },
+        tidy(WRITTEN),
+        INSTRUCTIONS_FAILED,
+      ],
+    ]) {
+      for (const upload of [false, true]) {
+        await retryRow(SPOKEN, { ...options, upload });
+        assert.equal(saved, text);
+        assert.equal(savedRaw, SPOKEN, "the history keeps the speech text");
+        assert.equal(toasts.find((toast) => toast.variant === "destructive")?.description, failure);
+      }
+    }
+    // The written email is one word, too short for Qwen after Luna.
+    const spoken = "anna dot b dot miller at example dot com";
+    await retryRow(spoken, { ready: "slow", signedIn: true, socketFails: true, settings });
+    assert.equal(count("localCleanupRequest"), 0);
+    assert.equal(saved, "anna.b.miller@example.com");
   });
 
   // The field context: text around the cursor, captured at recording start.
@@ -1355,6 +1412,96 @@ test("local cleanup routing", async (t) => {
       }
     }
   );
+
+  await t.test("a spoken email is a real address on every route", async () => {
+    for (const [name, options, text, failure] of [
+      ["Qwen", {}, tidy(WRITTEN)],
+      ["Qwen, signed out", { signedIn: false }, tidy(WRITTEN)],
+      ["Luna", { ready: false, lunaText: "Send it to anna.b.miller@example.com." }],
+      ["Qwen fails, signed out", { signedIn: false, local: "fail" }, WRITTEN, LOCAL_FAILED],
+      ["Luna fails, then Qwen", { ready: "slow", socketFails: true }, tidy(WRITTEN)],
+      ["no cleanup model", { ready: false, signedIn: false }, WRITTEN],
+      [
+        "too short for a cleanup",
+        { final: "anna.b.miller at example.com" },
+        "anna.b.miller@example.com",
+      ],
+    ]) {
+      for (const batch of [false, true]) {
+        const spoken = options.final ?? SPOKEN;
+        const run = await dictate({
+          ...options,
+          final: batch ? "" : spoken,
+          batch: batch ? spoken : null,
+        });
+        assert.equal(run.result.text, text ?? options.lunaText, name);
+        assert.equal(run.result.rawText, spoken, `${name}: the history keeps the speech text`);
+        assert.equal(run.result.cleanupFailure?.messageKey, failure, name);
+      }
+    }
+    const manager = await dictate({ ready: "slow", prepareOnly: true });
+    manager.isReasoningAvailable = async () => false;
+    assert.equal(await manager.processTranscriptionCore(SPOKEN, "local"), tidy(WRITTEN));
+    assert.equal(count("chatgptSocketResponse"), 0, "Luna is not available");
+  });
+
+  await t.test("a cleanup that loses an address is not used", async () => {
+    const without = () => LOSSY;
+    const lunaText = "Please send the notes to anna.b.miller@example.com before lunch.";
+    const both = await dictate({ final: SPOKEN, local: without, lunaText });
+    assert.equal(count("chatgptSocketResponse"), 1, "Luna takes over once");
+    assert.equal(both.result.text, lunaText);
+    assert.equal(both.result.cleanupFailure, undefined);
+
+    const localOnly = await dictate({ final: SPOKEN, local: without, signedIn: false });
+    assert.deepEqual(lunaCalls(), []);
+    assert.equal(localOnly.result.text, WRITTEN);
+    assert.equal(localOnly.result.cleanupFailure?.messageKey, ADDRESS_LOST);
+
+    const luna = await dictate({ final: SPOKEN, ready: false, lunaText: without() });
+    assert.equal(luna.result.text, WRITTEN);
+    assert.equal(luna.result.cleanupFailure?.messageKey, ADDRESS_LOST);
+    assert.equal(argsOf("logCleanupOutcome")[0][0].backstop, "address_lost");
+
+    // Signed out with saved instructions, Qwen runs twice, and each answer is checked.
+    const settings = { cleanupInstructions: "Leave out the last period." };
+    const run = (lossy) =>
+      dictate({
+        final: SPOKEN,
+        signedIn: false,
+        settings,
+        local: (user) => (user.includes("Saved instructions") === lossy ? CHANGED : tidy(WRITTEN)),
+      });
+    const first = await run(false);
+    assert.equal(first.result.text, WRITTEN);
+    assert.equal(first.result.cleanupFailure?.messageKey, ADDRESS_LOST);
+    const second = await run(true);
+    assert.equal(second.result.text, tidy(WRITTEN), "the text of the first step stays");
+    assert.equal(second.result.rawText, SPOKEN);
+    assert.equal(second.result.cleanupFailure?.messageKey, INSTRUCTIONS_FAILED);
+
+    // Luna goes first, and Qwen gets one try after it.
+    const lunaFirst = { final: SPOKEN, ready: "slow" };
+    const saved = await dictate({ ...lunaFirst, lunaText: without() });
+    assert.equal(saved.result.text, tidy(WRITTEN));
+    assert.equal(saved.result.cleanupFailure, undefined);
+    assert.equal(argsOf("logCleanupOutcome")[0][0].lunaFallback, true);
+    const neither = await dictate({ ...lunaFirst, lunaText: without(), local: without });
+    assert.equal(neither.result.text, WRITTEN);
+    assert.equal(neither.result.cleanupFailure?.messageKey, ADDRESS_LOST);
+    assert.equal(count("localCleanupRequest"), 1);
+    const offline = await dictate({ ...lunaFirst, socketFails: true, local: without });
+    assert.equal(offline.result.text, WRITTEN);
+    assert.ok(offline.result.cleanupFailure);
+    const instructions = await dictate({
+      ...lunaFirst,
+      socketFails: true,
+      settings,
+      local: (user) => (user.includes("Saved instructions") ? CHANGED : tidy(WRITTEN)),
+    });
+    assert.equal(instructions.result.text, tidy(WRITTEN));
+    assert.equal(instructions.result.cleanupFailure?.messageKey, INSTRUCTIONS_FAILED);
+  });
 
   await t.test("four or five words use only Qwen without field text", async () => {
     for (const final of ["please send the report", "please send me the report"]) {

@@ -34,7 +34,8 @@ function keepStart(text, max) {
   };
 }
 
-const clean = (text) => text.replace(/\r\n?/g, "\n").replace(/￼/g, "");
+// Word and web pages have other line breaks too (\v, U+2028, U+2029).
+const clean = (text) => text.replace(/\r\n?|[\v\u2028\u2029]/g, "\n").replace(/￼/g, "");
 
 // "english", "other_language", or "not_ready" before the spell check loads.
 // Counts the all-lowercase words of 3+ letters (names and German nouns are
@@ -79,10 +80,11 @@ export function normalizeFieldContext(raw, { isEnglishWord, checkLanguage = true
 // "empty" | "line_start" | "sentence_start" | "mid_sentence".
 export function cursorPosition(ctx) {
   if (!ctx.before.trim() && !ctx.after.trim()) return "empty";
-  const before = ctx.before.replace(/[ \t]+$/, "");
+  // Web editors end a line with a no-break space.
+  const before = ctx.before.replace(/[^\S\n]+$/, "");
   // A list marker alone on its line ("- ", "2. ") starts a line too.
   if (!before || /(^|\n)[ \t]*([-*•]|\d+[.)])?$/.test(before)) return "line_start";
-  if (/[.!?…]["'”’)\]]*$/.test(before)) return "sentence_start";
+  if (/[.!?…。！？]["'”’»)\]]*$/.test(before)) return "sentence_start";
   return "mid_sentence";
 }
 

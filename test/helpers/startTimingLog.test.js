@@ -125,6 +125,9 @@ test("saves the cleanup outcome with statuses and sizes only", async (t) => {
   });
   const file = path.join(userData, "logs", "cleanup-outcome.jsonl");
   assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), entry);
+  await writeCleanupOutcome(userData, { backstop: "address_lost" });
+  const last = (await fs.readFile(file, "utf8")).trim().split("\n").at(-1);
+  assert.equal(JSON.parse(last).backstop, "address_lost");
 });
 
 test("cancelled cleanup keeps the partial wait and drops private data", async (t) => {
