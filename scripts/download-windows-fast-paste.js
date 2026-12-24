@@ -24,18 +24,20 @@ const REPO = "raythurnvoid/only-whispers";
 const TAG_PREFIX = "windows-fast-paste-v";
 const ZIP_NAME = "windows-fast-paste-win32-x64.zip";
 const BINARY_NAME = "windows-fast-paste.exe";
+// The same list as in build-windows-fast-paste.js.
+const CAPABILITIES = ["selection-copy-v1", "own-key-mark-v1"];
 
 const VERSION_OVERRIDE = process.env.WINDOWS_FAST_PASTE_VERSION || null;
 
 const BIN_DIR = path.join(__dirname, "..", "resources", "bin");
 
-function supportsSelectionCopy(binaryPath) {
+function hasCapabilities(binaryPath) {
   try {
     const result = spawnSync(binaryPath, ["--capabilities"], {
       stdio: "pipe",
       windowsHide: true,
     });
-    return result.status === 0 && result.stdout.toString().includes("selection-copy-v1");
+    return result.status === 0 && CAPABILITIES.every((name) => result.stdout.includes(name));
   } catch {
     return false;
   }
@@ -58,14 +60,14 @@ async function main() {
   const outputPath = path.join(BIN_DIR, BINARY_NAME);
 
   if (fs.existsSync(outputPath) && !forceDownload) {
-    if (supportsSelectionCopy(outputPath)) {
-      console.log("[windows-fast-paste] Already exists and supports selection copy");
+    if (hasCapabilities(outputPath)) {
+      console.log("[windows-fast-paste] Already exists and is new enough");
       console.log(`  ${outputPath}`);
       return;
     }
     discardIncompatibleBinary(
       outputPath,
-      "Discarded existing binary without selection-copy-v1 support; re-downloading"
+      "Discarded an existing binary that is too old; re-downloading"
     );
   }
 
@@ -113,12 +115,12 @@ async function main() {
     if (fs.existsSync(binaryPath)) {
       fs.copyFileSync(binaryPath, outputPath);
       setExecutable(outputPath);
-      if (!supportsSelectionCopy(outputPath)) {
+      if (!hasCapabilities(outputPath)) {
         discardIncompatibleBinary(
           outputPath,
-          "Downloaded binary lacks selection-copy-v1 support and will not be packaged"
+          "Downloaded binary is too old and will not be packaged"
         );
-        throw new Error("Downloaded binary does not support selection-copy-v1");
+        throw new Error("Downloaded binary is too old");
       }
       console.log(`  Extracted to: ${BINARY_NAME}`);
     } else {

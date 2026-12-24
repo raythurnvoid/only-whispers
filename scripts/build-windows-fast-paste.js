@@ -24,6 +24,8 @@ const projectRoot = path.resolve(__dirname, "..");
 const cSource = path.join(projectRoot, "resources", "windows-fast-paste.c");
 const outputDir = path.join(projectRoot, "resources", "bin");
 const outputBinary = path.join(outputDir, "windows-fast-paste.exe");
+// What the helper must say with --capabilities. An older one must not go into a build.
+const CAPABILITIES = ["selection-copy-v1", "own-key-mark-v1"];
 
 function log(message) {
   console.log(`[windows-fast-paste] ${message}`);
@@ -47,13 +49,13 @@ function isBinaryUpToDate() {
   try {
     const binaryStat = fs.statSync(outputBinary);
     const sourceStat = fs.statSync(cSource);
-    return binaryStat.mtimeMs >= sourceStat.mtimeMs && supportsSelectionCopy(outputBinary);
+    return binaryStat.mtimeMs >= sourceStat.mtimeMs && hasCapabilities(outputBinary);
   } catch {
     return false;
   }
 }
 
-function supportsSelectionCopy(binaryPath) {
+function hasCapabilities(binaryPath) {
   // The capability probe executes the binary, which is only possible on
   // Windows itself; when cross-packaging, trust the downloaded artifact.
   if (process.platform !== "win32") {
@@ -64,7 +66,7 @@ function supportsSelectionCopy(binaryPath) {
       stdio: "pipe",
       windowsHide: true,
     });
-    return result.status === 0 && result.stdout.toString().includes("selection-copy-v1");
+    return result.status === 0 && CAPABILITIES.every((name) => result.stdout.includes(name));
   } catch {
     return false;
   }
@@ -95,13 +97,11 @@ async function tryDownload() {
   });
 
   if (result.status === 0 && fs.existsSync(outputBinary)) {
-    if (supportsSelectionCopy(outputBinary)) {
+    if (hasCapabilities(outputBinary)) {
       log("Successfully downloaded prebuilt binary");
       return true;
     }
-    discardStaleBinary(
-      "Discarded prebuilt binary without selection-copy-v1 support; compiling locally"
-    );
+    discardStaleBinary("Discarded a prebuilt binary that is too old; compiling locally");
     return false;
   }
 
@@ -182,11 +182,11 @@ function tryCompile() {
     }
 
     if (result.status === 0 && fs.existsSync(outputBinary)) {
-      if (supportsSelectionCopy(outputBinary)) {
+      if (hasCapabilities(outputBinary)) {
         log(`Successfully built with ${compiler.name}`);
         return true;
       }
-      discardStaleBinary(`Binary built with ${compiler.name} lacks selection-copy-v1; discarded`);
+      discardStaleBinary(`Binary built with ${compiler.name} lacks a capability; discarded`);
     }
 
     log(`${compiler.name} compilation failed, trying next...`);
@@ -213,7 +213,7 @@ async function main() {
     return;
   }
 
-  if (fs.existsSync(outputBinary) && !supportsSelectionCopy(outputBinary)) {
+  if (fs.existsSync(outputBinary) && !hasCapabilities(outputBinary)) {
     discardStaleBinary("Removed stale fast-paste binary so packaging cannot ship it");
   }
 
