@@ -52,6 +52,20 @@ const resumeContextIfNeeded = async () => {
   }
 };
 
+// Chromium makes sound ahead until closed speakers start to open, and plays that part even after a
+// cancel. So near silence opens them, and the notes follow when nothing is made ahead any more.
+const openSpeakers = (context) =>
+  new Promise((resolve) => {
+    const oscillator = context.createOscillator();
+    const gainNode = context.createGain();
+    gainNode.gain.value = MIN_GAIN;
+    oscillator.connect(gainNode);
+    gainNode.connect(context.destination);
+    oscillator.onended = () => setTimeout(resolve, 10);
+    oscillator.start();
+    oscillator.stop(context.currentTime + 0.008);
+  });
+
 const scheduleTone = (context, frequency, startTime) => {
   const oscillator = context.createOscillator();
   const gainNode = context.createGain();
@@ -93,6 +107,8 @@ const playCue = async (notes, timing = {}, wasCancelled) => {
     timing.cueOutputLatencyMs = Math.round(
       ((context.baseLatency ?? 0) + (context.outputLatency ?? 0)) * 1000
     );
+    if (!areSpeakersOpen()) await openSpeakers(context);
+    if (wasCancelled?.()) return;
     timing.cueScheduledAt = performance.now();
     speakersOpenUntil = Date.now() + SPEAKERS_OPEN_MS;
     const baseTime = context.currentTime + 0.005;

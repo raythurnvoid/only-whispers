@@ -525,37 +525,66 @@ test("the speakers count as open for 30 s after a cue, and a waiting start cue c
     await vite.ssrLoadModule("/utils/dictationCues.js");
   let now = 1_000_000;
   t.mock.method(Date, "now", () => now);
-  const stop = t.mock.fn();
-  const node = { connect: () => node, start() {}, stop, frequency: {}, gain: {} };
-  node.frequency.setValueAtTime = node.gain.setValueAtTime = () => {};
-  node.gain.linearRampToValueAtTime = node.gain.exponentialRampToValueAtTime = () => {};
+  let sounds = [];
   globalThis.window.AudioContext = class {
     state = "running";
     currentTime = 0;
-    createOscillator = () => node;
-    createGain = () => node;
+    createOscillator() {
+      const sound = { connect() {}, start() {}, stop: t.mock.fn(), frequency: {} };
+      sound.frequency.setValueAtTime = () => {};
+      sounds.push(sound);
+      return sound;
+    }
+    createGain() {
+      const gain = { setValueAtTime() {}, linearRampToValueAtTime() {} };
+      gain.exponentialRampToValueAtTime = () => {};
+      sounds.at(-1).gain = gain;
+      return { gain, connect() {} };
+    }
   };
   globalThis.__micStartSettings.audioCuesEnabled = false;
   await playStopCue();
   assert.equal(areSpeakersOpen(), false, "no cue yet");
   globalThis.__micStartSettings.audioCuesEnabled = true;
-  await playStopCue();
+
+  // Plays a cue with closed speakers. `during` runs before the near silence ends.
+  const openWith = async (play, during = () => {}) => {
+    sounds = [];
+    const cue = play();
+    await new Promise(setImmediate);
+    assert.equal(sounds.length, 1, "no notes until near silence has opened closed speakers");
+    assert.equal(sounds[0].gain.value, 0.0001);
+    during();
+    sounds[0].onended();
+    await cue;
+  };
+  await openWith(playStopCue);
+  assert.equal(sounds.length, 3, "then both notes");
   now += 29_999;
   assert.equal(areSpeakersOpen(), true);
-  now += 1;
+  sounds = [];
+  await playStopCue();
+  assert.equal(sounds.length, 2, "only the notes with open speakers");
+  now += 30_000;
   assert.equal(areSpeakersOpen(), false, "Chromium closed them");
 
-  await playStartCue({});
+  let cancelled = false;
+  await openWith(
+    () => playStartCue({}, () => cancelled),
+    () => (cancelled = true)
+  );
+  assert.equal(sounds.length, 1, "no notes after a cancel");
+  await openWith(() => playStartCue({}));
   await playStartCue({}, () => true);
-  stop.mock.resetCalls();
+  const notes = sounds.slice(1);
   stopStartCue();
   assert.deepEqual(
-    stop.mock.calls.map((call) => call.arguments),
+    notes.map((note) => note.stop.mock.calls.at(-1).arguments),
     [[], []],
     "both notes stop at once"
   );
   stopStartCue();
-  assert.equal(stop.mock.callCount(), 2);
+  assert.equal(notes[0].stop.mock.callCount(), 2);
 });
 
 test("a slow cue can finish after stop without delaying the recording", async (t) => {
@@ -575,7 +604,10 @@ test("a slow cue can finish after stop without delaying the recording", async (t
       this.state = "running";
     }
     createOscillator() {
-      return { frequency: { setValueAtTime() {} }, connect() {}, start() {}, stop() {} };
+      const stop = function () {
+        this.onended?.();
+      };
+      return { frequency: { setValueAtTime() {} }, connect() {}, start() {}, stop };
     }
     createGain() {
       return {
@@ -601,6 +633,7 @@ test("a slow cue can finish after stop without delaying the recording", async (t
   assert.equal(saved.length, 0);
   now += 400;
   resume.resolve();
+  await events.cueDone;
   await new Promise(setImmediate);
   assert.equal(saved.length, 1);
   assert.equal(saved[0].streaming, true);
