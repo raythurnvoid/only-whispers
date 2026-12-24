@@ -173,6 +173,7 @@ These features are still in the code, but their UI is hidden in this release. Th
 - **windowManager.js**: Window creation and lifecycle management
 - **connectors/emailCompose.js**: Builds Gmail, Outlook and mailto compose links (shared ESM, used by the email draft target; hidden feature)
 - **pluginManager.js**, **pluginHost.js**, **pluginRunner.mjs**: Plugins (section 17)
+- **phoneDictation.js**, **phoneReceiverProcess.js**, **phoneReceiver.js**: Dictation with the phone as the microphone (section 18)
 - **permissionGuideManager.js**: macOS permission overlay (hidden feature) — a frameless always-on-top window anchored to the bottom of the System Settings window (placement in `permissionGuidePlacement.js`, pure), polled one read at a time via `settingsWindowState.js` (exec of `macos-window-bounds`). Steps aside for authorization prompts, other apps and a dialog on another Space; closes when the dialog closes; never subscribes to the control panel's `hide` (occlusion fires it), so `hideControlPanelToTray()` closes it explicitly
 
 ### React Components (src/components/)
@@ -181,7 +182,7 @@ These features are still in the code, but their UI is hidden in this release. Th
 - **ControlPanel.tsx**: Main window: Home (history with Retry and Upload), Dictionary, Logs and Settings
 - **AppSetup.tsx**: First-run setup: Speech, and Cleanup with Qwen and the ChatGPT sign-in. Speech downloads by itself, Qwen only after a click on Download. A ring before each title turns into a check, and the button counts them (`0/2`). "Start dictating" waits for Speech and for Cleanup: Qwen downloads or is there, or the user is signed in. A computer that can't run Qwen shows only Speech, without a count. The screen explains nothing; the user wants it that way
 - **SetupWindow.tsx**: Over the control panel while Speech or Cleanup is missing (section 9)
-- **SettingsPage.tsx**: Settings interface, with four sections: `general`, `hotkeys`, `llms` ("AI Models": Speech with the Mistral key, and Cleanup with Qwen, Luna and the custom instructions) and `plugins` (`settings/PluginsSection.tsx`)
+- **SettingsPage.tsx**: Settings interface, with five sections: `general`, `hotkeys`, `llms` ("AI Models": Speech with the Mistral key, and Cleanup with Qwen, Luna and the custom instructions), `plugins` (`settings/PluginsSection.tsx`) and `phone` (`settings/PhoneSection.tsx`)
 - **HistoryView.tsx**, **DictionaryView.tsx**, **LogsView.tsx**: Control panel views (**SnippetsView.tsx** is hidden)
 - **ui/TranscriptionItem.tsx**: A history row. The raw transcript and both editors (the text and "Review spoken words", `ui/TranscriptTextEditor.tsx`) open in a dialog. Esc, the X or a click outside asks before changed text is lost. The Cancel button does not ask. `ControlPanel.tsx` holds the open editor, so its text stays when the row leaves the list or the page changes
   - The app has no audio player. Play opens the recording in the system's default app (`open-transcription-audio`). Copy path (`copy-transcription-audio-path`) copies the full path. Both take only the history id, only from the control panel's top frame, and refuse a file outside the audio folder
@@ -653,6 +654,22 @@ A plugin is a folder in `userData/plugins` with `only-whispers-plugin.json` and 
 - **Page** (`settings/PluginPage.tsx`, `src/utils/pluginPage.ts`): the plugin's `page` is one HTML file, shown in Settings in a frame with `srcdoc` and `sandbox="allow-scripts"`, so it can't reach the app. The two only send messages, and only messages from that frame count. `buildPluginPage` adds the CSP, the font, the colors and `window.plugin`. The CSP stops the page from loading anything, and `will-frame-navigate` in `windowManager.js` stops the frame from opening a website. Don't promise more: WebRTC still works in the frame, and the plugin's own code has full internet access. While a frame loads, `webContents.isLoading()` is true and `did-finish-load` doesn't come, so use `isLoadingMainFrame()` for the control panel
 - **IPC**: `get-plugins`, `turn-on-plugin`, `turn-off-plugin`, `set-plugin-hotkey`, `get-plugin-page`, `choose-plugin-target`, `call-plugin-page` and `open-plugins-folder` only from the control panel's top frame, `send-to-plugin` only from the pill's. `plugin-target` goes to both windows
 
+### 18. Phone dictation
+
+The user speaks into the keyboard of our phone app (its own repo, `only-whispers-mobile`). The phone sends the sound to this PC, and this PC sends the clean text back. Off until the user turns it on in Settings → Phone. `CONTRACT.md` in the phone repo has the messages and the rules. Change both sides together.
+
+- **Network** (`phoneReceiver.js`): iroh (`@number0/iroh`), direct in the local network, with no servers of the iroh company. UDP port 42158, or the first free one of 42160–42167. Port 42159 answers a phone that searches for this PC. iroh checks the key of the other device before our code runs. A phone that is not on the list gets 403 before anything is read. Removing a phone closes its open connections. `relay` in the state file is for later and has no UI
+- **Process** (`phoneReceiverProcess.js`): the network part runs in its own process, only while the switch is on, since iroh frees its ports only when its process ends. It gets the short environment of the plugins (`pluginEnv`), so no API keys. When off, iroh is not loaded and no port is open. After a crash it starts again in 5 s
+- **State** (`phoneDictation.js`, `userData/phone-dictation.json`): the switch, the paired phones (ID, name, date) and the secret key, encrypted with `safeStorage`. A key that can't be read means a new key and an empty list, so the phones pair again
+- **Pairing**: Settings shows a QR code with the ID, the addresses and a random 128-bit code. It works once, for 5 minutes, and only while it is on the screen
+- **Dictation**: the text goes only to the phone. No paste, clipboard, pill or sound. The sound is cut at pauses into pieces of at most 28 s, which are written while the user speaks. A dictation on this PC goes first: before each piece and before the cleanup the phone waits, and a running phone cleanup stops and starts again later. The phone waits 120 s after Stop, so the answer goes out after 100 s at the latest: the text without cleanup, `busy` or `failed`
+- **Cleanup**: runs in the pill window (`usePhoneCleanup.ts`), with the same function as Retry and Upload (`cleanSavedText.ts`). `background` in the reasoning config keeps it off the sockets that a normal dictation has warmed up. `cancel` in `localCleanup.js` ends one Qwen request without a restart
+- **History**: a phone dictation is saved like a normal one, with its sound (`_savePhoneDictation` in `ipcHandlers.js`, the only place). After Stop a lost connection keeps it, and one without a text stays in Home for Retry. Cancel on the phone deletes the row and the sound. Only close code 1 with `cancelled` is a Cancel
+- **Log**: `userData/logs/phone-dictation.jsonl` has events, times and sizes, never text, names, IDs or addresses
+- **Speech model**: the same as for Retry and Upload, so with a Mistral key the sound goes to Mistral. English only for now
+- **Packing**: the native part of iroh and `phoneReceiver.js` are in `asarUnpack`, and `afterPack.js` fails a build without the native file. Without it the app still starts, and Settings shows an error. The app adds no firewall rule
+- **IPC**: `get-phone-dictation`, `set-phone-dictation-enabled`, `remove-phone`, `start-phone-pairing` and `stop-phone-pairing` only from the control panel's top frame, `phone-text-cleaned` only from the pill's. `phone-dictation-changed` goes to all windows
+
 ## Development Guidelines
 
 ### Internationalization (i18n) — REQUIRED
@@ -724,6 +741,7 @@ UI icons come from `src/components/icons/` (vendored Nucleo core outline compone
 - [ ] Cleanup runs on the ChatGPT plan, and the raw transcript is pasted when it fails or you are signed out
 - [ ] Test GNOME / Hyprland / KDE Wayland hotkeys (Linux)
 - [ ] A plugin's hotkey sends the text to the plugin, and the normal hotkey still pastes
+- [ ] Phone dictation: pair with the QR code, dictate, and the text comes back to the phone. A removed phone is refused
 - [ ] The T3 Code plugin: add a chat in Settings, switch with Next chat before and during a recording, and the text goes to the chat on the pill
 - [ ] No errors in the Logs view
 
