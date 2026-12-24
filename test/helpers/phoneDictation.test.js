@@ -501,6 +501,16 @@ test("a phone pairs, dictates, stays paired after a restart, and is cut off by R
   });
   connection.close(1n, Buffer.from("cancelled"));
   await waitFor(() => calls.removed.length === 1);
+
+  // No field on the phone has the focus, so the phone says that the text is also on Home. It has the
+  // answer and closes the connection as always.
+  const noField = await connect(phone.receiver, "only-whispers/dictation/1");
+  assert.equal((await ask(noField, HEADER, sound(1))).text, "Clean part 2.");
+  noField.close(0n, Buffer.alloc(0));
+  const log = path.join(userData, "logs", "phone-dictation.jsonl");
+  await waitFor(() => fs.readFileSync(log, "utf8").includes(`"event":"answered"`));
+  assert.equal(calls.rows.at(-1).text, "Clean part 2.");
+  assert.equal(calls.removed.length, 1);
   await phone.shutdown();
 
   const { phone: again } = create(t, { userData });
