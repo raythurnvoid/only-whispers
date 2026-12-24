@@ -553,10 +553,35 @@ test("a phone pairs nearby through the whole app, and a late Cancel brings the o
   assert.deepEqual(phone.getState().phones, phones);
   assert.deepEqual(JSON.parse(fs.readFileSync(phone.file, "utf8")).phones, phones);
   assert.deepEqual(calls.states.at(-1).phones, phones);
-  // The user removed the phone before the Cancel came.
-  phone.removePhone(phones[0].id);
-  phone.takeBackPhone(phones[0].id, phones[0]);
-  assert.deepEqual(phone.getState().phones, []);
+});
+
+test("a late Cancel changes only the entry of its own pairing, also with a full disk", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  t.mock.method(debugLogger, "warn", () => {});
+  const { phone } = create(t);
+  const names = () => phone.getState().phones.map((item) => item.name);
+  const inFile = () =>
+    JSON.parse(fs.readFileSync(phone.file, "utf8")).phones.map((item) => item.name);
+  const first = phone.addPhone("phone-1", "First");
+  t.mock.timers.tick(1000);
+  const second = phone.addPhone("phone-1", "Second");
+  phone.takeBackPhone(first);
+  assert.deepEqual(names(), ["Second"], "it was paired again");
+
+  const disk = t.mock.method(fs, "writeFileSync", () => {
+    throw Object.assign(new Error("full"), { code: "ENOSPC" });
+  });
+  assert.throws(() => phone.takeBackPhone(second), /full/);
+  assert.deepEqual(names(), ["First"]);
+  t.mock.timers.tick(60_000);
+  disk.mock.restore();
+  assert.deepEqual(inFile(), ["Second"]);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(inFile(), ["First"], "saved when there is room again");
+
+  phone.removePhone("phone-1");
+  phone.takeBackPhone(first);
+  assert.deepEqual(names(), [], "it was removed");
 });
 
 test("the pairing page gets a QR picture, and the file has no readable key", async (t) => {

@@ -12,6 +12,7 @@ const {
   presetMinimal,
 } = require("@number0/iroh");
 const { ALPN, PAIR_ALPN, cleanName, startReceiver } = require("../../src/helpers/phoneReceiver");
+const firstPacket = require("./harness/quicPacket");
 
 // Each test has its own ports: iroh frees a port only when JavaScript drops its objects.
 let port = 42300;
@@ -71,7 +72,8 @@ async function connect(t, laptop, key, alpn = ALPN, { from, to = laptop.port } =
   builder.secretKey(key.toBytes());
   if (from) builder.bindAddr(`${from}:0`);
   const endpoint = await builder.bind();
-  t.after(() => endpoint.close());
+  // It waits long for a laptop that does not answer.
+  t.after(() => Promise.race([endpoint.close(), new Promise((done) => setTimeout(done, 1000))]));
   const address = [`127.0.0.1:${to}`];
   return endpoint.connect(new EndpointAddr(EndpointId.fromString(laptop.id), null, address), alpn);
 }
@@ -355,23 +357,47 @@ test(
 
 test("a device that stops in the middle of the connect gives its place back", async (t) => {
   const { laptop, phone } = await startLaptop(t);
-  // It lets the first packet of each stranger through, and no answer comes back.
-  const back = createSocket("udp4");
-  t.after(() => back.close());
+  // Each stranger gets only the first answer, which asks for a proof of its address.
   for (let i = 0; i < 3; i++) {
-    const front = createSocket("udp4");
+    const [front, back] = [createSocket("udp4"), createSocket("udp4")];
+    t.after(() => [front, back].forEach((socket) => socket.close()));
     await new Promise((resolve) => front.bind(0, "127.0.0.1", resolve));
-    t.after(() => front.close());
-    const first = new Promise((resolve) =>
-      front.once("message", (packet) => back.send(packet, laptop.port, "127.0.0.1", resolve))
-    );
+    let stranger;
+    front.on("message", (packet, from) => {
+      stranger = from;
+      back.send(packet, laptop.port, "127.0.0.1");
+    });
+    const second = new Promise((resolve) => {
+      back.once("message", (answer) => {
+        front.send(answer, stranger.port, stranger.address);
+        back.once("message", resolve);
+      });
+    });
     connect(t, laptop, SecretKey.generate(), ALPN, { to: front.address().port }).catch(() => {});
-    await first;
+    await second;
   }
   await new Promise((resolve) => setTimeout(resolve, 200));
   await assert.rejects(connect(t, laptop, phone));
   await new Promise((resolve) => setTimeout(resolve, 5000));
   assert.equal((await dictate(await connect(t, laptop, phone))).text, "hello test");
+});
+
+test("false senders take no place, and a lot of packets no time", async (t) => {
+  let reads = 0;
+  const networkInterfaces = () => {
+    reads++;
+    return { own: [{ family: "IPv4", address: "127.0.0.1", cidr: "127.0.0.1/8" }] };
+  };
+  const { laptop, phone, findPort } = await startLaptop(t, { networkInterfaces });
+  const socket = createSocket("udp4");
+  t.after(() => socket.close());
+  for (let i = 0; i < 300; i++) {
+    socket.send("x", findPort, "127.0.0.1");
+    if (i < 10) socket.send(firstPacket(), laptop.port, "127.0.0.1");
+  }
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal((await dictate(await connect(t, laptop, phone))).text, "hello test");
+  assert.ok(reads < 5, `the networks were read ${reads} times`);
 });
 
 test("only devices in the networks of this PC get an answer", async (t) => {
@@ -389,6 +415,7 @@ test("only devices in the networks of this PC get an answer", async (t) => {
   assert.equal(await Promise.race([far, silence]), "silence");
   // The user can change the network while the feature is on.
   networks = { lan: [lan], own: [own] };
+  await new Promise((resolve) => setTimeout(resolve, 1000));
   assert.ok(await find(laptop.id, findPort));
   assert.equal((await dictate(await connect(t, laptop, phone))).text, "hello test");
 });

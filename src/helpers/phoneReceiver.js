@@ -31,9 +31,10 @@ const MAX_FROM_ONE_ADDRESS = 3;
 // For each phone. The last one can still get its text when the user starts a new one.
 const MAX_DICTATIONS = 2;
 const STRANGER_LOG_MS = 60_000;
+const NETWORKS_MS = 1000;
 
-// phones: the IDs of the paired phones. addPhone(id, name) saves a new one, calls setPhones and
-// gives the old entry with this ID. takeBackPhone(id, old) puts the old one back.
+// phones: the IDs of the paired phones. addPhone(id, name) saves a new one and calls setPhones.
+// takeBackPhone() gets what addPhone() gave and undoes it.
 // showNear() is for pairing nearby: { digits } to compare, { result } when it did not work, or null.
 // startDictation() gives { write(sound), finish(), end(isCancelled) }. finish() gives the answer for
 // the phone. end() comes when the connection is gone.
@@ -85,6 +86,8 @@ async function startReceiver({
   const isNearOn = () => isValid() && code.tries < MAX_TRIES;
   // The phone that pairs nearby now. Only one at a time.
   let near = null;
+  // The one whose digits or result are on the page.
+  let shown = null;
 
   const finder = await answerSearches(findPort, (search, address) => {
     if (!isNear(address)) return null;
@@ -117,10 +120,15 @@ async function startReceiver({
 
   // iroh asks the router to open the port to the internet, and has no switch for it. And a rule of
   // Windows can let every address in. So only devices in the networks of this PC get an answer.
+  let networks, networksAt;
   function isNear(address) {
-    const networks = new BlockList();
-    for (const { family, address: own, cidr } of Object.values(networkInterfaces()).flat()) {
-      if (family === "IPv4") networks.addSubnet(own, Number(cidr.split("/")[1]));
+    // Windows needs about 10 ms for the list, and a stranger can send many packets.
+    if (!networks || performance.now() - networksAt > NETWORKS_MS) {
+      networksAt = performance.now();
+      networks = new BlockList();
+      for (const { family, address: own, cidr } of Object.values(networkInterfaces()).flat()) {
+        if (family === "IPv4") networks.addSubnet(own, Number(cidr.split("/")[1]));
+      }
     }
     return isIPv4(address) && networks.check(address);
   }
@@ -159,6 +167,8 @@ async function startReceiver({
     const { kind, addr, endpointId } = await incoming.remoteAddr();
     const address = kind === "ip" ? hostOf(addr) : endpointId;
     if (kind === "ip" && !isNear(address)) return incoming.ignore();
+    // The address can be false until its device has answered once. False ones would take every place.
+    if (!(await incoming.remoteAddrValidated())) return incoming.retry();
     if (unknown.length >= MAX_UNKNOWN || count(unknown, address) >= MAX_FROM_ONE_ADDRESS) {
       return incoming.refuse();
     }
@@ -224,6 +234,8 @@ async function startReceiver({
         if (near === current) near = null;
         reject(Object.assign(new Error("ended"), { result }));
       },
+      // The end can come late, when the page already shows the next one.
+      show: (state) => shown === current && showNear(state),
     };
     near = current;
     connection.closed().then(() => reject(new Error("closed")));
@@ -242,6 +254,7 @@ async function startReceiver({
         throw new Error("bad message");
       }
       current.digits = digitsOf(phone, id, random, own);
+      shown = current;
       showNear({ digits: current.digits });
       const last = readMessage(recv).then((value) => {
         isConfirmed = true;
@@ -250,8 +263,13 @@ async function startReceiver({
       const [{ name: phoneName }] = await step(Promise.all([last, confirmed]), COMPARE_MS);
       // It works only once. From here on nothing stops it but the phone.
       code = null;
-      const old = await addPhone(phone, cleanName(phoneName));
-      await finishNear(connection, send, () => takeBackPhone(phone, old));
+      const added = await addPhone(phone, cleanName(phoneName));
+      if (connection.closeReason() !== null) {
+        // Without the last message the phone has not saved this PC.
+        await takeBackPhone(added);
+        throw new Error("closed");
+      }
+      await finishNear(connection, send, current.show, () => takeBackPhone(added));
     } catch (error) {
       const reason = connection.closeReason();
       let { result } = error;
@@ -260,28 +278,28 @@ async function startReceiver({
         else result = isCancelled(connection) ? "mismatch" : "lost";
       }
       refuseNear(connection);
-      if (current.digits) showNear(result && { result });
+      current.show(result && { result });
     } finally {
       if (near === current) near = null;
     }
   }
 
   // The phone is saved here. It saves this PC when it has the last message, and then says "paired".
-  async function finishNear(connection, send, takeBack) {
+  async function finishNear(connection, send, show, takeBack) {
     const last = send.writeAll(frame({ name: cleanName(name), ticket: ticket() }));
     await last.then(() => send.finish()).catch(() => {});
     await inTime(connection.closed(), LOST_MS).catch(() => connection.close(0n, Buffer.alloc(0)));
     if (connection.closeReason() === "closed by peer: paired (code 0)") {
       log({ event: "paired" });
-      showNear(null);
+      show(null);
     } else if (isCancelled(connection)) {
       logStranger("pairing_refused");
       await takeBack();
-      showNear({ result: "failed" });
+      show({ result: "failed" });
     } else {
       // Nobody knows if the phone has the last message, and the user has confirmed it on both sides.
       log({ event: "pairing_unsure" });
-      showNear({ result: "unsure" });
+      show({ result: "unsure" });
     }
   }
 
@@ -440,7 +458,11 @@ async function readMessage(recv) {
 }
 
 async function readPairing(connection) {
+  // The phone opens only one stream. More of them would fill the memory, since nobody reads them.
+  const refuse = () => connection.close(1n, Buffer.from("one stream"));
+  connection.acceptUni().then(refuse, () => {});
   const { send, recv } = await connection.acceptBi();
+  connection.acceptBi().then(refuse, () => {});
   return { send, recv, message: await readMessage(recv) };
 }
 
@@ -527,7 +549,7 @@ function runAsProcess() {
         ...options,
         log: (entry) => tell("log", entry),
         addPhone: (id, name) => ask("addPhone", id, name),
-        takeBackPhone: (id, old) => ask("takeBackPhone", id, old),
+        takeBackPhone: (added) => ask("takeBackPhone", added),
         showNear: (state) => tell("showNear", state),
         startDictation: () => {
           const dictation = ++lastId;

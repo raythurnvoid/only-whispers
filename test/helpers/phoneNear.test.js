@@ -61,9 +61,9 @@ async function startLaptop(t, { phones = [], isOpen = true, ...options } = {}) {
       addPhone: async (id, name) => {
         const old = laptop.phones.find((phone) => phone.id === id);
         laptop.phones = [...laptop.phones.filter((phone) => phone.id !== id), { id, name }];
-        return old;
+        return { id, old };
       },
-      takeBackPhone: async (id, old) => {
+      takeBackPhone: async ({ id, old }) => {
         laptop.phones = laptop.phones.flatMap((phone) => (phone.id !== id ? phone : (old ?? [])));
       },
       showNear: (state) => laptop.shown.push(state),
@@ -351,6 +351,62 @@ test("a connection that is lost at the last step keeps the phone, and says it", 
   assert.ok(laptop.log.some((entry) => entry.event === "pairing_unsure"));
 });
 
+test("a connection that is lost before the last message saves nothing", async (t) => {
+  const phone = await newPhone(t);
+  const phones = [{ id: phone.id, name: "Old name" }];
+  const { promise: saved, resolve: save } = Promise.withResolvers();
+  const laptop = await startLaptop(t, {
+    phones,
+    addPhone: async (id, name) => {
+      laptop.phones = [{ id, name }];
+      await saved;
+      return { id, old: phones[0] };
+    },
+  });
+  const pairing = await compare(phone, laptop);
+  await waitFor(() => laptop.digits);
+  laptop.answerDigits(pairing.digits, true);
+  await confirm(pairing);
+  await waitFor(() => laptop.phones[0].name === "Pixel 8");
+  pairing.connection.close(7n, EMPTY);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  save();
+  await waitFor(() => laptop.shown.at(-1)?.result);
+  assert.deepEqual(laptop.shown.at(-1), { result: "lost" });
+  assert.deepEqual(laptop.phones, phones);
+});
+
+test("a late end of an old pairing leaves the new digits on the page", async (t) => {
+  const laptop = await startLaptop(t);
+  const old = await compare(await newPhone(t), laptop);
+  await waitFor(() => laptop.digits);
+  laptop.answerDigits(old.digits, true);
+  await confirm(old);
+  await read(old.recv);
+  laptop.pairingLink();
+  const pairing = await compare(await newPhone(t), laptop);
+  await waitFor(() => laptop.digits === pairing.digits);
+  old.connection.close(7n, EMPTY);
+  await waitFor(() => laptop.log.some((entry) => entry.event === "pairing_unsure"));
+  assert.equal(laptop.digits, pairing.digits);
+});
+
+test("a second stream closes the connection, because nobody would read it", async (t) => {
+  for (const alpn of [NEAR_ALPN, PAIR_ALPN]) {
+    for (const open of ["openBi", "openUni"]) {
+      const laptop = await startLaptop(t);
+      const connection = await connect(await newPhone(t), laptop, alpn);
+      const { send } = await connection.openBi();
+      await send.writeAll(frame({ commit: commitOf(newRandom()) }).subarray(0, 10));
+      const more = await connection[open]();
+      await (more.send ?? more).writeAll(Buffer.alloc(1));
+      await connection.closed();
+      assert.equal(connection.closeReason(), "closed by peer: one stream (code 1)", open);
+      await laptop.close();
+    }
+  }
+});
+
 test("before the last step nothing is saved, and the page says why", async (t) => {
   for (const [name, stop, result] of [
     [
@@ -453,6 +509,7 @@ test("only a search from the own networks gets the ID and the name", async (t) =
   });
   assert.equal(await findNew(laptop), null);
   networks = { own: [own] };
+  await new Promise((resolve) => setTimeout(resolve, 1000));
   assert.equal(
     await findNew(laptop),
     `only-whispers/here-new/1 ${laptop.id} ${laptop.port} BüroPC <b>`

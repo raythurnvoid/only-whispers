@@ -21,6 +21,7 @@ const MIN_BYTES = BYTES_PER_SECOND / 10;
 const ANSWER_MS = 100_000;
 const RESTART_MS = 5000;
 const NETWORK_MS = 10_000;
+const SAVE_MS = 60_000;
 const NO_SPEECH = "NO_SPEECH_DETECTED";
 
 class PhoneDictation {
@@ -232,7 +233,7 @@ class PhoneDictation {
           relay: this.state.relay,
           phones: this.state.phones.map((phone) => phone.id),
           addPhone: (id, name) => this.addPhone(id, name),
-          takeBackPhone: (id, old) => this.takeBackPhone(id, old),
+          takeBackPhone: (added) => this.takeBackPhone(added),
           showNear: this.showNear,
           startDictation: () => this.startDictation(),
           log,
@@ -280,19 +281,40 @@ class PhoneDictation {
   addPhone(id, name) {
     const old = this.state.phones.find((phone) => phone.id === id);
     const others = this.state.phones.filter((phone) => phone.id !== id);
-    this.write({ phones: [...others, { id, name, addedAt: new Date().toISOString() }] });
+    const addedAt = new Date().toISOString();
+    this.write({ phones: [...others, { id, name, addedAt }] });
     this.sendPhones();
     this.onChange(this.getState());
-    return old;
+    return { id, addedAt, old };
   }
 
-  // The user cancelled on the phone at the last moment. A phone that is removed since then stays away.
-  takeBackPhone(id, old) {
-    const phones = this.state.phones.flatMap((phone) => (phone.id !== id ? phone : (old ?? [])));
+  // The user cancelled on the phone at the last moment. This can come late: a phone that is removed
+  // since then stays away, and one that is paired again stays.
+  takeBackPhone({ id, addedAt, old }) {
+    const phones = this.state.phones.flatMap((phone) =>
+      phone.id === id && phone.addedAt === addedAt ? (old ?? []) : phone
+    );
     this.state = { ...this.state, phones };
     this.sendPhones();
     this.onChange(this.getState());
-    this.write({ phones });
+    this.savePhones();
+  }
+
+  // With a full disk the file still has the phone, and it would be back after the next start.
+  savePhones() {
+    clearTimeout(this.saveTimer);
+    try {
+      this.write({});
+    } catch (error) {
+      this.saveTimer = setTimeout(() => {
+        try {
+          this.savePhones();
+        } catch {
+          // write() has logged it.
+        }
+      }, SAVE_MS).unref();
+      throw error;
+    }
   }
 
   sendPhones() {
@@ -306,7 +328,7 @@ class PhoneDictation {
     this.sendPhones();
     if (!phones.length) this.setCutOff(false);
     this.onChange(this.getState());
-    this.write({ phones });
+    this.savePhones();
     return this.getState();
   }
 
