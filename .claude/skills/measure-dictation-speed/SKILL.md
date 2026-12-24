@@ -124,7 +124,7 @@ Gotchas:
 | `cleanupMs`                     | `CHATGPT_PLAN_SUCCESS`                        | whole cleanup call                               |
 | `socketFailedMs`                | `ChatGPT socket failed, using HTTP` (warning) | the socket failed after this long, then HTTP ran |
 | `toPasteMs`                     | `Streaming total processing`                  | key release → just before paste                  |
-| `focusCheckMs`, `pasteHelperMs` | `Paste steps timing`                          | the writable-field check and the paste helper    |
+| `focusCheckMs`, `pasteHelperMs` | `Paste steps timing`                          | the writable-field check and the paste helper. After 0.1.69 also in `dictation-timing.jsonl` at every log level, with `pasteRestMs`; the three add up to `pasteMs` |
 | `pasteMs`                       | `Paste timing`                                | whole paste, seen from the renderer              |
 
 The user's wait after release is about `toPasteMs + pasteMs`. Warnings, such as the socket fallback, also go to `userData/logs/errors.log` at any log level.
