@@ -239,8 +239,6 @@ async function startReceiver({
     near = current;
     connection.closed().then(() => reject(new Error("closed")));
     const step = (work, ms) => inTime(Promise.race([work, ended]), ms);
-    // The user tapped "Codes match" on the phone.
-    let isConfirmed = false;
     try {
       const { send, recv, message } = await step(readPairing(connection), MESSAGE_MS);
       if (!isNearOn() || !isHex(message.commit, 64)) throw new Error("bad message");
@@ -255,11 +253,8 @@ async function startReceiver({
       current.digits = digitsOf(phone, id, random, own);
       shown = current;
       showNear({ digits: current.digits });
-      const last = readMessage(recv).then((value) => {
-        isConfirmed = true;
-        return value;
-      });
-      const [{ name: phoneName }] = await step(Promise.all([last, confirmed]), COMPARE_MS);
+      const last = Promise.all([readMessage(recv), confirmed]);
+      const [{ name: phoneName }] = await step(last, COMPARE_MS);
       // It works only once. From here on nothing stops it but the phone.
       code = null;
       const added = await addPhone(phone, cleanName(phoneName));
@@ -270,12 +265,9 @@ async function startReceiver({
       }
       await finishNear(connection, send, current.show, () => takeBackPhone(added));
     } catch (error) {
-      const reason = connection.closeReason();
-      let { result } = error;
-      if (result === undefined) {
-        if (reason === null || (isCancelled(connection) && isConfirmed)) result = "failed";
-        else result = isCancelled(connection) ? "mismatch" : "lost";
-      }
+      // Nobody here knows why the phone cancelled.
+      const isLost = connection.closeReason() !== null && !isCancelled(connection);
+      const { result = isLost ? "lost" : "failed" } = error;
       refuseNear(connection);
       current.show(result && { result });
     } finally {

@@ -412,7 +412,7 @@ test("before the last step nothing is saved, and the page says why", async (t) =
     [
       "they don't match, on the phone",
       (p) => p.connection.close(1n, Buffer.from("cancelled")),
-      "mismatch",
+      "failed",
     ],
     [
       "they don't match, on the laptop",
