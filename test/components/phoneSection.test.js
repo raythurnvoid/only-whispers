@@ -14,6 +14,7 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
   let state = { enabled: false, problem: null, phones: [] };
   let onChange = null;
   let onHidden = null;
+  let showNear = null;
   const api = {
     onControlPanelHidden: (callback) => {
       onHidden = callback;
@@ -30,6 +31,11 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
       until: Date.now() + 5 * 60_000,
     })),
     stopPhonePairing: t.mock.fn(async () => {}),
+    answerPhoneDigits: t.mock.fn(async () => {}),
+    onPhoneNearChanged: (callback) => {
+      showNear = (state) => React.act(async () => callback(state));
+      return () => {};
+    },
     onPhoneDictationChanged: (callback) => {
       onChange = callback;
       return () => (onChange = null);
@@ -127,6 +133,54 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
   await t.test("the same phone can pair again, which also uses the code", async () => {
     await React.act(async () => change({ phones: [{ ...PIXEL, addedAt: OTHER.addedAt }] }));
     assert.deepEqual(codes(), []);
+  });
+
+  await t.test("nearby: the digits take the place of the code, and need a click", async () => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const look = (ms) => React.act(async () => t.mock.timers.tick(ms));
+    const button = (label) => buttons().find((item) => item.textContent === label);
+    const isDisabled = () => button("phone.near.equal").getAttribute("disabled") !== null;
+    const answers = () => {
+      const { calls } = api.answerPhoneDigits.mock;
+      api.answerPhoneDigits.mock.resetCalls();
+      return calls.map((call) => call.arguments);
+    };
+    await press("phone.pair");
+    await showNear({ digits: "066487" });
+    assert.deepEqual(codes(), []);
+    assert.match(container.textContent, /phone\.near\.asks066 487phone\.near\.compare/);
+    // Other digits can come just when the user clicks.
+    await look(999);
+    assert.ok(isDisabled());
+    await look(1);
+    assert.ok(!isDisabled());
+    await showNear({ digits: "123456" });
+    assert.ok(isDisabled(), "new digits start again");
+    await look(1000);
+    await press("phone.near.equal");
+    assert.deepEqual(answers(), [["123456", true]]);
+    assert.ok(isDisabled());
+    assert.match(container.textContent, /phone\.near\.waiting/);
+    await press("phone.near.different");
+    assert.deepEqual(answers(), [["123456", false]]);
+
+    // The old code still works then.
+    await showNear({ result: "mismatch" });
+    assert.match(container.textContent, /phone\.near\.mismatch/);
+    assert.equal(codes().length, 1);
+    // A comparison may take longer than the code.
+    await showNear({ digits: "000001" });
+    await look(5 * 60_000);
+    assert.match(container.textContent, /000 001/);
+    await showNear({ result: "failed" });
+    assert.match(container.textContent, /phone\.codeOld.*phone\.near\.failed/);
+    await press("phone.newCode");
+    assert.doesNotMatch(container.textContent, /phone\.near/);
+    t.mock.timers.reset();
+    await showNear({ digits: "000002" });
+    await press("common.cancel");
+    assert.doesNotMatch(container.textContent, /000 002/);
+    assert.equal(isStopped(), true);
   });
 
   await t.test("Remove removes only its own phone", async () => {

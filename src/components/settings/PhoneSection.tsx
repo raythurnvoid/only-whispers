@@ -1,15 +1,56 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { PhoneDictationState } from "../../types/electron";
+import type { PhoneDictationState, PhoneNearState } from "../../types/electron";
 import { Button } from "../ui/button";
 import { SettingsPanel, SettingsPanelRow, SettingsRow } from "../ui/SettingsSection";
 import { Toggle } from "../ui/toggle";
+
+// "Codes match" waits a second: other digits can come just when the user clicks.
+const LOOK_MS = 1000;
+
+// The key is the digits, so new digits start again.
+function PhoneDigits({ digits }: { digits: string }) {
+  const { t } = useTranslation();
+  const [isReady, setIsReady] = useState(false);
+  const [isConfirmed, setIsConfirmed] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setIsReady(true), LOOK_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const answer = (isEqual: boolean) => {
+    setIsConfirmed(isEqual);
+    void window.electronAPI.answerPhoneDigits(digits, isEqual);
+  };
+
+  return (
+    <>
+      <p className="text-sm font-medium text-foreground">{t("phone.near.asks")}</p>
+      <p className="font-mono text-4xl font-semibold tracking-wider text-foreground">
+        {digits.slice(0, 3)} {digits.slice(3)}
+      </p>
+      <p className="text-sm text-muted-foreground">
+        {t(isConfirmed ? "phone.near.waiting" : "phone.near.compare")}
+      </p>
+      <div className="flex gap-2">
+        <Button variant="outline" size="sm" onClick={() => answer(false)}>
+          {t("phone.near.different")}
+        </Button>
+        <Button size="sm" disabled={!isReady || isConfirmed} onClick={() => answer(true)}>
+          {t("phone.near.equal")}
+        </Button>
+      </div>
+    </>
+  );
+}
 
 export default function PhoneSection() {
   const { t, i18n } = useTranslation();
   const [state, setState] = useState<PhoneDictationState | null>(null);
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState<{ image: string; until: number } | null>(null);
+  const [near, setNear] = useState<PhoneNearState>(null);
   const [isOld, setIsOld] = useState(false);
   const [isUnsaved, setIsUnsaved] = useState(false);
   const phones = state?.phones ?? [];
@@ -25,6 +66,7 @@ export default function PhoneSection() {
     return window.electronAPI.onPhoneDictationChanged?.(setState);
   }, []);
 
+  useEffect(() => window.electronAPI.onPhoneNearChanged?.(setNear), []);
   useEffect(() => window.electronAPI.onControlPanelHidden?.(() => setCode(null)), []);
 
   // The code stops working when it is not on the screen.
@@ -54,7 +96,10 @@ export default function PhoneSection() {
     );
     setBusy(false);
   };
-  const showCode = async () => setCode(await window.electronAPI.startPhonePairing());
+  const showCode = async () => {
+    setNear(null);
+    setCode(await window.electronAPI.startPhonePairing());
+  };
 
   return (
     <section>
@@ -123,7 +168,9 @@ export default function PhoneSection() {
             </SettingsRow>
             {code && (
               <div className="mt-3 flex flex-col items-center gap-3 text-center">
-                {isOld ? (
+                {near?.digits ? (
+                  <PhoneDigits key={near.digits} digits={near.digits} />
+                ) : isOld ? (
                   <>
                     <p className="text-sm text-muted-foreground">{t("phone.codeOld")}</p>
                     <Button size="sm" onClick={() => void showCode()}>
@@ -137,6 +184,11 @@ export default function PhoneSection() {
                   </>
                 )}
               </div>
+            )}
+            {near?.result && (
+              <p role="alert" className="mt-3 text-center text-sm text-foreground">
+                {t(`phone.near.${near.result}`)}
+              </p>
             )}
           </SettingsPanelRow>
         )}

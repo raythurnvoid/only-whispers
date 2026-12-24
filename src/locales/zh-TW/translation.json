@@ -673,7 +673,7 @@
     "none": "還沒有手機。",
     "added": "配對於 {{date}}",
     "pair": "配對手機",
-    "scan": "用手機上的 Only Whispers 應用程式掃描此 QR 碼。它只能使用一次，5 分鐘內有效。",
+    "scan": "在手機上的 Only Whispers 應用程式中掃描此 QR 碼，或點按這部電腦。只能使用一次，5 分鐘內有效。",
     "codeOld": "此 QR 碼已失效。",
     "newCode": "新 QR 碼",
     "portsBusy": "其他程式佔用了所需的所有連接埠。請關閉其中一個，然後將此功能關閉再開啟。",
@@ -681,7 +681,18 @@
     "firewallDescription": "在你允許一次之前，Windows 會封鎖手機連線。在公用 Wi-Fi 中也可使用，但僅限同一個網路中的裝置。只有已配對的手機才能使用。",
     "allow": "允許",
     "blocked": "Windows 封鎖了 Only Whispers",
-    "blockedDescription": "Windows 防火牆中有一條規則封鎖了此應用程式。請在那裡允許此應用程式，然後再試一次。"
+    "blockedDescription": "Windows 防火牆中有一條規則封鎖了此應用程式。請在那裡允許此應用程式，然後再試一次。",
+    "near": {
+      "asks": "有手機想要配對",
+      "compare": "手機上顯示的數字相同嗎？",
+      "equal": "數字相同",
+      "different": "數字不同",
+      "waiting": "現在也請在手機上確認。",
+      "mismatch": "未配對。沒有儲存任何內容。請使用 QR 碼。",
+      "failed": "未配對。沒有儲存任何內容。請重試或使用 QR 碼。",
+      "lost": "連線已中斷。沒有儲存任何內容。請重試或使用 QR 碼。",
+      "unsure": "連線在最後一步中斷。手機上顯示「已配對」嗎？如果是，就可以使用。如果不是，請重新配對。"
+    }
   },
   "plugins": {
     "description": "使用外掛程式快捷鍵說出的文字會傳送給外掛程式，不會貼上。",

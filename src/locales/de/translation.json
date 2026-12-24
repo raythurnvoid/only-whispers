@@ -673,7 +673,7 @@
     "none": "Noch kein Handy.",
     "added": "Gekoppelt am {{date}}",
     "pair": "Handy koppeln",
-    "scan": "Scanne diesen Code mit der Only-Whispers-App auf deinem Handy. Er funktioniert einmal, 5 Minuten lang.",
+    "scan": "Scanne diesen Code in der Only-Whispers-App auf deinem Handy, oder tippe dort auf diesen Computer. Er funktioniert einmal, 5 Minuten lang.",
     "codeOld": "Dieser Code funktioniert nicht mehr.",
     "newCode": "Neuer Code",
     "portsBusy": "Andere Programme benutzen alle Ports, die dafür nötig sind. Schließe eines davon und schalte dies dann aus und wieder ein.",
@@ -681,7 +681,18 @@
     "firewallDescription": "Windows blockiert dein Handy, bis du es einmal erlaubst. Das funktioniert auch in öffentlichem WLAN, aber nur für Geräte im selben Netzwerk. Nur gekoppelte Handys können es benutzen.",
     "allow": "Erlauben",
     "blocked": "Windows blockiert Only Whispers",
-    "blockedDescription": "Eine Regel in der Windows-Firewall blockiert diese App. Erlaube die App dort und versuche es dann noch einmal."
+    "blockedDescription": "Eine Regel in der Windows-Firewall blockiert diese App. Erlaube die App dort und versuche es dann noch einmal.",
+    "near": {
+      "asks": "Ein Handy möchte sich koppeln",
+      "compare": "Zeigt dein Handy dieselben Ziffern?",
+      "equal": "Codes sind gleich",
+      "different": "Sie sind verschieden",
+      "waiting": "Bestätige es jetzt auch auf dem Handy.",
+      "mismatch": "Nicht gekoppelt. Nichts wurde gespeichert. Nimm den QR-Code.",
+      "failed": "Nicht gekoppelt. Nichts wurde gespeichert. Versuche es noch einmal oder nimm den QR-Code.",
+      "lost": "Verbindung verloren. Nichts wurde gespeichert. Versuche es noch einmal oder nimm den QR-Code.",
+      "unsure": "Verbindung beim letzten Schritt verloren. Zeigt dein Handy „Gekoppelt“? Dann funktioniert es. Wenn nicht, kopple es noch einmal."
+    }
   },
   "plugins": {
     "description": "Der Text, den du mit dem Hotkey eines Plugins sprichst, geht an das Plugin und wird nicht eingefügt.",

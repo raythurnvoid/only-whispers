@@ -673,7 +673,7 @@
     "none": "Aún no hay ningún teléfono.",
     "added": "Vinculado el {{date}}",
     "pair": "Vincular un teléfono",
-    "scan": "Escanea este código con la app Only Whispers de tu teléfono. Funciona una vez, durante 5 minutos.",
+    "scan": "En la app Only Whispers del teléfono, escanea este código o toca este ordenador. Funciona una sola vez, durante 5 minutos.",
     "codeOld": "Este código ya no funciona.",
     "newCode": "Código nuevo",
     "portsBusy": "Otros programas usan todos los puertos que esto necesita. Cierra uno de ellos y luego desactiva y vuelve a activar esto.",
@@ -681,7 +681,18 @@
     "firewallDescription": "Windows bloquea tu teléfono hasta que lo permitas una vez. También funciona en redes wifi públicas, pero solo para dispositivos de la misma red. Solo los teléfonos vinculados pueden usarlo.",
     "allow": "Permitir",
     "blocked": "Windows bloquea Only Whispers",
-    "blockedDescription": "Una regla del Firewall de Windows bloquea esta app. Permítela allí y vuelve a intentarlo."
+    "blockedDescription": "Una regla del Firewall de Windows bloquea esta app. Permítela allí y vuelve a intentarlo.",
+    "near": {
+      "asks": "Un teléfono quiere vincularse",
+      "compare": "¿Tu teléfono muestra los mismos dígitos?",
+      "equal": "Los códigos coinciden",
+      "different": "No coinciden",
+      "waiting": "Ahora confirma también en el teléfono.",
+      "mismatch": "No vinculado. No se guardó nada. Usa el código QR.",
+      "failed": "No vinculado. No se guardó nada. Inténtalo de nuevo o usa el código QR.",
+      "lost": "Conexión perdida. No se guardó nada. Inténtalo de nuevo o usa el código QR.",
+      "unsure": "Conexión perdida en el último paso. ¿Tu teléfono dice «Vinculado»? Entonces funciona. Si no, vincúlalo de nuevo."
+    }
   },
   "plugins": {
     "description": "El texto que dices con el atajo de un complemento va al complemento y no se pega.",

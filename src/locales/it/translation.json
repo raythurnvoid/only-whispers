@@ -673,7 +673,7 @@
     "none": "Ancora nessun telefono.",
     "added": "Associato il {{date}}",
     "pair": "Associa un telefono",
-    "scan": "Scansiona questo codice con l'app Only Whispers sul telefono. Funziona una volta sola, per 5 minuti.",
+    "scan": "Nell'app Only Whispers sul telefono, scansiona questo codice o tocca questo computer. Funziona una volta sola, per 5 minuti.",
     "codeOld": "Questo codice non funziona più.",
     "newCode": "Nuovo codice",
     "portsBusy": "Altri programmi usano tutte le porte necessarie. Chiudine uno, poi disattiva e riattiva questa opzione.",
@@ -681,7 +681,18 @@
     "firewallDescription": "Windows blocca il telefono finché non lo consenti una volta. Funziona anche sul Wi-Fi pubblico, ma solo per i dispositivi della stessa rete. Solo i telefoni associati possono usarlo.",
     "allow": "Consenti",
     "blocked": "Windows blocca Only Whispers",
-    "blockedDescription": "Una regola di Windows Firewall blocca questa app. Consentila lì, poi riprova."
+    "blockedDescription": "Una regola di Windows Firewall blocca questa app. Consentila lì, poi riprova.",
+    "near": {
+      "asks": "Un telefono vuole associarsi",
+      "compare": "Il telefono mostra le stesse cifre?",
+      "equal": "I codici sono uguali",
+      "different": "Sono diversi",
+      "waiting": "Ora conferma anche sul telefono.",
+      "mismatch": "Non associato. Non è stato salvato nulla. Usa il codice QR.",
+      "failed": "Non associato. Non è stato salvato nulla. Riprova o usa il codice QR.",
+      "lost": "Connessione persa. Non è stato salvato nulla. Riprova o usa il codice QR.",
+      "unsure": "Connessione persa all'ultimo passo. Il telefono mostra “Associato”? Allora funziona. Se no, associalo di nuovo."
+    }
   },
   "plugins": {
     "description": "Il testo che dici con la scorciatoia di un plugin va al plugin e non viene incollato.",

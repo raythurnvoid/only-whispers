@@ -673,7 +673,7 @@
     "none": "No phone yet.",
     "added": "Paired on {{date}}",
     "pair": "Pair a phone",
-    "scan": "Scan this code with the Only Whispers app on your phone. It works once, for 5 minutes.",
+    "scan": "In the Only Whispers app on your phone, scan this code or tap this computer. It works once, for 5 minutes.",
     "codeOld": "This code no longer works.",
     "newCode": "New code",
     "portsBusy": "Other programs use all the ports that this needs. Close one of them, then turn this off and on.",
@@ -681,7 +681,18 @@
     "firewallDescription": "Windows blocks your phone until you allow it once. This also works on public Wi-Fi, but only for devices in the same network. Only paired phones can use it.",
     "allow": "Allow",
     "blocked": "Windows blocks Only Whispers",
-    "blockedDescription": "A rule in Windows Firewall blocks this app. Allow the app there, then try again."
+    "blockedDescription": "A rule in Windows Firewall blocks this app. Allow the app there, then try again.",
+    "near": {
+      "asks": "A phone wants to pair",
+      "compare": "Does your phone show the same digits?",
+      "equal": "Codes match",
+      "different": "They don't match",
+      "waiting": "Now confirm on your phone too.",
+      "mismatch": "Not paired. Nothing was saved. Use the QR code.",
+      "failed": "Not paired. Nothing was saved. Try again, or use the QR code.",
+      "lost": "Connection lost. Nothing was saved. Try again, or use the QR code.",
+      "unsure": "Connection lost at the last step. Does your phone say “Paired”? Then it works. If not, pair it again."
+    }
   },
   "plugins": {
     "description": "The text you say with a plugin's hotkey goes to the plugin and is not pasted.",
