@@ -67,7 +67,7 @@ async function startReceiver({
   if (!endpoint)
     throw Object.assign(new Error("All phone ports are busy."), { code: "PORTS_BUSY" });
   const id = endpoint.id().toString();
-  const finder = await answerSearches(id, port, findPort).catch(() => {
+  const finder = await answerSearches(id, port, findPort, isNear).catch(() => {
     log({ event: "search_port_busy" });
     return null;
   });
@@ -93,8 +93,8 @@ async function startReceiver({
     log({ event });
   }
 
-  // iroh asks the router to open the port to the internet, and has no switch for it. So only
-  // devices in the networks of this PC get an answer.
+  // iroh asks the router to open the port to the internet, and has no switch for it. And a rule of
+  // Windows can let every address in. So only devices in the networks of this PC get an answer.
   function isNear(address) {
     const networks = new BlockList();
     for (const { family, address: own, cidr } of Object.values(networkInterfaces()).flat()) {
@@ -354,11 +354,15 @@ function cleanName(name) {
 
 // The phone asks the whole network for the laptop with this ID. Only that laptop answers, with
 // its port. The phone does not trust the answer: iroh checks the key of the laptop after it.
-async function answerSearches(id, port, findPort) {
+async function answerSearches(id, port, findPort, isNear) {
   const socket = createSocket("udp4");
   socket.on("message", (message, phone) => {
     // Port 0 is not a real sender, and an answer to it throws.
-    if (phone.port && message.toString() === `only-whispers/find/1 ${id}`) {
+    if (
+      phone.port &&
+      message.toString() === `only-whispers/find/1 ${id}` &&
+      isNear(phone.address)
+    ) {
       socket.send(`only-whispers/here/1 ${id} ${port}`, phone.port, phone.address, () => {});
     }
   });

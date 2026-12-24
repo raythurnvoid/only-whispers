@@ -378,8 +378,9 @@ test("only devices in the networks of this PC get an answer", async (t) => {
   const lan = { family: "IPv4", address: "192.0.2.5", cidr: "192.0.2.5/24" };
   const own = { family: "IPv4", address: "127.0.0.1", cidr: "127.0.0.1/8" };
   let networks = { lan: [lan] };
-  const { laptop, phone } = await startLaptop(t, { networkInterfaces: () => networks });
+  const { laptop, phone, findPort } = await startLaptop(t, { networkInterfaces: () => networks });
   assert.equal(laptop.hasAddress(), false, "the QR code has no other address");
+  assert.equal(await find(laptop.id, findPort), null, "a search from another network");
   const silence = new Promise((resolve) => setTimeout(resolve, 700, "silence"));
   const far = connect(t, laptop, phone).then(
     () => "connected",
@@ -388,6 +389,7 @@ test("only devices in the networks of this PC get an answer", async (t) => {
   assert.equal(await Promise.race([far, silence]), "silence");
   // The user can change the network while the feature is on.
   networks = { lan: [lan], own: [own] };
+  assert.ok(await find(laptop.id, findPort));
   assert.equal((await dictate(await connect(t, laptop, phone))).text, "hello test");
 });
 
