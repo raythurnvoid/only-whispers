@@ -22,8 +22,9 @@ export default class FakeAudioManager {
   getState() {
     return {};
   }
-  setCallbacks({ onStateChange }) {
+  setCallbacks({ onStateChange, onSpeechProvider }) {
     this.onStateChange = onStateChange;
+    this.onSpeechProvider = onSpeechProvider;
   }
   setVoiceAgentRequested(value) {
     this.voiceAgentRequested = value;
@@ -180,6 +181,44 @@ test("the listening pill starts flat before the mic opens and reads the first li
   await React.act(async () => events.prepare());
   assert.ok(flat(), "flat again on the next key down");
   assert.deepEqual(animatedDown, [], "no height transition back to flat");
+});
+
+test("the pill names the speech model from the first frame", async (t) => {
+  const { events, container, manager } = await mount(t, true);
+  const names = ["Speech", "Kiita", "Parakeet", "Voxtral"];
+  const shown = () => names.filter((name) => container.textContent.includes(name));
+  const setRecording = (isRecording) => {
+    manager.getState = () => ({ isRecording });
+    manager.onStateChange({ isRecording, isProcessing: false });
+  };
+  manager.startStreamingRecording = async () => {
+    setRecording(true);
+    return true;
+  };
+  manager.startRecording = async () => {
+    setRecording(true);
+    // Until main has loaded the model.
+    manager.onSpeechProvider("local");
+    return true;
+  };
+  const press = async (localProvider) => {
+    await React.act(async () => setRecording(false));
+    await React.act(async () => events.prepare({ localProvider }));
+    const first = shown();
+    await React.act(async () => events.start());
+    assert.equal(manager.getState().isRecording, true);
+    assert.deepEqual(shown(), first, "the name stays");
+    return first;
+  };
+  assert.deepEqual(await press("kiita"), ["Kiita"], "the first dictation after a start of the app");
+  assert.deepEqual(await press("parakeet"), ["Parakeet"], "back to Parakeet");
+  manager.shouldUseStreaming = () => true;
+  assert.deepEqual(await press("parakeet"), ["Voxtral"], "a Mistral key");
+  await React.act(async () => manager.onSpeechProvider("local"));
+  assert.deepEqual(shown(), ["Parakeet"], "the local model takes over");
+  manager.shouldUseStreaming = () => false;
+  assert.deepEqual(await press("kiita"), ["Kiita"], "without the key, and Kiita on trial");
+  assert.deepEqual(await press(undefined), ["Speech"], "nobody knows the name");
 });
 
 test("the press starts the cue and mic before any frame, hold check or target lookup", async (t) => {

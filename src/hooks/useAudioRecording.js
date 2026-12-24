@@ -62,6 +62,8 @@ export const useAudioRecording = (toast, options = {}) => {
   // while a paste is still waiting.
   const [isPasting, setIsPasting] = useState(false);
   const [speechProvider, setSpeechProvider] = useState(null);
+  // The local model's name. Main sends it with each press, so the pill needn't wait for it.
+  const [localProvider, setLocalProvider] = useState(null);
   // True once the cleanup model works on this dictation's text.
   const [isCleaningUp, setIsCleaningUp] = useState(false);
   // "local" or "openai" (Luna) while cleaning up.
@@ -960,6 +962,7 @@ export const useAudioRecording = (toast, options = {}) => {
       setRecordingPlugin(options?.plugin ?? null);
       setPluginDelivery(null);
       setIsPreparing(true);
+      setLocalProvider(options?.localProvider);
       setSpeechProvider(audioManagerRef.current.shouldUseStreaming() ? "mistral" : "local");
       // The prepare event precedes the flag-setting start, so the kind must come
       // from the payload — the audioManager flags still describe the PREVIOUS
@@ -1119,7 +1122,7 @@ export const useAudioRecording = (toast, options = {}) => {
     // A paste still waiting when the next recording starts must not paint that
     // recording's pill as processing.
     isProcessing: isProcessing || (isPasting && !isRecording),
-    speechProvider,
+    speechProvider: speechProvider === "local" ? localProvider : speechProvider,
     isCleaningUp,
     cleanupProvider,
     isAssistantVoice,

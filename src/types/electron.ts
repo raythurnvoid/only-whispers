@@ -539,6 +539,7 @@ declare global {
           hotkeyAt?: number;
           pillShownAt?: number;
           plugin?: RecordingPlugin;
+          localProvider?: LocalSpeechProvider;
         }) => void
       ) => () => void;
       onCancelDictationPreparation?: (callback: () => void) => () => void;
