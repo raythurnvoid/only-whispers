@@ -15,6 +15,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+// The mark on the keys that windows-fast-paste.c sends, which are not the user's. The number
+// must be the same in both files.
+#define OWN_KEY_MARK 0x4F575054
+
 static HHOOK g_hook = NULL;
 static DWORD g_targetVk = 0;
 static BOOL g_isKeyDown = FALSE;
@@ -191,7 +195,7 @@ DWORD ParseKeyCode(const char* keyName) {
 }
 
 LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam) {
-    if (nCode == HC_ACTION) {
+    if (nCode == HC_ACTION && ((KBDLLHOOKSTRUCT*)lParam)->dwExtraInfo != OWN_KEY_MARK) {
         KBDLLHOOKSTRUCT* kbd = (KBDLLHOOKSTRUCT*)lParam;
         BOOL isKeyDown = (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN);
         BOOL isKeyUp = (wParam == WM_KEYUP || wParam == WM_SYSKEYUP);

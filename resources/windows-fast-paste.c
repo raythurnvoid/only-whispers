@@ -113,11 +113,16 @@ static BOOL IsTerminalExe(const char* exeName) {
     return FALSE;
 }
 
+/* Marks every key we send, so windows-key-listener.c can skip it. The number
+   must be the same in both files. */
+#define OWN_KEY_MARK 0x4F575054
+
 static void SetKey(INPUT* input, WORD vk, DWORD flags) {
     input->type = INPUT_KEYBOARD;
     input->ki.wVk = vk;
     input->ki.wScan = (WORD)MapVirtualKeyA(vk, MAPVK_VK_TO_VSC);
     input->ki.dwFlags = flags;
+    input->ki.dwExtraInfo = OWN_KEY_MARK;
 }
 
 /* Modifier keys that may interfere with SendInput if held by the user's
