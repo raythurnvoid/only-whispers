@@ -1,0 +1,103 @@
+// Runs phoneReceiver.js in its own process, only while the feature is on. So "off" really closes
+// the ports, the network code has no API keys, and a crash in it cannot stop the app.
+const { fork } = require("node:child_process");
+const path = require("node:path");
+const { pluginEnv } = require("./pluginHost");
+
+const FILE = path
+  .join(__dirname, "phoneReceiver.js")
+  .replace(/app\.asar([/\\])/, "app.asar.unpacked$1");
+const CLOSE_MS = 3000;
+
+// The same options as startReceiver() in phoneReceiver.js. onCrash: the process ended by itself.
+async function startReceiverProcess({ addPhone, startDictation, log, onCrash, ...options }) {
+  const child = fork(FILE, [], {
+    env: pluginEnv(),
+    execArgv: [],
+    serialization: "advanced",
+    windowsHide: true,
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
+  });
+  const dictations = new Map();
+  const waiting = new Map();
+  let lastId = 0;
+  let isClosing = false;
+
+  const ask = (name, ...args) =>
+    new Promise((resolve, reject) => {
+      waiting.set(++lastId, { resolve, reject });
+      child.send({ id: lastId, name, args }, (error) => error && reject(error));
+    });
+  const tell = (name, ...args) => child.connected && child.send({ name, args }, () => {});
+
+  const actions = {
+    log,
+    addPhone,
+    startDictation: (id) => void dictations.set(id, startDictation()),
+    write: (id, part) => dictations.get(id).write(part),
+    finish: (id) =>
+      dictations
+        .get(id)
+        .finish()
+        .finally(() => dictations.delete(id)),
+    // It also comes when the phone hangs up after the answer.
+    cancel: (id) => {
+      dictations.get(id)?.cancel();
+      dictations.delete(id);
+    },
+  };
+  child.on("message", async ({ id, name, args, answer, value, isError, code }) => {
+    if (answer) {
+      const { resolve, reject } = waiting.get(answer);
+      waiting.delete(answer);
+      if (isError) reject(Object.assign(new Error("The phone part failed."), { code }));
+      else resolve(value);
+      return;
+    }
+    let reply;
+    try {
+      reply = { answer: id, value: await actions[name](...args) };
+    } catch {
+      reply = { answer: id, isError: true };
+    }
+    if (id && child.connected) child.send(reply, () => {});
+  });
+
+  const ended = new Promise((resolve) => {
+    const end = () => {
+      for (const dictation of dictations.values()) dictation.cancel();
+      for (const { reject } of waiting.values()) reject(new Error("The phone part ended."));
+      resolve();
+    };
+    child.once("exit", end);
+    child.once("error", end);
+  });
+
+  const { id, port } = await ask("start", options).catch((error) => {
+    child.kill();
+    throw error;
+  });
+  ended.then(() => {
+    if (!isClosing) onCrash();
+  });
+
+  return {
+    id,
+    port,
+    child,
+    ended,
+    pairingLink: () => ask("pairingLink"),
+    stopPairing: () => tell("stopPairing"),
+    setPhones: (ids) => tell("setPhones", ids),
+    // The phones learn it at once, then the process ends.
+    async close() {
+      isClosing = true;
+      tell("close");
+      const timer = setTimeout(() => child.kill(), CLOSE_MS);
+      await ended;
+      clearTimeout(timer);
+    },
+  };
+}
+
+module.exports = { startReceiverProcess };

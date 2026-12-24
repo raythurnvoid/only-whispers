@@ -1,0 +1,332 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createSocket } = require("node:dgram");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const PhoneDictation = require("../../src/helpers/phoneDictation");
+
+const SECOND = 32000;
+const HEADER = { v: 1, audio: "pcm_s16le", rate: 16000, channels: 1, language: "auto" };
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const waitFor = async (check) => {
+  while (!check()) await wait(10);
+};
+
+// Not real encryption, but the key cannot be read in the file.
+const safeStorage = {
+  encryptString: (text) => Buffer.from(text).map((byte) => byte ^ 0x5a),
+  decryptString: (bytes) => {
+    if (!bytes.length) throw new Error("empty");
+    return Buffer.from(bytes.map((byte) => byte ^ 0x5a)).toString();
+  },
+};
+
+function newFolder(t) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "phone-dictation-"));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  return folder;
+}
+
+function create(t, options = {}) {
+  const calls = { pieces: [], cleaned: [], rows: [], states: [], dictating: false };
+  const phone = new PhoneDictation({
+    userData: options.userData ?? newFolder(t),
+    safeStorage,
+    isDictating: () => calls.dictating,
+    warm: () => {},
+    transcribe: async (file) => {
+      const wav = fs.readFileSync(file);
+      calls.pieces.push({ file, pcm: wav.subarray(44) });
+      return { text: `part ${calls.pieces.length}`, source: "parakeet", model: "test" };
+    },
+    clean: async (text) => {
+      calls.cleaned.push(text);
+      return `Clean ${text}.`;
+    },
+    save: (row) => calls.rows.push(row),
+    onChange: (state) => calls.states.push(state),
+    ...options,
+  });
+  t.after(() => phone.shutdown());
+  return { phone, calls };
+}
+
+const isFree = (port) =>
+  new Promise((resolve) => {
+    const socket = createSocket("udp4");
+    socket.once("error", () => resolve(false));
+    socket.bind(port, "0.0.0.0", () => socket.close(() => resolve(true)));
+  });
+
+// Speech in which each sample is different, so a lost or doubled one shows.
+function sound(seconds) {
+  const pcm = Buffer.alloc(seconds * SECOND);
+  for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(((i * 7) % 20001) - 10000, i);
+  return pcm;
+}
+
+function speak(dictation, pcm) {
+  for (let i = 0; i < pcm.length; i += 65_536) dictation.write(pcm.subarray(i, i + 65_536));
+}
+
+test("off by default: no process, no network library, no open port, no file", async (t) => {
+  const { phone } = create(t);
+  await phone.start();
+  assert.deepEqual(phone.getState(), { enabled: false, problem: null, phones: [] });
+  assert.equal(phone.receiver, null);
+  assert.equal(await phone.startPairing(), null);
+  assert.deepEqual(fs.readdirSync(phone.userData), []);
+  const loaded = Object.keys(require.cache);
+  assert.ok(!loaded.some((file) => file.includes("@number0") || /phoneReceiver\.js$/.test(file)));
+});
+
+test("the ports are open only while it is on", async (t) => {
+  const { phone } = create(t);
+  assert.equal((await phone.setEnabled(true)).enabled, true);
+  const { port } = phone.receiver;
+  assert.equal(await isFree(port), false);
+  await phone.setEnabled(false);
+  assert.equal(await isFree(port), true);
+});
+
+test("a quick off and on ends with one receiver", async (t) => {
+  const { phone } = create(t);
+  await Promise.all([phone.setEnabled(true), phone.setEnabled(false), phone.setEnabled(true)]);
+  assert.equal(phone.getState().enabled, true);
+  assert.ok(phone.receiver);
+});
+
+test("the phone part starts again after a crash, but not after a turn off", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { phone } = create(t);
+  await phone.setEnabled(true);
+  const first = phone.receiver;
+  first.child.kill("SIGKILL");
+  await first.ended;
+  assert.equal(phone.receiver, null);
+  t.mock.timers.tick(5000);
+  await phone.change;
+  assert.ok(phone.receiver);
+  assert.notEqual(phone.receiver, first);
+
+  phone.receiver.child.kill("SIGKILL");
+  await phone.receiver?.ended;
+  await phone.setEnabled(false);
+  t.mock.timers.tick(5000);
+  await phone.change;
+  assert.equal(phone.receiver, null);
+});
+
+test("a phone pairs, dictates, stays paired after a restart, and is cut off by Remove", async (t) => {
+  const iroh = require("@number0/iroh");
+  const userData = newFolder(t);
+  const { phone, calls } = create(t, { userData });
+  await phone.setEnabled(true);
+  const laptopId = phone.receiver.id;
+
+  const builder = iroh.Endpoint.builder();
+  iroh.presetMinimal(builder);
+  const endpoint = await builder.bind();
+  t.after(() => endpoint.close());
+  const connect = (receiver, alpn) =>
+    endpoint.connect(
+      new iroh.EndpointAddr(iroh.EndpointId.fromString(receiver.id), null, [
+        `127.0.0.1:${receiver.port}`,
+      ]),
+      Buffer.from(alpn)
+    );
+  const ask = async (connection, content, pcm = Buffer.alloc(0)) => {
+    const { send, recv } = await connection.openBi();
+    const body = Buffer.from(JSON.stringify(content));
+    const size = Buffer.alloc(4);
+    size.writeUInt32BE(body.length);
+    await send.writeAll(Buffer.concat([size, body, pcm]));
+    await send.finish();
+    return JSON.parse(Buffer.from(await recv.readToEnd(4096)).toString());
+  };
+
+  // The page gets a picture and the end time, never the code itself.
+  const { link, until } = await phone.receiver.pairingLink();
+  assert.ok(until > Date.now());
+  const code = link.split(".").at(-1);
+  const pairing = await connect(phone.receiver, "only-whispers/pair/1");
+  assert.deepEqual(await ask(pairing, { code, name: "Pixel" }), { name: os.hostname() });
+  pairing.close(0n, Buffer.alloc(0));
+  const [saved] = phone.getState().phones;
+  assert.equal(saved.name, "Pixel");
+  assert.equal(saved.id, endpoint.id().toString());
+  assert.ok(Date.now() - Date.parse(saved.addedAt) < 10_000);
+  assert.deepEqual(calls.states.at(-1).phones, [saved]);
+
+  const connection = await connect(phone.receiver, "only-whispers/dictation/1");
+  assert.deepEqual(await ask(connection, HEADER, sound(1)), {
+    text: "Clean part 1.",
+    language: "en",
+  });
+  await phone.shutdown();
+
+  const { phone: again } = create(t, { userData });
+  await again.start();
+  assert.equal(again.receiver.id, laptopId);
+  assert.deepEqual(again.getState().phones, [saved]);
+  const open = await connect(again.receiver, "only-whispers/dictation/1");
+  assert.equal((await ask(open, HEADER, sound(1))).language, "en");
+  assert.deepEqual(again.removePhone(saved.id).phones, []);
+  assert.match(await open.closed(), /unknown device/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(again.file, "utf8")).phones, []);
+});
+
+test("the pairing page gets a QR picture, and the file has no readable key", async (t) => {
+  const { phone } = create(t);
+  await phone.setEnabled(true);
+  const { image, ...rest } = await phone.startPairing();
+  assert.match(decodeURIComponent(image), /^data:image\/svg\+xml,<svg/);
+  assert.deepEqual(Object.keys(rest), ["until"]);
+  const key = phone.secretKey().toString("hex");
+  assert.equal(key.length, 64);
+  assert.ok(!fs.readFileSync(phone.file, "utf8").includes(key));
+});
+
+test("a key that cannot be read is replaced, and the phones must pair again", async (t) => {
+  const { phone } = create(t);
+  phone.write({ key: "", phones: [{ id: "a", name: "Pixel" }] });
+  const key = phone.secretKey();
+  assert.deepEqual(phone.getState().phones, []);
+  assert.deepEqual(phone.secretKey(), key);
+});
+
+test("the text is written, cleaned up, saved and sent back", async (t) => {
+  const { phone, calls } = create(t);
+  const pcm = sound(3);
+  const dictation = phone.startDictation();
+  speak(dictation, pcm);
+  assert.deepEqual(await dictation.finish(), { text: "Clean part 1.", language: "en" });
+  assert.deepEqual(calls.cleaned, ["part 1"]);
+  const [row] = calls.rows;
+  assert.equal(row.text, "Clean part 1.");
+  assert.equal(row.rawText, "part 1");
+  assert.deepEqual(row.wav.subarray(44), pcm);
+  // The temporary file is gone.
+  assert.equal(fs.existsSync(calls.pieces[0].file), false);
+});
+
+test("long sound is written in pieces while the user speaks, and no sample is lost", async (t) => {
+  const { phone, calls } = create(t);
+  const pcm = sound(70);
+  // One quiet moment near the end of the first window.
+  pcm.fill(0, 26 * SECOND, 26.4 * SECOND);
+  const dictation = phone.startDictation();
+  speak(dictation, pcm);
+  await waitFor(() => calls.pieces.length === 2);
+  const cut = calls.pieces[0].pcm.length / SECOND;
+  assert.ok(cut > 26 && cut < 26.4, `the cut is in the quiet part: ${cut}`);
+  assert.equal((await dictation.finish()).text, "Clean part 1 part 2 part 3.");
+  const pieces = calls.pieces.map((piece) => piece.pcm);
+  assert.ok(pieces.every((piece) => piece.length <= 28 * SECOND));
+  assert.deepEqual(Buffer.concat(pieces), pcm);
+});
+
+test("a normal dictation goes first", async (t) => {
+  const { phone, calls } = create(t);
+  calls.dictating = true;
+  const dictation = phone.startDictation();
+  speak(dictation, sound(1));
+  const answer = dictation.finish();
+  await wait(250);
+  assert.equal(calls.pieces.length, 0);
+  calls.dictating = false;
+  assert.equal((await answer).text, "Clean part 1.");
+});
+
+test("a normal dictation stops the cleanup, and it starts again after it", async (t) => {
+  const signals = [];
+  const { phone, calls } = create(t, {
+    clean: (text, signal) => {
+      signals.push(signal);
+      return signals.length === 1 ? new Promise(() => {}) : Promise.resolve("second");
+    },
+  });
+  const dictation = phone.startDictation();
+  speak(dictation, sound(1));
+  const answer = dictation.finish();
+  await waitFor(() => signals.length === 1);
+  calls.dictating = true;
+  await waitFor(() => signals[0].aborted);
+  await wait(150);
+  assert.equal(signals.length, 1);
+  calls.dictating = false;
+  assert.equal((await answer).text, "second");
+});
+
+test("without time or with an error, the phone gets the text without cleanup", async (t) => {
+  for (const clean of [
+    () => new Promise(() => {}),
+    async () => {
+      throw new Error("no model");
+    },
+  ]) {
+    const { phone, calls } = create(t, { clean, answerMs: 300 });
+    const dictation = phone.startDictation();
+    speak(dictation, sound(1));
+    // Keeps the test running: the limit alone does not.
+    const [answer] = await Promise.all([dictation.finish(), wait(400)]);
+    assert.deepEqual(answer, { text: "part 1", language: "en" });
+    assert.equal(calls.rows[0].text, "part 1");
+  }
+});
+
+test("busy, failed and no speech", async (t) => {
+  const busy = create(t, { answerMs: 200 });
+  busy.calls.dictating = true;
+  const dictation = busy.phone.startDictation();
+  speak(dictation, sound(1));
+  const [answer] = await Promise.all([dictation.finish(), wait(300)]);
+  assert.deepEqual(answer, { error: "busy" });
+  // Home keeps the sound for Retry.
+  assert.equal(busy.calls.rows[0].text, "");
+  assert.equal(busy.calls.rows[0].wav.length, 44 + SECOND);
+  busy.calls.dictating = false;
+  await wait(200);
+  assert.equal(busy.calls.pieces.length, 0, "nothing is written after the answer");
+
+  const failed = create(t, {
+    transcribe: async () => {
+      throw new Error("no model");
+    },
+  });
+  const second = failed.phone.startDictation();
+  speak(second, sound(1));
+  assert.deepEqual(await second.finish(), { error: "failed" });
+  assert.equal(failed.calls.rows[0].error.message, "no model");
+
+  const silent = create(t, { transcribe: async () => ({ text: " " }) });
+  for (const seconds of [0, 0.05, 1]) {
+    const third = silent.phone.startDictation();
+    speak(third, sound(seconds));
+    assert.deepEqual(await third.finish(), { error: "no_speech" });
+  }
+  assert.equal(silent.calls.rows.length, 0);
+});
+
+test("Cancel saves nothing", async (t) => {
+  const { phone, calls } = create(t, { clean: () => new Promise(() => {}) });
+  const dictation = phone.startDictation();
+  speak(dictation, sound(1));
+  const answer = dictation.finish();
+  await waitFor(() => calls.pieces.length === 1);
+  dictation.cancel();
+  await assert.rejects(answer);
+  assert.equal(calls.rows.length, 0);
+});
+
+test("a history that cannot be saved does not lose the text", async (t) => {
+  const { phone } = create(t, {
+    save: () => {
+      throw new Error("disk full");
+    },
+  });
+  const dictation = phone.startDictation();
+  speak(dictation, sound(1));
+  assert.equal((await dictation.finish()).text, "Clean part 1.");
+});

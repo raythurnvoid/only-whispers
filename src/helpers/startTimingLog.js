@@ -202,6 +202,14 @@ async function writeDictationTiming(userData, entry) {
   });
 }
 
+// Every value comes from phoneReceiver.js: no sound, text, key, ID, name or address.
+function writePhoneLog(userData, entry) {
+  return append(path.join(userData, "logs", "phone-dictation.jsonl"), {
+    atEpochMs: Date.now(),
+    ...entry,
+  });
+}
+
 function append(file, data) {
   const line = JSON.stringify(data) + "\n";
   // Serialize the size check and write, even if a late cue finishes during the next stop.
@@ -227,6 +235,7 @@ module.exports = {
   writeFieldRead,
   writeCleanupOutcome,
   writeDictationTiming,
+  writePhoneLog,
   recording,
   MAX_BYTES,
 };

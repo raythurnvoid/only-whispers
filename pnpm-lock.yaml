@@ -39,6 +39,9 @@ importers:
       '@napi-rs/keyring':
         specifier: ^1.3.0
         version: 1.3.0
+      '@number0/iroh':
+        specifier: 2.0.0
+        version: 2.0.0
       '@radix-ui/react-dialog':
         specifier: ^1.1.14
         version: 1.1.18(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
@@ -141,6 +144,9 @@ importers:
       unzipper:
         specifier: ^0.12.3
         version: 0.12.5
+      uqr:
+        specifier: 0.1.3
+        version: 0.1.3
       ws:
         specifier: 8.21.0
         version: 8.21.0
@@ -740,6 +746,98 @@ packages:
   '@noble/hashes@2.2.0':
     resolution: {integrity: sha512-IYqDGiTXab6FniAgnSdZwgWbomxpy9FtYvLKs7wCUs2a8RkITG+DFGO1DM9cr+E3/RgADRpFjrKVaJ1z6sjtEg==}
     engines: {node: '>= 20.19.0'}
+
+  '@number0/iroh-android-arm-eabi@2.0.0':
+    resolution: {integrity: sha512-E6J1EckNj8bZd3OoDt/gDxsxvYsHJm82Kr6c3GFPlqewJqh0mQQK6Tl9zbi3PosARJsN/TI7Jc8Xi5n2mpixow==}
+    engines: {node: '>= 10'}
+    cpu: [arm]
+    os: [android]
+
+  '@number0/iroh-android-arm64@2.0.0':
+    resolution: {integrity: sha512-a0XIEX4QqxwUspJTlZcJVtujhJqkgOcRZgBzbetJ5jEh9FI5lxkKwFamZs5Jk27oucfoO4zKEbC8TF8m6IVcdQ==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [android]
+
+  '@number0/iroh-darwin-arm64@2.0.0':
+    resolution: {integrity: sha512-eZcNuYuZutJgeRXCS+oSqpSv76xX6cABldooxsjMQX+hrS6PSwYsuE5Nr/fHA+FZaDZK+KGSMe2l8HVYbY1nkQ==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@number0/iroh-darwin-x64@2.0.0':
+    resolution: {integrity: sha512-+PJFyN3FafAR2gzBiHoQwppXO29uepSCeLSO0aBoVYJc2rDm/UciUhpQP6fB+dGs9zpzYRSLUDMcVijPUJwTdw==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@number0/iroh-freebsd-arm64@2.0.0':
+    resolution: {integrity: sha512-+kJM1LwAiwLATP9RbqroQaFUjzK05ZpTfvRF/DLyK3Ws0R7wDzygVTJMxOEuFUwKT4jaW+tLyQyMrxhn0Msm1w==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [freebsd]
+
+  '@number0/iroh-freebsd-x64@2.0.0':
+    resolution: {integrity: sha512-/jiVmYEYWDewAmBnThR0DTptxF4jQ5CX0JugOymvumxWDuHgAxbaGEM/htDyv/OnVKqbuOssN8jnbERcEuhIbQ==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [freebsd]
+
+  '@number0/iroh-linux-arm-gnueabihf@2.0.0':
+    resolution: {integrity: sha512-wdDz1pXy36ZaNDaySdsdoImSDuiAgaaLnDglXYGLg7Z2s0T80jRtWdRGzQ/GDR4k2YuDpRhgqyJa3cqgDssBDw==}
+    engines: {node: '>= 10'}
+    cpu: [arm]
+    os: [linux]
+
+  '@number0/iroh-linux-arm-musleabihf@2.0.0':
+    resolution: {integrity: sha512-u7rHIEE+bzLLITIFrP7J5HwLzKMUVwyKZldEltjut8zF0FQIC9V8WeYbLc2YahbIJ1lPxm64kHmjE6hXB35Qzw==}
+    engines: {node: '>= 10'}
+    cpu: [arm]
+    os: [linux]
+
+  '@number0/iroh-linux-arm64-gnu@2.0.0':
+    resolution: {integrity: sha512-WIQjH59pbxBXgtM6ioD8wd6LrR5Z2UF9lm08j7nrOCddhlhK5ds1AXd/BjdisxVBnycLaK3i7rPbg3kF2+SSRg==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@number0/iroh-linux-arm64-musl@2.0.0':
+    resolution: {integrity: sha512-wm9aJ9X00xbrP7SO822vgHfC+ERxwefUCOX0rWK7vQ0iU2FzGWSLYtkfLHwSxSs8rfwz0iEuG7NjbxKxS7dxXQ==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@number0/iroh-linux-x64-gnu@2.0.0':
+    resolution: {integrity: sha512-N30Xdk9NDQ7enYgyK+cax3Ewe25hhRYK7FTubygIp/dTcqKUnIQVAdU4M7HBl9uERhGqaZg8qp9k6RvoKAqs1w==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@number0/iroh-linux-x64-musl@2.0.0':
+    resolution: {integrity: sha512-+Qf9a9rFuz0zdPk0LJlrSrqIYkX8Oic5kBgjniQ1ivbgKG2CL4NPI7Ai5K2jaDClNWqr8i6LNcfXJNsUSIAAJw==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@number0/iroh-win32-arm64-msvc@2.0.0':
+    resolution: {integrity: sha512-IEeVFuCfbCTRVaCUxzl5hxqyMDL4lXGakeIikM8HSiaTbf7QoKdkuWPSihQ5U4jElV24w5iE4SDUbOFfkHYGEg==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@number0/iroh-win32-x64-msvc@2.0.0':
+    resolution: {integrity: sha512-pTSqsKQaL0YbqZ1E6jpjH3nMu4oAvv2A3490u1nIzxZlJCtVEBcqci1GGUYoI1HBRDIQu5IboRogY5c++e+bbg==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [win32]
+
+  '@number0/iroh@2.0.0':
+    resolution: {integrity: sha512-j5sVU1QjjbNFsR5R6S+Fx7ekbdqTTRI26857P46m7fz1nmzwe/JwhAWoJS17xVPzyq1rzlqdBQSbdsLCmjoPCA==}
+    engines: {node: '>= 20.3.0'}
 
   '@opentelemetry/api@1.9.1':
     resolution: {integrity: sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q==}
@@ -3499,6 +3597,9 @@ packages:
     peerDependencies:
       browserslist: '>= 4.21.0'
 
+  uqr@0.1.3:
+    resolution: {integrity: sha512-0rjE8iEJe4YmT9TOhwsZtqCMRLc5DXZUI2UEYUUg63ikBkqqE5EYWaI0etFe/5KUcmcYwLih2RND1kq+hrUJXA==}
+
   uri-js@4.4.1:
     resolution: {integrity: sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg==}
 
@@ -4218,6 +4319,65 @@ snapshots:
   '@noble/hashes@1.4.0': {}
 
   '@noble/hashes@2.2.0': {}
+
+  '@number0/iroh-android-arm-eabi@2.0.0':
+    optional: true
+
+  '@number0/iroh-android-arm64@2.0.0':
+    optional: true
+
+  '@number0/iroh-darwin-arm64@2.0.0':
+    optional: true
+
+  '@number0/iroh-darwin-x64@2.0.0':
+    optional: true
+
+  '@number0/iroh-freebsd-arm64@2.0.0':
+    optional: true
+
+  '@number0/iroh-freebsd-x64@2.0.0':
+    optional: true
+
+  '@number0/iroh-linux-arm-gnueabihf@2.0.0':
+    optional: true
+
+  '@number0/iroh-linux-arm-musleabihf@2.0.0':
+    optional: true
+
+  '@number0/iroh-linux-arm64-gnu@2.0.0':
+    optional: true
+
+  '@number0/iroh-linux-arm64-musl@2.0.0':
+    optional: true
+
+  '@number0/iroh-linux-x64-gnu@2.0.0':
+    optional: true
+
+  '@number0/iroh-linux-x64-musl@2.0.0':
+    optional: true
+
+  '@number0/iroh-win32-arm64-msvc@2.0.0':
+    optional: true
+
+  '@number0/iroh-win32-x64-msvc@2.0.0':
+    optional: true
+
+  '@number0/iroh@2.0.0':
+    optionalDependencies:
+      '@number0/iroh-android-arm-eabi': 2.0.0
+      '@number0/iroh-android-arm64': 2.0.0
+      '@number0/iroh-darwin-arm64': 2.0.0
+      '@number0/iroh-darwin-x64': 2.0.0
+      '@number0/iroh-freebsd-arm64': 2.0.0
+      '@number0/iroh-freebsd-x64': 2.0.0
+      '@number0/iroh-linux-arm-gnueabihf': 2.0.0
+      '@number0/iroh-linux-arm-musleabihf': 2.0.0
+      '@number0/iroh-linux-arm64-gnu': 2.0.0
+      '@number0/iroh-linux-arm64-musl': 2.0.0
+      '@number0/iroh-linux-x64-gnu': 2.0.0
+      '@number0/iroh-linux-x64-musl': 2.0.0
+      '@number0/iroh-win32-arm64-msvc': 2.0.0
+      '@number0/iroh-win32-x64-msvc': 2.0.0
 
   '@opentelemetry/api@1.9.1': {}
 
@@ -7253,6 +7413,8 @@ snapshots:
       browserslist: 4.28.8
       escalade: 3.2.0
       picocolors: 1.1.1
+
+  uqr@0.1.3: {}
 
   uri-js@4.4.1:
     dependencies:
