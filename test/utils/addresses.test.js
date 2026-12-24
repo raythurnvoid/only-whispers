@@ -152,6 +152,39 @@ test("an address that is still there is not a loss", () => {
   }
 });
 
+test("a misheard address may become the one in the Dictionary", () => {
+  const right = "anna.thurn.mill@example.com";
+  const loses = (spoken, cleaned, dictionary) =>
+    losesAddress(`Send it to ${spoken} today.`, `Send it to ${cleaned} today.`, dictionary);
+  for (const [spoken, cleaned, dictionary] of [
+    ["ana.turn.mill@example.com", right, [right]],
+    ["hannah.thorne.mill@example.com", right.toUpperCase(), ["Voxtral", right]],
+    ["ana.turn.mill@example.com", right, ["Anna", "Thurn"]],
+    ["ana.turn.mill@example.com", right, ["Anna Thurn"]],
+    ["tom@superbase.com", "tom@supabase.com", ["Supabase"]],
+    ["docs.versel.com/setup", "docs.vercel.com/setup", ["Vercel"]],
+  ]) {
+    assert.equal(loses(spoken, cleaned, dictionary), false, `${spoken} -> ${cleaned}`);
+    assert.equal(loses(spoken, cleaned, []), true, `${spoken} -> ${cleaned}, no Dictionary`);
+  }
+  for (const [spoken, cleaned, dictionary] of [
+    // One changed part is not in the Dictionary.
+    ["ana.turn.mill@example.com", "anna.torn.mill@example.com", ["Anna", right]],
+    ["ana.mill@example.com", "anna.mill@example.org", ["Anna"]],
+    // Another person, not a misheard name.
+    ["tom.mill@example.com", "anna.mill@example.com", ["Anna", "anna.mill@example.com"]],
+    ["anna.d@example.com", "anna.b@example.com", ["anna.b@example.com"]],
+    // Other signs, more parts or fewer parts.
+    ["anna.mill@example.com", "anna-mill@example.com", ["Anna", "Mill"]],
+    ["ana.mill@example.com", "anna.mill@example.com.br", ["Anna"]],
+    ["ana.turn.mill@example.com", "anna.mill@example.com", ["Anna"]],
+    // One of two addresses is gone.
+    ["mary@example.com and mark@example.com", "mark@example.com", ["Mark", "mark@example.com"]],
+  ]) {
+    assert.equal(loses(spoken, cleaned, dictionary), true, `${spoken} -> ${cleaned}`);
+  }
+});
+
 test("a corrected address may go, the last one stays", () => {
   const old = "anna.miller@example.com";
   const right = "anna.mills@example.com";

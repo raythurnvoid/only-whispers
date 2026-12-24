@@ -1503,6 +1503,24 @@ test("local cleanup routing", async (t) => {
     assert.equal(instructions.result.cleanupFailure?.messageKey, INSTRUCTIONS_FAILED);
   });
 
+  await t.test("a cleanup may correct a misheard address from the Dictionary", async () => {
+    const final = SPOKEN.replace("miller", "milla");
+    const fixed = tidy(WRITTEN);
+    for (const customDictionary of [["Miller"], ["anna.b.miller@example.com"], []]) {
+      const settings = { customDictionary };
+      const text = customDictionary.length ? fixed : WRITTEN.replace("miller", "milla");
+      const failure = customDictionary.length ? undefined : ADDRESS_LOST;
+      for (const options of [
+        { signedIn: false, local: () => fixed },
+        { ready: false, lunaText: fixed },
+      ]) {
+        const run = await dictate({ final, settings, ...options });
+        assert.equal(run.result.text, text);
+        assert.equal(run.result.cleanupFailure?.messageKey, failure);
+      }
+    }
+  });
+
   await t.test("four or five words use only Qwen without field text", async () => {
     for (const final of ["please send the report", "please send me the report"]) {
       for (const signedIn of [true, false]) {

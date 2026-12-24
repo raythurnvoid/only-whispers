@@ -1,6 +1,8 @@
 // Email and web addresses in a dictation: a spoken email becomes a real one, and
 // cleanup may not lose or change a full address.
 
+import { levenshteinDistance } from "../config/agentDetection";
+
 const DOMAIN_ENDINGS =
   "com|net|org|edu|gov|info|io|dev|ai|app|co|eu|uk|ie|de|ch|nl|fr|es|pt|pl|se|dk|fi|br|ca|au|nz|ru|tech|xyz";
 // Also English words, so "Fix it.it fails" is not a web address.
@@ -89,6 +91,36 @@ function keepsAddress(original: string, cleaned: string, address: string): boole
     );
 }
 
+const ADDRESS_PARTS = /[a-z\d]+/g;
+const partsOf = (address: string): string[] => address.match(ADDRESS_PARTS) ?? [];
+
+// Cleanup may write a misheard part as the Dictionary has it: "ana.turn@" becomes
+// "anna.thurn@". Each new part is a Dictionary word, or the whole address is an
+// entry. At least half of the part stays, so "tom" never becomes "anna".
+function isDictionaryFix(
+  original: string,
+  cleaned: string,
+  address: string,
+  dictionary: string[]
+): boolean {
+  const words = dictionary.join(" ").toLowerCase().split(/\s+/);
+  const lost = address.toLowerCase();
+  const parts = partsOf(lost);
+  return [...cleaned.toLowerCase().matchAll(WRITTEN_ADDRESS)].some(([match]) => {
+    const found = withoutScheme(match).replace(/[^\w]+$/, "");
+    return (
+      !original.toLowerCase().includes(found) &&
+      found.replace(ADDRESS_PARTS, "x") === lost.replace(ADDRESS_PARTS, "x") &&
+      partsOf(found).every(
+        (part, index) =>
+          part === parts[index] ||
+          ((words.includes(part) || words.includes(found)) &&
+            levenshteinDistance(part, parts[index]) <= part.length / 2)
+      )
+    );
+  });
+}
+
 // All that a speaker says between a wrong address and the right one.
 const CORRECTION_WORDS =
   /^(?:no|nope|wait|sorry|oops|mean|meant|actually|scratch|rather|correction|make|hold)$/;
@@ -111,14 +143,25 @@ function isCorrection(between: string): boolean {
  * True when the clean text lost or changed a full address of the speech text.
  * A corrected address may go: only words such as "no, sorry, I mean" stand between
  * it and the next address. When that is not clear, every address must stay.
+ * A misheard one may become the one in the Dictionary.
  */
-export function losesAddress(original: string, cleaned: string): boolean {
+export function losesAddress(
+  original: string,
+  cleaned: string,
+  dictionary: string[] = []
+): boolean {
   original = joinDots(original);
   cleaned = joinDots(cleaned);
   const found = [...original.matchAll(WRITTEN_ADDRESS)];
   return found.some((match, index) => {
     const address = withoutScheme(match[0]).replace(/[^\w]+$/, "");
-    if (!address || keepsAddress(original, cleaned, address)) return false;
+    if (
+      !address ||
+      keepsAddress(original, cleaned, address) ||
+      isDictionaryFix(original, cleaned, address, dictionary)
+    ) {
+      return false;
+    }
     const next = found[index + 1];
     return !next || !isCorrection(original.slice(match.index + match[0].length, next.index));
   });

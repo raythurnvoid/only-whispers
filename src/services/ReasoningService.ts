@@ -196,7 +196,9 @@ class ReasoningService extends BaseReasoningService {
       ) {
         rejection = "dropped_text";
       }
-      if (!rejection && validateCleanup && losesAddress(text, result)) rejection = "address_lost";
+      if (!rejection && validateCleanup && losesAddress(text, result, settings.customDictionary)) {
+        rejection = "address_lost";
+      }
       if (rejection) {
         logger.logReasoning("CLEANUP_OUTPUT_REJECTED", { reason: rejection, provider: providerId });
         throw Object.assign(
