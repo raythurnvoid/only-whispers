@@ -1,0 +1,95 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const React = require("react");
+const {
+  createRendererServer,
+  installBrowserGlobals,
+  installHookDom,
+} = require("../lib/rendererTestHarness");
+
+const RAW = "um so can you uh send me the report by friday";
+const CLEAN = "Can you send me the report by Friday?";
+const lunaAnswer = () =>
+  new Response(
+    `data: ${JSON.stringify({ type: "response.output_text.delta", delta: CLEAN })}\n\n` +
+      'data: {"type":"response.completed"}\n\n'
+  );
+
+// The hook in a page that is signed in, with a fake Luna and a fake Qwen.
+test("the pill window cleans up phone dictations", async (t) => {
+  let root = null;
+  t.after(() => root && React.act(async () => root.unmount()));
+  let clean, cancel;
+  const cleaned = [];
+  const api = {
+    onPhoneTextToClean: (callback) => {
+      clean = callback;
+      return () => (clean = null);
+    },
+    onPhoneTextCancelled: (callback) => {
+      cancel = callback;
+      return () => (cancel = null);
+    },
+    phoneTextCleaned: (...args) => cleaned.push(args),
+    chatgptStatus: async () => ({ signedIn: true }),
+    getChatGPTAccessToken: async () => "plan-token",
+    chatgptSocketResponse: t.mock.fn(async () => ({ success: true, text: CLEAN })),
+  };
+  installBrowserGlobals(t, { window: { electronAPI: api, dispatchEvent() {} } });
+  const container = installHookDom(t);
+  const vite = await createRendererServer(t, { cachePrefix: "only-whispers-phone-cleanup-" });
+  const { usePhoneCleanup } = await vite.ssrLoadModule("/hooks/usePhoneCleanup.ts");
+  const service = (await vite.ssrLoadModule("/services/ReasoningService.ts")).default;
+  t.after(() => service.destroy());
+  const { createRoot } = require("react-dom/client");
+  root = createRoot(container);
+  const Page = () => usePhoneCleanup() ?? null;
+  await React.act(async () => root.render(React.createElement(Page)));
+
+  await t.test("Luna gets it over HTTP, never on the sockets of a dictation", async () => {
+    api.localCleanupReady = async () => false;
+    const fetch = t.mock.method(globalThis, "fetch", async () => lunaAnswer());
+    await clean("a", RAW);
+    assert.deepEqual(cleaned.splice(0), [["a", CLEAN]]);
+    assert.equal(fetch.mock.callCount(), 1);
+    assert.equal(api.chatgptSocketResponse.mock.callCount(), 0);
+  });
+
+  await t.test("Qwen gets the ID, so the main process can stop only this request", async () => {
+    api.localCleanupReady = async () => true;
+    api.localCleanupRequest = t.mock.fn(async () => ({ success: true, ready: true, text: CLEAN }));
+    await clean("b", RAW);
+    assert.deepEqual(cleaned.splice(0), [["b", CLEAN]]);
+    assert.equal(api.localCleanupRequest.mock.calls[0].arguments[2].phoneId, "b");
+  });
+
+  await t.test("a cancel stops the Luna request", async () => {
+    api.localCleanupReady = async () => false;
+    const asked = Promise.withResolvers();
+    t.mock.method(globalThis, "fetch", (_url, { signal }) => {
+      asked.resolve(signal);
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason));
+      });
+    });
+    const work = clean("c", RAW);
+    const signal = await asked.promise;
+    cancel("other");
+    assert.equal(signal.aborted, false);
+    cancel("c");
+    assert.equal(signal.aborted, true);
+    await work;
+    cleaned.length = 0;
+  });
+
+  await t.test("after a failure the text comes back without cleanup", async () => {
+    t.mock.method(globalThis, "fetch", async () => new Response("no", { status: 500 }));
+    await clean("d", RAW);
+    assert.deepEqual(cleaned.splice(0), [["d", RAW]]);
+  });
+
+  await React.act(async () => root.unmount());
+  root = null;
+  assert.equal(clean, null);
+  assert.equal(cancel, null);
+});

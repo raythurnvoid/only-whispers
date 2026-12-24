@@ -112,7 +112,7 @@ class PhoneDictation {
 
   // The app closes. Dictations without a text go to the history with their sound.
   async shutdown() {
-    this.closing.abort();
+    this.closing.abort(new Error("The app was closed before the text was ready."));
     await Promise.allSettled(this.finishing);
     await this.queue(() => this.closeReceiver());
   }
@@ -213,10 +213,9 @@ class PhoneDictation {
     };
     const saveRow = (row) => {
       try {
-        const { source, model } = speech ?? {};
         const wav = newWav(sound.reduce((size, part) => size + part.length, 0));
         Buffer.concat(sound).copy(wav, 44);
-        rowId = this.save({ ...row, wav, provider: source, model });
+        rowId = this.save({ ...row, wav, speech });
       } catch (error) {
         debugLogger.warn("Could not save a phone dictation", { code: error.code }, "phone");
       }
@@ -228,9 +227,10 @@ class PhoneDictation {
       const signal = AbortSignal.any([stop.signal, late, this.closing.signal]);
       try {
         await orAbort(work, signal);
-      } catch (error) {
+      } catch (cause) {
         stop.signal.throwIfAborted();
         const isBusy = late.aborted && this.isDictating();
+        const error = late.aborted ? new Error("The text was not ready in time.") : cause;
         // Home can write the text later, from the sound (Retry).
         saveRow({ text: "", rawText: null, error });
         // The pieces that still wait are not needed any more.
@@ -270,7 +270,11 @@ class PhoneDictation {
       end: (isCancelled) => {
         if (isFinishing && !isCancelled) return;
         stop.abort();
-        if (rowId) this.remove(rowId);
+        try {
+          if (rowId) this.remove(rowId);
+        } catch (error) {
+          debugLogger.warn("Could not delete a phone dictation", { code: error.code }, "phone");
+        }
       },
     };
   }

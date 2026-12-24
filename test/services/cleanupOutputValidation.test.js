@@ -194,28 +194,13 @@ test("cleanup validates completed provider output using the request's prompt set
     // The retry callback closes over this module-scope import (not a dynamic
     // `import()`), so it must be supplied as a global rather than via `require`.
     const { providerErrorToastProps } = await vite.ssrLoadModule("/utils/describeProviderError.ts");
-    const cleanupRoute = await vite.ssrLoadModule("/utils/cleanupRoute.ts");
+    const { cleanSavedText } = await vite.ssrLoadModule("/utils/cleanSavedText.ts");
     const toasts = [];
     let displayedRow;
     const retry = vm.runInNewContext(`${code}\nretry`, {
-      require: (id) => {
-        if (id === "../services/ReasoningService") return { __esModule: true, default: service };
-        if (id === "../stores/settingsStore") return settingsModule;
-        if (id === "../config/prompts") return { getCleanupInstructions: () => "" };
-        throw new Error(`Unexpected history retry import: ${id}`);
-      },
       window,
       getSettings: settingsModule.getSettings,
-      shouldSkipDictationCleanup: cleanupRoute.shouldSkipDictationCleanup,
-      resolveCleanupMode: cleanupRoute.resolveCleanupMode,
-      cleanupRouteFor: cleanupRoute.cleanupRouteFor,
-      canRetryLocally: cleanupRoute.canRetryLocally,
-      LOCAL_CLEANUP_MODEL: cleanupRoute.LOCAL_CLEANUP_MODEL,
-      writeSpokenEmails: (text) => text,
-      getAgentName: () => "only-whispers",
-      hasTextContent: (text) => typeof text === "string" && text.trim().length > 0,
-      applyChineseScript: async (text) => text,
-      resolveChineseScriptTarget: () => null,
+      cleanSavedText,
       setRetryingIds: () => {},
       updateInStore: (value) => {
         displayedRow = value;

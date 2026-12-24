@@ -62,6 +62,8 @@ export interface ReasoningConfig {
   requireCompleteOutput?: boolean;
   /** Tags the request so `cancelRequest` (ai/requestCancellation) can abort it. */
   requestId?: string;
+  /** A phone dictation. It can run next to a normal one, so it never uses the sockets of that one. */
+  background?: boolean;
   requiresAgent?: boolean;
   inferenceScope?: InferenceScope;
 }

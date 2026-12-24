@@ -1034,34 +1034,17 @@ test("local cleanup routing", async (t) => {
       }
     ).outputText;
     const settingsModule = await vite.ssrLoadModule("/stores/settingsStore.ts");
-    const prompts = await vite.ssrLoadModule("/config/prompts.ts");
-    const cleanupRoute = await vite.ssrLoadModule("/utils/cleanupRoute.ts");
+    const { cleanSavedText } = await vite.ssrLoadModule("/utils/cleanSavedText.ts");
     const { providerErrorToastProps } = await vite.ssrLoadModule("/utils/describeProviderError.ts");
     const toasts = [];
     let saved;
     let savedRaw;
     const [retry, uploadFile] = vm.runInNewContext(`${code}\n[retryTranscription, upload]`, {
-      require: (id) => {
-        if (id === "../services/ReasoningService") return { __esModule: true, default: service };
-        if (id === "../stores/settingsStore") return settingsModule;
-        if (id === "../config/prompts") return prompts;
-        throw new Error(`Unexpected history retry import: ${id}`);
-      },
       window,
       getSettings: settingsModule.getSettings,
-      isShortDictation: (await vite.ssrLoadModule("/utils/cleanupOutput.ts")).isShortDictation,
-      shouldSkipDictationCleanup: cleanupRoute.shouldSkipDictationCleanup,
-      resolveCleanupMode: cleanupRoute.resolveCleanupMode,
-      cleanupRouteFor: cleanupRoute.cleanupRouteFor,
-      canRetryLocally: cleanupRoute.canRetryLocally,
+      cleanSavedText,
       setIsUploading: () => {},
       addToStore: () => {},
-      LOCAL_CLEANUP_MODEL: cleanupRoute.LOCAL_CLEANUP_MODEL,
-      writeSpokenEmails: (await vite.ssrLoadModule("/utils/addresses.ts")).writeSpokenEmails,
-      getAgentName: () => "only-whispers",
-      hasTextContent: (text) => typeof text === "string" && text.trim().length > 0,
-      applyChineseScript: async (text) => text,
-      resolveChineseScriptTarget: () => null,
       setRetryingIds: () => {},
       updateInStore: () => {},
       toast: (value) => toasts.push({ ...value }),

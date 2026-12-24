@@ -94,11 +94,13 @@ async function streamPlanResponse({
   // Reasoning and custom prompts can take longer before the first text.
   const idleMs = validateCleanup && body.reasoning.effort === "none" ? CLEANUP_IDLE_MS : undefined;
   const socketStart = Date.now();
-  const viaSocket = await window.electronAPI.chatgptSocketResponse?.(
-    body,
-    idleMs ? timeoutSeconds * 1000 : Math.min(timeoutSeconds * 1000, SOCKET_TIMEOUT_MS),
-    idleMs
-  );
+  const viaSocket = config.background
+    ? undefined
+    : await window.electronAPI.chatgptSocketResponse?.(
+        body,
+        idleMs ? timeoutSeconds * 1000 : Math.min(timeoutSeconds * 1000, SOCKET_TIMEOUT_MS),
+        idleMs
+      );
   const socketMs = Date.now() - socketStart;
   const timing = config.cleanupTiming;
   if (timing && viaSocket) {

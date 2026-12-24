@@ -1146,6 +1146,7 @@ class LocalCleanup {
     clearTimeout(this.idleTimer);
     const answer = this.queue.then(async () => {
       deadline.throwIfAborted();
+      options.cancel?.throwIfAborted();
       this.warm();
       await this.starting;
       deadline.throwIfAborted();
@@ -1194,6 +1195,7 @@ class LocalCleanup {
   // text without the field context); defaults to the whole user text.
   // giveUpEarly: stop waiting for a slow answer after SLOW_MS. The runner is not
   // used again until that answer is done, and then it is back without a restart.
+  // cancel: a signal that ends only this request, never the runner.
   async answer(
     systemPrompt,
     userText,
@@ -1204,6 +1206,7 @@ class LocalCleanup {
       recordingId,
       giveUpEarly = false,
       instructionsFollow,
+      cancel,
     } = {},
     signal
   ) {
@@ -1236,7 +1239,7 @@ class LocalCleanup {
       maxTokens,
       // A long answer takes longer: 30 ms per token is half the normal speed.
       signal ? SLOW_TIMEOUT_MS : giveUpEarly ? STUCK_MS : REQUEST_MS + maxTokens * 30,
-      signal ?? this.controller.signal,
+      AbortSignal.any([signal ?? this.controller.signal, ...(cancel ? [cancel] : [])]),
       examples,
       json
     )
@@ -1272,6 +1275,11 @@ class LocalCleanup {
           return text;
         },
         (error) => {
+          if (cancel?.aborted) {
+            // The runner has read a part of this request over the rules.
+            this.primedPrompt = null;
+            throw error;
+          }
           void log(this.failureLevel(error.message), "Local cleanup request failed", {
             error: error.message,
           });

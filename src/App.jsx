@@ -9,6 +9,7 @@ import { useAudioRecording } from "./hooks/useAudioRecording";
 import { useAssistantFollowUpThinking, useAssistantPanel } from "./hooks/useAssistantPanel";
 import { useLiveTranscriptPanel } from "./hooks/useLiveTranscriptPanel";
 import { useMainWindowSizeOwner } from "./hooks/useMainWindowSizeOwner";
+import { usePhoneCleanup } from "./hooks/usePhoneCleanup";
 import { usePluginSwitch } from "./hooks/usePluginSwitch";
 import { useMainProcessNotifications } from "./hooks/useMainProcessNotifications";
 import { useListeningEntrancePhase } from "./hooks/useListeningEntrancePhase";
@@ -99,6 +100,7 @@ export default function App() {
 
   useWindowResizeCompensation();
   useMainProcessNotifications({ toast, dismiss, t });
+  usePhoneCleanup();
 
   const mainWindowResizeCoordinatorRef = useRef(null);
   useEffect(() => {

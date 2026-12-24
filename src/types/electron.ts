@@ -102,6 +102,19 @@ export interface PluginTargetChange {
   pressed: boolean;
 }
 
+export interface PairedPhone {
+  id: string;
+  name: string;
+  addedAt: string;
+}
+
+export interface PhoneDictationState {
+  enabled: boolean;
+  // "ports": other programs use all of our ports. "failed": it could not start.
+  problem: "ports" | "failed" | null;
+  phones: PairedPhone[];
+}
+
 export interface PluginRow {
   id: string;
   name: string;
@@ -988,6 +1001,16 @@ declare global {
       onPluginTarget?: (callback: (change: PluginTargetChange) => void) => () => void;
       onPluginFilesChanged?: (callback: (name: string) => void) => () => void;
 
+      getPhoneDictation: () => Promise<PhoneDictationState | null>;
+      setPhoneDictationEnabled: (enabled: boolean) => Promise<PhoneDictationState | null>;
+      removePhone: (id: string) => Promise<PhoneDictationState | null>;
+      startPhonePairing: () => Promise<{ image: string; until: number } | null>;
+      stopPhonePairing: () => Promise<void>;
+      onPhoneDictationChanged?: (callback: (state: PhoneDictationState) => void) => () => void;
+      onPhoneTextToClean?: (callback: (id: string, text: string) => void) => () => void;
+      onPhoneTextCancelled?: (callback: (id: string) => void) => () => void;
+      phoneTextCleaned: (id: string, text: string) => Promise<void>;
+
       getLocalCleanupStatus: () => Promise<LocalCleanupStatus | null>;
       getSetupState: () => Promise<SetupState>;
       downloadLocalCleanup: () => Promise<LocalCleanupStatus | null>;
@@ -1008,6 +1031,7 @@ declare global {
           giveUpEarly?: boolean;
           instructionsFollow?: boolean;
           startedAt?: number;
+          phoneId?: string;
         }
       ) => Promise<{ success: boolean; ready?: boolean; text?: string; error?: string }>;
       warmLocalModel: {

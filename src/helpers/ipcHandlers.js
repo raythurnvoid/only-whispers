@@ -1,4 +1,12 @@
-const { ipcMain, app, shell, BrowserWindow, systemPreferences, net } = require("electron");
+const {
+  ipcMain,
+  app,
+  shell,
+  BrowserWindow,
+  systemPreferences,
+  net,
+  safeStorage,
+} = require("electron");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
@@ -56,6 +64,7 @@ const screenContextCapture = require("./screenContextCapture");
 const { classifyToneAppCategory } = require("./toneAppCategories");
 const { UPLOAD_AUDIO_EXTENSIONS } = require("../constants/uploadAudioFormats.json");
 const { providerContentType, prepareProviderUpload } = require("./providerUploadAudio");
+const PhoneDictation = require("./phoneDictation");
 
 const MISTRAL_TRANSCRIPTION_URL = "https://api.mistral.ai/v1/audio/transcriptions";
 
@@ -100,7 +109,7 @@ function resolveAllowedAudioPath(filePath) {
   return null;
 }
 
-// Retry and Upload. The dictation window checks its own texts for an echo.
+// Retry, Upload and phone dictations. The dictation window checks its own texts for an echo.
 async function transcribeSavedAudio(audio, apiKey, model, dictionary) {
   const result = await transcribeRecording(audio, apiKey, model, dictionary);
   if (result.source !== "mistral" || !dictionary.length) return result;
@@ -244,6 +253,9 @@ class IPCHandlers {
     this._retentionSettingsSynced = false;
     this._setupTextEditMonitor();
     this._setupRetentionCleanup();
+    // The texts of phone dictations that the pill window cleans up now.
+    this._phoneTexts = new Map();
+    this.phoneDictation = this._createPhoneDictation();
     // Warm the OS default mic answer before the first hotkey press (~2s on Windows).
     resolveSystemDefaultMicrophone();
     this.setupHandlers();
@@ -262,6 +274,77 @@ class IPCHandlers {
     } catch {
       return [];
     }
+  }
+
+  _createPhoneDictation() {
+    return new PhoneDictation({
+      userData: app.getPath("userData"),
+      safeStorage,
+      isDictating: () => this.windowManager.isDictationActive(),
+      waitForModel: async () => {
+        const { hasMistralKey } = await import("./transcriptionRoute.ts");
+        if (hasMistralKey(this.environmentManager.getMistralKey())) return;
+        await localModel.warmLocalModel();
+      },
+      transcribe: (file) =>
+        transcribeSavedAudio(
+          file,
+          this.environmentManager.getMistralKey(),
+          undefined,
+          this._getDictionarySafe()
+        ),
+      clean: (text, signal) => this._cleanPhoneText(text, signal),
+      save: (row) => this._savePhoneDictation(row),
+      remove: (id) => this.deleteTranscriptionInternal(id),
+      onChange: (state) => broadcastToWindows("phone-dictation-changed", state),
+    });
+  }
+
+  // The cleanup and its settings are in the renderer (usePhoneCleanup.ts).
+  _cleanPhoneText(text, signal) {
+    const id = crypto.randomUUID();
+    const pill = this.windowManager.mainWindow.webContents;
+    const { promise, resolve } = Promise.withResolvers();
+    this._phoneTexts.set(id, { signal, resolve });
+    signal.addEventListener("abort", () => {
+      if (this._phoneTexts.delete(id) && !pill.isDestroyed()) {
+        pill.send("phone-text-cancelled", id);
+      }
+    });
+    pill.send("phone-text-to-clean", id, text);
+    return promise;
+  }
+
+  // The only place that decides what this PC keeps of a phone dictation. Today it is the same as
+  // for a normal one: the text and the sound, for the time that the user chose in Settings.
+  _savePhoneDictation({ text, rawText, error, wav, speech }) {
+    const { dataRetentionEnabled, audioRetentionDays } = this._retentionSettings;
+    if (!this._retentionSettingsSynced || !dataRetentionEnabled) return null;
+    const { transcription } = this.databaseManager.saveTranscription(
+      text,
+      rawText,
+      error && {
+        status: "failed",
+        errorMessage: error.message,
+        errorCode: typeof error.code === "string" ? error.code : null,
+      }
+    );
+    const { id, timestamp } = transcription;
+    const audio = audioRetentionDays > 0 && this.audioStorageManager.saveAudio(id, wav, timestamp);
+    if (audio.success) {
+      this.databaseManager.updateTranscriptionAudio(id, {
+        hasAudio: 1,
+        // 32 bytes for each millisecond, after the 44 bytes of the WAV header.
+        audioDurationMs: Math.round((wav.length - 44) / 32),
+        provider: speech?.source ?? null,
+        model: speech?.modelRevision
+          ? `${speech.model}@${speech.modelRevision}`
+          : (speech?.model ?? null),
+      });
+      this.audioStorageManager.compressAudio(audio.path);
+    }
+    broadcastToWindows("transcription-added", this.databaseManager.getTranscriptionById(id));
+    return id;
   }
 
   _cleanupTextEditMonitor() {
@@ -1518,6 +1601,23 @@ class IPCHandlers {
       fs.mkdirSync(this.pluginManager.root, { recursive: true });
       await shell.openPath(this.pluginManager.root);
     });
+
+    ipcMain.handle("get-phone-dictation", (event) =>
+      isSettingsFrame(event) ? this.phoneDictation.getState() : null
+    );
+    ipcMain.handle("set-phone-dictation-enabled", (event, enabled) =>
+      isSettingsFrame(event) ? this.phoneDictation.setEnabled(enabled === true) : null
+    );
+    ipcMain.handle("remove-phone", (event, id) =>
+      isSettingsFrame(event) ? this.phoneDictation.removePhone(id) : null
+    );
+    ipcMain.handle("start-phone-pairing", (event) =>
+      isSettingsFrame(event) ? this.phoneDictation.startPairing() : null
+    );
+    ipcMain.handle("stop-phone-pairing", (event) =>
+      isSettingsFrame(event) ? this.phoneDictation.stopPairing() : null
+    );
+
     const isPillFrame = (event) =>
       event.sender === this.windowManager.mainWindow?.webContents &&
       event.senderFrame &&
@@ -1525,6 +1625,12 @@ class IPCHandlers {
     ipcMain.handle("send-to-plugin", (event, plugin, text) =>
       isPillFrame(event) ? this.pluginManager.send(plugin, text) : null
     );
+
+    ipcMain.handle("phone-text-cleaned", (event, id, text) => {
+      if (!isPillFrame(event) || typeof text !== "string") return;
+      this._phoneTexts.get(id)?.resolve(text);
+      this._phoneTexts.delete(id);
+    });
 
     // Dictation (the pill window) and Retry or upload (the control panel) clean up locally.
     const isCleanupFrame = (event) => isSettingsFrame(event) || isPillFrame(event);
@@ -1562,6 +1668,10 @@ class IPCHandlers {
       ) {
         return { success: false, error: "Local cleanup request refused." };
       }
+      const phoneText = options?.phoneId && this._phoneTexts.get(options.phoneId);
+      if (options?.phoneId && !phoneText) {
+        return { success: false, error: "The phone dictation was cancelled." };
+      }
       const ready = !!localModel.isLocalCleanupReady();
       try {
         return {
@@ -1575,6 +1685,7 @@ class IPCHandlers {
             giveUpEarly: options?.giveUpEarly === true,
             instructionsFollow: options?.instructionsFollow === true,
             startedAt: Number.isSafeInteger(options?.startedAt) ? options.startedAt : undefined,
+            cancel: phoneText?.signal,
           }),
         };
       } catch (error) {

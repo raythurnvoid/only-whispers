@@ -24,18 +24,7 @@ import ControlPanelTopBar from "./ControlPanelTopBar";
 import { useControlPanelNavItems, type ControlPanelView } from "./controlPanelNav";
 import { getCachedPlatform } from "../utils/platform";
 import { isAccessibilitySkipped } from "../utils/permissions";
-import { hasTextContent } from "../helpers/textContent";
-import { isShortDictation } from "../utils/cleanupOutput";
-import {
-  LOCAL_CLEANUP_MODEL,
-  canRetryLocally,
-  cleanupRouteFor,
-  resolveCleanupMode,
-  shouldSkipDictationCleanup,
-} from "../utils/cleanupRoute";
-import { applyChineseScript, resolveChineseScriptTarget } from "../utils/chineseScript";
-import { writeSpokenEmails } from "../utils/addresses";
-import { getAgentName } from "../utils/agentName";
+import { cleanSavedText } from "../utils/cleanSavedText";
 import HistoryView from "./HistoryView";
 import TranscriptTextEditor from "./ui/TranscriptTextEditor";
 import type { TranscriptionItem } from "../types/electron";
@@ -347,112 +336,21 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
         });
         if (result.success && result.transcription) {
           const rawText = result.transcription.text;
-          const writtenText = writeSpokenEmails(rawText);
-          const cleanupStartedAt = Date.now();
           let finalTranscription = result.transcription;
-          const showCleanupFailed = (error: unknown) =>
+          // When cleanup fails the row keeps its raw transcript, so the retry must not look
+          // like it cleaned anything — report why, the way dictation does (#2091).
+          const text = await cleanSavedText(rawText, (error) =>
             toast({
               title: t("app.toasts.cleanupFailed.title"),
               ...providerErrorToastProps(error, t),
               variant: "destructive",
-            });
-
-          try {
-            const [
-              { default: ReasoningService },
-              { getEffectiveCleanupModel, getSettings },
-              { getCleanupInstructions },
-            ] = await Promise.all([
-              import("../services/ReasoningService"),
-              import("../stores/settingsStore"),
-              import("../config/prompts"),
-            ]);
-            const model = getEffectiveCleanupModel();
-            const mode = await resolveCleanupMode(false, getCleanupInstructions());
-            if (
-              model &&
-              !shouldSkipDictationCleanup(model, writtenText, mode, getCleanupInstructions())
-            ) {
-              const agentName = getAgentName();
-              // The same models and fallback as dictation (src/utils/cleanupRoute.ts).
-              const route = cleanupRouteFor(mode, writtenText);
-              const clean = (local: boolean) =>
-                ReasoningService.processText(
-                  writtenText,
-                  local ? LOCAL_CLEANUP_MODEL : model,
-                  agentName,
-                  {
-                    disableThinking: getSettings().cleanupDisableThinking,
-                    reasoningEffort: getSettings().cleanupReasoningEffort,
-                    requireCompleteOutput: true,
-                    cleanupStartedAt,
-                    ...(local
-                      ? {
-                          provider: "local",
-                          giveUpEarly: route === "local" && mode === "local-and-luna",
-                        }
-                      : {}),
-                  }
-                );
-              const cleanLocally = () =>
-                clean(true).catch((error) => {
-                  if (!error.cleanedText) throw error;
-                  showCleanupFailed(error);
-                  return error.cleanedText as string;
-                });
-              const reasonedText =
-                route === "local"
-                  ? await cleanLocally().catch((error) => {
-                      if (mode !== "local-and-luna" || isShortDictation(writtenText)) throw error;
-                      return clean(false);
-                    })
-                  : route === "luna"
-                    ? await clean(false).catch(async (error) => {
-                        if (!(await canRetryLocally(model, writtenText))) throw error;
-                        return cleanLocally();
-                      })
-                    : writtenText;
-              if (hasTextContent(reasonedText) && reasonedText !== rawText) {
-                const updated = await window.electronAPI.updateTranscriptionText(
-                  id,
-                  reasonedText,
-                  rawText
-                );
-                if (updated.success && updated.transcription) {
-                  finalTranscription = updated.transcription;
-                }
-              }
+            })
+          );
+          if (text !== rawText) {
+            const updated = await window.electronAPI.updateTranscriptionText(id, text, rawText);
+            if (updated.success && updated.transcription) {
+              finalTranscription = updated.transcription;
             }
-          } catch (cleanupError) {
-            // The row keeps its raw transcript, so the retry must not look like it
-            // cleaned anything — report why, the way dictation does (#2091).
-            showCleanupFailed(cleanupError);
-          }
-
-          // Deterministic Chinese script pass, mirroring dictation (#975). Runs last so
-          // it covers the cleaned text, or the raw transcript when cleanup did not run.
-          // That one still needs its spoken emails written.
-          try {
-            const scripted = await applyChineseScript(
-              writeSpokenEmails(finalTranscription.text),
-              resolveChineseScriptTarget(
-                s.preferredLanguage,
-                s.chineseScriptPreference,
-                finalTranscription.text
-              )
-            );
-            if (scripted !== finalTranscription.text) {
-              const updated = await window.electronAPI.updateTranscriptionText(
-                id,
-                scripted,
-                rawText
-              );
-              if (updated.success && updated.transcription) {
-                finalTranscription = updated.transcription;
-              }
-            }
-          } catch {
-            // Conversion failed — keep the text as transcribed
           }
 
           updateInStore(finalTranscription);

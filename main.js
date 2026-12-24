@@ -367,6 +367,7 @@ function initializeCoreManagers() {
     pluginManager,
     getTrayManager: () => trayManager,
   });
+  sidecarRegistry.register("phone-dictation", () => ipcHandlers.phoneDictation.shutdown());
 }
 
 // Phase 2: Non-critical setup after windows are visible
@@ -575,6 +576,7 @@ async function startApp() {
   pluginManager.restore().catch((error) => {
     debugLogger.warn("Failed to restore plugins", { error: error.message }, "plugins");
   });
+  void ipcHandlers.phoneDictation.start();
 
   // Phase 2: Initialize remaining managers after windows are visible
   initializeDeferredManagers();

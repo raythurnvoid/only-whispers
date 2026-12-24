@@ -110,6 +110,18 @@ test("a start forwards the plugin of its hotkey without the Electron event", () 
   assert.deepEqual(received, [[plugin], [plugin], ["T3 Code"], [{ id: "t3code" }]]);
 });
 
+test("phone events come without the Electron event", () => {
+  const { api, listeners } = loadPreloadApi();
+  const received = [];
+  api.onPhoneTextToClean((...args) => received.push(args));
+  api.onPhoneTextCancelled((...args) => received.push(args));
+  api.onPhoneDictationChanged((...args) => received.push(args));
+  listeners.get("phone-text-to-clean")({ senderId: 1 }, "id", "text");
+  listeners.get("phone-text-cancelled")({ senderId: 1 }, "id");
+  listeners.get("phone-dictation-changed")({ senderId: 1 }, { enabled: true });
+  assert.deepEqual(received, [["id", "text"], ["id"], [{ enabled: true }]]);
+});
+
 test("shortcut cancellation forwards the history choice without the Electron event", () => {
   const { api, listeners } = loadPreloadApi();
   const received = [];

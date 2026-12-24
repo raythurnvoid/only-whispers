@@ -1285,6 +1285,27 @@ test("signed in, nobody waits for a slow answer, and the runner is back without 
   assert.equal(await next, "Send it.");
 });
 
+test("a cancelled phone request ends alone: the runner stays and no failure is logged", async (t) => {
+  const { runner, calls, warn } = await slowRunner(t);
+  const stop = new AbortController();
+  const phone = assert.rejects(
+    runner.clean("Clean up.", "send the report", { cancel: stop.signal }),
+    { name: "AbortError" }
+  );
+  const other = runner.clean("Clean up.", "call Tom");
+  runner.primedPrompt = "Clean up.";
+  stop.abort();
+  await phone;
+  await settle();
+  assert.equal(runner.primedPrompt, null, "the rules are read again for the next dictation");
+  assert.equal(runner.isReady(), true);
+  calls[1].answer("Call Tom.");
+  assert.equal(await other, "Call Tom.");
+  assert.equal(spawned.length, 1);
+  const lines = warn.mock.calls.filter(({ arguments: [m] }) => m.includes("request failed"));
+  assert.equal(lines.length, 0);
+});
+
 test("signed out, a slow answer is still used", async (t) => {
   const { runner, calls, limits } = await slowRunner(t);
   const answer = runner.clean("Clean up.", "send the report");

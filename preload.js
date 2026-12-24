@@ -318,6 +318,25 @@ contextBridge.exposeInMainWorld("electronAPI", {
     (callback) => (_event, name) => callback(name)
   ),
 
+  getPhoneDictation: () => ipcRenderer.invoke("get-phone-dictation"),
+  setPhoneDictationEnabled: (enabled) => ipcRenderer.invoke("set-phone-dictation-enabled", enabled),
+  removePhone: (id) => ipcRenderer.invoke("remove-phone", id),
+  startPhonePairing: () => ipcRenderer.invoke("start-phone-pairing"),
+  stopPhonePairing: () => ipcRenderer.invoke("stop-phone-pairing"),
+  onPhoneDictationChanged: registerListener(
+    "phone-dictation-changed",
+    (callback) => (_event, state) => callback(state)
+  ),
+  onPhoneTextToClean: registerListener(
+    "phone-text-to-clean",
+    (callback) => (_event, id, text) => callback(id, text)
+  ),
+  onPhoneTextCancelled: registerListener(
+    "phone-text-cancelled",
+    (callback) => (_event, id) => callback(id)
+  ),
+  phoneTextCleaned: (id, text) => ipcRenderer.invoke("phone-text-cleaned", id, text),
+
   writeLocalRecordingChunk: (id, bytes, early, recordingId) =>
     ipcRenderer.invoke("write-local-recording-chunk", id, bytes, early, recordingId),
   finishLocalRecording: (id, stopEpochMs) =>
