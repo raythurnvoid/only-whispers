@@ -13,13 +13,11 @@ const waitFor = async (check) => {
   while (!check()) await wait(10);
 };
 
-// Not real encryption, but the key cannot be read in the file.
+// Not real encryption, but the key cannot be read in the file. Like Electron, it gives an empty
+// text for an empty one, without an error.
 const safeStorage = {
   encryptString: (text) => Buffer.from(text).map((byte) => byte ^ 0x5a),
-  decryptString: (bytes) => {
-    if (!bytes.length) throw new Error("empty");
-    return Buffer.from(bytes.map((byte) => byte ^ 0x5a)).toString();
-  },
+  decryptString: (bytes) => Buffer.from(bytes.map((byte) => byte ^ 0x5a)).toString(),
 };
 
 function newFolder(t) {
@@ -91,7 +89,11 @@ test("a phone that is removed during the start is cut off", async (t) => {
   t.after(() => endpoint.close());
   const { phone } = create(t);
   const id = endpoint.id().toString();
-  phone.write({ phones: [{ id, name: "Pixel", addedAt: new Date().toISOString() }] });
+  phone.write({
+    // Without a key the list would be empty anyway.
+    key: safeStorage.encryptString("1".repeat(64)).toString("base64"),
+    phones: [{ id, name: "Pixel", addedAt: new Date().toISOString() }],
+  });
   const start = phone.setEnabled(true);
   await wait(20);
   assert.equal(phone.receiver, null, "it still starts");

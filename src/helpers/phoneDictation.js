@@ -87,20 +87,22 @@ class PhoneDictation {
   // Made once. Its public half is the ID that the phones know, so with a new key they pair again.
   secretKey() {
     try {
-      const key = this.safeStorage.decryptString(Buffer.from(this.state.key, "base64"));
-      return Buffer.from(key, "hex");
+      const saved = this.safeStorage.decryptString(Buffer.from(this.state.key, "base64"));
+      // Without a saved key this is empty, not an error.
+      if (saved) return Buffer.from(saved, "hex");
     } catch {
-      const key = crypto.randomBytes(32);
-      let encrypted;
-      try {
-        encrypted = this.safeStorage.encryptString(key.toString("hex"));
-      } catch (error) {
-        // For example Linux without a keyring. This key is never saved as plain text.
-        throw Object.assign(error, { code: "NO_KEY_STORAGE" });
-      }
-      this.write({ key: encrypted.toString("base64"), phones: [] });
-      return key;
+      // Another user or computer made it.
     }
+    const key = crypto.randomBytes(32);
+    let encrypted;
+    try {
+      encrypted = this.safeStorage.encryptString(key.toString("hex"));
+    } catch (error) {
+      // For example Linux without a keyring. This key is never saved as plain text.
+      throw Object.assign(error, { code: "NO_KEY_STORAGE" });
+    }
+    this.write({ key: encrypted.toString("base64"), phones: [] });
+    return key;
   }
 
   // One change after the other: a quick off and on must not bind the ports twice.
