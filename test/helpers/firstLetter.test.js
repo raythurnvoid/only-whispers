@@ -74,6 +74,8 @@ test("a new sentence, line or quote keeps the capital", () => {
     "Wait\u2026 ",
     'She said "done." ',
     "(I sent it.) ",
+    "He said «done.» ",
+    "I said 好。 ",
     "**I sent it.** ",
     "I sent the mail.\n",
     "I sent the mail,\n",
