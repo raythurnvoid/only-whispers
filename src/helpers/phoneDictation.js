@@ -20,6 +20,7 @@ const MIN_BYTES = BYTES_PER_SECOND / 10;
 // After Stop. The phone waits 120 s.
 const ANSWER_MS = 100_000;
 const RESTART_MS = 5000;
+const NETWORK_MS = 10_000;
 const NO_SPEECH = "NO_SPEECH_DETECTED";
 
 class PhoneDictation {
@@ -120,10 +121,21 @@ class PhoneDictation {
 
   // Also when the feature is off: a crash can leave a piece.
   start() {
+    this.networkTimer = setInterval(() => void this.checkNetwork(), NETWORK_MS).unref();
     return this.queue(async () => {
       await this.deletePieces();
       await this.apply();
     });
+  }
+
+  // A firewall rule can fit the last network and not this one, or only the last type of the same one.
+  // A new network is "Public" for about 2 s before Windows gives it its type, so the check comes
+  // later. The first round always checks: Wi-Fi often connects just after the start of the app.
+  async checkNetwork() {
+    if (!this.state.enabled) return;
+    const event = await this.firewall.readNetworkEvent().catch(() => this.networkEvent);
+    if (event !== this.networkEvent) this.applyLater();
+    this.networkEvent = event;
   }
 
   async deletePieces() {
@@ -144,6 +156,7 @@ class PhoneDictation {
 
   // The app closes. Dictations without a text go to the history with their sound.
   async shutdown() {
+    clearInterval(this.networkTimer);
     this.closing.abort(new Error("The app was closed before the text was ready."));
     await Promise.allSettled(this.finishing);
     await this.queue(() => this.closeReceiver());
@@ -156,7 +169,7 @@ class PhoneDictation {
     await receiver?.close();
   }
 
-  // Without our rule the ports stay closed. An open port makes Windows ask the user itself, and
+  // Without a rule the ports stay closed. An open port makes Windows ask the user itself, and
   // after a Cancel there Windows blocks the app, also when our rule comes later.
   async findFirewallProblem() {
     try {
@@ -174,7 +187,8 @@ class PhoneDictation {
       }
       this.isFirewallUnknown = true;
       this.applyLater();
-      return "failed";
+      // Open ports had a rule before.
+      return this.receiver ? null : "failed";
     }
   }
 
@@ -196,9 +210,8 @@ class PhoneDictation {
 
   // Opens or closes the ports, so that they fit the switch.
   async apply() {
-    this.problem = null;
-    if (!this.state.enabled) await this.closeReceiver();
-    else if (!this.receiver) this.problem = await this.findFirewallProblem();
+    this.problem = this.state.enabled ? await this.findFirewallProblem() : null;
+    if (!this.state.enabled || this.problem) await this.closeReceiver();
     if (this.state.enabled && !this.receiver && !this.problem) {
       const log = (entry) => void writePhoneLog(this.userData, entry).catch(() => {});
       try {

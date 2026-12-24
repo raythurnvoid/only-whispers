@@ -58,7 +58,7 @@ function create(t, options = {}) {
     remove: (id) => calls.removed.push(id),
     onChange: (state) => calls.states.push(state),
     // A PC that lets phones in.
-    firewall: { findProblem: async () => null },
+    firewall: { findProblem: async () => null, readNetworkEvent: async () => "" },
     network,
     ...options,
   });
@@ -131,14 +131,18 @@ test("the ports are open only while it is on", async (t) => {
 });
 
 // Windows with its firewall rules. addRule: what the user answers to the administrator question.
+// type: the type of the network, 0 is Public and 1 Private. Each connect is a new event.
 function fakeWindows() {
   const windows = { rules: [], asked: [], reads: 0, error: null, addRule: true };
+  Object.assign(windows, { type: 0, event: "connect 1" });
   const run = async (file, args, { env }) => {
+    if (file.endsWith("wevtutil.exe")) return { stdout: windows.event };
     if (file.endsWith("reg.exe")) {
       windows.reads++;
       if (windows.error) throw windows.error;
       return { stdout: windows.rules.join("\r\n") };
     }
+    if (!env) return { stdout: `${windows.type}\r\n` };
     windows.asked.push(env.PHONE_NETSH_ARGS);
     if (!windows.addRule) throw Object.assign(new Error("No"), { code: 1 });
     windows.rules.push(windowsRule("Allow", "Only Whispers phone"));
@@ -148,8 +152,8 @@ function fakeWindows() {
   return windows;
 }
 const APP = "C:\\Apps\\Only Whispers\\only-whispers.exe";
-const windowsRule = (action, name) =>
-  `v2.33|Action=${action}|Active=TRUE|Dir=In|Protocol=17|App=${APP}|Name=${name}|`;
+const windowsRule = (action, name, type = "Private") =>
+  `v2.33|Action=${action}|Active=TRUE|Dir=In|Protocol=17|Profile=${type}|App=${APP}|Name=${name}|`;
 
 test("on Windows the ports open only after the click on Allow and a Yes", async (t) => {
   const windows = fakeWindows();
@@ -205,6 +209,54 @@ test("a rule against the app keeps the ports closed until it is gone", async (t)
   // The button "Try again".
   assert.equal((await phone.setEnabled(true)).problem, null);
   assert.ok(phone.receiver);
+});
+
+test("a rule for one type of network opens the ports only there", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const windows = fakeWindows();
+  windows.rules = [windowsRule("Allow", "only-whispers.exe", "Public")];
+  const { phone, calls } = create(t, { firewall: windows.firewall });
+  await phone.start();
+  await phone.setEnabled(true);
+  const { port } = phone.receiver;
+  // One round of 10 s, and the 5 s that Windows gets for the type.
+  const round = async () => {
+    t.mock.timers.tick(10_000);
+    await new Promise(setImmediate);
+    t.mock.timers.tick(5000);
+    await phone.change;
+  };
+  await round();
+  const { reads } = windows;
+  const first = phone.receiver;
+  await round();
+  assert.equal(windows.reads, reads, "the rules are read again only after a network event");
+
+  // The same hotspot, but now Windows calls it Private.
+  Object.assign(windows, { type: 1, event: "connect 2" });
+  await round();
+  assert.equal(calls.states.at(-1).problem, "firewall");
+  assert.equal(phone.receiver, null);
+  assert.ok(await isFree(port));
+
+  Object.assign(windows, { type: 0, event: "connect 3" });
+  await round();
+  assert.equal(calls.states.at(-1).problem, null);
+  assert.ok(phone.receiver);
+  assert.notEqual(phone.receiver, first);
+
+  // A check that fails does not cut a phone off.
+  Object.assign(windows, { error: new Error("too slow"), event: "connect 4" });
+  await round();
+  assert.equal(phone.getState().problem, null);
+  assert.ok(phone.receiver);
+  assert.deepEqual(windows.asked, []);
+
+  await phone.setEnabled(false);
+  windows.event = "connect 5";
+  const last = windows.reads;
+  await round();
+  assert.equal(windows.reads, last, "off: nothing is read");
 });
 
 test("a firewall check that fails is not a missing rule, and runs again", async (t) => {

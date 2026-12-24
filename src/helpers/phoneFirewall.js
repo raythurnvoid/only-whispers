@@ -9,6 +9,19 @@ const RULE = "Only Whispers phone";
 const RULES =
   "HKLM\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\FirewallRules";
 const CHECK_MS = 10_000;
+// A rule with only these words lets every port and every device in. Any other word can be a limit.
+const NO_LIMIT =
+  /^(Action=Allow|Active=TRUE|Dir=In|Protocol=17|(Profile|App|Name|Desc|EmbedCtxt|Defer|Edge)=.*)$/;
+// The types of the networks that this PC is in now, as Windows counts them. A network without room
+// for a second device, like Tailscale (/32), can't have a phone in it.
+const TYPES = ["Public", "Private", "Domain"];
+const READ_TYPES =
+  "$near = foreach ($i in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) { " +
+  "$ip = $i.GetIPProperties(); if ($ip.UnicastAddresses | Where-Object { " +
+  "$_.Address.AddressFamily -eq 'InterNetwork' -and $_.PrefixLength -lt 32 }) " +
+  "{ $ip.GetIPv4Properties().Index } }; " +
+  "Get-CimInstance -ErrorAction Stop -Namespace root/StandardCimv2 MSFT_NetConnectionProfile | " +
+  "Where-Object InterfaceIndex -In $near | ForEach-Object { [int]$_.NetworkCategory }";
 // The path of the app comes from the environment, so its letters are never read as code.
 const ADD =
   "$netsh = Start-Process $env:PHONE_NETSH $env:PHONE_NETSH_ARGS -Verb RunAs -WindowStyle Hidden " +
@@ -20,13 +33,19 @@ function createPhoneFirewall({
   platform = process.platform,
 } = {}) {
   const system = path.win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+  const runPowerShell = (line, options) =>
+    run(
+      path.win32.join(system, "WindowsPowerShell", "v1.0", "powershell.exe"),
+      ["-NoProfile", "-NonInteractive", "-Command", line],
+      { windowsHide: true, ...options }
+    );
   // reg.exe writes other letters than a-z in the code page of the PC.
   const app = program.replace(/[$()+.?[\\\]^{|}*]/g, "\\$&").replace(/[^\x20-\x7e]+/g, "[^|]+");
   const isProgram = new RegExp(`\\|App=${app}\\|`, "i");
 
   return {
-    // null: a phone can connect. "firewall": our rule is missing. "blocked": Windows has a rule
-    // against this program, and such a rule wins over ours.
+    // null: a phone can connect. "firewall": no rule lets it in. "blocked": Windows has a rule
+    // against this program, and such a rule wins over every other one.
     async findProblem() {
       if (platform !== "win32") return null;
       const { stdout } = await run(
@@ -43,7 +62,32 @@ function createPhoneFirewall({
         .filter((rule) => isProgram.test(rule) && /\|Active=TRUE\|Dir=In\|/.test(rule));
       const isTcp = (rule) => rule.includes("|Protocol=6|");
       if (rules.some((rule) => rule.includes("|Action=Block|") && !isTcp(rule))) return "blocked";
-      return rules.some((rule) => rule.includes(`|Name=${RULE}|`)) ? null : "firewall";
+      if (rules.some((rule) => rule.includes(`|Name=${RULE}|`))) return null;
+      // Another rule is enough when it fits every network of now. For example the one that Windows
+      // makes after its own question. It is often only for one type of network.
+      const open = rules.filter((rule) =>
+        rule
+          .split("|")
+          .slice(1, -1)
+          .every((word) => NO_LIMIT.test(word))
+      );
+      if (!open.length) return "firewall";
+      const { stdout: now } = await runPowerShell(READ_TYPES, { timeout: CHECK_MS });
+      const fits = (type) =>
+        open.some((rule) => !rule.includes("|Profile=") || rule.includes(`|Profile=${type}|`));
+      return (now.match(/\d/g) ?? []).every((type) => fits(TYPES[type])) ? null : "firewall";
+    },
+
+    // The newest line in the network log of Windows. A connect, also after sleep, and a new type of
+    // the network each write one. It has the name of the network, so never log it.
+    async readNetworkEvent() {
+      if (platform !== "win32") return "";
+      const { stdout } = await run(
+        path.win32.join(system, "wevtutil.exe"),
+        ["qe", "Microsoft-Windows-NetworkProfile/Operational", "/c:1", "/rd:true"],
+        { windowsHide: true, timeout: CHECK_MS }
+      );
+      return stdout;
     },
 
     // Windows asks the user. Ports: see phoneReceiver.js.
@@ -51,18 +95,13 @@ function createPhoneFirewall({
       const args =
         `advfirewall firewall add rule name="${RULE}" dir=in action=allow program="${program}" ` +
         "protocol=UDP localport=42158-42167 remoteip=localsubnet profile=private,public enable=yes";
-      await run(
-        path.win32.join(system, "WindowsPowerShell", "v1.0", "powershell.exe"),
-        ["-NoProfile", "-NonInteractive", "-Command", ADD],
-        {
-          windowsHide: true,
-          env: {
-            ...process.env,
-            PHONE_NETSH: path.win32.join(system, "netsh.exe"),
-            PHONE_NETSH_ARGS: args,
-          },
-        }
-      );
+      await runPowerShell(ADD, {
+        env: {
+          ...process.env,
+          PHONE_NETSH: path.win32.join(system, "netsh.exe"),
+          PHONE_NETSH_ARGS: args,
+        },
+      });
     },
   };
 }
