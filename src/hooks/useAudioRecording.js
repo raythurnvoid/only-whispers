@@ -917,7 +917,7 @@ export const useAudioRecording = (toast, options = {}) => {
 
     // The paste-last hotkey: the newest transcript in the history goes to the
     // text field that has focus now. Ignored while a dictation runs or pastes,
-    // and while the press before it pastes: a focus check can take 2 seconds.
+    // and while the press before it pastes: a focus check can take 5 seconds.
     let pastingLast = false;
     const disposePasteLast = window.electronAPI.onPasteLastTranscript?.(async () => {
       if (pastingLast || pastesInFlightRef.current || !audioManagerRef.current) return;
