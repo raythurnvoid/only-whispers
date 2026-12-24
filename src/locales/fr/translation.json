@@ -479,6 +479,9 @@
       "aiModels": {
         "label": "Modèles IA"
       },
+      "phone": {
+        "label": "Téléphone"
+      },
       "plugins": {
         "label": "Extensions"
       }
@@ -661,6 +664,19 @@
         "chatIntelligence": "Chat"
       }
     }
+  },
+  "phone": {
+    "description": "Parlez dans votre téléphone et cet ordinateur écrit le texte. Les deux doivent être sur le même réseau.",
+    "turnOn": "Dicter sur votre téléphone",
+    "turnOnDescription": "Le texte va sur votre téléphone et dans Accueil. Rien n'est collé ici.",
+    "phones": "Téléphones associés",
+    "none": "Aucun téléphone pour l'instant.",
+    "added": "Associé le {{date}}",
+    "pair": "Associer un téléphone",
+    "scan": "Scannez ce code avec l'application Only Whispers de votre téléphone. Il fonctionne une seule fois, pendant 5 minutes.",
+    "codeOld": "Ce code ne fonctionne plus.",
+    "newCode": "Nouveau code",
+    "portsBusy": "D'autres programmes utilisent tous les ports nécessaires. Fermez-en un, puis désactivez et réactivez cette option."
   },
   "plugins": {
     "description": "Le texte que vous dictez avec le raccourci d'une extension va à l'extension et n'est pas collé.",

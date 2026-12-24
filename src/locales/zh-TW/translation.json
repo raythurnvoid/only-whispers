@@ -479,6 +479,9 @@
       "aiModels": {
         "label": "AI 模型"
       },
+      "phone": {
+        "label": "手機"
+      },
       "plugins": {
         "label": "外掛程式"
       }
@@ -661,6 +664,19 @@
         "chatIntelligence": "聊天"
       }
     }
+  },
+  "phone": {
+    "description": "對著手機說話，由這台電腦寫出文字。兩者必須在同一個網路中。",
+    "turnOn": "在手機上聽寫",
+    "turnOnDescription": "文字會傳送到手機，也會出現在首頁。這裡不會貼上任何內容。",
+    "phones": "已配對的手機",
+    "none": "還沒有手機。",
+    "added": "配對於 {{date}}",
+    "pair": "配對手機",
+    "scan": "用手機上的 Only Whispers 應用程式掃描此代碼。它只能使用一次，5 分鐘內有效。",
+    "codeOld": "此代碼已失效。",
+    "newCode": "新代碼",
+    "portsBusy": "其他程式佔用了所需的所有連接埠。請關閉其中一個，然後將此功能關閉再開啟。"
   },
   "plugins": {
     "description": "使用外掛程式快捷鍵說出的文字會傳送給外掛程式，不會貼上。",

@@ -174,11 +174,14 @@ class PhoneDictation {
     return this.getState();
   }
 
-  async startPairing() {
-    if (!this.receiver) return null;
-    const { link, until } = await this.receiver.pairingLink();
-    const svg = require("uqr").renderSVG(link);
-    return { image: `data:image/svg+xml,${encodeURIComponent(svg)}`, until };
+  startPairing() {
+    return this.queue(async () => {
+      if (!this.receiver) return null;
+      const { link, until } = await this.receiver.pairingLink();
+      // A camera needs the empty border of 4 blocks.
+      const svg = require("uqr").renderSVG(link, { border: 4 });
+      return { image: `data:image/svg+xml,${encodeURIComponent(svg)}`, until };
+    });
   }
 
   stopPairing() {

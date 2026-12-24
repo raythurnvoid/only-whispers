@@ -479,6 +479,9 @@
       "aiModels": {
         "label": "Modelli IA"
       },
+      "phone": {
+        "label": "Telefono"
+      },
       "plugins": {
         "label": "Plugin"
       }
@@ -661,6 +664,19 @@
         "chatIntelligence": "Chat"
       }
     }
+  },
+  "phone": {
+    "description": "Parla nel telefono e questo computer scrive il testo. Devono essere sulla stessa rete.",
+    "turnOn": "Detta sul telefono",
+    "turnOnDescription": "Il testo va sul telefono e in Home. Qui non viene incollato nulla.",
+    "phones": "Telefoni associati",
+    "none": "Ancora nessun telefono.",
+    "added": "Associato il {{date}}",
+    "pair": "Associa un telefono",
+    "scan": "Scansiona questo codice con l'app Only Whispers sul telefono. Funziona una volta sola, per 5 minuti.",
+    "codeOld": "Questo codice non funziona più.",
+    "newCode": "Nuovo codice",
+    "portsBusy": "Altri programmi usano tutte le porte necessarie. Chiudine uno, poi disattiva e riattiva questa opzione."
   },
   "plugins": {
     "description": "Il testo che dici con la scorciatoia di un plugin va al plugin e non viene incollato.",

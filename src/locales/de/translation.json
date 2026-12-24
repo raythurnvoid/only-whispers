@@ -479,6 +479,9 @@
       "aiModels": {
         "label": "KI-Modelle"
       },
+      "phone": {
+        "label": "Handy"
+      },
       "plugins": {
         "label": "Plugins"
       }
@@ -661,6 +664,19 @@
         "chatIntelligence": "Chat"
       }
     }
+  },
+  "phone": {
+    "description": "Sprich in dein Handy, und dieser Computer schreibt den Text. Beide müssen im selben Netzwerk sein.",
+    "turnOn": "Mit dem Handy diktieren",
+    "turnOnDescription": "Der Text geht an dein Handy und auf die Startseite. Hier wird nichts eingefügt.",
+    "phones": "Gekoppelte Handys",
+    "none": "Noch kein Handy.",
+    "added": "Gekoppelt am {{date}}",
+    "pair": "Handy koppeln",
+    "scan": "Scanne diesen Code mit der Only-Whispers-App auf deinem Handy. Er funktioniert einmal, 5 Minuten lang.",
+    "codeOld": "Dieser Code funktioniert nicht mehr.",
+    "newCode": "Neuer Code",
+    "portsBusy": "Andere Programme benutzen alle Ports, die dafür nötig sind. Schließe eines davon und schalte dies dann aus und wieder ein."
   },
   "plugins": {
     "description": "Der Text, den du mit dem Hotkey eines Plugins sprichst, geht an das Plugin und wird nicht eingefügt.",

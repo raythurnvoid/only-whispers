@@ -12,6 +12,7 @@ import MistralKeyRow from "./settings/MistralKeyRow";
 import ModelRow from "./settings/ModelRow";
 import ModelSection from "./settings/ModelSection";
 import LocalCleanupSettings from "./settings/LocalCleanupSettings";
+import PhoneSection from "./settings/PhoneSection";
 import PluginsSection from "./settings/PluginsSection";
 import {
   AlertDialog,
@@ -45,7 +46,7 @@ import { SettingsRow, SettingsPanel, SettingsPanelRow } from "./ui/SettingsSecti
 import { useSettingsStore } from "../stores/settingsStore";
 import { MAX_CLEANUP_INSTRUCTIONS } from "../config/prompts/registry";
 
-export type SettingsSectionType = "general" | "hotkeys" | "llms" | "plugins";
+export type SettingsSectionType = "general" | "hotkeys" | "llms" | "phone" | "plugins";
 
 interface SettingsPageProps {
   activeSection?: SettingsSectionType;
@@ -967,6 +968,9 @@ EOF`,
 
       case "llms":
         return <LlmsSection />;
+
+      case "phone":
+        return <PhoneSection />;
 
       case "plugins":
         return <PluginsSection />;

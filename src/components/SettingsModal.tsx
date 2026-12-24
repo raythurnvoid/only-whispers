@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Sliders, Brain, Keyboard, Blocks } from "./icons";
+import { Sliders, Brain, Keyboard, Blocks, MonitorSmartphone } from "./icons";
 import SidebarModal, { type SidebarItem } from "./ui/SidebarModal";
 import SettingsPage, { SettingsSectionType } from "./SettingsPage";
 import UpdatesSection from "./settings/UpdatesSection";
@@ -20,7 +20,7 @@ const SECTION_ALIASES: Record<string, SettingsSectionType> = {
   transcription: "llms",
 };
 
-const SECTION_IDS: SettingsSectionType[] = ["general", "hotkeys", "llms", "plugins"];
+const SECTION_IDS: SettingsSectionType[] = ["general", "hotkeys", "llms", "phone", "plugins"];
 
 interface SettingsModalProps {
   open: boolean;
@@ -35,6 +35,7 @@ export default function SettingsModal({ open, onOpenChange, initialSection }: Se
       { id: "general", label: t("settingsModal.sections.general.label"), icon: Sliders },
       { id: "hotkeys", label: t("settingsModal.sections.hotkeys.label"), icon: Keyboard },
       { id: "llms", label: t("settingsModal.sections.aiModels.label"), icon: Brain },
+      { id: "phone", label: t("settingsModal.sections.phone.label"), icon: MonitorSmartphone },
       { id: "plugins", label: t("settingsModal.sections.plugins.label"), icon: Blocks },
     ],
     [t]

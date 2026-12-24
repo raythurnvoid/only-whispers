@@ -1,0 +1,148 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const React = require("react");
+const { createRoot } = require("react-dom/client");
+const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
+const { installInteractiveDom } = require("../lib/interactiveDom");
+
+const PIXEL = { id: "a1", name: "Pixel", addedAt: "2026-12-24T10:00:00.000Z" };
+const OTHER = { id: "b2", name: "Other phone", addedAt: "2026-12-24T11:00:00.000Z" };
+
+test("Settings turns the phone feature on, pairs with a code and removes phones", async (t) => {
+  let root = null;
+  t.after(() => root && React.act(async () => root.unmount())); // first: before globals go
+  let state = { enabled: false, problem: null, phones: [] };
+  let onChange = null;
+  const api = {
+    getPhoneDictation: async () => state,
+    setPhoneDictationEnabled: t.mock.fn(async (enabled) => change({ enabled })),
+    removePhone: t.mock.fn(async (id) =>
+      change({ phones: state.phones.filter((phone) => phone.id !== id) })
+    ),
+    startPhonePairing: t.mock.fn(async () => ({
+      image: `data:code-${api.startPhonePairing.mock.callCount()}`,
+      until: Date.now() + 5 * 60_000,
+    })),
+    stopPhonePairing: t.mock.fn(async () => {}),
+    onPhoneDictationChanged: (callback) => {
+      onChange = callback;
+      return () => (onChange = null);
+    },
+  };
+  const change = (values) => {
+    state = { ...state, ...values };
+    onChange(state);
+  };
+  installBrowserGlobals(t, { window: { electronAPI: api } });
+  const vite = await createRendererServer(t, {
+    cachePrefix: "only-whispers-phone-section-",
+    noExternal: ["react-i18next"],
+    mockModules: {
+      "react-i18next": `
+        const t = (key, values) => [key, ...Object.values(values || {})].join(" ").trim();
+        export const useTranslation = () => ({ t, i18n: { language: "en-US" } });
+      `,
+    },
+  });
+  const { default: PhoneSection } = await vite.ssrLoadModule(
+    "/components/settings/PhoneSection.tsx"
+  );
+  const container = installInteractiveDom(t);
+  root = createRoot(container);
+  await React.act(async () => root.render(React.createElement(PhoneSection)));
+  const buttons = () => container.querySelectorAll("button");
+  const toggle = () => buttons()[0];
+  const click = (button) =>
+    React.act(async () => button.dispatchEvent({ type: "click", bubbles: true }));
+  const press = (label) => {
+    const button = buttons().find((item) => item.textContent === label);
+    assert.ok(button, label);
+    return click(button);
+  };
+  const codes = () => container.querySelectorAll("img").map((image) => image.getAttribute("src"));
+  // True when the code was stopped since the last call.
+  const isStopped = () => {
+    const count = api.stopPhonePairing.mock.callCount();
+    api.stopPhonePairing.mock.resetCalls();
+    return count > 0;
+  };
+
+  await t.test("it is off, and there is nothing to pair", () => {
+    assert.equal(toggle().getAttribute("aria-checked"), "false");
+    assert.equal(buttons().length, 1);
+  });
+
+  await t.test("on: a phone pairs with the code, and then the code goes", async () => {
+    await click(toggle());
+    assert.deepEqual(api.setPhoneDictationEnabled.mock.calls[0].arguments, [true]);
+    assert.match(container.textContent, /phone\.none/);
+    await press("phone.pair");
+    assert.deepEqual(codes(), ["data:code-0"]);
+    assert.equal(isStopped(), false);
+    await React.act(async () => change({ phones: [PIXEL] }));
+    assert.deepEqual(codes(), []);
+    assert.equal(isStopped(), true);
+    assert.match(container.textContent, /Pixel/);
+    assert.match(container.textContent, /phone\.added 12\/24\/2026/);
+  });
+
+  await t.test("Cancel and Turn off stop the code", async () => {
+    await press("phone.pair");
+    await press("common.cancel");
+    assert.deepEqual(codes(), []);
+    assert.equal(isStopped(), true);
+    await press("phone.pair");
+    await click(toggle());
+    assert.equal(isStopped(), true);
+    await click(toggle());
+    assert.deepEqual(codes(), [], "no old code after the next Turn on");
+  });
+
+  await t.test("an old code goes, and a new one comes with one click", async () => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    await press("phone.pair");
+    await React.act(async () => t.mock.timers.tick(5 * 60_000));
+    assert.deepEqual(codes(), []);
+    assert.match(container.textContent, /phone\.codeOld/);
+    await press("phone.newCode");
+    assert.equal(codes().length, 1);
+    assert.equal(isStopped(), false);
+    t.mock.timers.reset();
+  });
+
+  await t.test("the same phone can pair again, which also uses the code", async () => {
+    await React.act(async () => change({ phones: [{ ...PIXEL, addedAt: OTHER.addedAt }] }));
+    assert.deepEqual(codes(), []);
+  });
+
+  await t.test("Remove removes only its own phone", async () => {
+    await React.act(async () => change({ phones: [PIXEL, OTHER] }));
+    const [first] = buttons().filter((button) => button.textContent === "common.remove");
+    await click(first);
+    assert.deepEqual(api.removePhone.mock.calls[0].arguments, ["a1"]);
+    assert.doesNotMatch(container.textContent, /Pixel/);
+    assert.match(container.textContent, /Other phone/);
+  });
+
+  await t.test("a problem shows a text, and no pairing", async () => {
+    for (const [problem, text] of [
+      ["ports", /phone\.portsBusy/],
+      ["failed", /common\.errorSeeLogs/],
+    ]) {
+      await React.act(async () => change({ problem }));
+      assert.match(container.textContent, text);
+      assert.doesNotMatch(container.textContent, /phone\.pair/);
+    }
+  });
+
+  await t.test("leaving the page stops the code", async () => {
+    await React.act(async () => change({ problem: null }));
+    api.stopPhonePairing.mock.resetCalls();
+    await press("phone.pair");
+    assert.equal(isStopped(), false);
+    await React.act(async () => root.unmount());
+    root = null;
+    assert.equal(isStopped(), true);
+    assert.equal(onChange, null);
+  });
+});

@@ -479,6 +479,9 @@
       "aiModels": {
         "label": "AI Models"
       },
+      "phone": {
+        "label": "Phone"
+      },
       "plugins": {
         "label": "Plugins"
       }
@@ -661,6 +664,19 @@
         "chatIntelligence": "Chat"
       }
     }
+  },
+  "phone": {
+    "description": "Speak on your phone, and this computer writes the text. Both must be on the same network.",
+    "turnOn": "Dictate on your phone",
+    "turnOnDescription": "The text goes to your phone and to Home. Nothing is pasted here.",
+    "phones": "Paired phones",
+    "none": "No phone yet.",
+    "added": "Paired on {{date}}",
+    "pair": "Pair a phone",
+    "scan": "Scan this code with the Only Whispers app on your phone. It works once, for 5 minutes.",
+    "codeOld": "This code no longer works.",
+    "newCode": "New code",
+    "portsBusy": "Other programs use all the ports that this needs. Close one of them, then turn this off and on."
   },
   "plugins": {
     "description": "The text you say with a plugin's hotkey goes to the plugin and is not pasted.",

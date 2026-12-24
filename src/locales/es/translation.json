@@ -479,6 +479,9 @@
       "aiModels": {
         "label": "Modelos de IA"
       },
+      "phone": {
+        "label": "Teléfono"
+      },
       "plugins": {
         "label": "Complementos"
       }
@@ -661,6 +664,19 @@
         "chatIntelligence": "Chat"
       }
     }
+  },
+  "phone": {
+    "description": "Habla en tu teléfono y este ordenador escribe el texto. Los dos deben estar en la misma red.",
+    "turnOn": "Dictar en tu teléfono",
+    "turnOnDescription": "El texto va a tu teléfono y a Inicio. Aquí no se pega nada.",
+    "phones": "Teléfonos vinculados",
+    "none": "Aún no hay ningún teléfono.",
+    "added": "Vinculado el {{date}}",
+    "pair": "Vincular un teléfono",
+    "scan": "Escanea este código con la app Only Whispers de tu teléfono. Funciona una vez, durante 5 minutos.",
+    "codeOld": "Este código ya no funciona.",
+    "newCode": "Código nuevo",
+    "portsBusy": "Otros programas usan todos los puertos que esto necesita. Cierra uno de ellos y luego desactiva y vuelve a activar esto."
   },
   "plugins": {
     "description": "El texto que dices con el atajo de un complemento va al complemento y no se pega.",

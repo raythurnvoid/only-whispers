@@ -479,6 +479,9 @@
       "aiModels": {
         "label": "Modelos de IA"
       },
+      "phone": {
+        "label": "Celular"
+      },
       "plugins": {
         "label": "Plugins"
       }
@@ -661,6 +664,19 @@
         "chatIntelligence": "Chat"
       }
     }
+  },
+  "phone": {
+    "description": "Fale no celular e este computador escreve o texto. Os dois precisam estar na mesma rede.",
+    "turnOn": "Ditar no celular",
+    "turnOnDescription": "O texto vai para o celular e para Início. Nada é colado aqui.",
+    "phones": "Celulares pareados",
+    "none": "Nenhum celular ainda.",
+    "added": "Pareado em {{date}}",
+    "pair": "Parear um celular",
+    "scan": "Escaneie este código com o app Only Whispers no celular. Ele funciona uma vez, por 5 minutos.",
+    "codeOld": "Este código não funciona mais.",
+    "newCode": "Novo código",
+    "portsBusy": "Outros programas usam todas as portas necessárias. Feche um deles e depois desative e ative esta opção."
   },
   "plugins": {
     "description": "O texto que você diz com o atalho de um plugin vai para o plugin e não é colado.",
