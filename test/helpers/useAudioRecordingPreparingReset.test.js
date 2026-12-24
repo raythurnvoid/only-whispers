@@ -51,7 +51,7 @@ export default class FakeAudioManager {
 }
 `;
 
-async function mount(t, withPill = false) {
+async function mount(t, withPill = false, speakersOpen = true) {
   // t.after hooks run in registration order, so this unmount must be
   // registered before installBrowserGlobals/installHookDom's own cleanup —
   // otherwise window/document are already torn down when unmount runs.
@@ -77,7 +77,7 @@ async function mount(t, withPill = false) {
         onPrepareDictation: listen("prepare"),
         onCancelDictationPreparation: listen("cancelPreparation"),
         onCancelHotkeyPressed: listen("cancel"),
-        onStopDictation: noopDispose,
+        onStopDictation: listen("stop"),
         dictationLifecycleStateChanged: (state, inputKind) =>
           reported.push(`${state}:${inputKind}`),
       },
@@ -85,8 +85,11 @@ async function mount(t, withPill = false) {
   });
   const container = installHostDom(t);
   const cues = [];
-  globalThis.window.playStartCue = t.mock.fn(async (timing) => cues.push(timing));
+  globalThis.window.playStartCue = t.mock.fn(async (timing, wasCancelled) => {
+    if (!wasCancelled()) cues.push(timing);
+  });
   globalThis.window.playStopCue = () => cues.push("stop");
+  globalThis.window.areSpeakersOpen = () => speakersOpen;
   const vite = await createRendererServer(t, {
     cachePrefix: "only-whispers-audio-recording-preparing-reset-",
     mockModules: {
@@ -103,7 +106,8 @@ async function mount(t, withPill = false) {
       "/components/dictation/VoiceModePanelCore": "export const VoiceModePanelCore = () => null;",
       "/components/dictation/AssistantPanel": "export const AssistantPanel = () => null;",
       "/components/dictation/LiveTranscriptPanel": "export const LiveTranscriptPanel = () => null;",
-      "/utils/dictationCues": "export const { playStartCue, playStopCue } = window;",
+      "/utils/dictationCues":
+        "export const { areSpeakersOpen, playStartCue, playStopCue } = window;",
     },
   });
   const { useAudioRecording } = await vite.ssrLoadModule("/hooks/useAudioRecording.js");
@@ -202,6 +206,103 @@ test("the press starts the cue and mic before any frame, hold check or target lo
   await React.act(async () => events.cancelPreparation());
   assert.equal(wasCancelled(), true, "shortcut cancellation invalidates the pending cue");
   assert.equal(prepare.mock.callCount(), 1);
+});
+
+// After a long break the speakers are closed. The test opens the mic and gives its first sound.
+async function mountCold(t) {
+  const hook = await mount(t, false, false);
+  const { events, manager } = hook;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  globalThis.window.electronAPI.unregisterCancelHotkey = () => {};
+  let mic;
+  let sound;
+  manager.prepareMicCapture = t.mock.fn(() => {
+    mic = Promise.withResolvers();
+    sound = Promise.withResolvers();
+    return mic.promise;
+  });
+  const setRecording = (isRecording) => {
+    manager.getState = () => ({ isRecording });
+    manager.onStateChange({ isRecording, isProcessing: false });
+  };
+  manager.startRecording = async () => {
+    await mic.promise;
+    setRecording(true);
+    return true;
+  };
+  manager.stopRecording = manager.cancelRecording = () => {
+    setRecording(false);
+    return true;
+  };
+  return {
+    ...hook,
+    send: (...names) => React.act(async () => names.forEach((name) => events[name]())),
+    openMic: () => React.act(async () => mic.resolve({ timing: { firstFrame: sound.promise } })),
+    failMic: () => React.act(async () => mic.resolve(null)),
+    giveSound: () => React.act(async () => sound.resolve()),
+    wait: (ms) => React.act(async () => t.mock.timers.tick(ms)),
+  };
+}
+
+test("after a break the cue waits for the first sound from the mic", async (t) => {
+  const { api, cues, manager, send, openMic, giveSound, wait } = await mountCold(t);
+  await send("prepare", "start");
+  assert.equal(manager.prepareMicCapture.mock.callCount(), 1, "mic on key down");
+  await wait(5000);
+  assert.equal(cues.length, 0, "no cue while a slow mic opens");
+  await openMic();
+  assert.equal(cues.length, 0, "no cue before the first sound");
+  await giveSound();
+  assert.equal(cues.length, 1);
+  await wait(5000);
+  assert.equal(cues.length, 1, "only one cue");
+  await send("stop");
+  // The stop waits for two frames of the pill.
+  await wait(250);
+  await wait(250);
+  assert.equal(cues.pop(), "stop");
+
+  await React.act(async () => void api.startRecording());
+  await openMic();
+  assert.equal(cues.length, 1, "a direct start waits too");
+  await giveSound();
+  assert.equal(cues.length, 2);
+});
+
+test("the cue does not wait forever for a silent mic and comes at once when the mic fails", async (t) => {
+  const { cues, send, openMic, failMic, wait } = await mountCold(t);
+  await send("prepare");
+  await openMic();
+  await wait(1499);
+  assert.equal(cues.length, 0);
+  await wait(1);
+  assert.equal(cues.length, 1, "cue after 1.5 s without sound");
+  await send("cancelPreparation", "prepare");
+  await failMic();
+  assert.equal(cues.length, 2, "cue for a failed mic");
+});
+
+test("no cue comes after a cancel or a release while the mic opens", async (t) => {
+  const { cues, send, openMic, giveSound, wait } = await mountCold(t);
+  const noSound = () => wait(1500);
+  // Main sends these for a release before the hold check, and for a lone tap or a shortcut.
+  for (const cancel of [["cancelPreparation"], ["start", "cancelPreparation", "cancel"]]) {
+    for (const end of [giveSound, noSound]) {
+      await send("prepare", ...cancel);
+      await openMic();
+      await end();
+      assert.equal(cues.length, 0, `${cancel} before the mic opens`);
+      await send("prepare");
+      await openMic();
+      await send(...cancel);
+      await end();
+      assert.equal(cues.length, 0, `${cancel} before the first sound`);
+    }
+  }
+  await send("prepare", "start", "stop");
+  await openMic();
+  await giveSound();
+  assert.deepEqual(cues, ["stop"], "no start cue after the release");
 });
 
 test("a direct start also beeps before target capture", async (t) => {

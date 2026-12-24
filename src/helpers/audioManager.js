@@ -1124,7 +1124,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
     const track = stream.getAudioTracks()[0];
     if (track?.readyState === "live" && !track.muted) timing.trackReadyAt = performance.now();
-    void observeFirstFrame(track, timing);
+    timing.firstFrame = observeFirstFrame(track, timing);
     // Permission may have hidden the device list at app startup.
     timing.outputLookup = this.cacheMicrophoneDeviceId().then(() => {
       const output = this._audioDevices?.find(
@@ -1237,7 +1237,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       }
 
       try {
-        this._silenceCtx = new AudioContext();
+        // It plays nothing. Without this it would wait until the speakers are open.
+        this._silenceCtx = new AudioContext({ sinkId: { type: "none" } });
         const meterStartedAt = performance.now();
         watchLevelContext(this._silenceCtx, timing);
         if (this._silenceCtx.state === "suspended") {

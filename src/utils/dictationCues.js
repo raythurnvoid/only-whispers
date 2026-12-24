@@ -4,8 +4,13 @@ import cues from "../config/dictationCues.json";
 const NOTE_ATTACK_SECONDS = 0.015;
 const MAX_GAIN = 0.2;
 const MIN_GAIN = 0.0001;
+// Chromium closes the speakers after 30 s of silence.
+const SPEAKERS_OPEN_MS = 30000;
 
 let audioContext = null;
+let speakersOpenUntil = 0;
+
+export const areSpeakersOpen = () => Date.now() < speakersOpenUntil;
 
 const getAudioContext = () => {
   if (typeof window === "undefined") {
@@ -87,6 +92,7 @@ const playCue = async (notes, timing = {}, wasCancelled) => {
       ((context.baseLatency ?? 0) + (context.outputLatency ?? 0)) * 1000
     );
     timing.cueScheduledAt = performance.now();
+    speakersOpenUntil = Date.now() + SPEAKERS_OPEN_MS;
     const baseTime = context.currentTime + 0.005;
     notes.forEach((frequency, index) => {
       const noteStart = baseTime + index * (cues.noteDurationSeconds + cues.noteGapSeconds);
