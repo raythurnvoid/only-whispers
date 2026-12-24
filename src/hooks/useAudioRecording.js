@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import AudioManager from "../helpers/audioManager";
 import { logDelivery } from "../helpers/dictationTiming";
 import logger from "../utils/logger";
-import { areSpeakersOpen, playStartCue, playStopCue } from "../utils/dictationCues";
+import { areSpeakersOpen, playStartCue, playStopCue, stopStartCue } from "../utils/dictationCues";
 import { getSettings } from "../stores/settingsStore";
 import { expandSnippets } from "../utils/snippets";
 import { getRecordingErrorTitle, getRecordingErrorDescription } from "../utils/recordingErrors";
@@ -84,6 +84,8 @@ export const useAudioRecording = (toast, options = {}) => {
   const stopLockRef = useRef(false);
   const preparationGenerationRef = useRef(0);
   const startEventsRef = useRef(null);
+  // The start whose cue may still play.
+  const startCueRef = useRef(null);
   const dictationErrorGenerationRef = useRef(0);
   const wasRecordingRef = useRef(false);
   const pastesInFlightRef = useRef(0);
@@ -141,12 +143,11 @@ export const useAudioRecording = (toast, options = {}) => {
   // Windows. Then the cue waits for the first sound from the mic, so it can't hold the mic up.
   const openMicWithCue = useCallback((events) => {
     const generation = preparationGenerationRef.current;
+    startCueRef.current = events;
     const playCue = () =>
       playStartCue(
         events,
-        () =>
-          generation !== preparationGenerationRef.current ||
-          stopRequestedDuringStartRef.current !== null
+        () => generation !== preparationGenerationRef.current || startCueRef.current !== events
       );
     if (areSpeakersOpen()) {
       events.cueDone = playCue();
@@ -161,6 +162,11 @@ export const useAudioRecording = (toast, options = {}) => {
         ])
       )
       .then(playCue);
+  }, []);
+
+  const dropStartCue = useCallback(() => {
+    startCueRef.current = null;
+    stopStartCue();
   }, []);
 
   const performStartRecording = useCallback(
@@ -325,6 +331,7 @@ export const useAudioRecording = (toast, options = {}) => {
 
   const performStopRecording = useCallback(async () => {
     openPluginRef.current = null;
+    dropStartCue();
     const stopRequestedAt = performance.now();
     if (startLockRef.current) {
       stopRequestedDuringStartRef.current ??= stopRequestedAt;
@@ -363,7 +370,7 @@ export const useAudioRecording = (toast, options = {}) => {
       stopLockRef.current = false;
       setIsStopping(false);
     }
-  }, []);
+  }, [dropStartCue]);
 
   useEffect(() => {
     audioManagerRef.current = new AudioManager();
@@ -970,6 +977,7 @@ export const useAudioRecording = (toast, options = {}) => {
     const disposeCancelPreparation = window.electronAPI.onCancelDictationPreparation?.(() => {
       startEventsRef.current = null;
       preparationGenerationRef.current += 1;
+      dropStartCue();
       setIsPreparing(false);
       audioManagerRef.current?.cancelPreparedMicCapture?.();
       if (reportedLifecycleRef.current?.startsWith("preparing:")) reportLifecycle("idle");
@@ -1011,6 +1019,7 @@ export const useAudioRecording = (toast, options = {}) => {
     performStopRecording,
     onDictationError,
     openMicWithCue,
+    dropStartCue,
     reportLifecycle,
     t,
   ]);
@@ -1021,6 +1030,7 @@ export const useAudioRecording = (toast, options = {}) => {
         startEventsRef.current = null;
         openPluginRef.current = null;
         preparationGenerationRef.current += 1;
+        dropStartCue();
         setIsPreparing(false);
         setIsStopping(false);
         audioManagerRef.current.cancelPreparedMicCapture?.();
@@ -1049,7 +1059,7 @@ export const useAudioRecording = (toast, options = {}) => {
       }
       return false;
     },
-    [reportLifecycle]
+    [dropStartCue, reportLifecycle]
   );
 
   useEffect(() => {

@@ -519,12 +519,14 @@ test("a cancelled cue stays silent when the output device wakes", async (t) => {
   assert.equal(events.cueScheduledAt, undefined, "do not schedule a cancelled cue");
 });
 
-test("the speakers count as open for 30 s after a cue", async (t) => {
+test("the speakers count as open for 30 s after a cue, and a waiting start cue can be dropped", async (t) => {
   const { vite } = await setup(t);
-  const { areSpeakersOpen, playStopCue } = await vite.ssrLoadModule("/utils/dictationCues.js");
+  const { areSpeakersOpen, playStartCue, playStopCue, stopStartCue } =
+    await vite.ssrLoadModule("/utils/dictationCues.js");
   let now = 1_000_000;
   t.mock.method(Date, "now", () => now);
-  const node = { connect: () => node, start() {}, stop() {}, frequency: {}, gain: {} };
+  const stop = t.mock.fn();
+  const node = { connect: () => node, start() {}, stop, frequency: {}, gain: {} };
   node.frequency.setValueAtTime = node.gain.setValueAtTime = () => {};
   node.gain.linearRampToValueAtTime = node.gain.exponentialRampToValueAtTime = () => {};
   globalThis.window.AudioContext = class {
@@ -542,6 +544,17 @@ test("the speakers count as open for 30 s after a cue", async (t) => {
   assert.equal(areSpeakersOpen(), true);
   now += 1;
   assert.equal(areSpeakersOpen(), false, "Chromium closed them");
+
+  await playStartCue({});
+  stop.mock.resetCalls();
+  stopStartCue();
+  assert.deepEqual(
+    stop.mock.calls.map((call) => call.arguments),
+    [[], []],
+    "both notes stop at once"
+  );
+  stopStartCue();
+  assert.equal(stop.mock.callCount(), 2);
 });
 
 test("a slow cue can finish after stop without delaying the recording", async (t) => {

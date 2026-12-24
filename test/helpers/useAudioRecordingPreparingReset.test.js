@@ -89,6 +89,7 @@ async function mount(t, withPill = false, speakersOpen = true) {
     if (!wasCancelled()) cues.push(timing);
   });
   globalThis.window.playStopCue = () => cues.push("stop");
+  globalThis.window.stopStartCue = t.mock.fn();
   globalThis.window.areSpeakersOpen = () => speakersOpen;
   const vite = await createRendererServer(t, {
     cachePrefix: "only-whispers-audio-recording-preparing-reset-",
@@ -107,7 +108,7 @@ async function mount(t, withPill = false, speakersOpen = true) {
       "/components/dictation/AssistantPanel": "export const AssistantPanel = () => null;",
       "/components/dictation/LiveTranscriptPanel": "export const LiveTranscriptPanel = () => null;",
       "/utils/dictationCues":
-        "export const { areSpeakersOpen, playStartCue, playStopCue } = window;",
+        "export const { areSpeakersOpen, playStartCue, playStopCue, stopStartCue } = window;",
     },
   });
   const { useAudioRecording } = await vite.ssrLoadModule("/hooks/useAudioRecording.js");
@@ -298,13 +299,29 @@ test("no cue comes after a cancel or a release while the mic opens", async (t) =
       await end();
       assert.equal(cues.length, 0, `${cancel} before the first sound`);
     }
+    await send("prepare");
+    await openMic();
+    await giveSound();
+    assert.equal(cues.splice(0).length, 1);
+    const { stopStartCue } = globalThis.window;
+    stopStartCue.mock.resetCalls();
+    await send(...cancel);
+    assert.ok(stopStartCue.mock.callCount(), `${cancel} drops a cue that waits for the speakers`);
   }
+  await send("prepare", "start");
+  await openMic();
+  await send("stop");
+  await giveSound();
+  assert.equal(cues.length, 0, "no start cue after the release");
+  await wait(250);
+  await wait(250);
+  assert.equal(cues.pop(), "stop");
   // The first sound comes while the recording is still starting.
   manager.startRecording = () => new Promise(() => {});
   await send("prepare", "start", "stop");
   await openMic();
   await giveSound();
-  assert.equal(cues.length, 0, "no start cue after the release");
+  assert.equal(cues.length, 0, "no start cue after an early release");
 });
 
 test("a direct start also beeps before target capture", async (t) => {

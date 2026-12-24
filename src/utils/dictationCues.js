@@ -9,6 +9,7 @@ const SPEAKERS_OPEN_MS = 30000;
 
 let audioContext = null;
 let speakersOpenUntil = 0;
+let startNotes = [];
 
 export const areSpeakersOpen = () => Date.now() < speakersOpenUntil;
 
@@ -68,6 +69,7 @@ const scheduleTone = (context, frequency, startTime) => {
 
   oscillator.start(startTime);
   oscillator.stop(stopTime + 0.01);
+  return oscillator;
 };
 
 const isEnabled = () => getSettings().audioCuesEnabled;
@@ -94,9 +96,9 @@ const playCue = async (notes, timing = {}, wasCancelled) => {
     timing.cueScheduledAt = performance.now();
     speakersOpenUntil = Date.now() + SPEAKERS_OPEN_MS;
     const baseTime = context.currentTime + 0.005;
-    notes.forEach((frequency, index) => {
+    return notes.map((frequency, index) => {
       const noteStart = baseTime + index * (cues.noteDurationSeconds + cues.noteGapSeconds);
-      scheduleTone(context, frequency, noteStart);
+      return scheduleTone(context, frequency, noteStart);
     });
   } catch (error) {
     logger.debug(
@@ -107,7 +109,11 @@ const playCue = async (notes, timing = {}, wasCancelled) => {
   }
 };
 
-export const playStartCue = (timing, wasCancelled) =>
-  playCue(cues.startNotes, timing, wasCancelled);
+export const playStartCue = async (timing, wasCancelled) => {
+  startNotes = (await playCue(cues.startNotes, timing, wasCancelled)) ?? [];
+};
+
+// Closed speakers play the notes only once they are open, which can be after a cancel.
+export const stopStartCue = () => startNotes.splice(0).forEach((note) => note.stop());
 
 export const playStopCue = () => playCue(cues.stopNotes);

@@ -273,9 +273,9 @@ const LOCAL_LIVE_GAP_MS = 1000;
 // last speech has every word, so its text also goes out as a cleanup guess.
 const LOCAL_LIVE_PAUSE_MS = 400;
 
-// The waveform reads levels through an AudioContext, which runs on the output
-// device's clock. Log its state and when it starts running, since a slow
-// output device delays the waveform but not the recording.
+// The waveform reads levels through an AudioContext. In live transcription it runs on
+// the output device's clock. Log its state and when it starts running, since a slow
+// output device delays that waveform but not the recording.
 function watchLevelContext(ctx, timing) {
   timing.levelCtxState ??= ctx.state;
   if (ctx.state === "running") {

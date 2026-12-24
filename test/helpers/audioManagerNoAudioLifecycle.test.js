@@ -114,7 +114,7 @@ async function recordWithMeter(t, { level, currentTime, chunks = [] }) {
   return manager;
 }
 
-// The meter runs on the clock of the output device. A slow one says "running" and stands still.
+// A slow clock of the meter says "running" and stands still.
 for (const [clock, transcribed] of [
   ["stood still", true],
   ["ran", false],

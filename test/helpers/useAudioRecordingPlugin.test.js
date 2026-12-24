@@ -154,7 +154,7 @@ async function mount(t) {
       "/components/dictation/AssistantPanel": "export const AssistantPanel = () => null;",
       "/components/dictation/LiveTranscriptPanel": "export const LiveTranscriptPanel = () => null;",
       "/utils/dictationCues":
-        "export const playStartCue = async () => {}; export const playStopCue = playStartCue; export const areSpeakersOpen = () => true;",
+        "export const playStartCue = async () => {}; export const playStopCue = playStartCue; export const stopStartCue = playStartCue; export const areSpeakersOpen = () => true;",
     },
   });
   const { default: App } = await vite.ssrLoadModule("/App.jsx");
