@@ -71,7 +71,7 @@ async function mount(t, withPill = false, speakersOpen = true) {
   installBrowserGlobals(t, {
     window: {
       electronAPI: {
-        onToggleDictation: noopDispose,
+        onToggleDictation: listen("toggle"),
         onToggleVoiceAgent: noopDispose,
         onStartDictation: listen("start"),
         onPrepareDictation: listen("prepare"),
@@ -216,19 +216,18 @@ async function mountCold(t) {
   events.pressX = () => void api.cancelRecording();
   t.mock.timers.enable({ apis: ["setTimeout"] });
   globalThis.window.electronAPI.unregisterCancelHotkey = () => {};
-  let mic;
-  let sound;
+  const mics = [];
+  const lastMic = () => mics.at(-1);
   manager.prepareMicCapture = t.mock.fn(() => {
-    mic = Promise.withResolvers();
-    sound = Promise.withResolvers();
-    return mic.promise;
+    mics.push({ ...Promise.withResolvers(), sound: Promise.withResolvers() });
+    return lastMic().promise;
   });
   const setRecording = (isRecording) => {
     manager.getState = () => ({ isRecording });
     manager.onStateChange({ isRecording, isProcessing: false });
   };
   manager.startRecording = async () => {
-    await mic.promise;
+    await lastMic().promise;
     setRecording(true);
     return true;
   };
@@ -239,9 +238,11 @@ async function mountCold(t) {
   return {
     ...hook,
     send: (...names) => React.act(async () => names.forEach((name) => events[name]())),
-    openMic: () => React.act(async () => mic.resolve({ timing: { firstFrame: sound.promise } })),
-    failMic: () => React.act(async () => mic.resolve(null)),
-    giveSound: () => React.act(async () => sound.resolve()),
+    mics,
+    openMic: (mic = lastMic()) =>
+      React.act(async () => mic.resolve({ timing: { firstFrame: mic.sound.promise } })),
+    failMic: () => React.act(async () => lastMic().resolve(null)),
+    giveSound: (mic = lastMic()) => React.act(async () => mic.sound.resolve()),
     wait: (ms) => React.act(async () => t.mock.timers.tick(ms)),
   };
 }
@@ -336,6 +337,31 @@ test("no cue comes after a cancel or a release while the mic opens", async (t) =
   await openMic();
   await giveSound();
   assert.equal(cues.length, 0, "no start cue after an early release");
+});
+
+test("a start right after a cancelled one beeps once, for its own mic", async (t) => {
+  const { cues, mics, send, openMic, giveSound, wait } = await mountCold(t);
+  await send("prepare", "cancelPreparation", "prepare", "start");
+  await openMic(mics[0]);
+  await giveSound(mics[0]);
+  await wait(1500);
+  assert.equal(cues.length, 0, "the cancelled start stays silent");
+  await openMic();
+  await giveSound();
+  assert.equal(cues.length, 1);
+});
+
+test("in Tap mode the cue waits after a break too, and the second tap stops", async (t) => {
+  const { cues, send, openMic, giveSound, wait } = await mountCold(t);
+  await send("prepare", "toggle");
+  await openMic();
+  assert.equal(cues.length, 0, "no cue before the first sound");
+  await giveSound();
+  assert.equal(cues.length, 1);
+  await send("toggle");
+  await wait(250);
+  await wait(250);
+  assert.deepEqual(cues.slice(1), ["stop"]);
 });
 
 test("a direct start also beeps before target capture", async (t) => {
