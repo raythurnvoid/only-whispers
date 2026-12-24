@@ -4,11 +4,13 @@ Keep this file current. After each measurement, add or fix the numbers here, wit
 
 ## Where the paste time goes (2026-12-24)
 
-RTX 4060 laptop PC, i9-14900HX, 60 to 68% CPU busy with a film render. Median / p90 in ms. The checks ran on the real desktop without asking for field text. "Old" is `windows-text-monitor` with COM's single-threaded mode (up to 0.1.69), "new" is the same source with `COINIT_MULTITHREADED`. The app's log has 337 pastes from 21 to 23 Dec, all with the old one: 473 / 703. A paste within a minute of the last one took 475, a later one 473.
+RTX 4060 laptop PC, i9-14900HX, 51 to 75% CPU busy with a film render. Median / p90 in ms. The checks ran on the real desktop without asking for field text. "Old" is `windows-text-monitor` with COM's single-threaded mode (up to 0.1.69), "new" is the same source with `COINIT_MULTITHREADED`, run in turns. The app's log has 337 pastes from 21 to 23 Dec, all with the old one: 473 / 703. A paste within a minute of the last one took 475, a later one 473.
 
 | Step | Old | New | Runs each |
 |---|---|---|---|
-| Whole check after 25 s of rest, as in a real dictation | 391 / 797 | 101 / 707 | 24 |
+| Whole check after 10 s of rest | 289 / 1893 | 82 / 266 | 24 |
+| Whole check after 25 s of rest | 324 / 423 | 76 / 132 | 24 |
+| The same while builds and tests ran | 391 / 797 | 101 / 707 | 24 |
 | Whole check, one right after the other | 245 / 399 | 67 / 129 | 40 |
 | Window program (`--detect-only`) | 30 / 80 | 31 / 87 | 40 |
 | Field program until its answer | 154 / 260 | 58 / 117 | 40 |
@@ -16,22 +18,24 @@ RTX 4060 laptop PC, i9-14900HX, 60 to 68% CPU busy with a film render. Median / 
 
 | Rest of the paste | Median / p90 | Runs |
 |---|---|---|
-| Clipboard save and write, text | under 1 / under 2 | 20 |
-| Clipboard save, 1920x1080 or 3840x2160 picture | 20 / 23, 110 / 149 | 20, 8 |
+| Clipboard save and write, text | under 1 / about 1 | 20 |
+| Clipboard save, 1920x1080 or 3840x2160 picture | 27 / 32, 139 / 227 | 20, 8 |
 | App's 10 ms wait before the paste helper | 15 / 16 | 40 |
 | Paste helper until the keys are sent (has a 10 ms sleep) | 32 / 47 | 40 |
-| Paste helper from the keys until closed (has a 20 ms sleep) | 33 / 34 | 40 |
+| Paste helper from the keys until closed (has a 20 ms sleep) | 33 / 35 | 40 |
+| The last three together | 83 / 97 | 40 |
 
 - **The slow part was COM's single-threaded mode in `windows-text-monitor`, not the program start.** Medians per check in a new program: start 28, COM setup 97, accessibility object 11, focused element 24, and 91 from the answer until closed. With `COINIT_MULTITHREADED`: 25, 1, 8, 19 and 4 (40 alternating runs each). Microsoft's guide asks for this mode in accessibility clients. Changed after 0.1.69.
-- The new one was faster in 40 of 40 pairs without rest and in 20 of 24 after a rest. After a rest both have single checks of over 2 s, so the p90 says more about the busy PC than about the mode. An earlier run with 6 pairs after a rest gave 474 / 774 → 137 / 246.
-- The old check after a rest (391) plus the clipboard and the paste helper (about 96) is close to the 473 in the app's log. Starting the programs from Electron takes as long as from Node (20 runs each), and no console window opens.
+- The app runs this program at recording start and again at the paste, and the median recording is 9 s. So the row with 10 s of rest is the closest to a real dictation. The new one was faster in 23 of 24 pairs there, in 24 and 20 of 24 after 25 s, and in 40 of 40 without rest.
+- A check over 2 s means no paste (the app's limit). In all 118 pairs that was 3 times the old one and 2 times the new one, all in the two runs where other work ran on the PC too. The change does not remove these.
+- The old check plus the last three steps gives 372 after 10 s of rest and 474 on the busier PC. The log says 473. So the PC's load explains the gap at least in part.
 - One check in a program that is already open takes 7 / 29 (30 runs), and 6 / 27 after a wait of 20 s (20 programs). An open program would save about 60 ms more. Dropped: not worth the extra code.
 - Since 16 Dec (b6854beb) the app waits for the program to close, not only for its answer. With the old mode that added about 90 ms to each paste, with the new one about 4.
 - The read at recording start uses the same program: 433 / 747 (491 reads in the log, old mode). It runs while the user speaks.
-- Same answers, old against new, on own windows with made-up text: Win32, WPF, WinUI (XAML island) and an Electron page. With the field found by its ID, 140 of 140 checks gave the same lines, also the text around the cursor, and so did the watch after a paste. With the real focus: not tested yet.
-- A Chromium page that just opened gives no field to the first check with either program. Its tree wakes in a few tenths of a second, so the paste check a second later is fine with both.
+- Same answers, old against new, with the real focus on own windows with made-up text (Win32, WPF, a WinUI-style XAML island, an Electron page): 151 of 152 checks had the same lines, also the text around the cursor. The other one ran right after the page opened (next point). The watch after a paste gave the same lines in 23 of 27 fields. Three others are password fields, which it no longer reads on purpose, and one was the first field of a new page.
+- **Chromium needs two checks.** Its accessibility tree sleeps until someone asks. The first check on a page finds no field: old 1 of 15 found it, new 0 of 15. One second later both found it in 12 of 12. The read at recording start wakes the tree, so the paste works. A user who moves to another Chromium window while speaking can get no paste there, with both programs.
 - `dictation-timing.jsonl` now splits `pasteMs` into `focusCheckMs`, `pasteHelperMs` and `pasteRestMs`. Next: compare real pastes before and after the change.
-- Scripts: `paste-faster-2026-12-24/phase1` and `phase2` in the personal folder.
+- Scripts and raw data: `paste-faster-2026-12-24/phase1` and `phase2` in the personal folder.
 
 ## Luna failures (2026-12-23)
 
@@ -1261,6 +1265,6 @@ From the app's logs: 273 Qwen calls, 20 to 23 Dec, RTX 4060 with 8 GB. Median 1,
   - Plan (2026-11-01): while the user speaks, each time the live text grew by about 15 words and no prefill is running, prefill the whole text so far again (it replaces the last one, so the cleanup still has the two tested parts: prefill + rest). In the renderer only (`audioManager.js`, the `onPartial` listener), through the existing `chatgptSocketPrefill`. At release: test sending the prefill as today (`rolling`) or skipping it after a rolling one (`rolling-skip`). Test first with `cleanup-replay.cjs` (modes `rolling`, `rolling-skip`, `rolling-early`).
   - Step 0, built on 2026-11-01 (released in 0.1.10): `CHATGPT_PLAN_SOCKET` logs `prefillWaitMs` (how long the cleanup waited for the warmup and the prefill), `prefillMs` and `restChars` (text left after the prefill). The wait is the most a prefill sent earlier can save at release; `log-timings.cjs` shows all three.
   - The user (2026-11-01): more requests on the plan are fine. A `generate: false` request adds no output tokens, so the number of requests is not a reason to reject an idea.
-- Paste: why is the first focus check slower (341 ms vs 98–181 ms)? Partly the rest before it: the same check took 391 after 25 s of rest and 245 right after another one (2026-12-24).
+- Paste: why is the first focus check slower (341 ms vs 98–181 ms)? Partly the rest before it: the same check took 289 to 391 after a rest and 245 right after another one (2026-12-24). A sleeping Chromium tree does not explain it: that check fails, it is not slow.
 - Socket fallback: how often does it fail and fall back to HTTP? (Warning `ChatGPT socket failed, using HTTP` in `errors.log`.)
 - Does `context_bias` change the accuracy of the lower delays?
