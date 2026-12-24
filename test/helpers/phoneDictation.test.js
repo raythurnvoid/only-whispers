@@ -17,6 +17,10 @@ const waitFor = async (check) => {
   while (!check()) await wait(10);
 };
 
+// The phone gets it cut, and a Mac on GitHub has a very long one. Loaded late, since one test checks
+// that the network part is not loaded.
+const pcName = () => require("../../src/helpers/phoneReceiver").cleanName(os.hostname());
+
 // Never the real ports: the installed app can use them. And phoneReceiver.test.js has 22300 and up.
 const network = { ports: [22500, 22501, 22502, 22503], findPort: 22510 };
 
@@ -586,7 +590,7 @@ test("a phone pairs, dictates, stays paired after a restart, and is cut off by R
   assert.ok(until > Date.now());
   const code = link.split(".").at(-1);
   const pairing = await connect(phone.receiver, "only-whispers/pair/1");
-  assert.deepEqual(await ask(pairing, { code, name: "Pixel" }), { name: os.hostname() });
+  assert.deepEqual(await ask(pairing, { code, name: "Pixel" }), { name: pcName() });
   pairing.close(0n, Buffer.alloc(0));
   const [saved] = phone.getState().phones;
   assert.equal(saved.name, "Pixel");
@@ -661,7 +665,7 @@ test("a phone pairs nearby through the whole app, and a late Cancel brings the o
     assert.equal(calls.near.at(-1).digits, digits);
     phone.answerDigits(digits, true);
     await write({ name });
-    assert.equal((await read()).name, os.hostname());
+    assert.equal((await read()).name, pcName());
     assert.equal(phone.getState().phones.at(-1).name, name);
     connection.close(...end);
     await waitFor(() => !calls.near.at(-1)?.digits);
