@@ -117,7 +117,7 @@ export const localProvider: InferenceProvider = {
         giveUpEarly: config.giveUpEarly,
         instructionsFollow: config.applyInstructions === false,
         startedAt: config.cleanupStartedAt,
-        phoneId: config.background ? config.requestId : undefined,
+        phoneTextId: config.background ? config.requestId : undefined,
         examples: instructions
           ? [...start.examples, ...exampleTurns(instructionExamples)]
           : start.examples,

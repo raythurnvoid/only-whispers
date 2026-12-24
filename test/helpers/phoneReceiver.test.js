@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createSocket } = require("node:dgram");
+const dgram = require("node:dgram");
+const { createSocket } = dgram;
 const { randomBytes } = require("node:crypto");
 const {
   Endpoint,
@@ -23,13 +24,13 @@ const waitFor = async (check) => {
 };
 
 // The laptop of a test, with one paired phone.
-async function startLaptop(t, options = {}) {
+async function startLaptop(t, { start = startReceiver, ...options } = {}) {
   const phone = SecretKey.generate();
   const paired = new Map([[idOf(phone), "Pixel"]]);
   const findPort = port++;
   const log = [];
   const dictations = [];
-  const laptop = await startReceiver({
+  const laptop = await start({
     secretKey: randomBytes(32),
     name: "My laptop",
     phones: [idOf(phone)],
@@ -56,17 +57,20 @@ async function startLaptop(t, options = {}) {
     findPort,
     ...options,
   });
-  t.after(() => laptop.close());
+  // iroh waits long for a half-open connection. The app also gives it only 3 s.
+  t.after(() => Promise.race([laptop.close(), new Promise((done) => setTimeout(done, 3000))]));
   return { laptop, phone, paired, log, dictations, findPort };
 }
 
-async function connect(t, laptop, key, alpn = ALPN) {
+// from: the address of the phone. to: another port than the one of the laptop.
+async function connect(t, laptop, key, alpn = ALPN, { from, to = laptop.port } = {}) {
   const builder = Endpoint.builder();
   presetMinimal(builder);
   builder.secretKey(key.toBytes());
+  if (from) builder.bindAddr(`${from}:0`);
   const endpoint = await builder.bind();
   t.after(() => endpoint.close());
-  const address = [`127.0.0.1:${laptop.port}`];
+  const address = [`127.0.0.1:${to}`];
   return endpoint.connect(new EndpointAddr(EndpointId.fromString(laptop.id), null, address), alpn);
 }
 
@@ -276,17 +280,106 @@ test("a Cancel right after the answer still throws the dictation away", async (t
   await waitFor(() => dictations[0].state === "thrown away");
 });
 
-test("strangers cannot hold many connections, and a paired phone gets in after them", async (t) => {
+// Strangers that connect for a pairing and then say nothing.
+async function holdConnections(t, laptop, count, from) {
+  const strangers = await Promise.allSettled(
+    Array.from({ length: count }, () =>
+      connect(t, laptop, SecretKey.generate(), PAIR_ALPN, { from })
+    )
+  );
+  return strangers.filter((item) => item.status === "fulfilled").map((item) => item.value);
+}
+
+test("one device cannot hold many connections, and a paired phone gets in after it", async (t) => {
   const { laptop, phone } = await startLaptop(t);
   // A valid code, so each of them may send a message, but none comes.
   laptop.pairingLink();
-  const strangers = await Promise.allSettled(
-    Array.from({ length: 30 }, () => connect(t, laptop, SecretKey.generate(), PAIR_ALPN))
-  );
-  assert.equal(strangers.filter((item) => item.status === "fulfilled").length, 20);
-  for (const { value } of strangers) value?.close(0n, EMPTY);
+  const held = await holdConnections(t, laptop, 10);
+  assert.equal(held.length, 3);
+  for (const connection of held) connection.close(0n, EMPTY);
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal((await dictate(await connect(t, laptop, phone))).text, "hello test");
+});
+
+// macOS has only 127.0.0.1.
+const oneAddress = { skip: process.platform === "darwin" };
+test(
+  "one strange device does not lock out the others, and many have a limit",
+  oneAddress,
+  async (t) => {
+    const { laptop, phone } = await startLaptop(t);
+    laptop.pairingLink();
+    // A connection closes when nothing holds it any more.
+    const held = await holdConnections(t, laptop, 5, "127.0.0.2");
+    assert.equal(held.length, 3);
+    assert.equal((await dictate(await connect(t, laptop, phone))).text, "hello test");
+
+    const more = [3, 4, 5, 6, 7, 8, 9].map((i) => holdConnections(t, laptop, 3, `127.0.0.${i}`));
+    assert.equal((await Promise.all(more)).flat().length + held.length, 20);
+  }
+);
+
+test("a device that stops in the middle of the connect gives its place back", async (t) => {
+  const { laptop, phone } = await startLaptop(t);
+  // It lets the first packet of each stranger through, and no answer comes back.
+  const back = createSocket("udp4");
+  t.after(() => back.close());
+  for (let i = 0; i < 3; i++) {
+    const front = createSocket("udp4");
+    await new Promise((resolve) => front.bind(0, "127.0.0.1", resolve));
+    t.after(() => front.close());
+    const first = new Promise((resolve) =>
+      front.once("message", (packet) => back.send(packet, laptop.port, "127.0.0.1", resolve))
+    );
+    connect(t, laptop, SecretKey.generate(), ALPN, { to: front.address().port }).catch(() => {});
+    await first;
+  }
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await assert.rejects(connect(t, laptop, phone));
+  await new Promise((resolve) => setTimeout(resolve, 5000));
+  assert.equal((await dictate(await connect(t, laptop, phone))).text, "hello test");
+});
+
+test("only devices in the networks of this PC get an answer", async (t) => {
+  const lan = { family: "IPv4", address: "192.0.2.5", cidr: "192.0.2.5/24" };
+  const own = { family: "IPv4", address: "127.0.0.1", cidr: "127.0.0.1/8" };
+  let networks = { lan: [lan] };
+  const { laptop, phone } = await startLaptop(t, { networkInterfaces: () => networks });
+  assert.equal(laptop.hasAddress(), false, "the QR code has no other address");
+  const silence = new Promise((resolve) => setTimeout(resolve, 700, "silence"));
+  const far = connect(t, laptop, phone).then(
+    () => "connected",
+    () => "refused"
+  );
+  assert.equal(await Promise.race([far, silence]), "silence");
+  // The user can change the network while the feature is on.
+  networks = { lan: [lan], own: [own] };
+  assert.equal((await dictate(await connect(t, laptop, phone))).text, "hello test");
+});
+
+test("a phone has at most two dictations at once", async (t) => {
+  const { promise, resolve } = Promise.withResolvers();
+  const { laptop, phone, dictations } = await startLaptop(t, { answer: () => promise });
+  const start = async () => dictate(await connect(t, laptop, phone));
+  const first = [start(), start()];
+  await waitFor(() => dictations.filter((item) => item.state === "finished").length === 2);
+  assert.deepEqual(await start(), { error: "busy" });
+  assert.equal(dictations.length, 2);
+  resolve({ text: "hello test" });
+  await Promise.all(first);
+  assert.equal((await start()).text, "hello test");
+});
+
+test("strangers cannot fill the log", async (t) => {
+  let clock = 0;
+  const { laptop, log } = await startLaptop(t, { now: () => clock });
+  const refused = () => log.filter((entry) => entry.event === "refused").length;
+  const knock = async () => (await connect(t, laptop, SecretKey.generate())).closed();
+  for (let i = 0; i < 3; i++) await knock();
+  assert.equal(refused(), 1);
+  clock += 60_000;
+  await knock();
+  assert.equal(refused(), 2);
 });
 
 test("a new phone pairs with the QR code and can then dictate", async (t) => {
@@ -341,6 +434,15 @@ test("of three phones with the same code, only one is paired", async (t) => {
   assert.equal(paired.size, 2);
 });
 
+test("a phone that cannot be saved does not wait", async (t) => {
+  const { laptop } = await startLaptop(t, {
+    addPhone: async () => {
+      throw new Error("disk full");
+    },
+  });
+  await assert.rejects(pair(t, laptop, { code: newCode(laptop), name: "Pixel" }), /failed/);
+});
+
 test("a name from another device is cut and cleaned", () => {
   assert.equal(cleanName("a\u0000\u202eb".padEnd(100, "c")).length, 60);
   assert.equal(cleanName("a\u0000\u202eb"), "ab");
@@ -353,6 +455,20 @@ test("only a search for its own ID gets an answer, with the real port", async (t
   const { laptop, findPort } = await startLaptop(t, { ports: [busy, free] });
   assert.equal(await find(laptop.id, findPort), `only-whispers/here/1 ${laptop.id} ${free}`);
   assert.equal(await find(idOf(SecretKey.generate()), findPort), null);
+});
+
+test("a search that nobody can answer does not stop the app", async (t) => {
+  let socket;
+  t.mock.method(dgram, "createSocket", (...args) => (socket = createSocket(...args)));
+  const file = require.resolve("../../src/helpers/phoneReceiver");
+  const loaded = require.cache[file];
+  delete require.cache[file];
+  t.after(() => (require.cache[file] = loaded));
+  const { startReceiver: start } = require(file);
+  const { laptop, findPort } = await startLaptop(t, { start });
+  const search = Buffer.from(`only-whispers/find/1 ${laptop.id}`);
+  socket.emit("message", search, { address: "127.0.0.1", port: 0 });
+  assert.equal(await find(laptop.id, findPort), `only-whispers/here/1 ${laptop.id} ${laptop.port}`);
 });
 
 test("it works without the search port, and says when all other ports are busy", async (t) => {

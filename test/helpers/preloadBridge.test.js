@@ -119,7 +119,9 @@ test("phone events come without the Electron event", () => {
   listeners.get("phone-text-to-clean")({ senderId: 1 }, "id", "text");
   listeners.get("phone-text-cancelled")({ senderId: 1 }, "id");
   listeners.get("phone-dictation-changed")({ senderId: 1 }, { enabled: true });
-  assert.deepEqual(received, [["id", "text"], ["id"], [{ enabled: true }]]);
+  api.onControlPanelHidden((...args) => received.push(args));
+  listeners.get("control-panel-hidden")({ senderId: 1 });
+  assert.deepEqual(received, [["id", "text"], ["id"], [{ enabled: true }], []]);
 });
 
 test("shortcut cancellation forwards the history choice without the Electron event", () => {

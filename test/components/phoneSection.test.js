@@ -13,7 +13,12 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
   t.after(() => root && React.act(async () => root.unmount())); // first: before globals go
   let state = { enabled: false, problem: null, phones: [] };
   let onChange = null;
+  let onHidden = null;
   const api = {
+    onControlPanelHidden: (callback) => {
+      onHidden = callback;
+      return () => (onHidden = null);
+    },
     getPhoneDictation: async () => state,
     setPhoneDictationEnabled: t.mock.fn(async (enabled) => change({ enabled })),
     removePhone: t.mock.fn(async (id) =>
@@ -98,6 +103,14 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
     assert.deepEqual(codes(), [], "no old code after the next Turn on");
   });
 
+  await t.test("closing the window to the tray stops the code", async () => {
+    await press("phone.pair");
+    isStopped();
+    await React.act(async () => onHidden());
+    assert.deepEqual(codes(), []);
+    assert.equal(isStopped(), true);
+  });
+
   await t.test("an old code goes, and a new one comes with one click", async () => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     await press("phone.pair");
@@ -122,6 +135,17 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
     assert.deepEqual(api.removePhone.mock.calls[0].arguments, ["a1"]);
     assert.doesNotMatch(container.textContent, /Pixel/);
     assert.match(container.textContent, /Other phone/);
+  });
+
+  await t.test("a change that cannot be saved shows a text", async () => {
+    api.removePhone.mock.mockImplementationOnce(async () => {
+      throw new Error("disk full");
+    });
+    await press("common.remove");
+    assert.match(container.textContent, /common\.errorSeeLogs/);
+    await click(toggle());
+    await click(toggle());
+    assert.doesNotMatch(container.textContent, /common\.errorSeeLogs/);
   });
 
   await t.test("a problem shows a text, and no pairing", async () => {

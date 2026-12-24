@@ -43,7 +43,11 @@ test("sending the control panel to the tray closes the permission guide explicit
   const manager = new WindowManager();
   const closes = [];
   manager.permissionGuide = { close: (...args) => closes.push(args) };
-  manager.controlPanelWindow = { isDestroyed: () => false, hide: () => undefined };
+  manager.controlPanelWindow = {
+    isDestroyed: () => false,
+    hide: () => undefined,
+    webContents: { send: () => undefined },
+  };
   manager.hideControlPanelToTray();
   assert.deepEqual(
     closes.map(([, notify]) => notify),

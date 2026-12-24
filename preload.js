@@ -327,6 +327,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     "phone-dictation-changed",
     (callback) => (_event, state) => callback(state)
   ),
+  onControlPanelHidden: registerListener("control-panel-hidden", (callback) => () => callback()),
   onPhoneTextToClean: registerListener(
     "phone-text-to-clean",
     (callback) => (_event, id, text) => callback(id, text)

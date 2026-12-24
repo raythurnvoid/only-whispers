@@ -1937,6 +1937,8 @@ class WindowManager {
     // The guide cannot watch the panel's hide event (occlusion fires it too),
     // so the one real hide path tells it.
     this.permissionGuide?.close(false, true);
+    // The page stays loaded, but its pairing code must not go on.
+    this.controlPanelWindow.webContents.send("control-panel-hidden");
     this.controlPanelWindow.hide();
     dockManager.setControlPanelVisible(false);
   }

@@ -11,6 +11,7 @@ export default function PhoneSection() {
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState<{ image: string; until: number } | null>(null);
   const [isOld, setIsOld] = useState(false);
+  const [isUnsaved, setIsUnsaved] = useState(false);
   const phones = state?.phones ?? [];
   // The newest phone is the last one.
   const lastPaired = phones.at(-1)?.addedAt;
@@ -20,6 +21,8 @@ export default function PhoneSection() {
     void window.electronAPI.getPhoneDictation().then(setState);
     return window.electronAPI.onPhoneDictationChanged?.(setState);
   }, []);
+
+  useEffect(() => window.electronAPI.onControlPanelHidden?.(() => setCode(null)), []);
 
   // The code stops working when it is not on the screen.
   const isPairing = isOn && code !== null;
@@ -39,9 +42,14 @@ export default function PhoneSection() {
     return () => clearTimeout(timer);
   }, [code]);
 
-  const turn = async (enabled: boolean) => {
+  const change = async (work: Promise<unknown>) => {
     setBusy(true);
-    await window.electronAPI.setPhoneDictationEnabled(enabled).finally(() => setBusy(false));
+    // With a full disk the change works only until the next start.
+    await work.then(
+      () => setIsUnsaved(false),
+      () => setIsUnsaved(true)
+    );
+    setBusy(false);
   };
   const showCode = async () => setCode(await window.electronAPI.startPhonePairing());
 
@@ -61,14 +69,16 @@ export default function PhoneSection() {
           <SettingsRow label={t("phone.turnOn")} description={t("phone.turnOnDescription")}>
             <Toggle
               checked={!!state?.enabled}
-              onChange={(enabled) => void turn(enabled)}
+              onChange={(enabled) =>
+                void change(window.electronAPI.setPhoneDictationEnabled(enabled))
+              }
               disabled={!state || busy}
               ariaLabel={t("phone.turnOn")}
             />
           </SettingsRow>
-          {state?.problem && (
+          {(state?.problem || isUnsaved) && (
             <p role="alert" className="mt-1 text-xs text-destructive">
-              {t(state.problem === "ports" ? "phone.portsBusy" : "common.errorSeeLogs")}
+              {t(state?.problem === "ports" ? "phone.portsBusy" : "common.errorSeeLogs")}
             </p>
           )}
         </SettingsPanelRow>
@@ -116,7 +126,7 @@ export default function PhoneSection() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => void window.electronAPI.removePhone(phone.id)}
+                onClick={() => void change(window.electronAPI.removePhone(phone.id))}
               >
                 {t("common.remove")}
               </Button>

@@ -1,6 +1,6 @@
 import { hasTextContent } from "../helpers/textContent";
 import { trackRequest } from "../services/ai/requestCancellation";
-import { getSettings } from "../stores/settingsStore";
+import { getEffectiveCleanupModel, getSettings } from "../stores/settingsStore";
 import { writeSpokenEmails } from "./addresses";
 import { getAgentName } from "./agentName";
 import { applyChineseScript, resolveChineseScriptTarget } from "./chineseScript";
@@ -50,12 +50,10 @@ async function cleanUp(
   backgroundId?: string
 ): Promise<string> {
   const startedAt = Date.now();
-  const [{ default: ReasoningService }, { getEffectiveCleanupModel }, { getCleanupInstructions }] =
-    await Promise.all([
-      import("../services/ReasoningService"),
-      import("../stores/settingsStore"),
-      import("../config/prompts"),
-    ]);
+  const [{ default: ReasoningService }, { getCleanupInstructions }] = await Promise.all([
+    import("../services/ReasoningService"),
+    import("../config/prompts"),
+  ]);
   const model = getEffectiveCleanupModel();
   const mode = await resolveCleanupMode(false, getCleanupInstructions());
   if (!model || shouldSkipDictationCleanup(model, text, mode, getCleanupInstructions())) {

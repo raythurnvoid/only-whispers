@@ -91,15 +91,15 @@ test("a stopped phone cleanup ends its Qwen request, and cannot start another on
   model.cleanLocally = t.mock.fn(async () => "Clean.");
   const stop = new AbortController();
   IPCHandlers.prototype._cleanPhoneText.call(main, "raw", stop.signal);
-  const [[, phoneId]] = sent.splice(0);
+  const [[, phoneTextId]] = sent.splice(0);
   const ask = (options) =>
     call("local-cleanup-request", from(pill), "Clean up.", "raw", { ...options });
 
-  assert.equal((await ask({ phoneId })).success, true);
+  assert.equal((await ask({ phoneTextId })).success, true);
   assert.equal(model.cleanLocally.mock.calls[0].arguments[2].cancel, stop.signal);
   stop.abort();
-  assert.deepEqual(sent, [["phone-text-cancelled", phoneId]]);
-  assert.equal((await ask({ phoneId })).success, false);
+  assert.deepEqual(sent, [["phone-text-cancelled", phoneTextId]]);
+  assert.equal((await ask({ phoneTextId })).success, false);
   assert.equal(model.cleanLocally.mock.callCount(), 1);
   // A normal dictation has no such signal.
   assert.equal((await ask()).success, true);

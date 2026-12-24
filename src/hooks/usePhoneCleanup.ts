@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { cancelRequest } from "../services/ai/requestCancellation";
+import { cancelRequest, isRequestCancelled } from "../services/ai/requestCancellation";
 import { cleanSavedText } from "../utils/cleanSavedText";
 import logger from "../utils/logger";
 
@@ -10,7 +10,11 @@ export function usePhoneCleanup() {
     const stopClean = window.electronAPI?.onPhoneTextToClean?.(async (id, text) => {
       const cleaned = await cleanSavedText(
         text,
-        (error) => logger.warn("Phone cleanup failed", { code: (error as { code?: string }).code }),
+        (error) => {
+          // A normal dictation or a Cancel on the phone stopped it.
+          if (isRequestCancelled(id)) return;
+          logger.warn("Phone cleanup failed", { error: (error as Error).message }, "phone");
+        },
         id
       );
       window.electronAPI.phoneTextCleaned(id, cleaned);

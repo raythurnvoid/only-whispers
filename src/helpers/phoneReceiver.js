@@ -3,6 +3,8 @@
 // It runs in its own process (phoneReceiverProcess.js).
 const { randomBytes } = require("node:crypto");
 const { createSocket } = require("node:dgram");
+const { BlockList, isIPv4 } = require("node:net");
+const os = require("node:os");
 
 const ALPN = Buffer.from("only-whispers/dictation/1");
 const PAIR_ALPN = Buffer.from("only-whispers/pair/1");
@@ -10,6 +12,7 @@ const FIND_PORT = 42159;
 // The first free one. The firewall rule names all of them.
 const PORTS = [42158, 42160, 42161, 42162, 42163, 42164, 42165, 42166, 42167];
 const CODE_MS = 5 * 60_000;
+const CONNECT_MS = 5000;
 const MESSAGE_MS = 10_000;
 const MAX_NAME = 60;
 const MAX_HEADER = 4096;
@@ -17,6 +20,10 @@ const MAX_HEADER = 4096;
 const MAX_AUDIO = 10 * 60 * 32000;
 // Strangers can connect too, until the app knows their ID.
 const MAX_UNKNOWN = 20;
+const MAX_FROM_ONE_ADDRESS = 3;
+// For each phone. The last one can still get its text when the user starts a new one.
+const MAX_DICTATIONS = 2;
+const STRANGER_LOG_MS = 60_000;
 
 // phones: the IDs of the paired phones. addPhone(id, name) saves a new one and calls setPhones.
 // startDictation() gives { write(sound), finish(), end(isCancelled) }. finish() gives the answer for
@@ -32,12 +39,13 @@ async function startReceiver({
   ports = PORTS,
   findPort = FIND_PORT,
   now = Date.now,
+  networkInterfaces = os.networkInterfaces,
 }) {
-  const iroh = require("@number0/iroh");
+  const iroh = loadIroh();
 
   function bind(port) {
     const builder = iroh.Endpoint.builder();
-    // No servers of the iroh company. Without a relay, nothing outside the local network is used.
+    // No servers of the iroh company.
     iroh.presetMinimal(builder);
     if (relay) {
       const relays = iroh.RelayMap.empty();
@@ -69,11 +77,41 @@ async function startReceiver({
   let paired = new Set(phones);
   // The open connections of paired phones, each with the ID of its phone.
   const open = new Map();
-  let unknown = 0;
+  // The phones of the running dictations.
+  const dictating = [];
+  // The addresses of the connections that have no ID yet.
+  const unknown = [];
+  const lastLogs = {};
+
+  // Strangers cannot push the other lines out of the log.
+  function logStranger(event) {
+    if (now() - lastLogs[event] < STRANGER_LOG_MS) return;
+    lastLogs[event] = now();
+    log({ event });
+  }
+
+  // iroh asks the router to open the port to the internet, and has no switch for it. So only
+  // devices in the networks of this PC get an answer.
+  function isNear(address) {
+    const networks = new BlockList();
+    for (const { family, address: own, cidr } of Object.values(networkInterfaces()).flat()) {
+      if (family === "IPv4") networks.addSubnet(own, Number(cidr.split("/")[1]));
+    }
+    return isIPv4(address) && networks.check(address);
+  }
+  const addresses = () =>
+    endpoint
+      .addr()
+      .directAddresses()
+      .filter((item) => isNear(hostOf(item)));
 
   // The connection, when its phone may dictate.
   async function admit(incoming) {
-    const connection = await (await incoming.accept()).connect();
+    const connecting = incoming.accept().then((accepting) => accepting.connect());
+    const connection = await inTime(connecting, CONNECT_MS).catch((error) => {
+      connecting.then((late) => late.close(1n, Buffer.from("late"))).catch(() => {});
+      throw error;
+    });
     // iroh has proved that the phone holds the secret key of this ID.
     const phone = connection.remoteId().toString();
     if (PAIR_ALPN.equals(connection.alpn())) await pair(connection, phone);
@@ -87,37 +125,48 @@ async function startReceiver({
   }
 
   async function serve(incoming) {
-    if (unknown >= MAX_UNKNOWN) return incoming.refuse();
-    unknown++;
-    const connection = await admit(incoming).finally(() => unknown--);
+    const { kind, addr, endpointId } = await incoming.remoteAddr();
+    const address = kind === "ip" ? hostOf(addr) : endpointId;
+    if (kind === "ip" && !isNear(address)) return incoming.ignore();
+    if (unknown.length >= MAX_UNKNOWN || count(unknown, address) >= MAX_FROM_ONE_ADDRESS) {
+      return incoming.refuse();
+    }
+    unknown.push(address);
+    const connection = await admit(incoming).finally(() => remove(unknown, address));
     if (!connection) return;
     const phone = connection.remoteId().toString();
-    // One connection is one dictation.
-    connection.setMaxConcurrentBiStreams(1n);
     log({ event: "connected", path: pathOf(connection) });
+    // One connection is one dictation, so a second stream is never read.
     const stream = await connection.acceptBi().catch(() => null);
     if (!stream) return;
     // The user can remove the phone while its connection is open.
     if (!paired.has(phone)) return refuse(connection);
-    await takeDictation(connection, stream);
+    dictating.push(phone);
+    const isBusy = count(dictating, phone) > MAX_DICTATIONS;
+    await takeDictation(connection, stream, isBusy).finally(() => remove(dictating, phone));
   }
 
   function refuse(connection) {
-    log({ event: "refused" });
+    logStranger("refused");
     connection.close(403n, Buffer.from("unknown device"));
   }
 
   // Every device can call this. So it reads nothing when no QR code is on the screen.
   async function pair(connection, phone) {
     const { send, message } =
-      (isValid() && (await inTime(readPairing(connection)).catch(() => null))) || {};
+      (isValid() && (await inTime(readPairing(connection), MESSAGE_MS).catch(() => null))) || {};
     if (!isValid() || message?.code !== code.text) {
-      log({ event: "pairing_refused" });
+      logStranger("pairing_refused");
       return connection.close(403n, Buffer.from("code not valid"));
     }
     // It works only once.
     code = null;
-    await addPhone(phone, cleanName(message.name));
+    try {
+      await addPhone(phone, cleanName(message.name));
+    } catch (error) {
+      connection.close(1n, Buffer.from("failed"));
+      throw error;
+    }
     log({ event: "paired" });
     await send.writeAll(Buffer.from(JSON.stringify({ name: cleanName(name) })));
     await send.finish();
@@ -125,7 +174,7 @@ async function startReceiver({
     await connection.closed();
   }
 
-  async function takeDictation(connection, { send, recv }) {
+  async function takeDictation(connection, { send, recv }, isBusy) {
     const started = performance.now();
     let audioBytes = 0;
     const done = (event) =>
@@ -137,7 +186,8 @@ async function startReceiver({
       });
     let dictation, reply;
     try {
-      if (!(await readHeader(recv))) reply = { error: "failed" };
+      if (isBusy) reply = { error: "busy" };
+      else if (!(await readHeader(recv))) reply = { error: "failed" };
       else dictation = startDictation();
       while (!reply) {
         const part = Buffer.from(await recv.read(65_536));
@@ -182,7 +232,7 @@ async function startReceiver({
       const incoming = await endpoint.acceptNext();
       if (!incoming) return;
       // No reason in the log: an error message can hold parts of the data.
-      serve(incoming).catch(() => log({ event: "failed" }));
+      serve(incoming).catch(() => logStranger("failed"));
     }
   })();
 
@@ -191,15 +241,11 @@ async function startReceiver({
   return {
     id,
     port,
-    hasAddress: () => endpoint.addr().directAddresses().length > 0,
+    hasAddress: () => addresses().length > 0,
     // The text for a new QR code. The last one stops working.
     pairingLink() {
       code = { text: randomBytes(16).toString("hex"), until: now() + CODE_MS };
-      const address = new iroh.EndpointAddr(
-        endpoint.id(),
-        relay || null,
-        endpoint.addr().directAddresses()
-      );
+      const address = new iroh.EndpointAddr(endpoint.id(), relay || null, addresses());
       const ticket = iroh.EndpointTicket.fromAddr(address).toString();
       return { link: `onlywhispers://pair#${ticket}.${code.text}`, until: code.until };
     },
@@ -217,6 +263,14 @@ async function startReceiver({
       await accepting;
     },
   };
+}
+
+function loadIroh() {
+  try {
+    return require("@number0/iroh");
+  } catch (error) {
+    throw Object.assign(error, { code: "NO_NETWORK_LIBRARY" });
+  }
 }
 
 // True when the phone has the whole answer.
@@ -256,13 +310,18 @@ async function readHeader(recv) {
   return v === 1 && audio === "pcm_s16le" && rate === 16000 && channels === 1;
 }
 
-function inTime(work) {
+function inTime(work, ms) {
   let timer;
   const late = new Promise((_resolve, reject) => {
-    timer = setTimeout(reject, MESSAGE_MS, new Error("late"));
+    timer = setTimeout(reject, ms, new Error("late"));
   });
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
+
+// "192.168.1.5:42158" without the port.
+const hostOf = (address) => address.slice(0, address.lastIndexOf(":"));
+const count = (list, value) => list.filter((item) => item === value).length;
+const remove = (list, value) => list.splice(list.indexOf(value), 1);
 
 // The name comes from another device.
 function cleanName(name) {
@@ -277,7 +336,8 @@ function cleanName(name) {
 async function answerSearches(id, port, findPort) {
   const socket = createSocket("udp4");
   socket.on("message", (message, phone) => {
-    if (message.toString() === `only-whispers/find/1 ${id}`) {
+    // Port 0 is not a real sender, and an answer to it throws.
+    if (phone.port && message.toString() === `only-whispers/find/1 ${id}`) {
       socket.send(`only-whispers/here/1 ${id} ${port}`, phone.port, phone.address, () => {});
     }
   });

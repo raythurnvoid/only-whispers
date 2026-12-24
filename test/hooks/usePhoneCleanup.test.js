@@ -21,7 +21,9 @@ test("the pill window cleans up phone dictations", async (t) => {
   t.after(() => root && React.act(async () => root.unmount()));
   let clean, cancel;
   const cleaned = [];
+  const warnings = [];
   const api = {
+    log: async (entry) => entry.level === "warn" && warnings.push(entry.meta),
     onPhoneTextToClean: (callback) => {
       clean = callback;
       return () => (clean = null);
@@ -60,7 +62,7 @@ test("the pill window cleans up phone dictations", async (t) => {
     api.localCleanupRequest = t.mock.fn(async () => ({ success: true, ready: true, text: CLEAN }));
     await clean("b", RAW);
     assert.deepEqual(cleaned.splice(0), [["b", CLEAN]]);
-    assert.equal(api.localCleanupRequest.mock.calls[0].arguments[2].phoneId, "b");
+    assert.equal(api.localCleanupRequest.mock.calls[0].arguments[2].phoneTextId, "b");
   });
 
   await t.test("a cancel stops the Luna request", async () => {
@@ -80,12 +82,14 @@ test("the pill window cleans up phone dictations", async (t) => {
     assert.equal(signal.aborted, true);
     await work;
     cleaned.length = 0;
+    assert.deepEqual(warnings, [], "a cancel is not a failure");
   });
 
   await t.test("after a failure the text comes back without cleanup", async () => {
     t.mock.method(globalThis, "fetch", async () => new Response("no", { status: 500 }));
     await clean("d", RAW);
     assert.deepEqual(cleaned.splice(0), [["d", RAW]]);
+    assert.ok(warnings.at(-1).error, "the Logs page gets the reason");
   });
 
   await React.act(async () => root.unmount());

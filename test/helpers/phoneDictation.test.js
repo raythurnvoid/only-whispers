@@ -83,6 +83,28 @@ test("off by default: no process, no network library, no open port, no file", as
   assert.ok(!loaded.some((file) => file.includes("@number0") || /phoneReceiver\.js$/.test(file)));
 });
 
+test("a phone that is removed during the start is cut off", async (t) => {
+  const iroh = require("@number0/iroh");
+  const builder = iroh.Endpoint.builder();
+  iroh.presetMinimal(builder);
+  const endpoint = await builder.bind();
+  t.after(() => endpoint.close());
+  const { phone } = create(t);
+  const id = endpoint.id().toString();
+  phone.write({ phones: [{ id, name: "Pixel", addedAt: new Date().toISOString() }] });
+  const start = phone.setEnabled(true);
+  await wait(20);
+  assert.equal(phone.receiver, null, "it still starts");
+  phone.removePhone(id);
+  await start;
+  const { receiver } = phone;
+  const address = new iroh.EndpointAddr(iroh.EndpointId.fromString(receiver.id), null, [
+    `127.0.0.1:${receiver.port}`,
+  ]);
+  const connection = await endpoint.connect(address, Buffer.from("only-whispers/dictation/1"));
+  assert.match(await connection.closed(), /unknown device/);
+});
+
 test("the ports are open only while it is on", async (t) => {
   const { phone } = create(t);
   assert.equal((await phone.setEnabled(true)).enabled, true);
@@ -212,6 +234,18 @@ test("the pairing page gets a QR picture, and the file has no readable key", asy
   assert.ok(!fs.readFileSync(phone.file, "utf8").includes(key));
 });
 
+test("without a safe place for the key it does not start, and saves no key", async (t) => {
+  const phone = create(t, {
+    safeStorage: {
+      encryptString: () => {
+        throw new Error("no keyring");
+      },
+    },
+  }).phone;
+  assert.equal((await phone.setEnabled(true)).problem, "failed");
+  assert.equal(JSON.parse(fs.readFileSync(phone.file, "utf8")).key, "");
+});
+
 test("a key that cannot be read is replaced, and the phones must pair again", async (t) => {
   const { phone } = create(t);
   phone.write({ key: "", phones: [{ id: "a", name: "Pixel" }] });
@@ -249,6 +283,39 @@ test("long sound is written in pieces while the user speaks, and no sample is lo
   const pieces = calls.pieces.map((piece) => piece.pcm);
   assert.ok(pieces.every((piece) => piece.length <= 28 * SECOND));
   assert.deepEqual(Buffer.concat(pieces), pcm);
+});
+
+test("two phones at once give the speech model one piece at a time", async (t) => {
+  let running = 0;
+  const { phone } = create(t, {
+    transcribe: async () => {
+      assert.equal(++running, 1);
+      await wait(50);
+      running--;
+      return { text: "words" };
+    },
+  });
+  const answers = [1, 2, 3].map(() => {
+    const dictation = phone.startDictation();
+    speak(dictation, sound(30));
+    return dictation.finish();
+  });
+  for (const { text } of await Promise.all(answers)) assert.equal(text, "Clean words words.");
+});
+
+test("the sound for the speech model does not stay on the disk", async (t) => {
+  const userData = newFolder(t);
+  const folder = path.join(userData, "phone-pieces");
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, "after-a-crash.wav"), "sound");
+  const { phone, calls } = create(t, { userData, transcribe: () => new Promise(() => {}) });
+  await phone.start();
+  assert.equal(fs.existsSync(folder), false);
+  finishOne(phone);
+  await waitFor(() => fs.existsSync(folder) && fs.readdirSync(folder).length === 1);
+  await phone.shutdown();
+  assert.equal(calls.rows.length, 1);
+  assert.equal(fs.existsSync(folder), false);
 });
 
 test("a normal dictation goes first", async (t) => {
@@ -330,7 +397,10 @@ test("busy, failed and no speech", async (t) => {
     speak(third, sound(seconds));
     assert.deepEqual(await third.finish(), { error: "no_speech" });
   }
-  assert.equal(silent.calls.rows.length, 0);
+  // Like a normal dictation: the model can miss words, so Home keeps the sound.
+  assert.equal(silent.calls.rows.length, 1);
+  assert.equal(silent.calls.rows[0].error.code, "NO_SPEECH_DETECTED");
+  assert.equal(silent.calls.rows[0].wav.length, 44 + SECOND);
 });
 
 // A dictation after Stop, with its answer.

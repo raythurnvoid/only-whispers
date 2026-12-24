@@ -8,17 +8,18 @@ const { setTimeout: delay } = require("node:timers/promises");
 const debugLogger = require("./debugLogger");
 const { newWav, pauseCut } = require("./parakeetWorker");
 const { startReceiverProcess } = require("./phoneReceiverProcess");
-const { getSafeTempDir } = require("./safeTempDir");
 const { writePhoneLog } = require("./startTimingLog");
 
 // 16 kHz, 16-bit, mono.
 const BYTES_PER_SECOND = 32000;
-// One window of the speech models. A normal dictation never waits for more than one.
+// One window of the speech models. A normal dictation never waits for more than one, also when
+// several phones speak.
 const PIECE_BYTES = 28 * BYTES_PER_SECOND;
 const MIN_BYTES = BYTES_PER_SECOND / 10;
 // After Stop. The phone waits 120 s.
 const ANSWER_MS = 100_000;
 const RESTART_MS = 5000;
+const NO_SPEECH = "NO_SPEECH_DETECTED";
 
 class PhoneDictation {
   // waitForModel() ends when the speech model can write. transcribe(file) and clean(text, signal)
@@ -37,6 +38,9 @@ class PhoneDictation {
   }) {
     this.userData = userData;
     this.file = path.join(userData, "phone-dictation.json");
+    // The sound for the speech model, one file at a time.
+    this.piecesFolder = path.join(userData, "phone-pieces");
+    this.pieces = Promise.resolve();
     this.safeStorage = safeStorage;
     this.isDictating = isDictating;
     this.waitForModel = waitForModel;
@@ -70,8 +74,13 @@ class PhoneDictation {
 
   write(change) {
     const next = { ...this.state, ...change };
-    fs.writeFileSync(`${this.file}.new`, JSON.stringify(next, null, 2), { mode: 0o600 });
-    fs.renameSync(`${this.file}.new`, this.file);
+    try {
+      fs.writeFileSync(`${this.file}.new`, JSON.stringify(next, null, 2), { mode: 0o600 });
+      fs.renameSync(`${this.file}.new`, this.file);
+    } catch (error) {
+      debugLogger.warn("Could not save phone-dictation.json", { code: error.code }, "phone");
+      throw error;
+    }
     this.state = next;
   }
 
@@ -82,7 +91,13 @@ class PhoneDictation {
       return Buffer.from(key, "hex");
     } catch {
       const key = crypto.randomBytes(32);
-      const encrypted = this.safeStorage.encryptString(key.toString("hex"));
+      let encrypted;
+      try {
+        encrypted = this.safeStorage.encryptString(key.toString("hex"));
+      } catch (error) {
+        // For example Linux without a keyring. This key is never saved as plain text.
+        throw Object.assign(error, { code: "NO_KEY_STORAGE" });
+      }
       this.write({ key: encrypted.toString("base64"), phones: [] });
       return key;
     }
@@ -94,8 +109,16 @@ class PhoneDictation {
     return this.change;
   }
 
+  // Also when the feature is off: a crash can leave a piece.
   start() {
-    return this.queue(() => this.apply());
+    return this.queue(async () => {
+      await this.deletePieces();
+      await this.apply();
+    });
+  }
+
+  async deletePieces() {
+    await fs.promises.rm(this.piecesFolder, { recursive: true, force: true }).catch(() => {});
   }
 
   setEnabled(enabled) {
@@ -115,6 +138,7 @@ class PhoneDictation {
     this.closing.abort(new Error("The app was closed before the text was ready."));
     await Promise.allSettled(this.finishing);
     await this.queue(() => this.closeReceiver());
+    await this.deletePieces();
   }
 
   async closeReceiver() {
@@ -130,9 +154,8 @@ class PhoneDictation {
     else if (!this.receiver) {
       const log = (entry) => void writePhoneLog(this.userData, entry).catch(() => {});
       try {
-        const secretKey = this.secretKey();
         this.receiver = await startReceiverProcess({
-          secretKey,
+          secretKey: this.secretKey(),
           name: os.hostname(),
           relay: this.state.relay,
           phones: this.state.phones.map((phone) => phone.id),
@@ -140,10 +163,13 @@ class PhoneDictation {
           startDictation: () => this.startDictation(),
           log,
           onCrash: () => {
+            debugLogger.warn("The phone part ended by itself and starts again", {}, "phone");
             this.receiver = null;
-            setTimeout(() => void this.start(), RESTART_MS).unref();
+            setTimeout(() => void this.queue(() => this.apply()), RESTART_MS).unref();
           },
         });
+        // The user can remove a phone during the start.
+        this.sendPhones();
       } catch (error) {
         this.problem = error.code === "PORTS_BUSY" ? "ports" : "failed";
         log({ event: "failed" });
@@ -169,8 +195,8 @@ class PhoneDictation {
     // Cut it off first, also when the file can't be saved.
     this.state = { ...this.state, phones };
     this.sendPhones();
-    this.write({ phones });
     this.onChange(this.getState());
+    this.write({ phones });
     return this.getState();
   }
 
@@ -207,9 +233,14 @@ class PhoneDictation {
       work = work.then(async () => {
         // Here and not in the speech queue, where it would hold a normal dictation.
         await orAbort(this.waitForModel(), stop.signal);
-        await this.waitForQuiet(stop.signal);
-        speech = await this.transcribePiece(pcm);
-        texts.push(speech.text.trim());
+        this.pieces = this.pieces
+          .catch(() => {})
+          .then(async () => {
+            await this.waitForQuiet(stop.signal);
+            speech = await this.transcribePiece(pcm);
+            texts.push(speech.text.trim());
+          });
+        await this.pieces;
       });
       // finish() reports it.
       work.catch(() => {});
@@ -241,12 +272,19 @@ class PhoneDictation {
         return { error: isBusy ? "busy" : "failed" };
       }
       const rawText = texts.filter(Boolean).join(" ");
-      if (!rawText) return { error: "no_speech" };
+      if (!rawText) {
+        // The speech model can miss words. Like a normal dictation, it stays in Home for Retry.
+        const error = new Error("No speech detected in audio");
+        if (texts.length) {
+          saveRow({ text: "", rawText: null, error: Object.assign(error, { code: NO_SPEECH }) });
+        }
+        return { error: "no_speech" };
+      }
       // Late or failed: the phone gets the text without cleanup.
       const text = await this.cleanUp(rawText, signal).catch(() => rawText);
       stop.signal.throwIfAborted();
       saveRow({ text, rawText });
-      // The speech models are set to English.
+      // English only for now.
       return { text, language: "en" };
     };
     // The model can load while the user speaks. addPiece() reports an error.
@@ -283,8 +321,9 @@ class PhoneDictation {
   }
 
   async transcribePiece(pcm) {
-    const file = path.join(getSafeTempDir(), `only-whispers-phone-${crypto.randomUUID()}.wav`);
+    const file = path.join(this.piecesFolder, `${crypto.randomUUID()}.wav`);
     try {
+      await fs.promises.mkdir(this.piecesFolder, { recursive: true });
       const wav = newWav(pcm.length);
       pcm.copy(wav, 44);
       await fs.promises.writeFile(file, wav, { mode: 0o600 });
@@ -307,6 +346,8 @@ class PhoneDictation {
         if (!pause.signal.aborted) throw error;
       } finally {
         clearInterval(timer);
+        // Luna can answer first, while Qwen still works on it.
+        pause.abort();
       }
     }
   }

@@ -47,13 +47,16 @@ function createControlPanelWindow({
   bounds = { x: 120, y: 90, width: 1200, height: 800 },
 }) {
   const calls = [];
+  const sent = [];
   let currentBounds = { ...bounds };
   let isVisible = visible;
 
   return {
     calls,
+    sent,
     isVisible: () => isVisible,
     window: {
+      webContents: { send: (channel) => sent.push(channel) },
       isDestroyed: () => false,
       isVisible: () => isVisible,
       isFullScreen: () => false,
@@ -128,6 +131,13 @@ test("the page of a plugin cannot turn into a website", () => {
     false,
     "will-navigate has the rule for the app"
   );
+});
+
+test("the page learns that the control panel went to the tray", () => {
+  const { manager, sent, isVisible } = createManager({ visible: true });
+  manager.hideControlPanelToTray();
+  assert.equal(isVisible(), false);
+  assert.deepEqual(sent, ["control-panel-hidden"]);
 });
 
 test("initial restore still reveals the renderer-sized control panel", () => {

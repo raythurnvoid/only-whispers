@@ -1668,8 +1668,8 @@ class IPCHandlers {
       ) {
         return { success: false, error: "Local cleanup request refused." };
       }
-      const phoneText = options?.phoneId && this._phoneTexts.get(options.phoneId);
-      if (options?.phoneId && !phoneText) {
+      const phoneText = options?.phoneTextId && this._phoneTexts.get(options.phoneTextId);
+      if (options?.phoneTextId && !phoneText) {
         return { success: false, error: "The phone dictation was cancelled." };
       }
       const ready = !!localModel.isLocalCleanupReady();

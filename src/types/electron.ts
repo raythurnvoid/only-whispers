@@ -1007,6 +1007,7 @@ declare global {
       startPhonePairing: () => Promise<{ image: string; until: number } | null>;
       stopPhonePairing: () => Promise<void>;
       onPhoneDictationChanged?: (callback: (state: PhoneDictationState) => void) => () => void;
+      onControlPanelHidden?: (callback: () => void) => () => void;
       onPhoneTextToClean?: (callback: (id: string, text: string) => void) => () => void;
       onPhoneTextCancelled?: (callback: (id: string) => void) => () => void;
       phoneTextCleaned: (id: string, text: string) => Promise<void>;
@@ -1031,7 +1032,7 @@ declare global {
           giveUpEarly?: boolean;
           instructionsFollow?: boolean;
           startedAt?: number;
-          phoneId?: string;
+          phoneTextId?: string;
         }
       ) => Promise<{ success: boolean; ready?: boolean; text?: string; error?: string }>;
       warmLocalModel: {
