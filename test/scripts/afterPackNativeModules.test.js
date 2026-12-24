@@ -23,6 +23,7 @@ for (const target of Object.keys(IROH)) {
     t.after(() => fs.rmSync(unpacked, { recursive: true, force: true }));
     const files = [
       "src/helpers/parakeetWorker.js",
+      "src/helpers/phoneNetworks.js",
       "src/helpers/phoneReceiver.js",
       "node_modules/sherpa-onnx-node/sherpa-onnx.js",
       "node_modules/@number0/iroh/index.js",

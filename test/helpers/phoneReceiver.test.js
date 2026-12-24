@@ -121,7 +121,7 @@ async function pair(t, laptop, content, key = SecretKey.generate()) {
 const newCode = (laptop) => laptop.pairingLink().link.split(".").at(-1);
 const REFUSED = /code not valid/;
 
-function find(id, port) {
+function find(id, port, { from = "127.0.0.1" } = {}) {
   return new Promise((resolve) => {
     const socket = createSocket("udp4");
     const done = (answer) => {
@@ -131,7 +131,7 @@ function find(id, port) {
     };
     const timer = setTimeout(done, 500, null);
     socket.on("message", (answer) => done(answer.toString()));
-    socket.send(`only-whispers/find/1 ${id}`, port, "127.0.0.1");
+    socket.bind(0, from, () => socket.send(`only-whispers/find/1 ${id}`, port, "127.0.0.1"));
   });
 }
 
@@ -357,7 +357,9 @@ test(
 
 test("a device that stops in the middle of the connect gives its place back", async (t) => {
   const { laptop, phone } = await startLaptop(t);
-  // Each stranger gets only the first answer, which asks for a proof of its address.
+  // From the second one on, the laptop first asks for a proof of the address (a Retry packet). Each
+  // stranger gets only that.
+  const isRetry = (packet) => (packet[0] & 0xf0) === 0xf0;
   for (let i = 0; i < 3; i++) {
     const [front, back] = [createSocket("udp4"), createSocket("udp4")];
     t.after(() => [front, back].forEach((socket) => socket.close()));
@@ -367,14 +369,14 @@ test("a device that stops in the middle of the connect gives its place back", as
       stranger = from;
       back.send(packet, laptop.port, "127.0.0.1");
     });
-    const second = new Promise((resolve) => {
-      back.once("message", (answer) => {
-        front.send(answer, stranger.port, stranger.address);
-        back.once("message", resolve);
+    const accepted = new Promise((resolve) => {
+      back.on("message", (answer) => {
+        if (isRetry(answer)) front.send(answer, stranger.port, stranger.address);
+        else resolve();
       });
     });
     connect(t, laptop, SecretKey.generate(), ALPN, { to: front.address().port }).catch(() => {});
-    await second;
+    await accepted;
   }
   await new Promise((resolve) => setTimeout(resolve, 200));
   await assert.rejects(connect(t, laptop, phone));
@@ -382,18 +384,44 @@ test("a device that stops in the middle of the connect gives its place back", as
   assert.equal((await dictate(await connect(t, laptop, phone))).text, "hello test");
 });
 
-test("false senders take no place, and a lot of packets no time", async (t) => {
+test("a phone in two networks at once connects", async (t) => {
+  const { laptop, phone } = await startLaptop(t);
+  // iroh sends the first packets on both ways, so the laptop sees two senders. Here the other way is
+  // the faster one from the second packet on.
+  const front = createSocket("udp4");
+  const ways = [createSocket("udp4"), createSocket("udp4")];
+  t.after(() => [front, ...ways].forEach((socket) => socket.close()));
+  await new Promise((resolve) => front.bind(0, "127.0.0.1", resolve));
+  front.on("message", (packet, from) => {
+    for (const way of ways) {
+      way.send(packet, laptop.port, "127.0.0.1");
+      way.removeAllListeners("message");
+      way.on("message", (answer) => front.send(answer, from.port, from.address));
+    }
+    if (isFirst) ways.reverse();
+    isFirst = false;
+  });
+  let isFirst = true;
+  const connection = await connect(t, laptop, phone, ALPN, { to: front.address().port });
+  assert.equal((await dictate(connection)).text, "hello test");
+});
+
+test("false senders do not take all places, and a lot of packets no time", async (t) => {
   let reads = 0;
   const networkInterfaces = () => {
     reads++;
     return { own: [{ family: "IPv4", address: "127.0.0.1", cidr: "127.0.0.1/8" }] };
   };
   const { laptop, phone, findPort } = await startLaptop(t, { networkInterfaces });
-  const socket = createSocket("udp4");
-  t.after(() => socket.close());
-  for (let i = 0; i < 300; i++) {
-    socket.send("x", findPort, "127.0.0.1");
-    if (i < 10) socket.send(firstPacket(), laptop.port, "127.0.0.1");
+  // macOS has only 127.0.0.1. The phone has it too.
+  for (let i = 1; i <= (process.platform === "darwin" ? 1 : 30); i++) {
+    const socket = createSocket("udp4");
+    t.after(() => socket.close());
+    await new Promise((resolve) => socket.bind(0, `127.0.0.${i}`, resolve));
+    for (let j = 0; j < 10; j++) {
+      socket.send("x", findPort, "127.0.0.1");
+      if (j < 5) socket.send(firstPacket(), laptop.port, "127.0.0.1");
+    }
   }
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal((await dictate(await connect(t, laptop, phone))).text, "hello test");
@@ -405,7 +433,6 @@ test("only devices in the networks of this PC get an answer", async (t) => {
   const own = { family: "IPv4", address: "127.0.0.1", cidr: "127.0.0.1/8" };
   let networks = { lan: [lan] };
   const { laptop, phone, findPort } = await startLaptop(t, { networkInterfaces: () => networks });
-  assert.equal(laptop.hasAddress(), false, "the QR code has no other address");
   assert.equal(await find(laptop.id, findPort), null, "a search from another network");
   const silence = new Promise((resolve) => setTimeout(resolve, 700, "silence"));
   const far = connect(t, laptop, phone).then(
@@ -419,6 +446,66 @@ test("only devices in the networks of this PC get an answer", async (t) => {
   assert.ok(await find(laptop.id, findPort));
   assert.equal((await dictate(await connect(t, laptop, phone))).text, "hello test");
 });
+
+test(
+  "a phone can use each network of this PC, also after another one is gone, but no VPN",
+  oneAddress,
+  async (t) => {
+    const { Wifi, Cable, NordLynx, TAP } = {
+      Wifi: ["127.0.1.1", "a0:b1:c2:d3:e4:f5"],
+      Cable: ["127.0.2.1", "02:11:22:33:44:55"],
+      // Strangers are in a VPN. Its adapter has no MAC address, or one of the TAP driver.
+      NordLynx: ["127.0.3.1", "00:00:00:00:00:00"],
+      TAP: ["127.0.4.1", "00:FF:11:22:33:44"],
+    };
+    const list = (...adapters) =>
+      adapters.map(([address, mac]) => [
+        { family: "IPv4", address, cidr: `${address}/24`, mac, internal: false },
+      ]);
+    let networks = list(Wifi, Cable, NordLynx, TAP);
+    const { laptop, phone, findPort } = await startLaptop(t, { networkInterfaces: () => networks });
+    const addressesInCode = () => {
+      const [ticket] = laptop.pairingLink().link.split("#")[1].split(".");
+      return EndpointTicket.fromString(ticket).endpointAddr().directAddresses().sort();
+    };
+    assert.deepEqual(
+      addressesInCode(),
+      ["127.0.1.1", "127.0.2.1"].map((address) => `${address}:${laptop.port}`)
+    );
+    // The phone is .9 in each network. All of them are on this PC, so 127.0.0.1 is the laptop in each.
+    const at = (n) => ({ from: `127.0.${n}.9` });
+    const works = async (n) => {
+      assert.ok(await find(laptop.id, findPort, at(n)), `search in ${n}`);
+      const connection = await connect(t, laptop, phone, ALPN, at(n));
+      assert.equal((await dictate(connection)).text, "hello test");
+    };
+    const isSilent = async (n) => {
+      assert.equal(await find(laptop.id, findPort, at(n)), null, `search in ${n}`);
+      const silence = new Promise((resolve) => setTimeout(resolve, 700, "silence"));
+      const answer = connect(t, laptop, phone, ALPN, at(n)).then(
+        () => "connected",
+        () => "refused"
+      );
+      assert.equal(await Promise.race([answer, silence]), "silence", `connect in ${n}`);
+    };
+    await works(1);
+    await works(2);
+    await isSilent(3);
+    await isSilent(4);
+
+    // The cable is out. The same phone goes on in the Wi-Fi, and then the other way round.
+    for (const [left, now, gone] of [
+      [Wifi, 1, 2],
+      [Cable, 2, 1],
+    ]) {
+      networks = list(left);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await works(now);
+      await isSilent(gone);
+      assert.deepEqual(addressesInCode(), [`${left[0]}:${laptop.port}`]);
+    }
+  }
+);
 
 test("a phone has at most two dictations at once", async (t) => {
   const { promise, resolve } = Promise.withResolvers();

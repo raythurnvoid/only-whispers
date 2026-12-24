@@ -3,6 +3,7 @@
 const { execFile } = require("node:child_process");
 const path = require("node:path");
 const { promisify } = require("node:util");
+const { nearAddresses } = require("./phoneNetworks");
 
 // The uninstaller deletes it by this name (resources/nsis/installer.nsh).
 const RULE = "Only Whispers phone";
@@ -12,13 +13,13 @@ const CHECK_MS = 10_000;
 // A rule with only these words lets every port and every device in. Any other word can be a limit.
 const NO_LIMIT =
   /^(Action=Allow|Active=TRUE|Dir=In|Protocol=17|(Profile|App|Name|Desc|EmbedCtxt|Defer|Edge)=.*)$/;
-// The types of the networks that this PC is in now, as Windows counts them. A network without room
-// for a second device, like Tailscale (/32), can't have a phone in it.
+// The types of the networks with the addresses in PHONE_NEAR, as Windows counts them. The network of
+// WSL has no type, so it does not count.
 const TYPES = ["Public", "Private", "Domain"];
 const READ_TYPES =
   "$near = foreach ($i in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) { " +
   "$ip = $i.GetIPProperties(); if ($ip.UnicastAddresses | Where-Object { " +
-  "$_.Address.AddressFamily -eq 'InterNetwork' -and $_.PrefixLength -lt 32 }) " +
+  "$env:PHONE_NEAR.Split(' ') -contains $_.Address }) " +
   "{ $ip.GetIPv4Properties().Index } }; " +
   "Get-CimInstance -ErrorAction Stop -Namespace root/StandardCimv2 MSFT_NetConnectionProfile | " +
   "Where-Object InterfaceIndex -In $near | ForEach-Object { [int]$_.NetworkCategory }";
@@ -31,6 +32,7 @@ function createPhoneFirewall({
   run = promisify(execFile),
   program = process.execPath,
   platform = process.platform,
+  networkInterfaces,
 } = {}) {
   const system = path.win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32");
   const runPowerShell = (line, options) =>
@@ -39,14 +41,21 @@ function createPhoneFirewall({
       ["-NoProfile", "-NonInteractive", "-Command", line],
       { windowsHide: true, ...options }
     );
+  async function readTypes() {
+    const PHONE_NEAR = nearAddresses(networkInterfaces).join(" ");
+    if (!PHONE_NEAR) return [];
+    const env = { ...process.env, PHONE_NEAR };
+    const { stdout } = await runPowerShell(READ_TYPES, { timeout: CHECK_MS, env });
+    return stdout.match(/\d/g) ?? [];
+  }
   // reg.exe writes other letters than a-z in the code page of the PC.
   const app = program.replace(/[$()+.?[\\\]^{|}*]/g, "\\$&").replace(/[^\x20-\x7e]+/g, "[^|]+");
   const isProgram = new RegExp(`\\|App=${app}\\|`, "i");
 
   return {
     // null: a phone can connect. "firewall": no rule lets it in. "blocked": Windows has a rule
-    // against this program, and such a rule wins over every other one.
-    async findProblem() {
+    // against this program, and such a rule wins over every other one. isOpen: the ports are open.
+    async findProblem(isOpen) {
       if (platform !== "win32") return null;
       const { stdout } = await run(
         path.win32.join(system, "reg.exe"),
@@ -72,10 +81,17 @@ function createPhoneFirewall({
           .every((word) => NO_LIMIT.test(word))
       );
       if (!open.length) return "firewall";
-      const { stdout: now } = await runPowerShell(READ_TYPES, { timeout: CHECK_MS });
+      let types = await readTypes();
+      // Nobody knows the type of the next network. Only ports that are open already may stay open.
+      if (!types.length && !isOpen) types = ["0", "1"];
       const fits = (type) =>
         open.some((rule) => !rule.includes("|Profile=") || rule.includes(`|Profile=${type}|`));
-      return (now.match(/\d/g) ?? []).every((type) => fits(TYPES[type])) ? null : "firewall";
+      return types.every((type) => fits(TYPES[type])) ? null : "firewall";
+    },
+
+    // False without a network where a phone can be.
+    async isInNetwork() {
+      return (await readTypes()).length > 0;
     },
 
     // The newest line in the network log of Windows. A connect, also after sleep, and a new type of

@@ -238,6 +238,7 @@ function verifyNativeModules(unpackedDir, platform, architectures) {
     "src/helpers/parakeetWorker.js",
     "node_modules/sherpa-onnx-node/sherpa-onnx.js",
     ...architectures.map((cpu) => `node_modules/sherpa-onnx-${sherpa}-${cpu}/sherpa-onnx.node`),
+    "src/helpers/phoneNetworks.js",
     "src/helpers/phoneReceiver.js",
     "node_modules/@number0/iroh/index.js",
     ...architectures.map((cpu) => {

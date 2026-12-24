@@ -61,7 +61,6 @@ function create(t, options = {}) {
     onChange: (state) => calls.states.push(state),
     showNear: (state) => calls.near.push(state),
     showCutOff: () => calls.notices.push(phone.isCutOff),
-    hasNetwork: () => true,
     // A PC that lets phones in.
     firewall: { findProblem: async () => null, readNetworkEvent: async () => "" },
     network,
@@ -147,13 +146,19 @@ function fakeWindows() {
       if (windows.error) throw windows.error;
       return { stdout: windows.rules.join("\r\n") };
     }
-    if (!env) return { stdout: `${windows.type}\r\n` };
+    if (!env.PHONE_NETSH) return { stdout: `${windows.type}\r\n` };
     windows.asked.push(env.PHONE_NETSH_ARGS);
     if (!windows.addRule) throw Object.assign(new Error("No"), { code: 1 });
     windows.rules.push(windowsRule("Allow", "Only Whispers phone"));
     return { stdout: "" };
   };
-  windows.firewall = createPhoneFirewall({ run, program: APP, platform: "win32" });
+  const wifi = { family: "IPv4", address: "192.0.2.5", mac: "a0:b1:c2:d3:e4:f5" };
+  windows.firewall = createPhoneFirewall({
+    run,
+    program: APP,
+    platform: "win32",
+    networkInterfaces: () => ({ wifi: [wifi] }),
+  });
   return windows;
 }
 const APP = "C:\\Apps\\Only Whispers\\only-whispers.exe";
@@ -291,12 +296,11 @@ async function createCutOff(t, options) {
 }
 const PUBLIC = { type: 0 };
 const PRIVATE = { type: 1 };
+// Also with WSL: Windows does not give its network a type.
+const NO_NETWORK = { type: "" };
 
 test("a paired phone that Windows keeps out gives one notice, until a phone can connect again", async (t) => {
-  let isOnline = true;
-  const { phone, calls, windows, check, again } = await createCutOff(t, {
-    hasNetwork: () => isOnline,
-  });
+  const { phone, calls, windows, check, again } = await createCutOff(t);
   assert.deepEqual(calls.notices, []);
   await check(PRIVATE);
   assert.equal(phone.getState().problem, "firewall");
@@ -307,11 +311,9 @@ test("a paired phone that Windows keeps out gives one notice, until a phone can 
   // The user closes it. The same network after each sleep must not bring it back, also when
   // Windows calls it public for a moment, or when there is no network at first.
   for (let i = 0; i < 3; i++) {
-    isOnline = false;
-    await check({ type: "" });
-    assert.equal(phone.getState().problem, null, "no network: no rule is wrong");
+    await check(NO_NETWORK);
     await again();
-    isOnline = true;
+    await again();
     await check(PUBLIC);
     await check(PRIVATE);
     await again();
@@ -336,10 +338,7 @@ test("a paired phone that Windows keeps out gives one notice, until a phone can 
 });
 
 test("no notice for a short moment, without a network, without a phone or after a failed check", async (t) => {
-  let isOnline = true;
-  const { phone, calls, windows, check, again } = await createCutOff(t, {
-    hasNetwork: () => isOnline,
-  });
+  const { phone, calls, windows, check, again } = await createCutOff(t);
   // Windows needs some seconds to know the type.
   await check(PRIVATE);
   windows.type = 0;
@@ -347,13 +346,16 @@ test("no notice for a short moment, without a network, without a phone or after 
   await again();
   assert.equal(phone.getState().problem, null);
 
-  isOnline = false;
+  // Open ports stay open without a network, and closed ones stay closed.
+  await check(NO_NETWORK);
+  await again();
+  assert.equal(phone.getState().problem, null);
+  assert.ok(phone.receiver);
   windows.rules = [];
-  await check(PUBLIC);
+  await check(NO_NETWORK);
   await again();
   await again();
   assert.equal(phone.getState().problem, "firewall");
-  isOnline = true;
 
   // Two wrong checks, but not in a row.
   await check(PUBLIC);
@@ -453,17 +455,22 @@ test("a phone pairs, dictates, stays paired after a restart, and is cut off by R
   await phone.setEnabled(true);
   const laptopId = phone.receiver.id;
 
-  const builder = iroh.Endpoint.builder();
-  iroh.presetMinimal(builder);
-  const endpoint = await builder.bind();
-  t.after(() => endpoint.close());
-  const connect = (receiver, alpn) =>
-    endpoint.connect(
+  const key = iroh.SecretKey.generate();
+  // Like the phone app, a new endpoint for each connection: an old one also tries all addresses that
+  // the laptop had, and when the packet from a VPN comes first, the laptop ignores all of them.
+  const connect = async (receiver, alpn) => {
+    const builder = iroh.Endpoint.builder();
+    iroh.presetMinimal(builder);
+    builder.secretKey(key.toBytes());
+    const endpoint = await builder.bind();
+    t.after(() => endpoint.close());
+    return endpoint.connect(
       new iroh.EndpointAddr(iroh.EndpointId.fromString(receiver.id), null, [
         `127.0.0.1:${receiver.port}`,
       ]),
       Buffer.from(alpn)
     );
+  };
   const ask = async (connection, content, pcm = Buffer.alloc(0)) => {
     const { send, recv } = await connection.openBi();
     const body = Buffer.from(JSON.stringify(content));
@@ -483,7 +490,7 @@ test("a phone pairs, dictates, stays paired after a restart, and is cut off by R
   pairing.close(0n, Buffer.alloc(0));
   const [saved] = phone.getState().phones;
   assert.equal(saved.name, "Pixel");
-  assert.equal(saved.id, endpoint.id().toString());
+  assert.equal(saved.id, key.public().toString());
   assert.ok(Date.now() - Date.parse(saved.addedAt) < 10_000);
   assert.deepEqual(calls.states.at(-1).phones, [saved]);
 

@@ -13,11 +13,13 @@ const line = (rule) => `    {11111111-2222-4333-8444-555555555555}    REG_SZ    
 const OURS = `Action=Allow|Active=TRUE|Dir=In|Protocol=17|Profile=Private|Profile=Public|LPort2_10=42158-42167|RA4=LocalSubnet|RA6=LocalSubnet|App=${PROGRAM}|Name=Only Whispers phone`;
 const BLOCK = `Action=Block|Active=TRUE|Dir=In|Protocol=17|Profile=Public|App=${PROGRAM}|Name=only-whispers.exe|Desc=only-whispers.exe|Defer=User`;
 
+const adapter = (address, mac = "a0:b1:c2:d3:e4:f5") => ({ family: "IPv4", address, mac });
+
 // types: the networks of now. 0 is Public, 1 Private and 2 Domain.
-function find(rules, { types = [], ...options } = {}) {
+function find(rules, { types = [], isOpen = false, ...options } = {}) {
   const calls = [];
-  const run = async (file, args) => {
-    calls.push([file, args]);
+  const run = async (file, args, { env }) => {
+    calls.push([file, args, env?.PHONE_NEAR]);
     if (file.endsWith("powershell.exe")) {
       if (types instanceof Error) throw types;
       return { stdout: types.map((type) => `${type}\r\n`).join("") };
@@ -25,8 +27,14 @@ function find(rules, { types = [], ...options } = {}) {
     if (rules instanceof Error) throw rules;
     return { stdout: `\r\n${rules.map(line).join("\r\n")}\r\n\r\nEnd of search.\r\n` };
   };
-  const firewall = createPhoneFirewall({ run, program: PROGRAM, platform: "win32", ...options });
-  return firewall.findProblem().then((problem) => ({ problem, calls }));
+  const firewall = createPhoneFirewall({
+    run,
+    program: PROGRAM,
+    platform: "win32",
+    networkInterfaces: () => ({ wifi: [adapter("192.0.2.5")] }),
+    ...options,
+  });
+  return firewall.findProblem(isOpen).then((problem) => ({ problem, calls }));
 }
 
 test("our rule counts only for exactly this program", async () => {
@@ -60,7 +68,6 @@ test("another rule counts while it fits the type of every network", async () => 
     [[PUBLIC], [1], "firewall"],
     [[PUBLIC], [2], "firewall"],
     [[PUBLIC], [0, 1], "firewall"],
-    [[PUBLIC], [], null], // no network
     [[PRIVATE], [1], null],
     [[PRIVATE], [0], "firewall"],
     [[PUBLIC, PRIVATE], [0, 1], null],
@@ -71,6 +78,29 @@ test("another rule counts while it fits the type of every network", async () => 
   ]) {
     assert.equal((await find(rules, { types })).problem, expected, `${rules} ${types}`);
   }
+});
+
+test("without a network, open ports stay open, and closed ones need a rule for every home", async () => {
+  for (const networkInterfaces of [undefined, () => ({})]) {
+    const options = { types: [], ...(networkInterfaces && { networkInterfaces }) };
+    assert.equal((await find([PUBLIC], { ...options, isOpen: true })).problem, null);
+    assert.equal((await find([PUBLIC], options)).problem, "firewall");
+    assert.equal((await find([PUBLIC, PRIVATE], options)).problem, null);
+  }
+});
+
+test("only the networks where a phone can be count, never a VPN", async () => {
+  const networkInterfaces = () => ({
+    "Wi-Fi": [adapter("192.0.2.5"), { ...adapter("fe80::1"), family: "IPv6" }],
+    "Ethernet 2": [adapter("198.51.100.7", "02:11:22:33:44:55")],
+    NordLynx: [adapter("10.9.0.2", "00:00:00:00:00:00")],
+    TAP: [adapter("10.8.0.6", "00:FF:11:22:33:44")],
+    Loopback: [{ ...adapter("127.0.0.1", "00:00:00:00:00:00"), internal: true }],
+  });
+  const { calls } = await find([PUBLIC], { types: [0, 0], networkInterfaces });
+  assert.equal(calls.at(-1)[2], "192.0.2.5 198.51.100.7");
+  const vpn = () => ({ NordLynx: networkInterfaces().NordLynx });
+  assert.equal((await find([PUBLIC], { networkInterfaces: vpn })).calls.length, 1);
 });
 
 test("a rule with a limit does not count, also with one that is not known", async () => {
@@ -133,16 +163,21 @@ test("this PC can read its rules", { skip: process.platform !== "win32" }, async
 });
 
 test("this PC can read its networks", { skip: process.platform !== "win32" }, async () => {
-  let types;
+  const types = [];
   const run = async (file, args, options) => {
     if (file.endsWith("reg.exe")) return { stdout: line(PUBLIC) };
     const result = await promisify(execFile)(file, args, options);
-    if (file.endsWith("powershell.exe")) types = result.stdout;
+    if (file.endsWith("powershell.exe")) types.push(result.stdout);
     return result;
   };
   const firewall = createPhoneFirewall({ run, program: PROGRAM });
   await firewall.findProblem();
-  assert.match(types, /^([012]\s+)*$/);
+  assert.match(types[0] ?? "", /^([012]\s+)*$/);
+  // An address that this PC does not have.
+  const networkInterfaces = () => ({ other: [adapter("192.0.2.77")] });
+  const other = createPhoneFirewall({ run, program: PROGRAM, networkInterfaces });
+  assert.equal(await other.isInNetwork(), false);
+  assert.equal(types.at(-1), "");
   assert.equal(await firewall.readNetworkEvent(), await firewall.readNetworkEvent());
 });
 

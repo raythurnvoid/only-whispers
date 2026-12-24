@@ -43,7 +43,6 @@ class PhoneDictation {
     showCutOff,
     answerMs,
     firewall = createPhoneFirewall(),
-    hasNetwork = isInNetwork,
     network,
   }) {
     this.userData = userData;
@@ -64,7 +63,6 @@ class PhoneDictation {
     // Windows keeps the paired phones out.
     this.isCutOff = false;
     this.lastCheck = false;
-    this.hasNetwork = hasNetwork;
     this.answerMs = answerMs ?? ANSWER_MS;
     this.firewall = firewall;
     this.isFirewallUnknown = false;
@@ -122,6 +120,10 @@ class PhoneDictation {
     }
     this.write({ key: encrypted.toString("base64"), phones: [] });
     return key;
+  }
+
+  log(entry) {
+    void writePhoneLog(this.userData, entry).catch(() => {});
   }
 
   // One change after the other: a quick off and on must not bind the ports twice.
@@ -184,7 +186,7 @@ class PhoneDictation {
   // after a Cancel there Windows blocks the app, also when our rule comes later.
   async findFirewallProblem() {
     try {
-      const problem = await this.firewall.findProblem();
+      const problem = await this.firewall.findProblem(this.receiver !== null);
       this.isFirewallUnknown = false;
       return problem;
     } catch (error) {
@@ -224,7 +226,6 @@ class PhoneDictation {
     this.problem = this.state.enabled ? await this.findFirewallProblem() : null;
     if (!this.state.enabled || this.problem) await this.closeReceiver();
     if (this.state.enabled && !this.receiver && !this.problem) {
-      const log = (entry) => void writePhoneLog(this.userData, entry).catch(() => {});
       try {
         this.receiver = await startReceiverProcess({
           ...this.network,
@@ -236,7 +237,7 @@ class PhoneDictation {
           takeBackPhone: (added) => this.takeBackPhone(added),
           showNear: this.showNear,
           startDictation: () => this.startDictation(),
-          log,
+          log: (entry) => this.log(entry),
           onCrash: () => {
             debugLogger.warn("The phone part ended by itself and starts again", {}, "phone");
             this.receiver = null;
@@ -248,21 +249,25 @@ class PhoneDictation {
         this.sendPhones();
       } catch (error) {
         this.problem = error.code === "PORTS_BUSY" ? "ports" : "failed";
-        log({ event: "failed" });
+        this.log({ event: "failed" });
         debugLogger.warn("Phone dictation did not start", { code: error.code }, "phone");
       }
     }
-    this.checkCutOff();
     this.onChange(this.getState());
+    await this.checkCutOff();
   }
 
   // The user gets one notice, until a phone can connect again. After sleep or in a new network,
   // Windows needs some seconds to know the type, so only two equal checks in a row count. Without a
-  // network the rules say nothing.
-  checkCutOff() {
-    if (!this.state.enabled || !this.state.phones.length) return this.setCutOff(false);
+  // network the notice does not come.
+  async checkCutOff() {
     const isCutOff = ["firewall", "blocked"].includes(this.problem);
-    if ((this.problem && !isCutOff) || this.isFirewallUnknown || !this.hasNetwork()) {
+    let isUnknown = (this.problem && !isCutOff) || this.isFirewallUnknown;
+    if (isCutOff && !this.isCutOff && this.state.phones.length) {
+      isUnknown = !(await this.firewall.isInNetwork().catch(() => false));
+    }
+    if (!this.state.enabled || !this.state.phones.length) return this.setCutOff(false);
+    if (isUnknown) {
       this.lastCheck = this.isCutOff;
       return;
     }
@@ -487,13 +492,6 @@ class PhoneDictation {
       }
     }
   }
-}
-
-// Not Tailscale (/32): it has no room for a phone.
-function isInNetwork() {
-  return Object.values(os.networkInterfaces())
-    .flat()
-    .some(({ family, internal, cidr }) => family === "IPv4" && !internal && !cidr.endsWith("/32"));
 }
 
 function orAbort(work, signal) {

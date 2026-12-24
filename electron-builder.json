@@ -92,6 +92,7 @@
   "asarUnpack": [
     "examples/plugins/**/*",
     "src/helpers/parakeetWorker.js",
+    "src/helpers/phoneNetworks.js",
     "src/helpers/phoneReceiver.js",
     "src/helpers/pluginRunner.mjs",
     "src/helpers/recordedDictationCue.js",

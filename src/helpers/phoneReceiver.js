@@ -4,7 +4,7 @@
 const { createHash, randomBytes } = require("node:crypto");
 const { createSocket } = require("node:dgram");
 const { BlockList, isIPv4 } = require("node:net");
-const os = require("node:os");
+const { nearAddresses, nearNetworks } = require("./phoneNetworks");
 
 const ALPN = Buffer.from("only-whispers/dictation/1");
 const PAIR_ALPN = Buffer.from("only-whispers/pair/1");
@@ -51,7 +51,7 @@ async function startReceiver({
   ports = PORTS,
   findPort = FIND_PORT,
   now = Date.now,
-  networkInterfaces = os.networkInterfaces,
+  networkInterfaces,
 }) {
   const iroh = loadIroh();
 
@@ -126,21 +126,18 @@ async function startReceiver({
     if (!networks || performance.now() - networksAt > NETWORKS_MS) {
       networksAt = performance.now();
       networks = new BlockList();
-      for (const { family, address: own, cidr } of Object.values(networkInterfaces()).flat()) {
-        if (family === "IPv4") networks.addSubnet(own, Number(cidr.split("/")[1]));
+      for (const { address: own, cidr } of nearNetworks(networkInterfaces)) {
+        networks.addSubnet(own, Number(cidr.split("/")[1]));
       }
     }
     return isIPv4(address) && networks.check(address);
   }
-  const addresses = () =>
-    endpoint
-      .addr()
-      .directAddresses()
-      .filter((item) => isNear(hostOf(item)));
-  const ticket = () =>
-    iroh.EndpointTicket.fromAddr(
-      new iroh.EndpointAddr(endpoint.id(), relay || null, addresses())
-    ).toString();
+  // With the addresses in all networks of now, so the phone needs no search in any of them.
+  const ticket = () => {
+    const addresses = nearAddresses(networkInterfaces).map((address) => `${address}:${port}`);
+    const own = new iroh.EndpointAddr(endpoint.id(), relay || null, addresses);
+    return iroh.EndpointTicket.fromAddr(own).toString();
+  };
 
   // The connection, when its phone may dictate.
   async function admit(incoming) {
@@ -167,8 +164,10 @@ async function startReceiver({
     const { kind, addr, endpointId } = await incoming.remoteAddr();
     const address = kind === "ip" ? hostOf(addr) : endpointId;
     if (kind === "ip" && !isNear(address)) return incoming.ignore();
-    // The address can be false until its device has answered once. False ones would take every place.
-    if (!(await incoming.remoteAddrValidated())) return incoming.retry();
+    // The address can be false until its device has answered once, and false ones would take every
+    // place. Not for each phone: with two networks at once this question can end its connection.
+    const isCrowded = unknown.includes(address) || unknown.length >= MAX_UNKNOWN / 2;
+    if (isCrowded && !(await incoming.remoteAddrValidated())) return incoming.retry();
     if (unknown.length >= MAX_UNKNOWN || count(unknown, address) >= MAX_FROM_ONE_ADDRESS) {
       return incoming.refuse();
     }
@@ -389,7 +388,6 @@ async function startReceiver({
   return {
     id,
     port,
-    hasAddress: () => addresses().length > 0,
     // The text for a new QR code. The last one stops working.
     pairingLink() {
       near?.end(null);
@@ -563,13 +561,7 @@ function runAsProcess() {
       });
       return { id: receiver.id, port: receiver.port };
     },
-    async pairingLink() {
-      // iroh needs a moment after its start to list the addresses of this PC.
-      for (let tries = 0; tries < 20 && !receiver.hasAddress(); tries++) {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-      return receiver.pairingLink();
-    },
+    pairingLink: () => receiver.pairingLink(),
     stopPairing: () => receiver.stopPairing(),
     answerDigits: (digits, isEqual) => receiver.answerDigits(digits, isEqual),
     setPhones: (ids) => receiver.setPhones(ids),
