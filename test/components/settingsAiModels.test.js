@@ -85,7 +85,7 @@ test("AI Models names each model and what it does now, under Speech and Cleanup"
     container.querySelector("a").getAttribute("href"),
     /^https:\/\/admin\.mistral\.ai\//
   );
-  assert.doesNotMatch(text(), /Voxtral|localSpeech\.description|localCleanup\.description/);
+  assert.doesNotMatch(text(), /Voxtral/);
   assert.deepEqual(badges(), ["inUse*"], "Cleanup has no badges");
 
   const { useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");

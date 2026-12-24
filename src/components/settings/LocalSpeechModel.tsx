@@ -53,9 +53,10 @@ export default function LocalSpeechModel({
     // No button in Settings when the next dictation starts it again. A stopped
     // download keeps it, so nobody has to dictate to download.
     canRetry = setup || !status.retries || status.problem === "download";
-    if (status.usable) message = t("localSpeech.updateStopped");
+    if (status.usable) message = t(`localSpeech.${settingUp ? "ready" : "updateStopped"}`);
     else if (status.problem === "memory") message = t("localSpeech.lowMemory");
-    else if (status.problem === "runtime") message = t("localSpeech.failed");
+    else if (status.problem === "runtime")
+      message = t(settingUp ? "common.error" : "localSpeech.failed");
     else message = t(`localSpeech.downloadStopped${settingUp ? "Short" : ""}`);
   }
 

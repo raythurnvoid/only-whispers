@@ -42,12 +42,7 @@ test("Speech shows one status line, and a button only when it helps", async (t) 
       false,
       true,
     ],
-    [
-      { state: "error", problem: "runtime" },
-      "Speech is not working. Details are in Logs.",
-      false,
-      true,
-    ],
+    [{ state: "error", problem: "runtime" }, "Something went wrong", false, true],
     // The old model still writes the text while the new one comes.
     [
       { state: "downloading", percent: 42, usable: true },
@@ -55,12 +50,7 @@ test("Speech shows one status line, and a button only when it helps", async (t) 
       true,
     ],
     [{ state: "starting", usable: true }, "Ready", true],
-    [
-      { state: "error", problem: "runtime", usable: true },
-      "Ready. The update stopped. Details are in Logs.",
-      true,
-      true,
-    ],
+    [{ state: "error", problem: "runtime", usable: true }, "Ready", true, true],
   ]) {
     status = { usable: false, ...next };
     await React.act(async () =>
@@ -84,6 +74,7 @@ test("Speech shows one status line, and a button only when it helps", async (t) 
       /Parakeet|Kiita|Nano|CPU|GPU|CUDA|Q5|NVIDIA/,
       "no technical words"
     );
+    assert.doesNotMatch(container.textContent, /Logs/, "Logs is out of reach");
   }
   assert.equal(container.querySelectorAll("[data-active]").length, 0, "no badge in the setup");
   await React.act(async () =>
@@ -94,6 +85,7 @@ test("Speech shows one status line, and a button only when it helps", async (t) 
 
   // Settings names the model and says what it does now. "Try again" is only there
   // when the app does not try again by itself with the next dictation.
+  const STOPPED = "The download stopped. Check your internet connection. Details are in Logs.";
   for (const [next, name, badge, text, action, backup] of [
     [{ state: "ready" }, "Kiita", "In use", "On this computer"],
     [
@@ -105,7 +97,7 @@ test("Speech shows one status line, and a button only when it helps", async (t) 
       true,
     ],
     [{ state: "downloading", percent: 42 }, "Kiita", "Not ready yet", "Downloading · 42%"],
-    [{ state: "error", problem: "download" }, "Kiita", "Off for now", /^The download/, true],
+    [{ state: "error", problem: "download" }, "Kiita", "Off for now", STOPPED, true],
     [{ state: "error", problem: "memory" }, "Kiita", "Off for now", /^Not enough/],
     [
       { state: "error", problem: "runtime", retries: false },
@@ -114,12 +106,17 @@ test("Speech shows one status line, and a button only when it helps", async (t) 
       /^Speech/,
       true,
     ],
-    [{ state: "error", problem: "runtime" }, "Kiita", "Off for now", /^Speech is not/],
+    [
+      { state: "error", problem: "runtime" },
+      "Kiita",
+      "Off for now",
+      "Speech is not working. Details are in Logs.",
+    ],
     [
       { state: "error", problem: "runtime", usable: true, provider: "parakeet", retries: false },
       "Parakeet",
       "In use",
-      /^Ready\. The update stopped/,
+      "Ready. The update stopped. Details are in Logs.",
       true,
     ],
   ]) {
