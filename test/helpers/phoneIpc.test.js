@@ -87,6 +87,57 @@ test("a phone text goes to the pill window and comes back only from there", asyn
   assert.equal(main._phoneTexts.size, 0);
 });
 
+test("the notice for a cut-off phone waits for the end of a dictation, and only the last state counts", async (t) => {
+  const { main, pill } = setup();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const half = async () => {
+    t.mock.timers.tick(500);
+    for (let i = 0; i < 5; i++) await new Promise(setImmediate);
+  };
+  let isDictating = true;
+  Object.assign(main, { _isPhoneCutOffShown: false });
+  Object.assign(main.windowManager, {
+    _onboardingActive: true,
+    isDictationActive: () => isDictating,
+  });
+  Object.assign(main.windowManager.mainWindow, { isDestroyed: () => false });
+  const change = (isCutOff) => {
+    main.phoneDictation.isCutOff = isCutOff;
+    void IPCHandlers.prototype._showPhoneCutOff.call(main);
+  };
+  change(true);
+  await half();
+  main.windowManager._onboardingActive = false;
+  for (let i = 0; i < 4; i++) await half();
+  assert.deepEqual(sent, [], "nothing changes the window of the pill during a dictation");
+  isDictating = false;
+  await half();
+  assert.deepEqual(sent.splice(0), [["phone-cut-off", true]]);
+
+  // It ends and comes again while the user speaks: the notice stays as it is.
+  isDictating = true;
+  change(false);
+  change(true);
+  await half();
+  isDictating = false;
+  await half();
+  assert.deepEqual(sent, []);
+  change(false);
+  await half();
+  assert.deepEqual(sent, [["phone-cut-off", false]]);
+  assert.ok(pill);
+});
+
+test("the notice can open the phone page of Settings, and nothing else new", async () => {
+  const { main, pill, from, call } = setup();
+  const opened = [];
+  main.windowManager.openSettings = async (section) => opened.push(section);
+  for (const section of ["phone", "llms", "plugins", undefined]) {
+    await call("open-settings-section", from(pill), section);
+  }
+  assert.deepEqual(opened, ["phone", "llms"]);
+});
+
 test("a stopped phone cleanup ends its Qwen request, and cannot start another one", async (t) => {
   const { main, pill, from, call } = setup();
   model.isLocalCleanupReady = () => true;

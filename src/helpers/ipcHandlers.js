@@ -253,6 +253,7 @@ class IPCHandlers {
     this._retentionSettingsSynced = false;
     this._setupTextEditMonitor();
     this._setupRetentionCleanup();
+    this._isPhoneCutOffShown = false;
     // The texts of phone dictations that the pill window cleans up now.
     this._phoneTexts = new Map();
     this.phoneDictation = this._createPhoneDictation();
@@ -298,7 +299,22 @@ class IPCHandlers {
       remove: (id) => this.deleteTranscriptionInternal(id),
       onChange: (state) => broadcastToWindows("phone-dictation-changed", state),
       showNear: (state) => this.windowManager.sendToControlPanel("phone-near-changed", state),
+      showCutOff: () => void this._showPhoneCutOff(),
     });
+  }
+
+  // The notice is above the pill, in the same window. A new size of this window would disturb the
+  // pill, so it waits for the end of a dictation. At a start it waits for the microphone check.
+  async _showPhoneCutOff() {
+    const { windowManager } = this;
+    while (windowManager._onboardingActive || windowManager.isDictationActive()) {
+      await new Promise((resolve) => setTimeout(resolve, 500).unref());
+    }
+    const { isCutOff } = this.phoneDictation;
+    const { mainWindow } = windowManager;
+    if (isCutOff === this._isPhoneCutOffShown || !mainWindow || mainWindow.isDestroyed()) return;
+    this._isPhoneCutOffShown = isCutOff;
+    mainWindow.webContents.send("phone-cut-off", isCutOff);
   }
 
   // The cleanup and its settings are in the renderer (usePhoneCleanup.ts).
@@ -564,7 +580,7 @@ class IPCHandlers {
     });
 
     ipcMain.handle("open-settings-section", async (_event, section) => {
-      if (!isProviderSettingsTarget(section)) return { success: false };
+      if (section !== "phone" && !isProviderSettingsTarget(section)) return { success: false };
       await this.windowManager.openSettings(section);
       return { success: true };
     });

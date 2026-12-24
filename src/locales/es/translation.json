@@ -682,6 +682,10 @@
     "allow": "Permitir",
     "blocked": "Windows bloquea Only Whispers",
     "blockedDescription": "Una regla del Firewall de Windows bloquea esta app. Permítela allí y vuelve a intentarlo.",
+    "cutOff": {
+      "title": "Tu teléfono no puede conectarse a este ordenador",
+      "text": "Windows lo bloquea en esta red."
+    },
     "near": {
       "asks": "Un teléfono quiere vincularse",
       "compare": "¿Tu teléfono muestra los mismos dígitos?",

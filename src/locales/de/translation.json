@@ -682,6 +682,10 @@
     "allow": "Erlauben",
     "blocked": "Windows blockiert Only Whispers",
     "blockedDescription": "Eine Regel in der Windows-Firewall blockiert diese App. Erlaube die App dort und versuche es dann noch einmal.",
+    "cutOff": {
+      "title": "Dein Handy erreicht diesen Computer nicht",
+      "text": "Windows blockiert es in diesem Netzwerk."
+    },
     "near": {
       "asks": "Ein Handy möchte sich koppeln",
       "compare": "Zeigt dein Handy dieselben Ziffern?",

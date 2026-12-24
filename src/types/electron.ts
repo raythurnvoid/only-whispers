@@ -545,7 +545,9 @@ declare global {
       }>;
       hideWindow: () => Promise<void>;
       showDictationPanel: () => Promise<void>;
-      openSettingsSection?: (section: ProviderSettingsTarget) => Promise<{ success: boolean }>;
+      openSettingsSection?: (
+        section: ProviderSettingsTarget | "phone"
+      ) => Promise<{ success: boolean }>;
       captureDictationTarget?: () => Promise<{ success: boolean; pid: number | null }>;
       captureDictationAppCategory?: () => Promise<ToneAppCategory>;
       onToggleDictation: (callback: (plugin?: RecordingPlugin) => void) => () => void;
@@ -1008,6 +1010,7 @@ declare global {
       sendToPlugin: (plugin: RecordingPlugin, text: string) => Promise<PluginAnswer | null>;
       onPluginTarget?: (callback: (change: PluginTargetChange) => void) => () => void;
       onPluginFilesChanged?: (callback: (name: string) => void) => () => void;
+      onPhoneCutOff?: (callback: (isCutOff: boolean) => void) => () => void;
 
       getPhoneDictation: () => Promise<PhoneDictationState | null>;
       setPhoneDictationEnabled: (enabled: boolean) => Promise<PhoneDictationState | null>;

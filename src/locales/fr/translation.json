@@ -682,6 +682,10 @@
     "allow": "Autoriser",
     "blocked": "Windows bloque Only Whispers",
     "blockedDescription": "Une règle du Pare-feu Windows bloque cette application. Autorisez-la dans le pare-feu, puis réessayez.",
+    "cutOff": {
+      "title": "Votre téléphone ne peut pas joindre cet ordinateur",
+      "text": "Windows le bloque sur ce réseau."
+    },
     "near": {
       "asks": "Un téléphone veut s'associer",
       "compare": "Votre téléphone affiche-t-il les mêmes chiffres ?",

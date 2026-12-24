@@ -40,7 +40,7 @@ function newFolder() {
 
 function create(t, options = {}) {
   const calls = { pieces: [], cleaned: [], rows: [], removed: [], states: [], dictating: false };
-  calls.near = [];
+  Object.assign(calls, { near: [], notices: [] });
   const phone = new (options.PhoneDictation ?? PhoneDictation)({
     userData: options.userData ?? newFolder(),
     safeStorage,
@@ -60,6 +60,8 @@ function create(t, options = {}) {
     remove: (id) => calls.removed.push(id),
     onChange: (state) => calls.states.push(state),
     showNear: (state) => calls.near.push(state),
+    showCutOff: () => calls.notices.push(phone.isCutOff),
+    hasNetwork: () => true,
     // A PC that lets phones in.
     firewall: { findProblem: async () => null, readNetworkEvent: async () => "" },
     network,
@@ -260,6 +262,117 @@ test("a rule for one type of network opens the ports only there", async (t) => {
   const last = windows.reads;
   await round();
   assert.equal(windows.reads, last, "off: nothing is read");
+});
+
+// A paired phone and a rule for public networks. check(changes) is a network event with its check,
+// again() is the check after it, when there is one.
+async function createCutOff(t, options) {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const windows = fakeWindows();
+  windows.rules = [windowsRule("Allow", "only-whispers.exe", "Public")];
+  const all = create(t, { firewall: windows.firewall, ...options });
+  const { phone } = all;
+  await phone.start();
+  await phone.setEnabled(true);
+  phone.addPhone("phone-1", "Pixel");
+  const again = async () => {
+    t.mock.timers.tick(5000);
+    await phone.change;
+  };
+  let events = 1;
+  const check = async (changes) => {
+    Object.assign(windows, changes, { event: `connect ${++events}` });
+    t.mock.timers.tick(10_000);
+    await new Promise(setImmediate);
+    await again();
+  };
+  await check({});
+  return { ...all, windows, check, again };
+}
+const PUBLIC = { type: 0 };
+const PRIVATE = { type: 1 };
+
+test("a paired phone that Windows keeps out gives one notice, until a phone can connect again", async (t) => {
+  let isOnline = true;
+  const { phone, calls, windows, check, again } = await createCutOff(t, {
+    hasNetwork: () => isOnline,
+  });
+  assert.deepEqual(calls.notices, []);
+  await check(PRIVATE);
+  assert.equal(phone.getState().problem, "firewall");
+  assert.deepEqual(calls.notices, [], "one check is not enough");
+  await again();
+  assert.deepEqual(calls.notices, [true]);
+
+  // The user closes it. The same network after each sleep must not bring it back, also when
+  // Windows calls it public for a moment, or when there is no network at first.
+  for (let i = 0; i < 3; i++) {
+    isOnline = false;
+    await check({ type: "" });
+    assert.equal(phone.getState().problem, null, "no network: no rule is wrong");
+    await again();
+    isOnline = true;
+    await check(PUBLIC);
+    await check(PRIVATE);
+    await again();
+    await again();
+  }
+  assert.deepEqual(calls.notices, [true]);
+
+  // A phone can connect again, and later not any more. A rule against the app counts too.
+  await check(PUBLIC);
+  await again();
+  assert.deepEqual(calls.notices, [true, false]);
+  windows.rules.push(windowsRule("Block", "only-whispers.exe"));
+  await check(PUBLIC);
+  await again();
+  assert.equal(phone.getState().problem, "blocked");
+  assert.deepEqual(calls.notices, [true, false, true]);
+  phone.removePhone("phone-1");
+  assert.deepEqual(calls.notices, [true, false, true, false], "nobody needs it any more");
+  await check(PUBLIC);
+  await again();
+  assert.equal(calls.notices.length, 4);
+});
+
+test("no notice for a short moment, without a network, without a phone or after a failed check", async (t) => {
+  let isOnline = true;
+  const { phone, calls, windows, check, again } = await createCutOff(t, {
+    hasNetwork: () => isOnline,
+  });
+  // Windows needs some seconds to know the type.
+  await check(PRIVATE);
+  windows.type = 0;
+  await again();
+  await again();
+  assert.equal(phone.getState().problem, null);
+
+  isOnline = false;
+  windows.rules = [];
+  await check(PUBLIC);
+  await again();
+  await again();
+  assert.equal(phone.getState().problem, "firewall");
+  isOnline = true;
+
+  // Two wrong checks, but not in a row.
+  await check(PUBLIC);
+  windows.error = new Error("too slow");
+  await again();
+  windows.error = null;
+  await again();
+  assert.deepEqual(calls.notices, []);
+  await again();
+  assert.deepEqual(calls.notices, [true]);
+
+  await phone.setEnabled(false);
+  assert.deepEqual(calls.notices, [true, false], "turned off: it goes away at once");
+  phone.removePhone("phone-1");
+  await phone.setEnabled(true);
+  await again();
+  await again();
+  assert.equal(phone.getState().problem, "firewall");
+  assert.deepEqual(calls.notices, [true, false], "the first Turn on has no phone");
 });
 
 test("a firewall check that fails is not a missing rule, and runs again", async (t) => {

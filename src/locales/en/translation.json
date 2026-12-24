@@ -682,6 +682,10 @@
     "allow": "Allow",
     "blocked": "Windows blocks Only Whispers",
     "blockedDescription": "A rule in Windows Firewall blocks this app. Allow the app there, then try again.",
+    "cutOff": {
+      "title": "Your phone can't reach this computer",
+      "text": "Windows blocks it on this network."
+    },
     "near": {
       "asks": "A phone wants to pair",
       "compare": "Does your phone show the same digits?",

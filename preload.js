@@ -313,6 +313,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
     "plugin-target",
     (callback) => (_event, change) => callback(change)
   ),
+  onPhoneCutOff: registerListener(
+    "phone-cut-off",
+    (callback) => (_event, isCutOff) => callback(isCutOff)
+  ),
   onPluginFilesChanged: registerListener(
     "plugin-files-changed",
     (callback) => (_event, name) => callback(name)

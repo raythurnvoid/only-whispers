@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { TFunction } from "i18next";
 import { ToastActionButton } from "../components/ui/Toast";
 import type { ToastContextType } from "../components/ui/useToast";
@@ -6,7 +6,7 @@ import type { ToastContextType } from "../components/ui/useToast";
 /**
  * Surfaces main-process notifications (hotkey fallback/failure, learned
  * dictionary corrections, a ChatGPT sign-in that stopped working, a plugin whose
- * files changed) as toasts in the dictation window.
+ * files changed, a phone that Windows keeps out) as toasts in the dictation window.
  */
 export function useMainProcessNotifications({
   toast,
@@ -17,6 +17,8 @@ export function useMainProcessNotifications({
   dismiss: ToastContextType["dismiss"];
   t: TFunction;
 }): void {
+  const phoneNoticeRef = useRef("");
+
   useEffect(() => {
     const unsubscribeFallback = window.electronAPI?.onHotkeyFallbackUsed?.((data) => {
       toast({
@@ -116,12 +118,31 @@ export function useMainProcessNotifications({
       toast({ title: t("plugins.filesChanged", { name }), duration: 10000 });
     });
 
+    // It stays until the user closes it or a phone can connect again: the user looks at the phone
+    // when this matters.
+    const unsubscribePhone = window.electronAPI?.onPhoneCutOff?.((isCutOff) => {
+      if (!isCutOff) return dismiss(phoneNoticeRef.current);
+      void window.electronAPI.showDictationPanel();
+      phoneNoticeRef.current = toast({
+        title: t("phone.cutOff.title"),
+        description: t("phone.cutOff.text"),
+        duration: 0,
+        actions: [
+          {
+            label: t("providerErrors.openSettings"),
+            onClick: () => void window.electronAPI.openSettingsSection?.("phone"),
+          },
+        ],
+      });
+    });
+
     return () => {
       unsubscribeFallback?.();
       unsubscribeFailed?.();
       unsubscribeCorrections?.();
       unsubscribeChatGPT?.();
       unsubscribePlugin?.();
+      unsubscribePhone?.();
     };
   }, [toast, dismiss, t]);
 }

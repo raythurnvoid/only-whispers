@@ -26,7 +26,7 @@ const NO_SPEECH = "NO_SPEECH_DETECTED";
 class PhoneDictation {
   // waitForModel() ends when the speech model can write. transcribe(file) and clean(text, signal)
   // give the text. save() writes the history row and gives its id, remove(id) deletes it.
-  // showNear(): see phoneReceiver.js.
+  // showNear(): see phoneReceiver.js. showCutOff() ends or starts the notice for the paired phones.
   // network: other ports than the normal ones, for tests.
   constructor({
     userData,
@@ -39,8 +39,10 @@ class PhoneDictation {
     remove,
     onChange,
     showNear,
+    showCutOff,
     answerMs,
     firewall = createPhoneFirewall(),
+    hasNetwork = isInNetwork,
     network,
   }) {
     this.userData = userData;
@@ -57,6 +59,11 @@ class PhoneDictation {
     this.remove = remove;
     this.onChange = onChange;
     this.showNear = showNear;
+    this.showCutOff = showCutOff;
+    // Windows keeps the paired phones out.
+    this.isCutOff = false;
+    this.lastCheck = false;
+    this.hasNetwork = hasNetwork;
     this.answerMs = answerMs ?? ANSWER_MS;
     this.firewall = firewall;
     this.isFirewallUnknown = false;
@@ -244,7 +251,30 @@ class PhoneDictation {
         debugLogger.warn("Phone dictation did not start", { code: error.code }, "phone");
       }
     }
+    this.checkCutOff();
     this.onChange(this.getState());
+  }
+
+  // The user gets one notice, until a phone can connect again. After sleep or in a new network,
+  // Windows needs some seconds to know the type, so only two equal checks in a row count. Without a
+  // network the rules say nothing.
+  checkCutOff() {
+    if (!this.state.enabled || !this.state.phones.length) return this.setCutOff(false);
+    const isCutOff = ["firewall", "blocked"].includes(this.problem);
+    if ((this.problem && !isCutOff) || this.isFirewallUnknown || !this.hasNetwork()) {
+      this.lastCheck = this.isCutOff;
+      return;
+    }
+    if (isCutOff === this.lastCheck) return this.setCutOff(isCutOff);
+    this.lastCheck = isCutOff;
+    this.applyLater();
+  }
+
+  setCutOff(isCutOff) {
+    this.lastCheck = isCutOff;
+    if (isCutOff === this.isCutOff) return;
+    this.isCutOff = isCutOff;
+    this.showCutOff();
   }
 
   addPhone(id, name) {
@@ -274,6 +304,7 @@ class PhoneDictation {
     // Cut it off first, also when the file can't be saved.
     this.state = { ...this.state, phones };
     this.sendPhones();
+    if (!phones.length) this.setCutOff(false);
     this.onChange(this.getState());
     this.write({ phones });
     return this.getState();
@@ -434,6 +465,13 @@ class PhoneDictation {
       }
     }
   }
+}
+
+// Not Tailscale (/32): it has no room for a phone.
+function isInNetwork() {
+  return Object.values(os.networkInterfaces())
+    .flat()
+    .some(({ family, internal, cidr }) => family === "IPv4" && !internal && !cidr.endsWith("/32"));
 }
 
 function orAbort(work, signal) {

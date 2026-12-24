@@ -682,6 +682,10 @@
     "allow": "允許",
     "blocked": "Windows 封鎖了 Only Whispers",
     "blockedDescription": "Windows 防火牆中有一條規則封鎖了此應用程式。請在那裡允許此應用程式，然後再試一次。",
+    "cutOff": {
+      "title": "手機無法連線到這台電腦",
+      "text": "Windows 在這個網路中封鎖了它。"
+    },
     "near": {
       "asks": "有手機想要配對",
       "compare": "手機上顯示的數字相同嗎？",

@@ -682,6 +682,10 @@
     "allow": "允许",
     "blocked": "Windows 阻止了 Only Whispers",
     "blockedDescription": "Windows 防火墙中有一条规则阻止了此应用。请在那里允许此应用，然后重试。",
+    "cutOff": {
+      "title": "手机无法连接到这台电脑",
+      "text": "Windows 在此网络中阻止了它。"
+    },
     "near": {
       "asks": "有手机想要配对",
       "compare": "手机上显示的数字相同吗？",
