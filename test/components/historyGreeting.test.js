@@ -54,6 +54,7 @@ async function mountHistoryView(t) {
           onOpenSettings: noop,
           onShowAudioInFolder: noop,
           onRetryTranscription: async () => {},
+          retryingIds: [],
           onUploadAudio: noop,
           isUploading: false,
           showDiscarded: false,

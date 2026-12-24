@@ -180,6 +180,8 @@ These features are still in the code, but their UI is hidden in this release. Th
 - **SetupWindow.tsx**: Over the control panel while Speech or Cleanup is missing (section 9)
 - **SettingsPage.tsx**: Settings interface, with four sections: `general`, `hotkeys`, `llms` ("AI Models": Speech with the Mistral key, and Cleanup with Qwen, Luna and the custom instructions) and `plugins` (`settings/PluginsSection.tsx`)
 - **HistoryView.tsx**, **DictionaryView.tsx**, **LogsView.tsx**: Control panel views (**SnippetsView.tsx** is hidden)
+- **ui/TranscriptionItem.tsx**: A history row. The raw transcript and both editors (the text and "Review spoken words", `ui/TranscriptTextEditor.tsx`) open in a dialog. Esc, the X or a click outside asks before changed text is lost. The Cancel button does not ask. `ControlPanel.tsx` holds the open editor, so its text stays when the row leaves the list or the page changes
+  - The app has no audio player. Play opens the recording in the system's default app (`open-transcription-audio`). Copy path (`copy-transcription-audio-path`) copies the full path. Both take only the history id, only from the control panel's top frame, and refuse a file outside the audio folder
 - **ChatGPTSignIn.tsx**: ChatGPT sign-in button and state
 - **dictation/**: The pill (`VoicePill.tsx`), the assistant panel (hidden) and the live transcript panel
 - **ui/**: Reusable UI components (buttons, cards, inputs, etc.)

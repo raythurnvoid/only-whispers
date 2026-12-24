@@ -19,10 +19,14 @@ interface HistoryViewProps {
   hotkey: string;
   copyToClipboard: (text: string) => Promise<boolean>;
   deleteTranscription: (id: number) => void;
+  onEdit: (item: TranscriptionItemType, field: "text" | "reference") => void;
   clearAllTranscriptions: () => void;
   onOpenSettings: (section?: string) => void;
+  onPlayAudio: (id: number) => void;
   onShowAudioInFolder: (id: number) => void;
+  onCopyAudioPath: (id: number) => void;
   onRetryTranscription: (id: number, options?: { isRecover?: boolean }) => Promise<void>;
+  retryingIds: number[];
   onUploadAudio: () => void;
   isUploading: boolean;
   showDiscarded: boolean;
@@ -35,10 +39,14 @@ export default function HistoryView({
   hotkey,
   copyToClipboard,
   deleteTranscription,
+  onEdit,
   clearAllTranscriptions,
   onOpenSettings,
+  onPlayAudio,
   onShowAudioInFolder,
+  onCopyAudioPath,
   onRetryTranscription,
+  retryingIds,
   onUploadAudio,
   isUploading,
   showDiscarded,
@@ -191,8 +199,12 @@ export default function HistoryView({
                         item={item}
                         onCopy={copyToClipboard}
                         onDelete={deleteTranscription}
+                        onEdit={onEdit}
+                        onPlayAudio={onPlayAudio}
                         onShowAudioInFolder={onShowAudioInFolder}
+                        onCopyAudioPath={onCopyAudioPath}
                         onRetryTranscription={onRetryTranscription}
+                        isRetrying={retryingIds.includes(item.id)}
                         onOpenSettings={onOpenSettings}
                       />
                     ))}

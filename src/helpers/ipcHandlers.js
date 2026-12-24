@@ -719,16 +719,6 @@ class IPCHandlers {
       return { success: true };
     });
 
-    ipcMain.handle("get-transcription-audio", async (event, id) => {
-      const buffer = this.audioStorageManager.getAudioBuffer(id);
-      if (!buffer) return { success: false };
-      // Slice to a real ArrayBuffer, like merge-audio-segments above.
-      return {
-        success: true,
-        buffer: buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength),
-      };
-    });
-
     ipcMain.on(
       "retention-settings-changed",
       createRetentionSettingsHandler({
@@ -1446,6 +1436,36 @@ class IPCHandlers {
     ipcMain.handle("remove-local-cleanup", (event) =>
       isSettingsFrame(event) ? localModel.removeLocalCleanup() : null
     );
+
+    // The page sends only the history id. A file that is missing or whose real
+    // place is outside the audio folder counts as not found.
+    const findRecording = (id) => {
+      try {
+        const filePath = this.audioStorageManager.getAudioPath(id);
+        const audioDir = fs.realpathSync(this.audioStorageManager.audioDir);
+        return path.dirname(fs.realpathSync(filePath)) === audioDir ? filePath : null;
+      } catch {
+        return null;
+      }
+    };
+    ipcMain.handle("open-transcription-audio", async (event, id) => {
+      if (!isSettingsFrame(event)) return null;
+      const filePath = findRecording(id);
+      if (!filePath) return { success: false };
+      const error = await shell.openPath(filePath);
+      if (!error) return { success: true };
+      debugLogger.warn("Could not open a recording", { id, error }, "audio-storage");
+      return { success: false, openFailed: true };
+    });
+    ipcMain.handle("copy-transcription-audio-path", async (event, id) => {
+      if (!isSettingsFrame(event)) return null;
+      const filePath = findRecording(id);
+      if (!filePath) return { success: false };
+      // Wait for a running paste, or it would paste this path.
+      return this.clipboardManager.runClipboardOperation(() =>
+        this.clipboardManager.writeClipboard(filePath, event.sender)
+      );
+    });
 
     // What the setup window needs besides the model and sign-in statuses.
     ipcMain.handle("get-setup-state", () => {
@@ -2450,7 +2470,10 @@ class IPCHandlers {
   }
 
   deleteTranscriptionInternal(id) {
-    this.audioStorageManager.deleteAudio(id);
+    // An audio app can hold the file open. The row stays then, so the user can try again.
+    if (!this.audioStorageManager.deleteAudio(id).success) {
+      throw new Error("Could not delete the recording");
+    }
     const result = this.databaseManager.deleteTranscription(id);
     if (result?.success) {
       setImmediate(() => {

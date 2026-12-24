@@ -215,6 +215,7 @@ test("cleanup validates completed provider output using the request's prompt set
       hasTextContent: (text) => typeof text === "string" && text.trim().length > 0,
       applyChineseScript: async (text) => text,
       resolveChineseScriptTarget: () => null,
+      setRetryingIds: () => {},
       updateInStore: (value) => {
         displayedRow = value;
       },

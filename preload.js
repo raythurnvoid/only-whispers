@@ -130,7 +130,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("save-transcription-audio", id, audioBuffer, metadata),
   mergeAudioSegments: (segments) => ipcRenderer.invoke("merge-audio-segments", segments),
   showAudioInFolder: (id) => ipcRenderer.invoke("show-audio-in-folder", id),
-  getTranscriptionAudio: (id) => ipcRenderer.invoke("get-transcription-audio", id),
+  openTranscriptionAudio: (id) => ipcRenderer.invoke("open-transcription-audio", id),
+  copyTranscriptionAudioPath: (id) => ipcRenderer.invoke("copy-transcription-audio-path", id),
   syncRetentionSettings: (settings) => ipcRenderer.send("retention-settings-changed", settings),
   retryTranscription: (id, settings) => ipcRenderer.invoke("retry-transcription", id, settings),
   updateTranscriptionText: (id, text, rawText) =>

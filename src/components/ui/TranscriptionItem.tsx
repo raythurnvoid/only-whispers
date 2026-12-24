@@ -1,6 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "./dialog";
 import { Tooltip } from "./tooltip";
 import {
   DropdownMenu,
@@ -22,10 +30,7 @@ import {
   Pencil,
   ListChecks,
   Play,
-  Square,
 } from "../icons";
-import TranscriptTextEditor from "./TranscriptTextEditor";
-import { updateTranscription } from "../../stores/transcriptionStore";
 import type {
   TranscriptionItem as TranscriptionItemType,
   TranscriptionErrorCode,
@@ -61,8 +66,13 @@ interface TranscriptionItemProps {
   item: TranscriptionItemType;
   onCopy: (text: string) => Promise<boolean>;
   onDelete: (id: number) => void;
+  /** "reference" are the words that were really spoken. */
+  onEdit: (item: TranscriptionItemType, field: "text" | "reference") => void;
+  onPlayAudio?: (id: number) => void;
   onShowAudioInFolder?: (id: number) => void;
+  onCopyAudioPath?: (id: number) => void;
   onRetryTranscription?: (id: number, options?: { isRecover?: boolean }) => Promise<void>;
+  isRetrying?: boolean;
   onOpenSettings?: (section?: string) => void;
 }
 
@@ -70,17 +80,18 @@ export default function TranscriptionItem({
   item,
   onCopy,
   onDelete,
+  onEdit,
+  onPlayAudio,
   onShowAudioInFolder,
+  onCopyAudioPath,
   onRetryTranscription,
+  isRetrying = false,
   onOpenSettings,
 }: TranscriptionItemProps) {
   const { t, i18n } = useTranslation();
-  const [isExpanded, setIsExpanded] = useState(false);
-  const [isRetrying, setIsRetrying] = useState(false);
-  const [editor, setEditor] = useState<"text" | "reference" | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
+  const [isRawOpen, setIsRawOpen] = useState(false);
   const { copied, confirmCopied } = useCopyFeedback(item.text, { resetMs: 2000 });
-  const playerRef = useRef<{ audio: HTMLAudioElement; url: string } | null>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
 
   const timestampSource = item.timestamp.endsWith("Z") ? item.timestamp : `${item.timestamp}Z`;
   const timestampDate = new Date(timestampSource);
@@ -97,59 +108,8 @@ export default function TranscriptionItem({
     .trim();
   const dayPeriod = timeParts.find((part) => part.type === "dayPeriod")?.value;
 
-  const handleRetry = async () => {
-    if (isRetrying || !onRetryTranscription) return;
-    setIsRetrying(true);
-    try {
-      await onRetryTranscription(item.id, { isRecover: item.status === "discarded" });
-    } finally {
-      setIsRetrying(false);
-    }
-  };
-
-  const stopAudio = () => {
-    const player = playerRef.current;
-    if (!player) return;
-    playerRef.current = null;
-    player.audio.pause();
-    URL.revokeObjectURL(player.url);
-    setIsPlaying(false);
-  };
-
-  const toggleAudio = async () => {
-    if (playerRef.current) {
-      stopAudio();
-      return;
-    }
-    const result = await window.electronAPI.getTranscriptionAudio(item.id);
-    if (!result.success) return;
-    const url = URL.createObjectURL(new Blob([result.buffer], { type: "audio/webm" }));
-    const audio = new Audio(url);
-    playerRef.current = { audio, url };
-    audio.onended = stopAudio;
-    setIsPlaying(true);
-    await audio.play().catch(stopAudio);
-  };
-
-  // Stop playback when the row goes away.
-  useEffect(() => stopAudio, []);
-
-  // The raw transcript stays as it was heard; only the shown text changes.
-  const handleSaveEdit = async (text: string) => {
-    const result = await window.electronAPI.updateTranscriptionText(item.id, text, item.raw_text);
-    if (!result?.success || !result.transcription) return false;
-    updateTranscription(result.transcription);
-    setEditor(null);
-    return true;
-  };
-
-  const saveReference = async (text: string | null) => {
-    const result = await window.electronAPI.setTranscriptionReference(item.id, text);
-    if (!result?.success || !result.transcription) return false;
-    updateTranscription(result.transcription);
-    setEditor(null);
-    return true;
-  };
+  const handleRetry = () =>
+    onRetryTranscription?.(item.id, { isRecover: item.status === "discarded" });
 
   const isFailed = item.status === "failed";
   const isDiscarded = item.status === "discarded";
@@ -190,13 +150,19 @@ export default function TranscriptionItem({
         key: "raw",
         icon: FileText,
         label: t("controlPanel.history.viewRawTranscript"),
-        onSelect: () => setIsExpanded((expanded) => !expanded),
+        onSelect: () => setIsRawOpen(true),
       },
     hasAudio && {
       key: "folder",
       icon: FolderOpen,
       label: t(getShowInFolderKey()),
       onSelect: () => onShowAudioInFolder?.(item.id),
+    },
+    hasAudio && {
+      key: "copyPath",
+      icon: Copy,
+      label: t("controlPanel.history.copyPath"),
+      onSelect: () => onCopyAudioPath?.(item.id),
     },
     {
       key: "delete",
@@ -231,7 +197,6 @@ export default function TranscriptionItem({
           // Actions surface on hover, keyboard focus, or while the menu is open; failed and
           // discarded rows keep them visible because recovery is the point of the row.
           isTranscribed &&
-            editor !== "reference" &&
             "opacity-0 group-hover/row:opacity-100 has-[:focus-visible]:opacity-100 has-[[data-state=open]]:opacity-100"
         )}
       >
@@ -256,21 +221,15 @@ export default function TranscriptionItem({
           </Button>
         )}
         {hasAudio && (
-          <Tooltip
-            content={t(
-              isPlaying ? "controlPanel.history.stopAudio" : "controlPanel.history.playAudio"
-            )}
-          >
+          <Tooltip content={t("controlPanel.history.playAudio")}>
             <Button
               size="icon"
               variant="ghost"
-              onClick={toggleAudio}
-              aria-label={t(
-                isPlaying ? "controlPanel.history.stopAudio" : "controlPanel.history.playAudio"
-              )}
+              onClick={() => onPlayAudio?.(item.id)}
+              aria-label={t("controlPanel.history.playAudio")}
               className={ACTION_BUTTON_CLASS}
             >
-              {isPlaying ? <Square size={13} /> : <Play size={13} />}
+              <Play size={13} />
             </Button>
           </Tooltip>
         )}
@@ -294,8 +253,8 @@ export default function TranscriptionItem({
             <Button
               size="icon"
               variant="ghost"
-              onClick={() => setEditor("text")}
-              disabled={editor !== null}
+              onClick={() => onEdit(item, "text")}
+              disabled={isRetrying}
               aria-label={t("controlPanel.history.editItem")}
               className={ACTION_BUTTON_CLASS}
             >
@@ -306,6 +265,7 @@ export default function TranscriptionItem({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
+              ref={moreButtonRef}
               size="icon"
               variant="ghost"
               disabled={isRetrying}
@@ -338,15 +298,7 @@ export default function TranscriptionItem({
       </div>
 
       <div className="col-start-2 row-start-1 min-w-0">
-        {editor === "reference" ? (
-          <TranscriptTextEditor
-            review
-            initialText={item.reference_text ?? item.stt_raw_text ?? rawText ?? ""}
-            onSave={saveReference}
-            onRemove={item.reference_text != null ? () => saveReference(null) : undefined}
-            onCancel={() => setEditor(null)}
-          />
-        ) : isFailed ? (
+        {isFailed ? (
           <div className="flex items-start gap-2">
             <AlertCircle size={14} className="mt-0.5 shrink-0 text-destructive" />
             <div className="min-w-0">
@@ -389,33 +341,26 @@ export default function TranscriptionItem({
                 : t("controlPanel.history.discarded.recording")}
             </span>
           </div>
-        ) : editor === "text" ? (
-          <TranscriptTextEditor
-            initialText={item.text}
-            onSave={handleSaveEdit}
-            onCancel={() => setEditor(null)}
-          />
         ) : (
           <p dir="auto" className={TRANSCRIPT_TEXT_CLASS}>
             {item.text}
           </p>
         )}
-        {(item.status === "completed" || (isFailed && item.stt_raw_text === "")) &&
-          hasAudio &&
-          editor === null && (
-            <button
-              type="button"
-              className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline"
-              onClick={() => setEditor("reference")}
-            >
-              <ListChecks size={13} />
-              {t(
-                item.reference_text != null
-                  ? "controlPanel.history.editReview"
-                  : "controlPanel.history.reviewWords"
-              )}
-            </button>
-          )}
+        {(item.status === "completed" || (isFailed && item.stt_raw_text === "")) && hasAudio && (
+          <button
+            type="button"
+            className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline"
+            onClick={() => onEdit(item, "reference")}
+            disabled={isRetrying}
+          >
+            <ListChecks size={13} />
+            {t(
+              item.reference_text != null
+                ? "controlPanel.history.editReview"
+                : "controlPanel.history.reviewWords"
+            )}
+          </button>
+        )}
         {hasKeptText && (
           <p dir="auto" className={cn("mt-2", TRANSCRIPT_TEXT_CLASS)}>
             {item.text}
@@ -423,42 +368,41 @@ export default function TranscriptionItem({
         )}
       </div>
 
-      {isTranscribed && rawText !== null && (
-        <div
-          inert={!isExpanded}
-          className={cn(
-            "col-start-2 grid transition-[grid-template-rows] duration-200",
-            isExpanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
-          )}
-        >
-          <div className="min-h-0 overflow-hidden">
-            <div className="mt-2 border-t border-border/70 pt-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                  {t("controlPanel.history.rawTranscript")}
-                </span>
-                <Tooltip content={t("controlPanel.history.copyRawTranscript")}>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    onClick={() => onCopy(rawText)}
-                    className="h-5 w-5 rounded-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
-                  >
-                    <Copy size={10} />
-                  </Button>
-                </Tooltip>
-              </div>
-              <p dir="auto" className="mt-1 text-xs leading-relaxed text-muted-foreground/80">
-                {rawText}
-              </p>
-              {rawText === item.text && (
-                <p className="mt-1 text-[10px] italic text-muted-foreground/70">
-                  {t("controlPanel.history.noAiProcessing")}
-                </p>
+      {isRawOpen && rawText !== null && (
+        <Dialog open onOpenChange={setIsRawOpen}>
+          <DialogContent
+            className="max-h-[80vh] max-w-2xl grid-rows-[auto_minmax(0,1fr)_auto]"
+            onCloseAutoFocus={() => moreButtonRef.current?.focus()}
+          >
+            <DialogHeader>
+              <DialogTitle>{t("controlPanel.history.rawTranscript")}</DialogTitle>
+              <DialogDescription>
+                {t(
+                  rawText === item.text
+                    ? "controlPanel.history.noAiProcessing"
+                    : "controlPanel.history.rawTranscriptDescription"
+                )}
+              </DialogDescription>
+            </DialogHeader>
+            {/* Focusable, so the arrow keys can scroll a long text. */}
+            <p
+              dir="auto"
+              tabIndex={0}
+              className={cn(
+                "overflow-y-auto outline-none focus-visible:ring-1 focus-visible:ring-ring/30",
+                TRANSCRIPT_TEXT_CLASS
               )}
-            </div>
-          </div>
-        </div>
+            >
+              {rawText}
+            </p>
+            <DialogFooter>
+              <Button variant="outline" size="sm" onClick={() => onCopy(rawText)}>
+                <Copy size={13} />
+                {t("controlPanel.history.copyRawTranscript")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );

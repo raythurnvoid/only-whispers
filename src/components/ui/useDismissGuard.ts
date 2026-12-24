@@ -23,8 +23,14 @@ export interface LayerProbe {
   querySelectorAll(selectors: string): ArrayLike<Element>;
 }
 
-export function hasLayerAbove(content: HTMLElement | null, doc: LayerProbe): boolean {
+export function hasLayerAbove(
+  content: HTMLElement | null,
+  doc: LayerProbe,
+  clicked?: Element
+): boolean {
   if (!content) return false;
+  // Toasts lie above every dialog.
+  if (clicked?.closest(".toast-surface")) return true;
   // Radix only writes `none` here when a higher layer disabled outside pointer
   // events — the exact condition that misroutes the click onto the overlay.
   if (content.style.pointerEvents === "none") return true;
@@ -44,8 +50,12 @@ export function useDismissGuard<T extends HTMLElement>(forwardedRef?: React.Forw
   const layerWasAboveRef = React.useRef(false);
 
   React.useEffect(() => {
-    const snapshotLayersAbove = () => {
-      layerWasAboveRef.current = hasLayerAbove(contentRef.current, document);
+    const snapshotLayersAbove = (event: PointerEvent) => {
+      layerWasAboveRef.current = hasLayerAbove(
+        contentRef.current,
+        document,
+        event.target as Element
+      );
     };
     document.addEventListener("pointerdown", snapshotLayersAbove, { capture: true });
     return () => {
