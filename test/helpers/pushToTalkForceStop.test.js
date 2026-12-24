@@ -768,3 +768,103 @@ test("a press shows the pill window, and a new name of the target does not", (t)
     ]
   );
 });
+
+// The text of the last dictation is processed, and the native key listener watches both keys.
+function makeProcessing(t, { platform = "win32", mode = "push" } = {}) {
+  const harness = makePluginManager(t, { mode, platform });
+  const { manager } = harness;
+  delete manager.isDictationProcessing;
+  const { listeners } = platform === "win32" ? manager.windowsKeyManager : manager.linuxKeyManager;
+  listeners.set("F21").set("F22");
+  manager.setDictationLifecycleState("processing");
+  // The renderer says idle when the text is ready.
+  const ready = () => {
+    manager.setDictationLifecycleState("idle");
+    t.mock.timers.tick(60);
+  };
+  return { ...harness, ready, keys: runKeyListener(manager, { dictation: "F21", plugin: "F22" }) };
+}
+
+test("Hold: a key held while the text is processed starts the recording when it is ready", (t) => {
+  const { manager, keys, channels, record, ready } = makeProcessing(t);
+  for (let round = 0; round < 2; round++) {
+    const before = channels().length;
+    keys.emit("key-down", "F21");
+    t.mock.timers.tick(500);
+    assert.deepEqual(channels().slice(before), [], "nothing starts too early");
+    ready();
+    assert.deepEqual(channels().slice(before), ["prepare-dictation", "start-dictation"]);
+    record();
+    t.mock.timers.tick(500);
+    keys.emit("key-up", "F21");
+    assert.equal(channels().at(-1), "stop-dictation");
+    manager.setDictationLifecycleState("processing");
+  }
+  const before = channels().length;
+  ready();
+  assert.deepEqual(channels().slice(before), [], "the key was let go");
+});
+
+for (const [name, events, starts] of [
+  ["let go before the text is ready", [["key-up", "F21"]], 0],
+  ["used for a Windows shortcut", [["key-cancel", "F21"]], 0],
+  ["held while another key is let go", [["key-up", "F22"]], 1],
+  ["held while another key is cancelled", [["key-cancel", "F22"]], 1],
+]) {
+  test(`Hold: a key that went down while the text is processed, ${name}`, (t) => {
+    const { keys, starts: started, ready } = makeProcessing(t);
+    keys.emit("key-down", "F21");
+    for (const event of events) keys.emit(...event);
+    ready();
+    assert.equal(started().length, starts);
+  });
+}
+
+test("Hold: a held key whose listener stopped does not start after a later dictation", (t) => {
+  const { manager, keys, channels, record, ready } = makeProcessing(t);
+  const { listeners } = manager.windowsKeyManager;
+  keys.emit("key-down", "F21");
+  listeners.delete("F21");
+  ready();
+  listeners.set("F21"); // It runs again.
+  record();
+  ready();
+  assert.deepEqual(channels(), []);
+});
+
+test("Hold: a plugin key pressed during a normal recording starts nothing after it", (t) => {
+  const { manager, keys, channels, record, ready } = makeProcessing(t);
+  ready();
+  record();
+  keys.emit("key-down", "F22");
+  manager.setDictationLifecycleState("processing");
+  ready();
+  assert.deepEqual(channels(), []);
+});
+
+test("Hold: a plugin key held while the text is processed keeps its plugin", (t) => {
+  const { manager, keys, sent, starts, ready } = makeProcessing(t);
+  keys.emit("key-down", "F22");
+  ready();
+  assert.deepEqual(sent[0].payload.plugin, { ...TALK, target: TARGET });
+  assert.deepEqual(starts()[0].payload, { ...TALK, target: TARGET });
+  assert.equal(manager._recordingSlot, TALK.slot);
+});
+
+test("a key held while the text is processed starts nothing in Tap or without its listener", (t) => {
+  for (const change of [
+    { mode: "tap" },
+    { platform: "linux" }, // There the paste waits until the keys are let go.
+    { act: (manager) => manager.windowsKeyManager.listeners.delete("F21") },
+    { act: (manager) => manager.resetWindowsPushState() }, // Such as a changed setting.
+    { act: (manager) => manager.setHotkeyListeningMode(true) }, // Settings waits for a hotkey.
+  ]) {
+    const { manager, keys, channels, ready } = makeProcessing(t, change);
+    manager.hotkeyManager.setListeningMode = () => {};
+    keys.emit("key-down", "F21");
+    change.act?.(manager);
+    ready();
+    assert.deepEqual(channels(), []);
+    t.mock.timers.reset();
+  }
+});

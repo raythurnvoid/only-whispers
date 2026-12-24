@@ -486,6 +486,7 @@ Native Windows support for true push-to-talk functionality using low-level keybo
 - Binary outputs `KEY_DOWN` and `KEY_UP` to stdout when target key is pressed/released
 - On Windows, Ctrl+Win also sends `KEY_CANCEL` once if another key goes down while both are held, less than 1 second after the chord starts. Windows still receives the keys. At 1 second and later, typing leaves the recording alone.
 - Hold and Tap starts show the pill and request the beep and mic together. Hold confirms after 60 ms. A shortcut cancels only the start owned by that press. It hides the pill, drops the audio without a history entry and skips paste and the stop sound. The start beep may already be audible. A second tap that locks a recording or a press that stops one does not own a new start.
+- With Hold on, a dictation key that goes down while the last text is processed starts its recording when that ends, if it is still held (`_heldPush` in `windowManager.js`). Windows only: on Linux the paste waits until the keys are let go.
 
 **Compound Hotkey Support**:
 

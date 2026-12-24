@@ -85,6 +85,7 @@ class WindowManager {
     this.macCompoundPushState = null;
     this.winPushState = null;
     this._windowsStartKey = null;
+    this._heldPush = null; // A key that went down while the text was processed.
     this._recordingSlot = null; // The plugin hotkey that started the recording.
     this.pluginManager = null; // Set by main.js.
     this._cachedActivationMode = "tap";
@@ -878,6 +879,8 @@ class WindowManager {
   startWindowsPushToTalk(key, plugin) {
     if (!this._isOnboardingInputAllowed()) return;
     const state = this.winPushState;
+    // Too early to record. If the key is still held when the text is ready, it starts then.
+    if (this.isDictationProcessing()) this._heldPush = { key, plugin };
     // After a double tap, any dictation hotkey stops the recording.
     if (this.isOtherHotkeyRecording(plugin) && !(state?.locked && this.isDictating())) return;
     if (state?.locked) {
@@ -935,6 +938,7 @@ class WindowManager {
   }
 
   cancelWindowsShortcut(key) {
+    if (this._heldPush?.key === key) this._heldPush = null;
     // Only the original press owns the start. A lock or toggle-off does not.
     if (this._windowsStartKey !== key) return;
     this._windowsStartKey = null;
@@ -951,6 +955,7 @@ class WindowManager {
   // go; every other reason ends a push whose trigger keys are still physically
   // down, which the renderer must know before it pastes.
   handleWindowsPushKeyUp(key, { reason = "release" } = {}) {
+    if (this._heldPush?.key === key) this._heldPush = null;
     if (!key || this._windowsStartKey === key) this._windowsStartKey = null;
     if (!this.winPushState?.active) {
       return;
@@ -1003,6 +1008,7 @@ class WindowManager {
   }
 
   resetWindowsPushState() {
+    this._heldPush = null;
     if (!this.winPushState?.active) {
       return;
     }
@@ -1108,6 +1114,14 @@ class WindowManager {
     this._dictationInputKind = nextInputKind;
     this._isDictatingToggle = isDictationRecording(nextState);
     this._sendAgentDictationPillState();
+
+    // Processing just ended. Only on Windows: on Linux the paste waits until the keys are let
+    // go. Without its listener, nobody would report the release.
+    const held = this._heldPush;
+    this._heldPush = null;
+    if (held && this.windowsKeyManager?.listeners.has(held.key)) {
+      this.startWindowsPushToTalk(held.key, held.plugin);
+    }
   }
 
   isDictating() {
@@ -1347,6 +1361,7 @@ class WindowManager {
   }
 
   setHotkeyListeningMode(enabled) {
+    this._heldPush = null; // The key listeners stop, so nobody sees the release.
     this.hotkeyManager.setListeningMode(enabled);
   }
 
