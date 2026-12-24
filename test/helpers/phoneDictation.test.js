@@ -20,16 +20,22 @@ const safeStorage = {
   decryptString: (bytes) => Buffer.from(bytes.map((byte) => byte ^ 0x5a)).toString(),
 };
 
-function newFolder(t) {
+// Deleted at the end, since the log can still get a line after a test.
+const folders = [];
+process.on("exit", () => {
+  for (const folder of folders) fs.rmSync(folder, { recursive: true, force: true });
+});
+
+function newFolder() {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "phone-dictation-"));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  folders.push(folder);
   return folder;
 }
 
 function create(t, options = {}) {
   const calls = { pieces: [], cleaned: [], rows: [], removed: [], states: [], dictating: false };
   const phone = new (options.PhoneDictation ?? PhoneDictation)({
-    userData: options.userData ?? newFolder(t),
+    userData: options.userData ?? newFolder(),
     safeStorage,
     isDictating: () => calls.dictating,
     waitForModel: async () => {},
@@ -148,7 +154,7 @@ test("without the network library the app goes on, and Settings shows a problem"
   const childProcess = require("node:child_process");
   const { fork } = childProcess;
   // A copy in a folder without node_modules.
-  const copy = path.join(newFolder(t), "phoneReceiver.js");
+  const copy = path.join(newFolder(), "phoneReceiver.js");
   fs.copyFileSync(path.join(__dirname, "../../src/helpers/phoneReceiver.js"), copy);
   t.mock.method(childProcess, "fork", (_file, ...args) => fork(copy, ...args));
   const files = ["phoneReceiverProcess", "phoneDictation"].map((name) =>
@@ -166,7 +172,7 @@ test("without the network library the app goes on, and Settings shows a problem"
 
 test("a phone pairs, dictates, stays paired after a restart, and is cut off by Remove", async (t) => {
   const iroh = require("@number0/iroh");
-  const userData = newFolder(t);
+  const userData = newFolder();
   const { phone, calls } = create(t, { userData });
   await phone.setEnabled(true);
   const laptopId = phone.receiver.id;
@@ -306,7 +312,7 @@ test("two phones at once give the speech model one piece at a time", async (t) =
 });
 
 test("the sound for the speech model does not stay on the disk", async (t) => {
-  const userData = newFolder(t);
+  const userData = newFolder();
   const folder = path.join(userData, "phone-pieces");
   fs.mkdirSync(folder);
   fs.writeFileSync(path.join(folder, "after-a-crash.wav"), "sound");
