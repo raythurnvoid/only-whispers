@@ -1242,7 +1242,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         const meterStartedAt = performance.now();
         watchLevelContext(this._silenceCtx, timing);
         if (this._silenceCtx.state === "suspended") {
-          // Not awaited — resume() can hang when the output device is wedged.
+          // Not awaited, so a slow resume() can not hold up the recording.
           this._silenceCtx.resume().catch(() => {});
         }
         this._silenceAnalyser = this._silenceCtx.createAnalyser();

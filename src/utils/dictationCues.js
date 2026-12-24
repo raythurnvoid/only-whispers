@@ -110,7 +110,8 @@ const playCue = async (notes, timing = {}, wasCancelled) => {
 };
 
 export const playStartCue = async (timing, wasCancelled) => {
-  startNotes = (await playCue(cues.startNotes, timing, wasCancelled)) ?? [];
+  const notes = await playCue(cues.startNotes, timing, wasCancelled);
+  if (notes) startNotes = notes;
 };
 
 // Closed speakers play the notes only once they are open, which can be after a cancel.

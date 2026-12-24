@@ -212,7 +212,8 @@ test("the press starts the cue and mic before any frame, hold check or target lo
 // After a long break the speakers are closed. The test opens the mic and gives its first sound.
 async function mountCold(t) {
   const hook = await mount(t, false, false);
-  const { events, manager } = hook;
+  const { api, events, manager } = hook;
+  events.pressX = () => void api.cancelRecording();
   t.mock.timers.enable({ apis: ["setTimeout"] });
   globalThis.window.electronAPI.unregisterCancelHotkey = () => {};
   let mic;
@@ -285,9 +286,14 @@ test("the cue does not wait forever for a silent mic and comes at once when the 
 
 test("no cue comes after a cancel or a release while the mic opens", async (t) => {
   const { cues, manager, send, openMic, giveSound, wait } = await mountCold(t);
+  const { stopStartCue } = globalThis.window;
   const noSound = () => wait(1500);
-  // Main sends these for a release before the hold check, and for a lone tap or a shortcut.
-  for (const cancel of [["cancelPreparation"], ["start", "cancelPreparation", "cancel"]]) {
+  // A release before the hold check, a lone tap or a shortcut, and the X on the pill.
+  for (const cancel of [
+    ["cancelPreparation"],
+    ["start", "cancelPreparation", "cancel"],
+    ["start", "pressX"],
+  ]) {
     for (const end of [giveSound, noSound]) {
       await send("prepare", ...cancel);
       await openMic();
@@ -303,7 +309,6 @@ test("no cue comes after a cancel or a release while the mic opens", async (t) =
     await openMic();
     await giveSound();
     assert.equal(cues.splice(0).length, 1);
-    const { stopStartCue } = globalThis.window;
     stopStartCue.mock.resetCalls();
     await send(...cancel);
     assert.ok(stopStartCue.mock.callCount(), `${cancel} drops a cue that waits for the speakers`);
@@ -316,6 +321,15 @@ test("no cue comes after a cancel or a release while the mic opens", async (t) =
   await wait(250);
   await wait(250);
   assert.equal(cues.pop(), "stop");
+  await send("prepare", "start");
+  await openMic();
+  await giveSound();
+  stopStartCue.mock.resetCalls();
+  await send("stop");
+  assert.ok(stopStartCue.mock.callCount(), "a release drops a cue that waits for the speakers");
+  await wait(250);
+  await wait(250);
+  assert.deepEqual(cues.splice(0).slice(1), ["stop"]);
   // The first sound comes while the recording is still starting.
   manager.startRecording = () => new Promise(() => {});
   await send("prepare", "start", "stop");

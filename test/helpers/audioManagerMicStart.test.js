@@ -546,6 +546,7 @@ test("the speakers count as open for 30 s after a cue, and a waiting start cue c
   assert.equal(areSpeakersOpen(), false, "Chromium closed them");
 
   await playStartCue({});
+  await playStartCue({}, () => true);
   stop.mock.resetCalls();
   stopStartCue();
   assert.deepEqual(
