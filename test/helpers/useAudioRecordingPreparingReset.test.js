@@ -312,7 +312,8 @@ test("no cue comes after a cancel or a release while the mic opens", async (t) =
     assert.equal(cues.splice(0).length, 1);
     stopStartCue.mock.resetCalls();
     await send(...cancel);
-    assert.ok(stopStartCue.mock.callCount(), `${cancel} drops a cue that waits for the speakers`);
+    const isCancel = stopStartCue.mock.calls[0]?.arguments[0];
+    assert.equal(isCancel, true, `${cancel} drops a cue that waits for the speakers`);
   }
   await send("prepare", "start");
   await openMic();
@@ -327,7 +328,11 @@ test("no cue comes after a cancel or a release while the mic opens", async (t) =
   await giveSound();
   stopStartCue.mock.resetCalls();
   await send("stop");
-  assert.ok(stopStartCue.mock.callCount(), "a release drops a cue that waits for the speakers");
+  assert.deepEqual(
+    stopStartCue.mock.calls.map((call) => call.arguments),
+    [[false]],
+    "a release drops a cue that waits for the speakers, and they stay open for the stop cue"
+  );
   await wait(250);
   await wait(250);
   assert.deepEqual(cues.splice(0).slice(1), ["stop"]);

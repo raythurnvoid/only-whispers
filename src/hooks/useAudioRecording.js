@@ -164,9 +164,9 @@ export const useAudioRecording = (toast, options = {}) => {
       .then(playCue);
   }, []);
 
-  const dropStartCue = useCallback(() => {
+  const dropStartCue = useCallback((isCancel = true) => {
     startCueRef.current = null;
-    stopStartCue();
+    stopStartCue(isCancel);
   }, []);
 
   const performStartRecording = useCallback(
@@ -331,7 +331,7 @@ export const useAudioRecording = (toast, options = {}) => {
 
   const performStopRecording = useCallback(async () => {
     openPluginRef.current = null;
-    dropStartCue();
+    dropStartCue(false);
     const stopRequestedAt = performance.now();
     if (startLockRef.current) {
       stopRequestedDuringStartRef.current ??= stopRequestedAt;

@@ -10,6 +10,8 @@ const SPEAKERS_OPEN_MS = 30000;
 let audioContext = null;
 let speakersOpenUntil = 0;
 let startNotes = [];
+// On the clock of the audio context. Only for a start cue that had to open the speakers.
+let startCueEndsAt = 0;
 
 export const areSpeakersOpen = () => Date.now() < speakersOpenUntil;
 
@@ -127,12 +129,23 @@ const playCue = async (notes, timing = {}, wasCancelled) => {
 };
 
 export const playStartCue = async (timing, wasCancelled) => {
+  const wereClosed = !areSpeakersOpen();
   const notes = await playCue(cues.startNotes, timing, wasCancelled);
-  if (notes) startNotes = notes;
+  if (!notes) return;
+  startNotes = notes;
+  if (wereClosed) startCueEndsAt = audioContext.currentTime + 0.3;
 };
 
 // Closed speakers play the notes only once they are open, which can be after a cancel.
-export const stopStartCue = () => startNotes.splice(0).forEach((note) => note.stop());
+export const stopStartCue = (isCancel) => {
+  startNotes.splice(0).forEach((note) => note.stop());
+  // The last 0.1 s is already on its way to the speakers. Only a pause drops that, and it closes
+  // the speakers.
+  if (isCancel && audioContext?.currentTime < startCueEndsAt) {
+    speakersOpenUntil = 0;
+    void audioContext.suspend();
+  }
+};
 
 export const playStopCue = () => playCue(cues.stopNotes);
 

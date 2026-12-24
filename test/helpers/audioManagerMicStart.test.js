@@ -390,8 +390,22 @@ test("after a start cue the speakers stay open until the recording ends", async 
     void end(manager);
     assert.equal(open, 0, "they may close after the recording");
   }
-  await start({ during: cancel });
+  const manager = await start({ during: cancel });
   assert.equal(open, 0, "the recording was cancelled before the cue");
+  // The cue of a cancelled recording can end when the next one runs.
+  const [first, second] = [Promise.withResolvers(), Promise.withResolvers()];
+  await manager.startRecording(false, undefined, { cueDone: first.promise });
+  cancel(manager);
+  const events = { cueDone: second.promise };
+  await manager.startRecording(false, undefined, events);
+  first.resolve(playStartCue({}, () => true));
+  await new Promise(setImmediate);
+  assert.equal(open, 0, "the cue of the cancelled recording");
+  second.resolve(playStartCue(events, () => false));
+  await new Promise(setImmediate);
+  assert.equal(open, 1, "the cue of this recording");
+  cancel(manager);
+  assert.equal(open, 0, "nothing of either recording is left");
   const createBatchRecorder = () => {
     throw new Error("no recorder");
   };
@@ -618,9 +632,19 @@ test("the speakers count as open for 30 s after a cue, and a waiting start cue c
   let now = 1_000_000;
   t.mock.method(Date, "now", () => now);
   let sounds = [];
+  let context;
   globalThis.window.AudioContext = class {
     state = "running";
     currentTime = 0;
+    suspend = t.mock.fn(async () => {
+      this.state = "suspended";
+    });
+    constructor() {
+      context = this;
+    }
+    async resume() {
+      this.state = "running";
+    }
     createOscillator() {
       const sound = { connect() {}, start() {}, stop: t.mock.fn(), frequency: {} };
       sound.frequency.setValueAtTime = () => {};
@@ -688,6 +712,20 @@ test("the speakers count as open for 30 s after a cue, and a waiting start cue c
   );
   stopStartCue();
   assert.equal(notes[0].stop.mock.callCount(), 2);
+  assert.equal(context.suspend.mock.callCount(), 0, "a stop keeps them open for the stop cue");
+
+  // The first notes are on their way to the speakers. Only a pause drops them.
+  stopStartCue(true);
+  assert.equal(context.suspend.mock.callCount(), 1);
+  assert.equal(areSpeakersOpen(), false, "the next start opens the mic first");
+  await openWith(() => playStartCue({}, () => false));
+  assert.equal(context.state, "running", "the next cue ends the pause");
+  context.currentTime = 1;
+  stopStartCue(true);
+  assert.equal(context.suspend.mock.callCount(), 1, "the cue was over");
+  await playStartCue({}, () => false);
+  stopStartCue(true);
+  assert.equal(context.suspend.mock.callCount(), 1, "open speakers stay open for the next start");
 });
 
 test("a slow cue can finish after stop without delaying the recording", async (t) => {
