@@ -281,9 +281,7 @@
       "signingIn": "请在浏览器中完成登录...",
       "signOut": "退出登录",
       "signedInAs": "已登录为 {{email}}",
-      "expired": "你的 ChatGPT 登录已失效。请重新登录以恢复清理功能。",
       "cleansAll": "整理你的听写。ChatGPT 会看到听写文本和光标附近的几句话。",
-      "signedOut": "未登录。",
       "signInWithChatGPT": "使用 ChatGPT 登录",
       "expiredShort": "你的 ChatGPT 登录已失效。请重新登录。"
     }
@@ -841,7 +839,6 @@
   },
   "localCleanup": {
     "title": "清理",
-    "description": "去除口头语并修正标点。",
     "download": "下载（{{size}}）",
     "oldDriver": "请更新显卡驱动程序，然后重启 Only Whispers。",
     "remove": "移除（{{size}}）",
@@ -849,16 +846,13 @@
     "cantRun": "此电脑无法运行它。登录后，ChatGPT 会整理你的文字。",
     "cantRunSignedIn": "此电脑无法运行它。ChatGPT 会整理你的文字。",
     "restarting": "清理已停止，会自动重新启动。",
-    "restartingSignedIn": "清理已停止，会自动重新启动。在此之前，ChatGPT 会整理你的文字。",
-    "lowMemory": "可用内存不足。内存足够时会自动启动。",
-    "lowMemorySignedIn": "可用内存不足。内存足够时会自动启动。在此之前，ChatGPT 会整理你的文字。"
+    "lowMemory": "可用内存不足。内存足够时会自动启动。"
   },
   "setupWindow": {
     "title": "设置 Only Whispers"
   },
   "localSpeech": {
     "title": "语音",
-    "description": "将你的声音转成文字。",
     "downloading": "正在下载 · {{percent}}%",
     "ready": "就绪",
     "starting": "正在启动… 首次启动可能需要几分钟。",
@@ -870,12 +864,9 @@
     "failed": "语音无法工作。详细信息见“日志”。"
   },
   "appSetup": {
-    "description": "“语音”就绪后即可开始听写。",
-    "chatgptOptional": "ChatGPT（可选）",
     "mistralKey": "Mistral 密钥（可选）",
     "getMistralKey": "获取密钥",
-    "start": "开始听写",
-    "canStart": "你现在就可以开始。清理会在就绪后启用。"
+    "start": "开始听写"
   },
   "microphoneCheck": {
     "description": "Only Whispers 需要麦克风才能听到你说话。",

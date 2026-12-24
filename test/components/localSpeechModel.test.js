@@ -32,7 +32,7 @@ test("Speech shows one status line, and a button only when it helps", async (t) 
     [{ state: "missing" }, "Starting… This can take a few minutes the first time.", false, false],
     [
       { state: "error", problem: "download" },
-      "The download stopped. Check your internet connection. Details are in Logs.",
+      "The download stopped. Check your internet connection.",
       false,
       true,
     ],

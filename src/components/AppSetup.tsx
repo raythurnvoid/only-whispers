@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import ChatGPTSignIn from "./ChatGPTSignIn";
 import LocalCleanupSettings from "./settings/LocalCleanupSettings";
 import LocalSpeechModel from "./settings/LocalSpeechModel";
+import ModelSection from "./settings/ModelSection";
 import LaurelLogo from "./LaurelLogo";
 import { Button } from "./ui/button";
 import { useHotkeyRegistration } from "../hooks/useHotkeyRegistration";
@@ -24,7 +25,10 @@ export default function AppSetup({
   const { t } = useTranslation();
   usePalazzoTheme();
   const store = useSettingsStore();
-  const [modelReady, setModelReady] = useState(false);
+  const [speechReady, setSpeechReady] = useState(false);
+  // Null: this computer can't run Qwen, so there is no Cleanup to set up.
+  const [cleanupSetUp, setCleanupSetUp] = useState<boolean | null>(false);
+  const canStart = speechReady && cleanupSetUp !== false;
   const [error, setError] = useState("");
   const [finishing, setFinishing] = useState(false);
 
@@ -91,27 +95,33 @@ export default function AppSetup({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-4 pb-6">
         <div className="mx-auto flex max-w-[26rem] flex-col">
-          {/* The laurel wordmark from the website. */}
-          <LaurelLogo />
-          <p className="text-balance text-center text-[15px] italic text-muted-foreground">
-            {t("appSetup.description")}
-          </p>
-
-          <div className="pz-panel mt-5 divide-y divide-border">
-            <LocalSpeechModel setup onReadyChange={setModelReady} />
-            <LocalCleanupSettings setup={{ speechReady: modelReady }} />
-            <ChatGPTSignIn setup />
+          <div className="space-y-5">
+            {/* The laurel wordmark from the website. */}
+            <LaurelLogo />
+            <ModelSection title={t("localSpeech.title")} done={speechReady}>
+              <LocalSpeechModel setup onReadyChange={setSpeechReady} />
+            </ModelSection>
+            {cleanupSetUp !== null && (
+              <ModelSection title={t("localCleanup.title")} done={cleanupSetUp}>
+                <LocalCleanupSettings setup onSetUpChange={setCleanupSetUp} />
+                <ChatGPTSignIn setup />
+              </ModelSection>
+            )}
           </div>
 
           {error && <p className="mt-3 text-xs text-destructive">{error}</p>}
 
           <Button
             type="button"
+            variant={canStart ? "default" : "outline"}
             onClick={finish}
-            disabled={!modelReady || finishing}
-            className="mt-5 h-10 w-full"
+            disabled={!canStart || finishing}
+            className="mt-6 h-10 w-full"
           >
             {finishing ? t("common.loading") : t("appSetup.start")}
+            {!canStart && cleanupSetUp !== null && (
+              <span className="ms-1">{Number(speechReady) + Number(cleanupSetUp)}/2</span>
+            )}
           </Button>
         </div>
       </div>

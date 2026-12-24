@@ -89,6 +89,20 @@ test("only the Settings page downloads or removes local cleanup", async (t) => {
   assert.equal(model.removeLocalCleanup.mock.callCount(), 1);
 });
 
+test("Remove after OpenAI ended the login counts as a sign-out", async (t) => {
+  const { panel, call } = setup(t);
+  const auth = require("../../src/helpers/chatgptAuth");
+  let expired = false;
+  t.mock.method(auth, "status", async () => ({ signedIn: false, expired }));
+  const signOut = t.mock.method(auth, "signOut", async () => {});
+  await call("remove-local-cleanup", frame(panel));
+  assert.equal(signOut.mock.callCount(), 0);
+  expired = true;
+  await call("remove-local-cleanup", frame(panel));
+  assert.equal(signOut.mock.callCount(), 1, "the setup window must not ask for a new sign-in");
+  assert.equal(model.removeLocalCleanup.mock.callCount(), 2);
+});
+
 test("only the pill and the control panel main frames clean up locally", async (t) => {
   const { pill, panel, other, call } = setup(t);
   for (const event of [frame(other), frame(pill, {}), frame(panel, {})]) {

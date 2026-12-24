@@ -9,16 +9,20 @@ import { cleanupModeFor } from "../../utils/cleanupRoute";
 const readStatus = () => window.electronAPI.getLocalCleanupStatus();
 
 export default function LocalCleanupSettings({
-  setup,
+  setup = false,
   instructions = "",
   inSetupWindow = false,
+  onSetUpChange,
 }: {
-  // In the first setup: nothing to remove, and a note that the user can start already.
-  setup?: { speechReady: boolean };
+  // In the first setup: like the setup window, and a status only when it says something new.
+  setup?: boolean;
   // The saved custom instructions.
   instructions?: string;
   // In the setup window: nothing to remove, and Logs is out of reach.
   inSetupWindow?: boolean;
+  // True when Qwen downloads or is there, or the user is signed in. Null: this computer
+  // can't run Qwen.
+  onSetUpChange?: (setUp: boolean | null) => void;
 }) {
   const { t, i18n } = useTranslation();
   const { status, setStatus, failed } = useModelStatus(readStatus, "local-cleanup");
@@ -34,11 +38,20 @@ export default function LocalCleanupSettings({
     return window.electronAPI.onChatGPTStatusChanged?.((current) => setSignedIn(current.signedIn));
   }, []);
 
-  const errorText = t(inSetupWindow ? "common.error" : "common.errorSeeLogs");
-  const title = setup ? t("localCleanup.title") : "Qwen 3.5";
+  const downloading = status?.state === "downloading";
+  const setUp =
+    status === null || status?.unsupported
+      ? null
+      : signedIn || installed || downloading || !!status?.retrying;
+  useEffect(() => {
+    onSetUpChange?.(setUp);
+  }, [onSetUpChange, setUp]);
+
+  const settingUp = setup || inSetupWindow;
+  const errorText = t(settingUp ? "common.error" : "common.errorSeeLogs");
   if (!status) {
-    return failed ? (
-      <ModelRow title={title} status={errorText} badge={setup ? undefined : null} />
+    return failed || setup ? (
+      <ModelRow title="Qwen 3.5" status={failed ? errorText : undefined} setup={setup} />
     ) : null;
   }
   // Nothing to do here on a computer that can't run it, unless there are files to remove.
@@ -61,7 +74,6 @@ export default function LocalCleanupSettings({
     }
   }
 
-  const downloading = status.state === "downloading";
   const stopped = status.state === "error";
   const percent = Math.floor((status.downloadedBytes / status.totalBytes) * 100);
   const size = new Intl.NumberFormat(i18n.language, {
@@ -80,13 +92,12 @@ export default function LocalCleanupSettings({
     message = t("localSpeech.downloading", { percent });
   } else if (status.runtimeError || (stopped && status.retrying)) {
     const key = status.problem === "memory" ? "lowMemory" : "restarting";
-    // In Settings, the row of Luna says that it takes over.
-    message = t(`localCleanup.${key}${setup && signedIn ? "SignedIn" : ""}`);
+    message = t(`localCleanup.${key}`);
   } else if (stopped) {
-    message = t(`localSpeech.downloadStopped${inSetupWindow ? "Short" : ""}`);
+    message = t(`localSpeech.downloadStopped${settingUp ? "Short" : ""}`);
     action = t("common.tryAgain");
   } else if (!installed) {
-    message = t("localCleanup.missing");
+    message = setup ? undefined : t("localCleanup.missing");
     action = t("localCleanup.download", { size: size.format(status.totalBytes / 1e9) });
   } else if (!ready || setup || (status.slow && signedIn)) {
     message = t(ready ? "localSpeech.ready" : "localSpeech.starting");
@@ -99,18 +110,11 @@ export default function LocalCleanupSettings({
 
   return (
     <ModelRow
-      title={title}
-      description={setup ? t("localCleanup.description") : undefined}
-      badge={setup ? undefined : null}
+      title="Qwen 3.5"
+      setup={setup}
       status={failed ? errorText : message}
       percent={downloading || stopped ? percent : undefined}
-      note={
-        error
-          ? errorText
-          : setup?.speechReady && (downloading || (installed && !ready && !status.runtimeError))
-            ? t("appSetup.canStart")
-            : undefined
-      }
+      note={error ? errorText : undefined}
     >
       {action && (
         <Button
@@ -123,7 +127,7 @@ export default function LocalCleanupSettings({
           {action}
         </Button>
       )}
-      {!setup && !inSetupWindow && (installed || downloading || stopped) && (
+      {!settingUp && (installed || downloading || stopped) && (
         <Button
           type="button"
           variant="outline"

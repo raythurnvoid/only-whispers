@@ -281,9 +281,7 @@
       "signingIn": "Terminez la connexion dans votre navigateur...",
       "signOut": "Se déconnecter",
       "signedInAs": "Connecté en tant que {{email}}",
-      "expired": "Votre connexion ChatGPT ne fonctionne plus. Reconnectez-vous pour réactiver le nettoyage.",
       "cleansAll": "Nettoie vos dictées. ChatGPT voit leur texte et quelques phrases autour de votre curseur.",
-      "signedOut": "Non connecté.",
       "signInWithChatGPT": "Se connecter avec ChatGPT",
       "expiredShort": "Votre connexion ChatGPT ne fonctionne plus. Reconnectez-vous."
     }
@@ -841,7 +839,6 @@
   },
   "localCleanup": {
     "title": "Nettoyage",
-    "description": "Supprime les mots parasites et corrige la ponctuation.",
     "download": "Télécharger ({{size}})",
     "oldDriver": "Mettez à jour votre pilote graphique, puis redémarrez Only Whispers.",
     "remove": "Supprimer ({{size}})",
@@ -849,16 +846,13 @@
     "cantRun": "Cet ordinateur ne peut pas l’exécuter. ChatGPT nettoie votre texte si vous vous connectez.",
     "cantRunSignedIn": "Cet ordinateur ne peut pas l’exécuter. ChatGPT nettoie votre texte.",
     "restarting": "Il s’est arrêté. Il redémarrera tout seul.",
-    "restartingSignedIn": "Il s’est arrêté. Il redémarrera tout seul. En attendant, ChatGPT nettoie votre texte.",
-    "lowMemory": "Mémoire libre insuffisante. Il démarrera tout seul quand il y en aura assez.",
-    "lowMemorySignedIn": "Mémoire libre insuffisante. Il démarrera tout seul quand il y en aura assez. En attendant, ChatGPT nettoie votre texte."
+    "lowMemory": "Mémoire libre insuffisante. Il démarrera tout seul quand il y en aura assez."
   },
   "setupWindow": {
     "title": "Configurer Only Whispers"
   },
   "localSpeech": {
     "title": "Voix",
-    "description": "Transforme votre voix en texte.",
     "downloading": "Téléchargement · {{percent}} %",
     "ready": "Prêt",
     "starting": "Démarrage… La première fois, cela peut prendre quelques minutes.",
@@ -870,12 +864,9 @@
     "failed": "La reconnaissance vocale ne fonctionne pas. Les détails sont dans Journaux."
   },
   "appSetup": {
-    "description": "Vous pouvez dicter dès que Voix est prête.",
-    "chatgptOptional": "ChatGPT (facultatif)",
     "mistralKey": "Clé Mistral (facultative)",
     "getMistralKey": "Obtenir une clé",
-    "start": "Commencer à dicter",
-    "canStart": "Vous pouvez commencer. Le nettoyage démarre dès qu’il est prêt."
+    "start": "Commencer à dicter"
   },
   "microphoneCheck": {
     "description": "Only Whispers a besoin d'un microphone pour vous entendre.",

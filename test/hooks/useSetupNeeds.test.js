@@ -97,14 +97,26 @@ const cases = [
     SPEECH,
   ],
   [
-    "10 signed out, Qwen removed",
-    { cleanup: qwen({ state: "missing", removed: true }) },
+    "10 signed out, Qwen was never downloaded",
+    { cleanup: qwen({ state: "missing" }) },
     CLEANUP,
     CLEANUP,
   ],
   [
-    "10 before the download at launch begins",
-    { cleanup: qwen({ state: "missing" }) },
+    "10 signed out, the user removed Qwen",
+    { cleanup: qwen({ state: "missing", removed: true }) },
+    CLOSED,
+    CLOSED,
+  ],
+  [
+    "10 the user signed out, no Qwen",
+    { cleanup: qwen({ state: "missing" }), chatgpt: { signedIn: false, signedOut: true } },
+    CLOSED,
+    CLOSED,
+  ],
+  [
+    "10 before the download at launch goes on",
+    { cleanup: qwen({ state: "missing", retrying: true }) },
     CLOSED,
     CLOSED,
   ],
@@ -122,6 +134,12 @@ const cases = [
     CLEANUP,
   ],
   [
+    "12 the same, after the user signed out",
+    { cleanup: qwen({ state: "error" }), chatgpt: { signedIn: false, signedOut: true } },
+    CLEANUP,
+    CLEANUP,
+  ],
+  [
     "13 Qwen starts again or has too little memory",
     { cleanup: qwen({ state: "ready", runtimeError: true, retrying: true, problem: "memory" }) },
     CLOSED,
@@ -134,11 +152,17 @@ const cases = [
     CLOSED,
   ],
   [
-    "15 the sign-in ended, no Qwen",
+    "15 OpenAI ended the sign-in, Qwen was removed before",
     {
       chatgpt: { signedIn: false, expired: true },
       cleanup: qwen({ state: "missing", removed: true }),
     },
+    CLEANUP,
+    CLEANUP,
+  ],
+  [
+    "15 OpenAI ended the sign-in, Qwen was never downloaded",
+    { chatgpt: { signedIn: false, expired: true }, cleanup: qwen({ state: "missing" }) },
     CLEANUP,
     CLEANUP,
   ],
@@ -157,10 +181,7 @@ const cases = [
   ],
   [
     "18 both missing",
-    {
-      speech: speech({ state: "downloading" }),
-      cleanup: qwen({ state: "missing", removed: true }),
-    },
+    { speech: speech({ state: "downloading" }), cleanup: qwen({ state: "missing" }) },
     BOTH,
     BOTH,
   ],

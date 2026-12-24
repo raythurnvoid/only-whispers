@@ -281,9 +281,7 @@
       "signingIn": "請在瀏覽器中完成登入...",
       "signOut": "登出",
       "signedInAs": "已登入為 {{email}}",
-      "expired": "你的 ChatGPT 登入已失效。請重新登入以恢復清理功能。",
       "cleansAll": "整理你的聽寫。ChatGPT 會看到聽寫文字和游標附近的幾句話。",
-      "signedOut": "未登入。",
       "signInWithChatGPT": "使用 ChatGPT 登入",
       "expiredShort": "你的 ChatGPT 登入已失效。請重新登入。"
     }
@@ -841,7 +839,6 @@
   },
   "localCleanup": {
     "title": "清理",
-    "description": "移除口頭禪並修正標點。",
     "download": "下載（{{size}}）",
     "oldDriver": "請更新顯示卡驅動程式，然後重新啟動 Only Whispers。",
     "remove": "移除（{{size}}）",
@@ -849,16 +846,13 @@
     "cantRun": "此電腦無法執行它。登入後，ChatGPT 會整理你的文字。",
     "cantRunSignedIn": "此電腦無法執行它。ChatGPT 會整理你的文字。",
     "restarting": "清理已停止，會自動重新啟動。",
-    "restartingSignedIn": "清理已停止，會自動重新啟動。在此之前，ChatGPT 會整理你的文字。",
-    "lowMemory": "可用的記憶體不足。記憶體足夠時會自動啟動。",
-    "lowMemorySignedIn": "可用的記憶體不足。記憶體足夠時會自動啟動。在此之前，ChatGPT 會整理你的文字。"
+    "lowMemory": "可用的記憶體不足。記憶體足夠時會自動啟動。"
   },
   "setupWindow": {
     "title": "設定 Only Whispers"
   },
   "localSpeech": {
     "title": "語音",
-    "description": "將你的聲音轉成文字。",
     "downloading": "正在下載 · {{percent}}%",
     "ready": "就緒",
     "starting": "正在啟動… 首次啟動可能需要幾分鐘。",
@@ -870,12 +864,9 @@
     "failed": "語音無法運作。詳細資訊請見「日誌」。"
   },
   "appSetup": {
-    "description": "「語音」就緒後即可開始聽寫。",
-    "chatgptOptional": "ChatGPT（選填）",
     "mistralKey": "Mistral 金鑰（選填）",
     "getMistralKey": "取得金鑰",
-    "start": "開始聽寫",
-    "canStart": "你現在就可以開始。清理會在就緒後啟用。"
+    "start": "開始聽寫"
   },
   "microphoneCheck": {
     "description": "Only Whispers 需要麥克風才能聽到你說話。",

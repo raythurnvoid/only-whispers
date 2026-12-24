@@ -131,6 +131,8 @@ async function status() {
     signedIn: !!current?.refresh,
     email: current?.email || "",
     expired: !!current?.expired,
+    // By the user.
+    signedOut: !!current?.signedOut,
     // The file can't be read right now, so this may be a healthy sign-in.
     ...(saved === undefined && { unknown: true }),
   };
@@ -139,7 +141,9 @@ async function status() {
 async function signOut() {
   const current = await load();
   // Keep the registered client and host IDs so the next sign-in reuses them.
-  if (current) await save({ clientID: current.clientID, hostID: current.hostID });
+  if (current) {
+    await save({ clientID: current.clientID, hostID: current.hostID, signedOut: true });
+  }
   if (current?.refresh) {
     try {
       const response = await fetch(`${ISSUER}/api/accounts/oauth/revoke`, {

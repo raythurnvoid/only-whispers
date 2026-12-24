@@ -76,6 +76,7 @@ test("a refresh token OpenAI refuses ends the sign-in and tells the windows once
     signedIn: false,
     email: "me@example.com",
     expired: true,
+    signedOut: false,
   });
   // The dead token is not sent again.
   assert.equal(await auth.getAccessToken(), "");
@@ -96,6 +97,7 @@ test("a refresh that fails offline keeps the sign-in for the next try", async ()
     signedIn: true,
     email: "me@example.com",
     expired: false,
+    signedOut: false,
   });
 });
 
@@ -403,8 +405,17 @@ test("sign-out revokes once with a five-second limit even if OpenAI fails", asyn
     token_type_hint: "refresh_token",
   });
   assert.equal(warnings.length, 1);
-  assert.deepEqual(JSON.parse(fs.readFileSync(loginFile)), { clientID: "client", hostID: "host" });
-  assert.equal((await auth.status()).signedIn, false);
+  assert.deepEqual(JSON.parse(fs.readFileSync(loginFile)), {
+    clientID: "client",
+    hostID: "host",
+    signedOut: true,
+  });
+  assert.deepEqual(await auth.status(), {
+    signedIn: false,
+    email: "",
+    expired: false,
+    signedOut: true,
+  });
 });
 
 for (const code of ["EPERM", "EACCES", "EBUSY"]) {

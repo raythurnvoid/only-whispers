@@ -25,9 +25,9 @@ For long local dictations, the speech model transcribes on your computer while y
 ## Install
 
 1. Download the app for your platform from the [website](https://only-whispers.bonobo-senate.com) or the [latest release](https://github.com/raythurnvoid/only-whispers/releases/latest).
-2. The setup screen downloads **Speech**, which turns your voice into text on your computer. You can start when it is ready.
-3. For cleanup on your computer, choose **Download** under **Cleanup** during setup or next to **Qwen 3.5** in **Settings → AI Models**. It downloads automatically on Windows x64 with a supported NVIDIA card.
-4. You can also sign in to ChatGPT. If you set up both, the app picks which one to use.
+2. The setup screen downloads **Speech**, which turns your voice into text on your computer.
+3. For **Cleanup**, choose **Download** next to **Qwen 3.5** to clean up on your computer, or sign in with ChatGPT. One of them is enough. If you set up both, the app picks which one to use. You can start when Speech is ready, while Qwen still downloads.
+4. You can change this later in **Settings → AI Models**. If you remove Qwen and sign out of ChatGPT, the app pastes your text without cleanup.
 
 Open **Settings → Preferences → Updates** to see your installed version and check for an update. When an update is ready, choose **Restart to update** or let it install the next time you quit. When a release changes a local model, the app downloads the new one by itself. The old one works until the new one is ready.
 For live transcription, you can add a paid Mistral API key in Settings. Mistral takes priority while configured. If it reaches its limit, the app uses Speech on your computer.

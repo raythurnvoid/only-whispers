@@ -38,12 +38,13 @@ function cleanupNeeded({ cleanup, chatgpt }: SetupFacts, before: boolean) {
   // Nobody has to sign in on a computer that can't run Qwen.
   const canRunQwen = !!cleanup && !cleanup.unsupported;
   if (!canRunQwen) return false;
-  const missing =
-    cleanup.state === "error"
-      ? !cleanup.retrying // Its download starts again by itself.
-      : cleanup.state === "missing" && cleanup.removed;
-  if (!missing) return false;
-  return !chatgpt || chatgpt.unknown ? before : true;
+  // Its download can start again by itself.
+  if (!["missing", "error"].includes(cleanup.state) || cleanup.retrying) return false;
+  if (!chatgpt || chatgpt.unknown) return before;
+  // The user removed Qwen or signed out, so they want no cleanup. A download that
+  // stopped or a login that OpenAI ended is not their choice.
+  const ownChoice = !chatgpt.expired && (cleanup.removed || chatgpt.signedOut);
+  return cleanup.state === "error" || !ownChoice;
 }
 
 export function setupNeeds(facts: SetupFacts, before: SetupNeeds): SetupNeeds {

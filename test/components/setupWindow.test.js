@@ -100,7 +100,7 @@ test("the setup window comes after the first setup and the microphone screen, an
   const electronAPI = fakeApi({
     getSetupState: async () => ({ mistralKey: "none", dictating }),
     getLocalModelStatus: status,
-    getLocalCleanupStatus: async () => ({ state: "missing", removed: true }),
+    getLocalCleanupStatus: async () => ({ state: "missing", removed: false }),
     chatgptStatus: async () => ({ signedIn: false, email: "" }),
     checkMicrophoneAccess: async () => ({ granted: true }),
     setOnboardingActive: async (active) => {

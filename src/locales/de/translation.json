@@ -281,9 +281,7 @@
       "signingIn": "Schließe die Anmeldung im Browser ab...",
       "signOut": "Abmelden",
       "signedInAs": "Angemeldet als {{email}}",
-      "expired": "Ihre ChatGPT-Anmeldung funktioniert nicht mehr. Melden Sie sich erneut an, um die Bereinigung wieder einzuschalten.",
       "cleansAll": "Bereinigt deine Diktate. ChatGPT sieht ihren Text und ein paar Sätze rund um deinen Cursor.",
-      "signedOut": "Nicht angemeldet.",
       "signInWithChatGPT": "Mit ChatGPT anmelden",
       "expiredShort": "Deine ChatGPT-Anmeldung funktioniert nicht mehr. Melde dich erneut an."
     }
@@ -841,7 +839,6 @@
   },
   "localCleanup": {
     "title": "Bereinigung",
-    "description": "Entfernt Füllwörter und korrigiert die Zeichensetzung.",
     "download": "Herunterladen ({{size}})",
     "oldDriver": "Aktualisiere deinen Grafiktreiber und starte Only Whispers neu.",
     "remove": "Entfernen ({{size}})",
@@ -849,16 +846,13 @@
     "cantRun": "Auf diesem Computer läuft sie nicht. ChatGPT bereinigt deinen Text, wenn du dich anmeldest.",
     "cantRunSignedIn": "Auf diesem Computer läuft sie nicht. ChatGPT bereinigt deinen Text.",
     "restarting": "Sie wurde beendet. Sie startet von selbst neu.",
-    "restartingSignedIn": "Sie wurde beendet. Sie startet von selbst neu. Bis dahin bereinigt ChatGPT deinen Text.",
-    "lowMemory": "Nicht genug freier Speicher. Sie startet von selbst, sobald genug frei ist.",
-    "lowMemorySignedIn": "Nicht genug freier Speicher. Sie startet von selbst, sobald genug frei ist. Bis dahin bereinigt ChatGPT deinen Text."
+    "lowMemory": "Nicht genug freier Speicher. Sie startet von selbst, sobald genug frei ist."
   },
   "setupWindow": {
     "title": "Only Whispers einrichten"
   },
   "localSpeech": {
     "title": "Sprache",
-    "description": "Macht aus deiner Stimme Text.",
     "downloading": "Download · {{percent}} %",
     "ready": "Bereit",
     "starting": "Startet… Das kann beim ersten Mal ein paar Minuten dauern.",
@@ -870,12 +864,9 @@
     "failed": "Die Spracherkennung funktioniert nicht. Details findest du unter Protokolle."
   },
   "appSetup": {
-    "description": "Du kannst diktieren, sobald „Sprache“ bereit ist.",
-    "chatgptOptional": "ChatGPT (optional)",
     "mistralKey": "Mistral-Schlüssel (optional)",
     "getMistralKey": "Schlüssel holen",
-    "start": "Diktieren starten",
-    "canStart": "Du kannst jetzt starten. Die Bereinigung beginnt, sobald sie bereit ist."
+    "start": "Diktieren starten"
   },
   "microphoneCheck": {
     "description": "Only Whispers braucht ein Mikrofon, um dich zu hören.",

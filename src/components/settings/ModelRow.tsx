@@ -5,49 +5,45 @@ import { cn } from "../lib/utils";
 
 /**
  * One model: a title, one status line and a button when it helps. In Settings,
- * Speech also has a badge that says what the model does now (null: no badge).
+ * Speech also has a badge that says what the model does now.
  */
 export default function ModelRow({
   title,
-  description,
   status,
   percent,
   note,
   badge,
+  setup = false,
   children,
 }: {
   title: string;
-  description?: string;
-  status: string;
+  status?: string;
   percent?: number;
   note?: string;
   badge?: { label: string; active?: boolean } | null;
+  // In the first setup, which is narrow: the button stays beside the title.
+  setup?: boolean;
   children?: ReactNode;
 }) {
-  const inSettings = badge !== undefined;
   const { isCompact } = useSettingsLayout();
 
   return (
     <SettingsPanelRow className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className={cn("min-w-0 flex-1", inSettings ? "basis-48" : "basis-56")}>
+      <div
+        className={cn("flex items-center justify-between gap-x-4 gap-y-2", !setup && "flex-wrap")}
+      >
+        <div className={cn("flex-1", setup ? "min-w-24" : "min-w-0 basis-48")}>
           <p className="text-base font-medium text-foreground">{title}</p>
-          {description && (
-            <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">{description}</p>
+          {status && (
+            <p role="status" className="mt-0.5 text-sm break-words text-muted-foreground">
+              {status}
+            </p>
           )}
-          <p
-            role="status"
-            className={`text-sm break-words ${
-              inSettings ? "mt-0.5 text-muted-foreground" : "mt-1 text-foreground"
-            }`}
-          >
-            {status}
-          </p>
         </div>
         {/* In a narrow window, the badge and the button share one line. */}
         <div
           className={
-            inSettings && isCompact
+            isCompact
               ? "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 has-[button]:w-full"
               : "contents"
           }
@@ -59,9 +55,8 @@ export default function ModelRow({
           )}
           <div
             className={cn(
-              "flex flex-wrap gap-2 empty:hidden",
-              inSettings && "justify-end",
-              inSettings && !isCompact && "min-w-36"
+              "flex flex-wrap justify-end gap-2 empty:hidden",
+              !setup && !isCompact && "min-w-36"
             )}
           >
             {children}

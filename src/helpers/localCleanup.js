@@ -200,10 +200,10 @@ class LocalCleanup {
       this.runtime = cleanupRuntime(this.root, build);
       this.executable = path.join(this.runtime.directory, this.runtime.executable);
       this.cacheDir = path.join(this.root, "rules");
-      this.requested = path.join(this.root, "runtimes", "requested");
       this.queue = Promise.resolve();
       this.installedRuntimeBytes = 0;
     }
+    this.requested = path.join(this.root, "runtimes", "requested");
     this.preference = path.join(this.root, "disabled");
     // The old switch wrote an empty file. Only Remove writes a marker with content.
     this.removed = fs.statSync(this.preference, { throwIfNoEntry: false })?.size > 0;
@@ -269,6 +269,14 @@ class LocalCleanup {
     return (await this.hasModel()) && (await this.hasRuntime());
   }
 
+  // Only a click on Download starts the first download. Older versions started it by
+  // themselves on NVIDIA cards, so an older or half downloaded model counts too.
+  async wasRequested() {
+    if (fs.existsSync(this.requested)) return true;
+    const files = await fs.promises.readdir(this.root, { recursive: true }).catch(ignoreMissing);
+    return !!files?.some((file) => file.includes(".gguf"));
+  }
+
   async getStatus() {
     const state = this.installing
       ? "downloading"
@@ -295,8 +303,9 @@ class LocalCleanup {
       starting: !!this.starting,
       device: this.connection?.device,
       runtimeError: !!this.runtimeError,
-      // The runner or the download starts again by itself.
-      retrying: !!this.retryAt,
+      // The runner or the download starts again by itself, also at launch.
+      retrying:
+        !!this.retryAt || (state === "missing" && !this.removed && (await this.wasRequested())),
       // "gpu": no dedicated GPU; "memory": not enough free GPU memory.
       problem: this.runtimeError ? this.problem : undefined,
       error: this.installError,
@@ -586,8 +595,8 @@ class LocalCleanup {
       throw new Error(`Local cleanup needs an NVIDIA GPU with driver ${MIN_DRIVER} or newer.`);
     }
     const installed = await this.isInstalled();
+    if (automatic && !installed && !(await this.wasRequested())) return;
     if (this.shuttingDown || this.removing || (automatic && this.removed)) return;
-    if (this.runtime && automatic && !installed && !fs.existsSync(this.requested)) return;
     const retry = !!this.retryAt;
     clearTimeout(this.retryTimer);
     if (!automatic) this.retries = 0;
@@ -672,11 +681,9 @@ class LocalCleanup {
   }
 
   async installFiles(signal) {
-    if (this.runtime) {
-      // Remember the click even if the app quits between downloads. Remove deletes runtimes.
-      await fs.promises.mkdir(path.dirname(this.requested), { recursive: true });
-      await fs.promises.writeFile(this.requested, "");
-    }
+    // Remember the click even if the app quits between downloads. Remove deletes runtimes.
+    await fs.promises.mkdir(path.dirname(this.requested), { recursive: true });
+    await fs.promises.writeFile(this.requested, "");
     await fs.promises.rm(this.preference, { force: true });
     this.removed = false;
     this.needsRuntime = !(await this.hasRuntime());

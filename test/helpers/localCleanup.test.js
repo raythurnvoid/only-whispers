@@ -246,7 +246,7 @@ test("v3 can dictate while v2 waits for the Qwen download and start", async (t) 
     started.resolve();
     return ready.promise;
   });
-  const pending = runner.install({ automatic: true });
+  const pending = runner.install();
   gpu.warm();
   await gpu.starting;
   assert.equal(gpu.connection?.device, "v3", "v3 does not wait for cleanup");
@@ -516,7 +516,7 @@ test("a failed download is never used", async (t) => {
   downloadOverride = () => {
     throw new Error("checksum mismatch");
   };
-  await runner.install({ automatic: true });
+  await runner.install();
   assert.equal(fs.existsSync(runner.directory), false);
   const status = await runner.getStatus();
   assert.equal(status.state, "error");
@@ -671,6 +671,9 @@ test("startup keeps Q4_K_M until IQ4_XS is installed at the same revision", asyn
 test("startup resumes the existing partial zip and clears older versions", async (t) => {
   const dir = setup(t);
   const runner = new LocalCleanup(dir);
+  // The user clicked Download before the restart.
+  fs.mkdirSync(path.dirname(runner.requested), { recursive: true });
+  fs.writeFileSync(runner.requested, "");
   const staging = runner.directory + ".partial";
   const old = path.join(runner.root, "b12000-old.partial");
   const oldInstalled = path.join(runner.root, "b12000-old");
@@ -721,9 +724,82 @@ test("a locked old folder does not block the new runner", async (t) => {
   t.mock.method(runner, "removeOldVersions", async () => {
     throw new Error("locked");
   });
-  await runner.install({ automatic: true });
+  await runner.install();
   await runner.starting;
   assert.equal(runner.isReady(), true);
+});
+
+// Whether the setup window asks a user who is not signed in for Cleanup.
+async function asksForCleanup(runner, chatgpt = {}) {
+  const { setupNeeds } = await import("../../src/hooks/useSetupNeeds.ts");
+  const facts = {
+    setup: { mistralKey: "none", dictating: false },
+    speech: { state: "ready" },
+    cleanup: await runner.getStatus(),
+    chatgpt: { signedIn: false, ...chatgpt },
+  };
+  return setupNeeds(facts, { speech: false, cleanup: false }).cleanup;
+}
+
+test("Qwen downloads only after a click on Download, and a restart goes on with it", async (t) => {
+  // What the app finds after the restart: nothing yet, or a part of the model.
+  for (const part of [null, "part"]) {
+    const dir = setup(t);
+    const fresh = new LocalCleanup(dir);
+    await fresh.installRuntime();
+    downloads = [];
+    await fresh.install({ automatic: true });
+    assert.equal(downloads.length, 0, "the CUDA files of Kiita are not a click");
+    assert.equal((await fresh.getStatus()).retrying, false);
+    assert.equal(await asksForCleanup(fresh), true);
+
+    const started = Promise.withResolvers();
+    downloadOverride = (target, onBytes, signal) =>
+      new Promise((_resolve, reject) => {
+        if (part) fs.writeFileSync(target + ".download", part);
+        signal.addEventListener("abort", () => reject(signal.reason));
+        started.resolve();
+      });
+    const click = fresh.install();
+    await started.promise;
+    assert.equal(await asksForCleanup(fresh), false, "it downloads");
+    await fresh.shutdown();
+    await click;
+
+    const next = new LocalCleanup(dir);
+    assert.equal(await asksForCleanup(next), false, "the window does not open before it goes on");
+    downloads = [];
+    downloadOverride = null;
+    await next.install({ automatic: true });
+    assert.deepEqual(
+      downloads.map(({ file }) => file),
+      [MODEL]
+    );
+  }
+});
+
+test("a download that an older version started by itself goes on", async (t) => {
+  const runner = new LocalCleanup(setup(t));
+  fs.mkdirSync(runner.directory, { recursive: true });
+  fs.writeFileSync(path.join(runner.directory, MODEL + ".download"), "part");
+  await runner.install({ automatic: true });
+  assert.equal(downloads.at(-1)?.file, MODEL);
+});
+
+test("after Remove the setup window stays closed until OpenAI ends a login", async (t) => {
+  const dir = setup(t);
+  const runner = new LocalCleanup(dir);
+  realModelSize(t, runner);
+  t.mock.method(runner, "start", async () => ({ device: "Test GPU" }));
+  await runner.install();
+  assert.equal(await asksForCleanup(runner), false);
+  await runner.remove();
+  for (const current of [runner, new LocalCleanup(dir)]) {
+    await current.install({ automatic: true });
+    assert.equal(await asksForCleanup(current), false, "the user wants no cleanup");
+    assert.equal(await asksForCleanup(current, { signedOut: true }), false);
+    assert.equal(await asksForCleanup(current, { expired: true }), true);
+  }
 });
 
 test("Remove prevents automatic downloads after restart until Download", async (t) => {
@@ -768,7 +844,7 @@ test("Remove keeps the CUDA files while speech uses them", async (t) => {
   realModelSize(t, runner);
   runner.speechUsesRuntime = () => true;
   runner.stopSpeech = t.mock.fn(async () => {});
-  assert.equal((await runner.install({ automatic: true })).installedBytes, 2477053088);
+  assert.equal((await runner.install()).installedBytes, 2477053088);
   runner.stopSpeech.mock.resetCalls();
   const removed = await runner.remove();
   assert.equal(await runner.hasRuntime(), true, "speech still has its files");
@@ -803,7 +879,7 @@ test("Remove does not stop a CUDA download that speech needs", async (t) => {
   };
   const speech = runner.installRuntime();
   const signal = await started.promise;
-  const cleanup = runner.install({ automatic: true });
+  const cleanup = runner.install();
   while (!runner.installing) await new Promise((resolve) => setImmediate(resolve));
   await runner.remove();
   assert.equal(signal.aborted, false);
@@ -818,7 +894,7 @@ test("a repair of the CUDA files stops speech first and keeps the model", async 
   const runner = new LocalCleanup(setup(t));
   t.mock.method(runner, "start", async () => ({ device: "Test GPU" }));
   realModelSize(t, runner);
-  await runner.install({ automatic: true });
+  await runner.install();
   const broken = path.join(runner.directory, "ggml-cuda.dll");
   fs.rmSync(broken);
   downloads = [];
@@ -839,7 +915,7 @@ test("a damaged CUDA file is found after a failed start and downloaded again", a
     throw new Error("Local cleanup stopped.");
   });
   realModelSize(t, runner);
-  await runner.install({ automatic: true });
+  await runner.install();
   await runner.starting;
   assert.equal(await runner.hasRuntime(), true, "good files stay after a failed start");
   // The same size as before, so only its content shows the damage.
@@ -871,7 +947,7 @@ test("a CUDA file that can't be read is damaged, and only two repairs are tried"
   });
   const zips = () => downloads.filter(({ file }) => file.endsWith(".zip")).length;
   realModelSize(t, runner);
-  await runner.install({ automatic: true });
+  await runner.install();
   await runner.starting;
   assert.equal(minutesToRetry(runner), 1, "a retry is planned");
   for (const total of [4, 6, 6]) {
@@ -918,7 +994,7 @@ test("a repair for speech restarts a running Qwen", async (t) => {
   const runner = new LocalCleanup(setup(t));
   const start = t.mock.method(runner, "start", async () => ({ device: "Test GPU" }));
   realModelSize(t, runner);
-  await runner.install({ automatic: true });
+  await runner.install();
   await runner.starting;
   runner.damaged = true;
   await runner.installRuntime();
@@ -951,7 +1027,7 @@ test("Remove aborts a running download before deleting the files", async (t) => 
     await stopped.promise;
     throw new TypeError("terminated");
   };
-  const download = runner.install({ automatic: true });
+  const download = runner.install();
   const signal = await started.promise;
   const removing = runner.remove();
   const aborted = signal?.aborted;
@@ -974,7 +1050,7 @@ test("network retries wait 1, 5 and 15 minutes, then stop until a click or a res
     throw new TypeError("terminated", { cause });
   };
   const install = t.mock.method(runner, "install");
-  await runner.install({ automatic: true });
+  await runner.install();
   for (const [index, minutes] of [1, 5, 15].entries()) {
     const status = await runner.getStatus();
     assert.equal(minutesToRetry(runner), minutes, "retry delay in minutes");
@@ -1011,7 +1087,7 @@ test("a retry starts the runner when speech repaired the files after a failed do
     throw new TypeError("fetch failed");
   };
   const install = t.mock.method(runner, "install");
-  await runner.install({ automatic: true });
+  await runner.install();
   assert.equal((await runner.getStatus()).state, "error");
   t.mock.method(runner, "isInstalled", async () => true);
   t.mock.timers.tick(60000);
@@ -1028,7 +1104,7 @@ test("Remove cancels a paused download's retry and deletes the partial files", a
     throw new TypeError("fetch failed");
   };
   const install = t.mock.method(runner, "install");
-  await runner.install({ automatic: true });
+  await runner.install();
   assert.equal(minutesToRetry(runner), 1);
   await runner.remove();
   t.mock.timers.tick(60000);

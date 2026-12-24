@@ -270,9 +270,7 @@
       "signingIn": "Finish signing in in your browser...",
       "signOut": "Sign out",
       "signedInAs": "Signed in as {{email}}",
-      "expired": "Your ChatGPT sign-in stopped working. Sign in again to turn cleanup back on.",
       "cleansAll": "Cleans up your dictations. ChatGPT sees their text and a few sentences around your cursor.",
-      "signedOut": "Not signed in.",
       "signInWithChatGPT": "Sign in with ChatGPT",
       "expiredShort": "Your ChatGPT sign-in stopped working. Sign in again."
     },
@@ -841,7 +839,6 @@
   },
   "localCleanup": {
     "title": "Cleanup",
-    "description": "Removes filler words and fixes punctuation.",
     "download": "Download ({{size}})",
     "oldDriver": "Update your graphics driver, then restart Only Whispers.",
     "remove": "Remove ({{size}})",
@@ -849,16 +846,13 @@
     "cantRun": "This computer can't run it. ChatGPT cleans up your text if you sign in.",
     "cantRunSignedIn": "This computer can't run it. ChatGPT cleans up your text.",
     "restarting": "It stopped. It will start again by itself.",
-    "restartingSignedIn": "It stopped. It will start again by itself. ChatGPT cleans up your text until then.",
-    "lowMemory": "Not enough free memory. It will start by itself when there is enough.",
-    "lowMemorySignedIn": "Not enough free memory. It will start by itself when there is enough. ChatGPT cleans up your text until then."
+    "lowMemory": "Not enough free memory. It will start by itself when there is enough."
   },
   "setupWindow": {
     "title": "Set up Only Whispers"
   },
   "localSpeech": {
     "title": "Speech",
-    "description": "Turns your voice into text.",
     "downloading": "Downloading · {{percent}}%",
     "ready": "Ready",
     "starting": "Starting… This can take a few minutes the first time.",
@@ -870,12 +864,9 @@
     "failed": "Speech is not working. Details are in Logs."
   },
   "appSetup": {
-    "description": "You can start dictating when Speech is ready.",
-    "chatgptOptional": "ChatGPT (optional)",
     "mistralKey": "Mistral key (optional)",
     "getMistralKey": "Get a key",
-    "start": "Start dictating",
-    "canStart": "You can start now. Cleanup begins when it is ready."
+    "start": "Start dictating"
   },
   "microphoneCheck": {
     "description": "Only Whispers needs a microphone to hear you.",

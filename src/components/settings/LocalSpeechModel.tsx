@@ -15,16 +15,18 @@ export default function LocalSpeechModel({
   inSetupWindow = false,
   onReadyChange,
 }: {
+  // In the first setup: no badge, and Logs is out of reach.
   setup?: boolean;
   // Voxtral writes the text first.
   backup?: boolean;
-  // In the setup window: no badge, and Logs is out of reach.
+  // In the setup window: the same.
   inSetupWindow?: boolean;
   onReadyChange?: (ready: boolean) => void;
 }) {
   const { t } = useTranslation();
   const { status, failed } = useModelStatus(readStatus, "local-model");
   const ready = status?.state === "ready" || !!status?.usable;
+  const settingUp = setup || inSetupWindow;
 
   useEffect(() => {
     onReadyChange?.(ready);
@@ -34,7 +36,7 @@ export default function LocalSpeechModel({
   let canRetry = false;
   let badge = null;
   if (failed) {
-    message = t(inSetupWindow ? "common.error" : "common.errorSeeLogs");
+    message = t(settingUp ? "common.error" : "common.errorSeeLogs");
   } else if (!status) {
     message = t("common.loading");
   } else if (status.state === "downloading") {
@@ -54,10 +56,10 @@ export default function LocalSpeechModel({
     if (status.usable) message = t("localSpeech.updateStopped");
     else if (status.problem === "memory") message = t("localSpeech.lowMemory");
     else if (status.problem === "runtime") message = t("localSpeech.failed");
-    else message = t(`localSpeech.downloadStopped${inSetupWindow ? "Short" : ""}`);
+    else message = t(`localSpeech.downloadStopped${settingUp ? "Short" : ""}`);
   }
 
-  if (status && !failed && !inSetupWindow) {
+  if (status && !failed && !settingUp) {
     if (ready) badge = { label: backup ? "backup" : "inUse", active: !backup };
     else badge = { label: status.state === "error" ? "off" : "notReady" };
     badge.label = t(`settingsPage.aiModels.badges.${badge.label}`);
@@ -65,9 +67,9 @@ export default function LocalSpeechModel({
 
   return (
     <ModelRow
-      title={setup || !status ? t("localSpeech.title") : NAMES[status.provider]}
-      description={setup ? t("localSpeech.description") : undefined}
-      badge={setup ? undefined : badge}
+      title={status ? NAMES[status.provider] : t("localSpeech.title")}
+      badge={badge}
+      setup={setup}
       status={message}
       percent={status?.state === "downloading" ? status.percent : undefined}
     >

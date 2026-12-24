@@ -49,7 +49,7 @@ export interface LocalCleanupStatus {
   starting: boolean;
   device?: string;
   runtimeError: boolean;
-  // The runner or the download starts again by itself.
+  // The runner or the download starts again by itself, also at launch.
   retrying: boolean;
   problem?: "gpu" | "memory";
   // By the user.
@@ -68,6 +68,8 @@ export interface ChatGPTStatus {
   signedIn: boolean;
   email: string;
   expired?: boolean;
+  // By the user.
+  signedOut?: boolean;
   // The saved sign-in can't be read right now.
   unknown?: boolean;
 }

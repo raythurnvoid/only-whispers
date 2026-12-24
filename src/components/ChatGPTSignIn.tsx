@@ -4,7 +4,12 @@ import ModelRow from "./settings/ModelRow";
 import { Button } from "./ui/button";
 
 /** Sign in with ChatGPT, so OpenAI cleanup runs on the user's ChatGPT plan. */
-export default function ChatGPTSignIn({ setup = false }: { setup?: boolean }) {
+export default function ChatGPTSignIn({
+  setup = false,
+}: {
+  // In the first setup: a status only when it says something new, and no Sign out.
+  setup?: boolean;
+}) {
   const { t } = useTranslation();
   const [status, setStatus] = useState<{ signedIn: boolean; email: string; expired?: boolean }>({
     signedIn: false,
@@ -34,39 +39,31 @@ export default function ChatGPTSignIn({ setup = false }: { setup?: boolean }) {
   };
 
   // Before the sign-in: what it is for, and what ChatGPT gets to see.
-  const purpose = t("reasoning.chatgpt.cleansAll");
-  let message = setup ? t("reasoning.chatgpt.signedOut") : purpose;
+  let message = setup ? undefined : t("reasoning.chatgpt.cleansAll");
   if (error) message = error;
   else if (status.signedIn)
     message = setup
       ? t("reasoning.chatgpt.signedInAs", { email: status.email })
       : ["ChatGPT", status.email].filter(Boolean).join(" · ");
-  else if (status.expired)
-    message = t(setup ? "reasoning.chatgpt.expired" : "reasoning.chatgpt.expiredShort");
+  else if (status.expired) message = t("reasoning.chatgpt.expiredShort");
 
   return (
-    <ModelRow
-      title={setup ? t("appSetup.chatgptOptional") : "GPT-6 Luna"}
-      description={setup && !status.signedIn ? purpose : undefined}
-      status={message}
-      badge={setup ? undefined : null}
-    >
-      {status.signedIn ? (
+    <ModelRow title="GPT-6 Luna" status={message} setup={setup}>
+      {status.signedIn && !setup && (
         <Button variant="outline" size="sm" onClick={signOut}>
           {t("reasoning.chatgpt.signOut")}
         </Button>
-      ) : (
+      )}
+      {!status.signedIn && (
         <Button
           variant="outline"
           size="sm"
           // The text while the browser is open is long.
-          className={setup ? undefined : "h-auto min-h-8 shrink py-1 whitespace-normal"}
+          className="h-auto min-h-8 shrink py-1 whitespace-normal"
           onClick={signIn}
           disabled={busy}
         >
-          {busy
-            ? t("reasoning.chatgpt.signingIn")
-            : t(setup ? "reasoning.chatgpt.signIn" : "reasoning.chatgpt.signInWithChatGPT")}
+          {t(busy ? "reasoning.chatgpt.signingIn" : "reasoning.chatgpt.signInWithChatGPT")}
         </Button>
       )}
     </ModelRow>

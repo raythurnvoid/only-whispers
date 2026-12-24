@@ -119,19 +119,32 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
   assert.match(container.textContent, /localCleanup\.oldDriver/);
   assert.deepEqual(buttons(), []);
 
-  // The first setup has no model name and says who cleans up instead.
-  const setup = { setup: { speechReady: false } };
-  await show("ready", { runtimeError: true, retrying: true, slow: true, problem: "memory" }, setup);
-  assert.match(container.textContent, /localCleanup\.lowMemorySignedIn/);
-  await show("ready", { runtimeError: true, retrying: true, setup: 1 }, setup);
-  assert.match(container.textContent, /^localCleanup\.title.*localCleanup\.restartingSignedIn/);
+  // The first setup shows a status only when it says something new, and nothing to remove.
+  const onSetUpChange = t.mock.fn();
+  const setUp = () => onSetUpChange.mock.calls.at(-1).arguments[0];
+  const setup = { setup: true, onSetUpChange };
+  await show("missing", { setup: 1 }, setup);
+  assert.equal(container.textContent, "Qwen 3.5localCleanup.download 3.2 GB");
+  assert.equal(setUp(), true, "the user is signed in");
   await React.act(async () => sendStatus({ signedIn: false }));
-  assert.match(container.textContent, /localCleanup\.restarting(?!SignedIn)/);
+  assert.equal(setUp(), false);
+  await click();
+  assert.equal(container.textContent, "Qwen 3.5localSpeech.downloading 23");
+  assert.equal(setUp(), true, "it does not wait for the end of the download");
+  for (const [state, extra, text, done] of [
+    ["ready", { device: "Test NVIDIA" }, "localSpeech.ready", true],
+    ["ready", { starting: true }, "localSpeech.starting", true],
+    ["ready", { runtimeError: true, retrying: true }, "localCleanup.restarting", true],
+    ["error", { retrying: true }, "localCleanup.restarting", true],
+    ["error", {}, "localSpeech.downloadStoppedShortcommon.tryAgain", false],
+  ]) {
+    await show(state, { ...extra, setup: 1 }, setup);
+    await React.act(async () => sendStatus({ signedIn: false }));
+    assert.equal(container.textContent, "Qwen 3.5" + text);
+    assert.equal(setUp(), done, text);
+  }
   await show("missing", { unsupported: "gpu", setup: 1 }, setup);
-  assert.match(container.textContent, /localCleanup\.cantRunSignedIn/);
-  await show("ready", { device: "Test NVIDIA", setup: 1 }, setup);
-  assert.match(container.textContent, /localSpeech\.ready/);
-  assert.deepEqual(buttons(), []);
+  assert.equal(setUp(), null, "nothing to set up on a computer that can't run it");
 });
 
 test("a failed download shows a short message and logs the technical error", async (t) => {

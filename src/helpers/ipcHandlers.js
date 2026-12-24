@@ -1443,9 +1443,13 @@ class IPCHandlers {
     ipcMain.handle("download-local-cleanup", (event) =>
       isSettingsFrame(event) ? localModel.downloadLocalCleanup() : null
     );
-    ipcMain.handle("remove-local-cleanup", (event) =>
-      isSettingsFrame(event) ? localModel.removeLocalCleanup() : null
-    );
+    ipcMain.handle("remove-local-cleanup", async (event) => {
+      if (!isSettingsFrame(event)) return null;
+      // OpenAI ended the login before. Now the user chose no cleanup, so the setup
+      // window must not ask for a new sign-in.
+      if ((await chatgptAuth.status()).expired) await chatgptAuth.signOut();
+      return localModel.removeLocalCleanup();
+    });
 
     // The page sends only the history id. A file that is missing or whose real
     // place is outside the audio folder counts as not found.

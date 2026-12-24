@@ -281,9 +281,7 @@
       "signingIn": "Termina de iniciar sesión en el navegador...",
       "signOut": "Cerrar sesión",
       "signedInAs": "Sesión iniciada como {{email}}",
-      "expired": "Tu inicio de sesión de ChatGPT dejó de funcionar. Vuelve a iniciar sesión para reactivar la limpieza.",
       "cleansAll": "Limpia tus dictados. ChatGPT ve su texto y unas pocas frases alrededor del cursor.",
-      "signedOut": "Sin iniciar sesión.",
       "signInWithChatGPT": "Iniciar sesión con ChatGPT",
       "expiredShort": "Tu inicio de sesión de ChatGPT dejó de funcionar. Vuelve a iniciar sesión."
     }
@@ -841,7 +839,6 @@
   },
   "localCleanup": {
     "title": "Limpieza",
-    "description": "Quita las muletillas y corrige la puntuación.",
     "download": "Descargar ({{size}})",
     "oldDriver": "Actualiza el controlador de gráficos y reinicia Only Whispers.",
     "remove": "Quitar ({{size}})",
@@ -849,16 +846,13 @@
     "cantRun": "No funciona en este equipo. ChatGPT limpia tu texto si inicias sesión.",
     "cantRunSignedIn": "No funciona en este equipo. ChatGPT limpia tu texto.",
     "restarting": "Se detuvo. Volverá a iniciarse sola.",
-    "restartingSignedIn": "Se detuvo. Volverá a iniciarse sola. Mientras tanto, ChatGPT limpia tu texto.",
-    "lowMemory": "No hay suficiente memoria libre. Se iniciará sola cuando haya suficiente.",
-    "lowMemorySignedIn": "No hay suficiente memoria libre. Se iniciará sola cuando haya suficiente. Mientras tanto, ChatGPT limpia tu texto."
+    "lowMemory": "No hay suficiente memoria libre. Se iniciará sola cuando haya suficiente."
   },
   "setupWindow": {
     "title": "Configura Only Whispers"
   },
   "localSpeech": {
     "title": "Voz",
-    "description": "Convierte tu voz en texto.",
     "downloading": "Descargando · {{percent}} %",
     "ready": "Listo",
     "starting": "Iniciando… La primera vez puede tardar unos minutos.",
@@ -870,12 +864,9 @@
     "failed": "La voz no funciona. Los detalles están en Registros."
   },
   "appSetup": {
-    "description": "Puedes empezar a dictar cuando Voz esté lista.",
-    "chatgptOptional": "ChatGPT (opcional)",
     "mistralKey": "Clave de Mistral (opcional)",
     "getMistralKey": "Obtener una clave",
-    "start": "Empezar a dictar",
-    "canStart": "Ya puedes empezar. La limpieza se activará cuando esté lista."
+    "start": "Empezar a dictar"
   },
   "microphoneCheck": {
     "description": "Only Whispers necesita un micrófono para oírte.",
