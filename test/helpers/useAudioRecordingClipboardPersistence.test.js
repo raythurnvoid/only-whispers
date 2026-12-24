@@ -481,6 +481,23 @@ test("the paste-last hotkey pastes the newest completed transcript", async (t) =
   ]);
 });
 
+test("a second paste-last press does nothing while the first one still runs", async (t) => {
+  const checked = Promise.withResolvers();
+  const harness = await mountCompletionHarness(t, {
+    transcriptions: [{ status: "completed", text: "From the history" }],
+    safePaste: () => checked.promise,
+  });
+
+  const presses = [harness.pasteLast(), harness.pasteLast()];
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(harness.pastes.length, 1);
+
+  checked.resolve({ pasted: true });
+  await Promise.all(presses);
+  await harness.pasteLast();
+  assert.equal(harness.pastes.length, 2, "a press after that pastes again");
+});
+
 // The switch is gone, so a value saved by an old version must not count.
 for (const [name, savedSettings] of [
   ["with no saved setting", {}],
