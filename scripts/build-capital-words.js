@@ -2,8 +2,11 @@
 // middle of a sentence. firstLetter.js needs it for words that can be a name or not.
 //
 // Usage: node scripts/build-capital-words.js <eng_sentences.tsv> <simplewiki.xml> <softwareTerms.txt>
+// The list is under CC BY-SA 4.0, since a part of it comes from Wikipedia. See
+// src/helpers/capitalWords.LICENSE.txt.
+//
 // Unpack the files first:
-// - https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences.tsv.bz2 (CC BY 2.0)
+// - https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences.tsv.bz2 (CC BY 2.0 FR)
 // - https://dumps.wikimedia.org/simplewiki/latest/simplewiki-latest-pages-articles.xml.bz2 (CC BY-SA 4.0)
 // - dict/softwareTerms.txt.gz in the package @cspell/dict-software-terms (MIT)
 
@@ -92,7 +95,7 @@ async function main() {
       lists.small.push(word);
   }
   const source =
-    "Counts from Tatoeba (CC BY 2.0) and Simple English Wikipedia (CC BY-SA 4.0), and software terms from cSpell (MIT, Copyright (c) 2017-2025 Street Side Software)";
+    "Counts from Tatoeba (CC BY 2.0 FR) and Simple English Wikipedia (CC BY-SA 4.0), and software terms from cSpell (MIT), changed by Only Whispers. This file is under CC BY-SA 4.0. See capitalWords.LICENSE.txt";
   const file = { source };
   for (const [name, list] of Object.entries(lists))
     file[name] = [...new Set(list)].sort().join(" ");
