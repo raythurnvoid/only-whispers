@@ -1063,6 +1063,99 @@ test("Windows says why it refused a paste, for the log", async () => {
   }
 });
 
+// Each check reads the next answer: [window class, verdict, isTerminal]. The last one repeats.
+function wakingManager(answers, firstCheckMs = 100) {
+  const { manager, probes } = focusManager({});
+  const targetTimeouts = [];
+  let now = 1000;
+  manager.now = () => now;
+  const read = () => answers[Math.min(probes.length, answers.length) - 1];
+  manager.textEditMonitor.isFocusedEditable = async (_target, timeout, { details }) => {
+    probes.push(timeout);
+    now += probes.length === 1 ? firstCheckMs : 100;
+    const [windowClass, verdict] = read();
+    details.reason = verdict;
+    const context = { window: windowClass.length, before: windowClass, after: "" };
+    return { verdict, context: verdict === "editable" ? context : null };
+  };
+  manager._probeTarget = async (timeout) => {
+    targetTimeouts.push(timeout);
+    await new Promise((resolve) => setImmediate(resolve));
+    const [windowClass, , isTerminal = false] = read();
+    return { id: windowClass.length.toString(16), windowClass, exeName: "app.exe", isTerminal };
+  };
+  return { manager, probes, targetTimeouts };
+}
+const CHROMIUM = "Chrome_WidgetWin_1";
+
+test("Windows asks a Chromium page again until its field shows", async () => {
+  const { manager, probes, targetTimeouts } = wakingManager([
+    [CHROMIUM, "not_editable"],
+    [CHROMIUM, "unknown"],
+    [CHROMIUM, "editable"],
+  ]);
+  const result = await manager.isFocusWritable({ withContext: true });
+  assert.equal(result.writable, true);
+  assert.equal(result.context.before, CHROMIUM);
+  // All checks share the 2 seconds.
+  assert.deepEqual(probes, [2000, 1900, 1800]);
+  assert.deepEqual(targetTimeouts, probes);
+});
+
+test("Windows refuses a Chromium page that shows no field within 900 ms after the first no", async () => {
+  const { manager, probes } = wakingManager([[CHROMIUM, "not_editable"]]);
+  const { writable, check } = await manager.isFocusWritable({ withContext: true });
+  assert.equal(writable, false);
+  assert.equal(probes.length, 10);
+  assert.deepEqual([check.answer, check.fieldMs], ["not_editable", 1000]);
+});
+
+test("a slow first check in Chromium still gets a second one, inside the 2 seconds", async () => {
+  for (const [firstCheckMs, timeouts, writable] of [
+    [1200, [2000, 800], true],
+    [1960, [2000], false],
+  ]) {
+    const answers = [
+      [CHROMIUM, "not_editable"],
+      [CHROMIUM, "editable"],
+    ];
+    const { manager, probes } = wakingManager(answers, firstCheckMs);
+    assert.equal((await manager.isFocusWritable({ withContext: true })).writable, writable);
+    assert.deepEqual(probes, timeouts);
+  }
+});
+
+test("a field in a window that comes in front during the Chromium checks takes the paste", async () => {
+  const { manager } = wakingManager([
+    [CHROMIUM, "not_editable"],
+    ["Notepad", "editable"],
+  ]);
+  const result = await manager.isFocusWritable({ withContext: true });
+  assert.equal(result.context?.before, "Notepad");
+});
+
+test("a window without a field that comes in front ends the Chromium checks", async () => {
+  const { manager, probes } = wakingManager([
+    [CHROMIUM, "not_editable"],
+    ["Button", "not_editable"],
+    [CHROMIUM, "editable"],
+  ]);
+  assert.equal((await manager.isFocusWritable({ withContext: true })).writable, false);
+  assert.equal(probes.length, 2);
+});
+
+test("Windows asks only once in a terminal, a found field and a window that is not Chromium", async () => {
+  for (const [answer, writable] of [
+    [[CHROMIUM, "not_editable", true], true],
+    [[CHROMIUM, "editable"], true],
+    [["Notepad", "not_editable"], false],
+  ]) {
+    const { manager, probes } = wakingManager([answer, [CHROMIUM, "editable"]]);
+    const result = await manager.isFocusWritable({ withContext: true });
+    assert.deepEqual([result.writable, probes.length], [writable, 1], answer.join());
+  }
+});
+
 test("a focused terminal takes the paste although it is not a text field", async () => {
   const { manager } = focusManager({ verdict: "not_editable", isTerminal: true });
   assert.equal(await manager.isFocusWritable(), true);

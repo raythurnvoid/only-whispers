@@ -16,6 +16,10 @@ const ATSPI_COOLDOWN_MS = 2000;
 const FOCUS_CHECK_WAIT_MS = 800;
 // Windows: how long the paste check waits for its helpers. No answer means no paste.
 const PASTE_CHECK_TIMEOUT_MS = 2000;
+// A Chromium page hides its text fields until a first check wakes its
+// accessibility tree. So after a first "no" there, ask again for this long.
+const CHROMIUM_WAKE_MS = 900;
+const CHROMIUM_RECHECK_MS = 50;
 // Characters read around the cursor: at record start for the cleanup prompt,
 // at paste time only for spacing, case and the final period.
 const RECORD_FIELD_CONTEXT = { before: 600, after: 300 };
@@ -197,22 +201,22 @@ class SelectionManager {
     return withContext ? result : result.writable;
   }
 
-  async _focusWritable(withContext) {
+  async _focusWritable(withContext, start = this.now(), askUntil = Infinity) {
     if (!this.textEditMonitor?.resolveBinary?.()) return { writable: true, context: null }; // no probe: paste as before
     const fieldContext = withContext ? PASTE_FIELD_CONTEXT : null;
     if (this.platform === "win32") {
       // In parallel, so the paste is not slower. A terminal's text may be read
       // here; it is dropped below, never logged or sent.
-      const start = this.now();
+      const timeout = PASTE_CHECK_TIMEOUT_MS - (this.now() - start);
       const check = {};
       const details = {};
       const [target, probe] = await Promise.all([
-        this._probeTarget(PASTE_CHECK_TIMEOUT_MS).then((found) => {
+        this._probeTarget(timeout).then((found) => {
           check.targetMs = this.now() - start;
           return found;
         }),
         this.textEditMonitor
-          .isFocusedEditable(null, PASTE_CHECK_TIMEOUT_MS, {
+          .isFocusedEditable(null, timeout, {
             allowSelection: true,
             fieldContext,
             details,
@@ -224,6 +228,12 @@ class SelectionManager {
       ]);
       const verdict = withContext ? probe.verdict : probe;
       if (verdict !== "editable" && !target?.isTerminal) {
+        const now = this.now();
+        const until = Math.min(askUntil, now + CHROMIUM_WAKE_MS, start + PASTE_CHECK_TIMEOUT_MS);
+        if (target?.windowClass === "Chrome_WidgetWin_1" && now + CHROMIUM_RECHECK_MS < until) {
+          await new Promise((resolve) => setTimeout(resolve, CHROMIUM_RECHECK_MS));
+          return this._focusWritable(withContext, start, until); // reads the window again too
+        }
         check.answer = details.reason ?? verdict;
         check.step = details.step;
         check.processName = target?.exeName ?? null;
