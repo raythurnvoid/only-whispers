@@ -12,6 +12,13 @@ const copied = [];
 const deletedRows = [];
 let openError = "";
 
+const electronShell = {
+  openPath: async (filePath) => {
+    opened.push(filePath);
+    return openError;
+  },
+};
+
 const originalLoad = Module._load;
 Module._load = function loadWithMocks(request, parent, isMain) {
   if (request !== "electron") return originalLoad.call(this, request, parent, isMain);
@@ -19,12 +26,7 @@ Module._load = function loadWithMocks(request, parent, isMain) {
     app: { getPath: () => root, getVersion: () => "0.0.0", isPackaged: false, on() {} },
     ipcMain: { handle: (channel, fn) => handlers.set(channel, fn), on() {}, removeHandler() {} },
     BrowserWindow: { getAllWindows: () => [] },
-    shell: {
-      openPath: async (filePath) => {
-        opened.push(filePath);
-        return openError;
-      },
-    },
+    shell: electronShell,
     net: {},
     systemPreferences: {},
   };
@@ -138,7 +140,25 @@ test("a file outside the recordings folder is refused", async (t) => {
   assert.deepEqual([opened, copied], [[], []]);
 });
 
-test("a file that no app opens is reported as a failed open", async () => {
+// Electron answers openPath on Windows and macOS, but never on Linux.
+function setPlatform(t, value) {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { ...platform, value });
+  t.after(() => Object.defineProperty(process, "platform", platform));
+}
+
+test("play on Linux does not wait for the answer that never comes", async (t) => {
+  setPlatform(t, "linux");
+  t.mock.method(electronShell, "openPath", () => new Promise(() => {}));
+  const answer = await Promise.race([
+    open(page(controlPanel), 7),
+    new Promise((resolve) => setTimeout(resolve, 500, "no answer")),
+  ]);
+  assert.deepEqual(answer, { success: true });
+});
+
+test("a file that no app opens is reported as a failed open", async (t) => {
+  setPlatform(t, "win32");
   openError = "No application is associated";
   assert.deepEqual(await open(page(controlPanel), 7), { success: false, openFailed: true });
 });

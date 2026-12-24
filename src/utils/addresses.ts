@@ -31,10 +31,10 @@ const NOT_A_START =
 /**
  * Writes a spoken email as a real address. One plain word before "at" is not enough
  * ("meet kate at example.com"): the name needs a dot, an underscore or a digit
- * after at least three letters.
+ * after at least three letters. An email alone loses its final period.
  */
 export function writeSpokenEmails(text: string): string {
-  return text.replace(SPOKEN_EMAIL, (match: string, name: string, domain: string) => {
+  text = text.replace(SPOKEN_EMAIL, (match: string, name: string, domain: string) => {
     const written = name
       .toLowerCase()
       .replace(/ dot /g, ".")
@@ -52,6 +52,7 @@ export function writeSpokenEmails(text: string): string {
     }
     return `${written}@${domain.toLowerCase().replace(/ dot /g, ".")}`;
   });
+  return text.replace(/^(\S+@\S*\w)\.$/, "$1");
 }
 
 const WRITTEN_ADDRESS = new RegExp(
@@ -69,9 +70,12 @@ const lettersOf = (text: string) =>
     .replace(/\b(?:at|dot|dash|hyphen|minus|plus|underscore|(?:forward )?slash|um|uh|er)\b/g, "")
     .replace(/[^\p{L}\p{N}]/gu, "");
 
-// "gmail dot com" is gmail.com, but "the dot com boom" is not an address.
-const joinDots = (text: string) =>
-  text.replace(/(?<!\b(?:the|a|this|that))(?<=\w) dot (?=\w)/gi, ".");
+// "gmail dot com" is gmail.com, but "the dot com boom" is not an address. "We use dot
+// net" is not one either when cleanup wrote ".NET" or "dot-net".
+const joinDots = (text: string, cleaned = "") =>
+  text.replace(/(?<!\b(?:the|a|this|that))(?<=\w) dot (?=(\w+))/gi, (dot, next) =>
+    new RegExp(String.raw`(?<!\w)(?:\.|dot-)${next}\b`, "i").test(cleaned) ? dot : "."
+  );
 
 const withoutScheme = (address: string) => address.replace(/^https?:\/\//i, "");
 
@@ -92,11 +96,13 @@ function keepsAddress(original: string, cleaned: string, address: string): boole
 }
 
 const ADDRESS_PARTS = /[a-z\d]+/g;
+const ENDING = new RegExp(`^(?:${DOMAIN_ENDINGS}|${WORD_ENDINGS})$`);
 const partsOf = (address: string): string[] => address.match(ADDRESS_PARTS) ?? [];
 
 // Cleanup may write a misheard part as the Dictionary has it: "ana.turn@" becomes
 // "anna.thurn@". Each new part is a Dictionary word, or the whole address is an
-// entry. At least half of the part stays, so "tom" never becomes "anna".
+// entry. At least half of the part stays, so "tom" never becomes "anna". Digits
+// stay, and only an entry changes the ending.
 function isDictionaryFix(
   original: string,
   cleaned: string,
@@ -114,7 +120,8 @@ function isDictionaryFix(
       partsOf(found).every(
         (part, index) =>
           part === parts[index] ||
-          ((words.includes(part) || words.includes(found)) &&
+          ((words.includes(found) || (words.includes(part) && !ENDING.test(part))) &&
+            part.replace(/\D/g, "") === parts[index].replace(/\D/g, "") &&
             levenshteinDistance(part, parts[index]) <= part.length / 2)
       )
     );
@@ -150,7 +157,7 @@ export function losesAddress(
   cleaned: string,
   dictionary: string[] = []
 ): boolean {
-  original = joinDots(original);
+  original = joinDots(original, cleaned);
   cleaned = joinDots(cleaned);
   const found = [...original.matchAll(WRITTEN_ADDRESS)];
   return found.some((match, index) => {

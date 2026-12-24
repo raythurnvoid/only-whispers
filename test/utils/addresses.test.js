@@ -46,6 +46,17 @@ test("a spoken email becomes a real address", () => {
   }
 });
 
+test("a dictation that is only an email has no final period", () => {
+  for (const spoken of [
+    "Anna dot b dot miller at example dot com.",
+    "anna.b.miller at example.com.",
+    "anna.b.miller@example.com.",
+  ]) {
+    assert.equal(writeSpokenEmails(spoken), "anna.b.miller@example.com");
+  }
+  assert.equal(writeSpokenEmails("Example.com."), "Example.com.");
+});
+
 test("other text with at and dot stays as it is", () => {
   for (const text of [
     "Look at example.com for it.",
@@ -143,6 +154,8 @@ test("an address that is still there is not a loss", () => {
     ["Look at example dot com.", "Look at example dot com."],
     ["Look at example dot com.", "Look at example.com."],
     ["It was the dot com boom.", "It was the dot-com boom."],
+    ["um we use dot net at work", "We use .NET at work."],
+    ["um it was a big dot com company", "It was a big dot-com company."],
     // Nothing to protect. An address of the field is not looked for.
     ["Send it to her.", "Send it to her."],
     ["Fix it.it fails in main.py and Node.js.", "Fix it. It fails in main and Node."],
@@ -163,6 +176,7 @@ test("a misheard address may become the one in the Dictionary", () => {
     ["ana.turn.mill@example.com", right, ["Anna Thurn"]],
     ["tom@superbase.com", "tom@supabase.com", ["Supabase"]],
     ["docs.versel.com/setup", "docs.vercel.com/setup", ["Vercel"]],
+    ["anna@example.de", "anna@example.dev", ["anna@example.dev"]],
   ]) {
     assert.equal(loses(spoken, cleaned, dictionary), false, `${spoken} -> ${cleaned}`);
     assert.equal(loses(spoken, cleaned, []), true, `${spoken} -> ${cleaned}, no Dictionary`);
@@ -171,6 +185,9 @@ test("a misheard address may become the one in the Dictionary", () => {
     // One changed part is not in the Dictionary.
     ["ana.turn.mill@example.com", "anna.torn.mill@example.com", ["Anna", right]],
     ["ana.mill@example.com", "anna.mill@example.org", ["Anna"]],
+    // Another ending or number.
+    ["anna@example.de", "anna@example.dev", ["Dev"]],
+    ["anna1@example.com", "anna2@example.com", ["anna2@example.com"]],
     // Another person, not a misheard name.
     ["tom.mill@example.com", "anna.mill@example.com", ["Anna", "anna.mill@example.com"]],
     ["anna.d@example.com", "anna.b@example.com", ["anna.b@example.com"]],

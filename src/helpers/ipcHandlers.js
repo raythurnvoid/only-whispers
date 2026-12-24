@@ -1462,7 +1462,9 @@ class IPCHandlers {
       if (!isSettingsFrame(event)) return null;
       const filePath = findRecording(id);
       if (!filePath) return { success: false };
-      const error = await shell.openPath(filePath);
+      const opening = shell.openPath(filePath);
+      // On Linux, Electron opens the file but never answers.
+      const error = process.platform === "linux" ? "" : await opening;
       if (!error) return { success: true };
       debugLogger.warn("Could not open a recording", { id, error }, "audio-storage");
       return { success: false, openFailed: true };
