@@ -3,8 +3,9 @@ const SPEECH_WINDOW_RMS_THRESHOLD = 0.003;
 const SPEECH_WINDOW_PEAK_THRESHOLD = 0.02;
 const STRONG_SPEECH_RMS_THRESHOLD = 0.006;
 // The live level meter runs on a timer, not on the speakers. On a busy PC the timer skips time and
-// the meter misses that sound, also when its state says "running". Often it is 10 to 50 ms behind,
-// but 4.5 s after 75 s with every core busy.
+// the meter misses that sound, also when its state says "running". That can add up to seconds, in
+// many short gaps. Only one long gap can hide a word, so missedMs is the longest one. The meter also
+// misses sound when the window reads it late.
 const MAX_MISSED_MS = 250;
 
 export const createLocalSpeechGateState = () => ({

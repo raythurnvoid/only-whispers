@@ -1257,9 +1257,22 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         // Kept here too, since audio from before the start sets the field to null.
         const gateState = (this._localSpeechGateState = createLocalSpeechGateState());
         const dataArray = new Uint8Array(this._silenceAnalyser.fftSize);
+        let clockMs = 0;
+        let missedBefore = 0;
+        let readAt = meterStartedAt;
         this._silenceInterval = setInterval(() => {
-          gateState.missedMs =
-            performance.now() - meterStartedAt - this._silenceCtx?.currentTime * 1000;
+          // A busy PC skips a few ms again and again. Only a long gap can hide a word, or a long
+          // time without a read.
+          const now = performance.now();
+          const newClockMs = this._silenceCtx?.currentTime * 1000;
+          const missed = now - meterStartedAt - newClockMs;
+          const lateMs = now - readAt - 100;
+          gateState.missedMs = Math.max(gateState.missedMs, missed - missedBefore, lateMs);
+          readAt = now;
+          if (newClockMs > clockMs) {
+            clockMs = newClockMs;
+            missedBefore = missed;
+          }
           // A stalled context reads flat silence; recording no windows fails the gate open.
           if (this._silenceCtx?.state !== "running") return;
           this._silenceAnalyser.getByteTimeDomainData(dataArray);
