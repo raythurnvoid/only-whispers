@@ -676,7 +676,12 @@
     "scan": "Scannez ce code avec l'application Only Whispers de votre téléphone. Il fonctionne une seule fois, pendant 5 minutes.",
     "codeOld": "Ce code ne fonctionne plus.",
     "newCode": "Nouveau code",
-    "portsBusy": "D'autres programmes utilisent tous les ports nécessaires. Fermez-en un, puis désactivez et réactivez cette option."
+    "portsBusy": "D'autres programmes utilisent tous les ports nécessaires. Fermez-en un, puis désactivez et réactivez cette option.",
+    "firewall": "Autoriser votre téléphone dans le Pare-feu Windows",
+    "firewallDescription": "Windows bloque votre téléphone jusqu'à ce que vous l'autorisiez une fois. Cela fonctionne aussi en Wi-Fi public, mais seulement pour les appareils du même réseau. Seuls les téléphones associés peuvent l'utiliser.",
+    "allow": "Autoriser",
+    "blocked": "Windows bloque Only Whispers",
+    "blockedDescription": "Une règle du Pare-feu Windows bloque cette application. Autorisez-la dans le pare-feu, puis réessayez."
   },
   "plugins": {
     "description": "Le texte que vous dictez avec le raccourci d'une extension va à l'extension et n'est pas collé.",

@@ -4,7 +4,9 @@ const { createSocket } = require("node:dgram");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const debugLogger = require("../../src/helpers/debugLogger");
 const PhoneDictation = require("../../src/helpers/phoneDictation");
+const { createPhoneFirewall } = require("../../src/helpers/phoneFirewall");
 
 const SECOND = 32000;
 const HEADER = { v: 1, audio: "pcm_s16le", rate: 16000, channels: 1, language: "auto" };
@@ -12,6 +14,9 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const waitFor = async (check) => {
   while (!check()) await wait(10);
 };
+
+// Never the real ports: the installed app can use them. And phoneReceiver.test.js has 42300 and up.
+const network = { ports: [42500, 42501, 42502, 42503], findPort: 42510 };
 
 // Not real encryption, but the key cannot be read in the file. Like Electron, it gives an empty
 // text for an empty one, without an error.
@@ -52,6 +57,9 @@ function create(t, options = {}) {
     save: (row) => calls.rows.push(row),
     remove: (id) => calls.removed.push(id),
     onChange: (state) => calls.states.push(state),
+    // A PC that lets phones in.
+    firewall: { findProblem: async () => null },
+    network,
     ...options,
   });
   t.after(() => phone.shutdown());
@@ -120,6 +128,106 @@ test("the ports are open only while it is on", async (t) => {
   assert.equal(await isFree(port), false);
   await phone.setEnabled(false);
   assert.equal(await isFree(port), true);
+});
+
+// Windows with its firewall rules. addRule: what the user answers to the administrator question.
+function fakeWindows() {
+  const windows = { rules: [], asked: [], reads: 0, error: null, addRule: true };
+  const run = async (file, args, { env }) => {
+    if (file.endsWith("reg.exe")) {
+      windows.reads++;
+      if (windows.error) throw windows.error;
+      return { stdout: windows.rules.join("\r\n") };
+    }
+    windows.asked.push(env.PHONE_NETSH_ARGS);
+    if (!windows.addRule) throw Object.assign(new Error("No"), { code: 1 });
+    windows.rules.push(windowsRule("Allow", "Only Whispers phone"));
+    return { stdout: "" };
+  };
+  windows.firewall = createPhoneFirewall({ run, program: APP, platform: "win32" });
+  return windows;
+}
+const APP = "C:\\Apps\\Only Whispers\\only-whispers.exe";
+const windowsRule = (action, name) =>
+  `v2.33|Action=${action}|Active=TRUE|Dir=In|Protocol=17|App=${APP}|Name=${name}|`;
+
+test("on Windows the ports open only after the click on Allow and a Yes", async (t) => {
+  const windows = fakeWindows();
+  const userData = newFolder();
+  const { phone, calls } = create(t, { userData, firewall: windows.firewall });
+  await phone.start();
+  assert.equal(windows.reads, 0, "off: nothing is read");
+
+  assert.equal((await phone.setEnabled(true)).problem, "firewall");
+  await phone.setEnabled(false);
+  await phone.setEnabled(true);
+  await phone.start();
+  assert.deepEqual(windows.asked, [], "no question without the click");
+  assert.equal(phone.receiver, null);
+  assert.ok(await isFree(network.ports[0]));
+
+  windows.addRule = false;
+  assert.equal((await phone.allowInFirewall()).problem, "firewall");
+  assert.equal(phone.receiver, null);
+
+  windows.addRule = true;
+  assert.equal((await phone.allowInFirewall()).problem, null);
+  assert.equal(windows.asked.length, 2);
+  assert.match(windows.asked[1], /^advfirewall firewall add rule name="Only Whispers phone" /);
+  assert.ok(windows.asked[1].includes(` program="${APP}" `));
+  assert.ok(phone.receiver);
+  assert.equal(calls.states.at(-1).problem, null);
+  await phone.shutdown();
+
+  // The next starts: with the rule, and after somebody deleted it.
+  const { phone: next } = create(t, { userData, firewall: windows.firewall });
+  await next.start();
+  assert.ok(next.receiver);
+  await next.shutdown();
+  windows.rules = [];
+  const { phone: last } = create(t, { userData, firewall: windows.firewall });
+  await last.start();
+  assert.equal(last.receiver, null);
+  assert.equal(last.getState().problem, "firewall");
+  assert.equal(windows.asked.length, 2);
+});
+
+test("a rule against the app keeps the ports closed until it is gone", async (t) => {
+  const windows = fakeWindows();
+  windows.rules = [
+    windowsRule("Allow", "Only Whispers phone"),
+    windowsRule("Block", "only-whispers.exe"),
+  ];
+  const { phone } = create(t, { firewall: windows.firewall });
+  assert.equal((await phone.setEnabled(true)).problem, "blocked");
+  assert.equal(phone.receiver, null);
+  windows.rules.pop();
+  // The button "Try again".
+  assert.equal((await phone.setEnabled(true)).problem, null);
+  assert.ok(phone.receiver);
+});
+
+test("a firewall check that fails is not a missing rule, and runs again", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const warn = t.mock.method(debugLogger, "warn", () => {});
+  const windows = fakeWindows();
+  windows.rules = [windowsRule("Allow", "Only Whispers phone")];
+  windows.error = Object.assign(new Error("too slow"), { killed: true, stderr: "" });
+  const { phone } = create(t, { firewall: windows.firewall });
+  assert.equal((await phone.setEnabled(true)).problem, "failed");
+  for (let i = 0; i < 3; i++) {
+    t.mock.timers.tick(5000);
+    await phone.change;
+  }
+  assert.equal(windows.reads, 4);
+  assert.equal(phone.receiver, null);
+  assert.equal(warn.mock.callCount(), 1, "one line in Logs");
+  windows.error = null;
+  t.mock.timers.tick(5000);
+  await phone.change;
+  assert.equal(phone.getState().problem, null);
+  assert.ok(phone.receiver);
+  assert.deepEqual(windows.asked, []);
 });
 
 test("a quick off and on ends with one receiver", async (t) => {

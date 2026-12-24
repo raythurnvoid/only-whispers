@@ -676,7 +676,12 @@
     "scan": "Escaneie este código com o app Only Whispers no celular. Ele funciona uma vez, por 5 minutos.",
     "codeOld": "Este código não funciona mais.",
     "newCode": "Novo código",
-    "portsBusy": "Outros programas usam todas as portas necessárias. Feche um deles e depois desative e ative esta opção."
+    "portsBusy": "Outros programas usam todas as portas necessárias. Feche um deles e depois desative e ative esta opção.",
+    "firewall": "Permitir o celular no Firewall do Windows",
+    "firewallDescription": "O Windows bloqueia o celular até você permitir uma vez. Também funciona em Wi-Fi público, mas só para dispositivos da mesma rede. Só celulares pareados podem usar.",
+    "allow": "Permitir",
+    "blocked": "O Windows bloqueia o Only Whispers",
+    "blockedDescription": "Uma regra no Firewall do Windows bloqueia este app. Permita o app lá e tente de novo."
   },
   "plugins": {
     "description": "O texto que você diz com o atalho de um plugin vai para o plugin e não é colado.",

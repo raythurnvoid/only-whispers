@@ -7,6 +7,7 @@ const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const debugLogger = require("./debugLogger");
 const { newWav, pauseCut } = require("./parakeetWorker");
+const { createPhoneFirewall } = require("./phoneFirewall");
 const { startReceiverProcess } = require("./phoneReceiverProcess");
 const { writePhoneLog } = require("./startTimingLog");
 
@@ -24,6 +25,7 @@ const NO_SPEECH = "NO_SPEECH_DETECTED";
 class PhoneDictation {
   // waitForModel() ends when the speech model can write. transcribe(file) and clean(text, signal)
   // give the text. save() writes the history row and gives its id, remove(id) deletes it.
+  // network: other ports than the normal ones, for tests.
   constructor({
     userData,
     safeStorage,
@@ -35,6 +37,8 @@ class PhoneDictation {
     remove,
     onChange,
     answerMs,
+    firewall = createPhoneFirewall(),
+    network,
   }) {
     this.userData = userData;
     this.file = path.join(userData, "phone-dictation.json");
@@ -50,6 +54,9 @@ class PhoneDictation {
     this.remove = remove;
     this.onChange = onChange;
     this.answerMs = answerMs ?? ANSWER_MS;
+    this.firewall = firewall;
+    this.isFirewallUnknown = false;
+    this.network = network;
     this.receiver = null;
     this.problem = null;
     this.change = Promise.resolve();
@@ -149,14 +156,54 @@ class PhoneDictation {
     await receiver?.close();
   }
 
+  // Without our rule the ports stay closed. An open port makes Windows ask the user itself, and
+  // after a Cancel there Windows blocks the app, also when our rule comes later.
+  async findFirewallProblem() {
+    try {
+      const problem = await this.firewall.findProblem();
+      this.isFirewallUnknown = false;
+      return problem;
+    } catch (error) {
+      // For example a very busy PC. It tries again, with one line in Logs.
+      if (!this.isFirewallUnknown) {
+        debugLogger.warn(
+          "Could not read the Windows Firewall rules",
+          { code: error.code },
+          "phone"
+        );
+      }
+      this.isFirewallUnknown = true;
+      this.applyLater();
+      return "failed";
+    }
+  }
+
+  applyLater() {
+    setTimeout(() => void this.queue(() => this.apply()), RESTART_MS).unref();
+  }
+
+  // Only after a click in Settings: Windows asks for an administrator.
+  async allowInFirewall() {
+    await this.firewall.allow().catch((error) => {
+      // Also after a No.
+      debugLogger.warn("Windows did not add the firewall rule", { code: error.code }, "phone");
+    });
+    return this.queue(async () => {
+      await this.apply();
+      return this.getState();
+    });
+  }
+
   // Opens or closes the ports, so that they fit the switch.
   async apply() {
     this.problem = null;
     if (!this.state.enabled) await this.closeReceiver();
-    else if (!this.receiver) {
+    else if (!this.receiver) this.problem = await this.findFirewallProblem();
+    if (this.state.enabled && !this.receiver && !this.problem) {
       const log = (entry) => void writePhoneLog(this.userData, entry).catch(() => {});
       try {
         this.receiver = await startReceiverProcess({
+          ...this.network,
           secretKey: this.secretKey(),
           name: os.hostname(),
           relay: this.state.relay,
@@ -167,7 +214,7 @@ class PhoneDictation {
           onCrash: () => {
             debugLogger.warn("The phone part ended by itself and starts again", {}, "phone");
             this.receiver = null;
-            setTimeout(() => void this.queue(() => this.apply()), RESTART_MS).unref();
+            this.applyLater();
           },
         });
         // The user can remove a phone during the start.

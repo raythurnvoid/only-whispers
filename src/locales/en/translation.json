@@ -676,7 +676,12 @@
     "scan": "Scan this code with the Only Whispers app on your phone. It works once, for 5 minutes.",
     "codeOld": "This code no longer works.",
     "newCode": "New code",
-    "portsBusy": "Other programs use all the ports that this needs. Close one of them, then turn this off and on."
+    "portsBusy": "Other programs use all the ports that this needs. Close one of them, then turn this off and on.",
+    "firewall": "Allow your phone in Windows Firewall",
+    "firewallDescription": "Windows blocks your phone until you allow it once. This also works on public Wi-Fi, but only for devices in the same network. Only paired phones can use it.",
+    "allow": "Allow",
+    "blocked": "Windows blocks Only Whispers",
+    "blockedDescription": "A rule in Windows Firewall blocks this app. Allow the app there, then try again."
   },
   "plugins": {
     "description": "The text you say with a plugin's hotkey goes to the plugin and is not pasted.",

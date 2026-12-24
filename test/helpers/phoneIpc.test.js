@@ -27,7 +27,7 @@ Module._load = load;
 function setup() {
   const calls = [];
   const phoneDictation = {};
-  for (const name of ["getState", "setEnabled", "removePhone", "startPairing", "stopPairing"]) {
+  for (const [, name] of SETTINGS_CALLS) {
     phoneDictation[name] = (...args) => calls.push([name, ...args]);
   }
   const pill = { mainFrame: {}, isDestroyed: () => false, send: (...args) => sent.push(args) };
@@ -50,6 +50,7 @@ function setup() {
 const SETTINGS_CALLS = [
   ["get-phone-dictation", "getState"],
   ["set-phone-dictation-enabled", "setEnabled", true],
+  ["allow-phone-in-firewall", "allowInFirewall"],
   ["remove-phone", "removePhone", "some-id"],
   ["start-phone-pairing", "startPairing"],
   ["stop-phone-pairing", "stopPairing"],

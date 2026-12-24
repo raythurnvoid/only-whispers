@@ -676,7 +676,12 @@
     "scan": "Scanne diesen Code mit der Only-Whispers-App auf deinem Handy. Er funktioniert einmal, 5 Minuten lang.",
     "codeOld": "Dieser Code funktioniert nicht mehr.",
     "newCode": "Neuer Code",
-    "portsBusy": "Andere Programme benutzen alle Ports, die dafür nötig sind. Schließe eines davon und schalte dies dann aus und wieder ein."
+    "portsBusy": "Andere Programme benutzen alle Ports, die dafür nötig sind. Schließe eines davon und schalte dies dann aus und wieder ein.",
+    "firewall": "Dein Handy in der Windows-Firewall erlauben",
+    "firewallDescription": "Windows blockiert dein Handy, bis du es einmal erlaubst. Das funktioniert auch in öffentlichem WLAN, aber nur für Geräte im selben Netzwerk. Nur gekoppelte Handys können es benutzen.",
+    "allow": "Erlauben",
+    "blocked": "Windows blockiert Only Whispers",
+    "blockedDescription": "Eine Regel in der Windows-Firewall blockiert diese App. Erlaube die App dort und versuche es dann noch einmal."
   },
   "plugins": {
     "description": "Der Text, den du mit dem Hotkey eines Plugins sprichst, geht an das Plugin und wird nicht eingefügt.",

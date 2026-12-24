@@ -110,8 +110,9 @@ export interface PairedPhone {
 
 export interface PhoneDictationState {
   enabled: boolean;
+  // "firewall": Windows Firewall has no rule for it yet. "blocked": it has a rule against this app.
   // "ports": other programs use all of our ports. "failed": it could not start.
-  problem: "ports" | "failed" | null;
+  problem: "firewall" | "blocked" | "ports" | "failed" | null;
   phones: PairedPhone[];
 }
 
@@ -1003,6 +1004,7 @@ declare global {
 
       getPhoneDictation: () => Promise<PhoneDictationState | null>;
       setPhoneDictationEnabled: (enabled: boolean) => Promise<PhoneDictationState | null>;
+      allowPhoneInFirewall: () => Promise<PhoneDictationState | null>;
       removePhone: (id: string) => Promise<PhoneDictationState | null>;
       startPhonePairing: () => Promise<{ image: string; until: number } | null>;
       stopPhonePairing: () => Promise<void>;

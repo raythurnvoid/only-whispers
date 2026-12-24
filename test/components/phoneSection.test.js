@@ -21,6 +21,7 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
     },
     getPhoneDictation: async () => state,
     setPhoneDictationEnabled: t.mock.fn(async (enabled) => change({ enabled })),
+    allowPhoneInFirewall: t.mock.fn(async () => change({ problem: null })),
     removePhone: t.mock.fn(async (id) =>
       change({ phones: state.phones.filter((phone) => phone.id !== id) })
     ),
@@ -157,6 +158,27 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
       assert.match(container.textContent, text);
       assert.doesNotMatch(container.textContent, /phone\.pair/);
     }
+  });
+
+  await t.test("Windows Firewall: Allow asks once, and then the phone can pair", async () => {
+    await React.act(async () => change({ problem: "firewall" }));
+    assert.match(container.textContent, /phone\.firewallDescription/);
+    assert.doesNotMatch(container.textContent, /phone\.pair|errorSeeLogs/);
+    assert.equal(api.allowPhoneInFirewall.mock.callCount(), 0);
+    await press("phone.allow");
+    assert.equal(api.allowPhoneInFirewall.mock.callCount(), 1);
+    assert.doesNotMatch(container.textContent, /phone\.firewall/);
+    assert.match(container.textContent, /phone\.pair/);
+  });
+
+  await t.test("a rule against the app shows it, and Try again checks again", async () => {
+    await React.act(async () => change({ problem: "blocked" }));
+    assert.match(container.textContent, /phone\.blockedDescription/);
+    assert.doesNotMatch(container.textContent, /phone\.allow|errorSeeLogs/);
+    api.setPhoneDictationEnabled.mock.resetCalls();
+    await press("common.tryAgain");
+    assert.deepEqual(api.setPhoneDictationEnabled.mock.calls[0].arguments, [true]);
+    assert.equal(api.allowPhoneInFirewall.mock.callCount(), 1);
   });
 
   await t.test("leaving the page stops the code", async () => {

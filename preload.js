@@ -320,6 +320,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 
   getPhoneDictation: () => ipcRenderer.invoke("get-phone-dictation"),
   setPhoneDictationEnabled: (enabled) => ipcRenderer.invoke("set-phone-dictation-enabled", enabled),
+  allowPhoneInFirewall: () => ipcRenderer.invoke("allow-phone-in-firewall"),
   removePhone: (id) => ipcRenderer.invoke("remove-phone", id),
   startPhonePairing: () => ipcRenderer.invoke("start-phone-pairing"),
   stopPhonePairing: () => ipcRenderer.invoke("stop-phone-pairing"),

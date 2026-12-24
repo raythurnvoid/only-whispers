@@ -1608,6 +1608,9 @@ class IPCHandlers {
     ipcMain.handle("set-phone-dictation-enabled", (event, enabled) =>
       isSettingsFrame(event) ? this.phoneDictation.setEnabled(enabled === true) : null
     );
+    ipcMain.handle("allow-phone-in-firewall", (event) =>
+      isSettingsFrame(event) ? this.phoneDictation.allowInFirewall() : null
+    );
     ipcMain.handle("remove-phone", (event, id) =>
       isSettingsFrame(event) ? this.phoneDictation.removePhone(id) : null
     );

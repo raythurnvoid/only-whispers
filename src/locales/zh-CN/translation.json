@@ -676,7 +676,12 @@
     "scan": "用手机上的 Only Whispers 应用扫描此二维码。它只能使用一次，5 分钟内有效。",
     "codeOld": "此二维码已失效。",
     "newCode": "新二维码",
-    "portsBusy": "其他程序占用了所需的所有端口。请关闭其中一个，然后将此功能关闭再开启。"
+    "portsBusy": "其他程序占用了所需的所有端口。请关闭其中一个，然后将此功能关闭再开启。",
+    "firewall": "在 Windows 防火墙中允许手机",
+    "firewallDescription": "在你允许一次之前，Windows 会阻止手机连接。在公共 Wi-Fi 中也可使用，但仅限同一网络中的设备。只有已配对的手机才能使用。",
+    "allow": "允许",
+    "blocked": "Windows 阻止了 Only Whispers",
+    "blockedDescription": "Windows 防火墙中有一条规则阻止了此应用。请在那里允许此应用，然后重试。"
   },
   "plugins": {
     "description": "使用插件快捷键说出的文本会发送给插件，不会被粘贴。",

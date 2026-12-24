@@ -7,6 +7,10 @@
 ; deleted. netsh needs elevation — per-user installs skip this silently.
 !define SHERPA_FIREWALL_RULE "only-whispers Local Transcription Server (sherpa-onnx)"
 
+; The rule from Settings > Phone (RULE in src/helpers/phoneFirewall.js). It stays
+; after an update. A per-user uninstall is not elevated and cannot delete it.
+!define PHONE_FIREWALL_RULE "Only Whispers phone"
+
 ; Electron writes the launch-at-login entry itself, so nothing in the generated
 ; uninstaller knows to remove it, and Windows keeps listing a startup item that
 ; points at a deleted executable. The Run value is named after the
@@ -34,6 +38,7 @@
     !insertmacro DeleteAutoStartEntry "com.raythurnvoid.only-whispers.staging"
     !insertmacro DeleteAutoStartEntry "com.raythurnvoid.only-whispers.development"
     nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="${SHERPA_FIREWALL_RULE}"'
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="${PHONE_FIREWALL_RULE}"'
     ; Downloaded models stay: they are user data, and a reinstall or the dev
     ; app reuses them.
   ${endIf}

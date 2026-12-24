@@ -15,7 +15,10 @@ export default function PhoneSection() {
   const phones = state?.phones ?? [];
   // The newest phone is the last one.
   const lastPaired = phones.at(-1)?.addedAt;
-  const isOn = !!state?.enabled && !state.problem;
+  const problem = state?.problem;
+  const isBlocked = problem === "blocked";
+  const isFirewall = isBlocked || problem === "firewall";
+  const isOn = !!state?.enabled && !problem;
 
   useEffect(() => {
     void window.electronAPI.getPhoneDictation().then(setState);
@@ -76,12 +79,34 @@ export default function PhoneSection() {
               ariaLabel={t("phone.turnOn")}
             />
           </SettingsRow>
-          {(state?.problem || isUnsaved) && (
+          {((problem && !isFirewall) || isUnsaved) && (
             <p role="alert" className="mt-1 text-xs text-destructive">
-              {t(state?.problem === "ports" ? "phone.portsBusy" : "common.errorSeeLogs")}
+              {t(problem === "ports" ? "phone.portsBusy" : "common.errorSeeLogs")}
             </p>
           )}
         </SettingsPanelRow>
+        {isFirewall && (
+          <SettingsPanelRow>
+            <SettingsRow
+              label={t(isBlocked ? "phone.blocked" : "phone.firewall")}
+              description={t(isBlocked ? "phone.blockedDescription" : "phone.firewallDescription")}
+            >
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void change(
+                    isBlocked
+                      ? window.electronAPI.setPhoneDictationEnabled(true)
+                      : window.electronAPI.allowPhoneInFirewall()
+                  )
+                }
+              >
+                {t(isBlocked ? "common.tryAgain" : "phone.allow")}
+              </Button>
+            </SettingsRow>
+          </SettingsPanelRow>
+        )}
         {isOn && (
           <SettingsPanelRow>
             <SettingsRow
