@@ -661,7 +661,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   })(),
   showTranscriptionPreview: readBoolean("showTranscriptionPreview", false),
   autoPasteEnabled: readBoolean("autoPasteEnabled", true),
-  // A dictation with no text field to paste into goes to the clipboard.
 
   cleanupMode: "providers" as InferenceMode,
   cleanupRemoteUrl: readString("cleanupRemoteUrl", ""),

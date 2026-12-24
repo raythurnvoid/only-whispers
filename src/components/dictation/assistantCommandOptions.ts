@@ -28,7 +28,7 @@ const PANEL_DELIVERY: AssistantResponseDelivery = { mode: "clipboard" };
  * or needs the user to answer a question that must not land in their
  * document). A held answer is still copied like any panel answer, unless the
  * tool may have put content on the clipboard that the copy would overwrite, or
- * the caret delivery promised to leave the user's clipboard as it was.
+ * the caret delivery puts the old clipboard back (no caller asks for that now).
  */
 export function buildAssistantCommandSendOptions(
   command: CommandInput,
