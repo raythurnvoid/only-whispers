@@ -14,7 +14,7 @@
  *                           add --allow-selection to accept a selection too)
  *   NOT_EDITABLE          - Focused element is not safely writable
  *   NO_ELEMENT            - Could not get focused element
- *   NO_VALUE              - Focused element has no text value
+ *   NO_VALUE              - Focused element has no text value, or is a password field
  *
  * --probe-editable --allow-selection --field-context <before> <after>: after
  * EDITABLE, also prints FIELD_CONTEXT 1, PID <pid>, WINDOW <foreground hwnd>, then UNKNOWN or
@@ -471,8 +471,9 @@ int main(int argc, char **argv) {
         /* consumed */
     }
 
-    /* Initialize COM */
-    HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    /* Initialize COM. Microsoft asks accessibility clients to use the multithreaded
+       mode. The single-threaded one adds about 180 ms to every run. */
+    HRESULT hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
     if (FAILED(hr)) {
         fprintf(stderr, "CoInitializeEx failed: 0x%lx\n", hr);
         printf("NO_ELEMENT\n");
@@ -514,6 +515,14 @@ int main(int argc, char **argv) {
         properties_known = SUCCEEDED(IUIAutomationElement_get_CurrentIsEnabled(focused, &isEnabled)) &&
             SUCCEEDED(IUIAutomationElement_get_CurrentIsKeyboardFocusable(focused, &isKeyboardFocusable)) &&
             SUCCEEDED(IUIAutomationElement_get_CurrentIsPassword(focused, &isPassword));
+    } else if (FAILED(IUIAutomationElement_get_CurrentIsPassword(focused, &isPassword)) || isPassword) {
+        /* Never watch a password field: "show password" would make its text readable. */
+        printf("NO_VALUE\n");
+        fflush(stdout);
+        IUIAutomationElement_Release(focused);
+        IUIAutomation_Release(automation);
+        CoUninitialize();
+        return 0;
     }
 
     /* Try to get the Value pattern, then fall back to Text pattern */

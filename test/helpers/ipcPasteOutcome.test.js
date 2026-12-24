@@ -1,5 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const Module = require("node:module");
 const { EventEmitter } = require("node:events");
 
@@ -208,6 +211,48 @@ test("a refused paste leaves one warning with the checks and no text", async (t)
   assert.equal(typeof focusCheckMs, "number");
   assert.deepEqual(meta, { recordingId, reason: "no-text-field", ...check });
   assert.doesNotMatch(JSON.stringify(warnings), /secret/);
+});
+
+test("the timing log splits a paste into check, helper and rest", async (t) => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "only-whispers-paste-timing-"));
+  const getPath = electronStub.app.getPath;
+  electronStub.app.getPath = () => userData;
+  t.after(() => {
+    electronStub.app.getPath = getPath;
+    target.selectionManager = null;
+    fs.rmSync(userData, { recursive: true, force: true });
+  });
+  const sender = { id: 1 };
+  target.windowManager = { mainWindow: { isDestroyed: () => true, webContents: sender } };
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  let writable = true;
+  target.selectionManager = {
+    isFocusWritable: () => wait(30).then(() => ({ writable, context: null })),
+  };
+  target.clipboardManager = { pasteText: () => wait(60) };
+  const file = path.join(userData, "logs", "dictation-timing.jsonl");
+  const paste = async (recordingId, loggedId = recordingId) => {
+    fs.rmSync(file, { force: true });
+    await handlers.get("paste-text")({ sender }, "secret words", { fitToField: true, recordingId });
+    const entry = { recordingId: loggedId, delivery: "paste", pasteMs: 500 };
+    listeners.get("log-dictation-timing")({ sender }, entry);
+    while (!fs.existsSync(file) || !fs.statSync(file).size) await wait(5);
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  };
+  const first = "b1946ac9-2492-4d23-8f3c-4b1a2c3d4e5f";
+  const second = "c1946ac9-2492-4d23-8f3c-4b1a2c3d4e5f";
+
+  const row = await paste(first);
+  assert.ok(row.focusCheckMs >= 25 && row.pasteHelperMs >= 55, JSON.stringify(row));
+  assert.equal(row.focusCheckMs + row.pasteHelperMs + row.pasteRestMs, row.pasteMs);
+
+  // Another recording's paste says nothing about this one.
+  assert.equal("focusCheckMs" in (await paste(first, second)), false);
+
+  writable = false;
+  const refused = await paste(second);
+  assert.equal(refused.pasteHelperMs, 0);
+  assert.equal(refused.focusCheckMs + refused.pasteRestMs, refused.pasteMs);
 });
 
 // A new dictation can be pasted while the old one still waits for its check.

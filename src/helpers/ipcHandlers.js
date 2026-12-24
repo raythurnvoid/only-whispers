@@ -1020,13 +1020,15 @@ class IPCHandlers {
       const focus = this.selectionManager
         ? await this.selectionManager.isFocusWritable({ withContext })
         : true;
+      const focusCheckMs = Date.now() - focusCheckStart;
       if (withContext ? !focus.writable : !focus) {
+        this._pasteSteps = { ...recording(options), focusCheckMs, pasteHelperMs: 0 };
         debugLogger.warn(
           "No text field in focus, paste skipped",
           {
             ...recording(options),
             reason: "no-text-field",
-            focusCheckMs: Date.now() - focusCheckStart,
+            focusCheckMs,
             ...focus.check,
           },
           "clipboard"
@@ -1061,15 +1063,12 @@ class IPCHandlers {
           silentAccessibilityCheck: true,
         });
         // The split of the renderer's "Paste timing".
-        debugLogger.info(
-          "Paste steps timing",
-          {
-            ...recording(options),
-            focusCheckMs: pasteStart - focusCheckStart,
-            pasteHelperMs: Date.now() - pasteStart,
-          },
-          "performance"
-        );
+        this._pasteSteps = {
+          ...recording(options),
+          focusCheckMs,
+          pasteHelperMs: Date.now() - pasteStart,
+        };
+        debugLogger.info("Paste steps timing", this._pasteSteps, "performance");
       } catch (error) {
         if (error?.code !== "ACCESSIBILITY_PERMISSION_REQUIRED" || error.clipboardCopied !== true) {
           throw error;
@@ -1797,7 +1796,14 @@ class IPCHandlers {
 
     ipcMain.on("log-dictation-timing", (event, entry) => {
       if (event.sender !== this.windowManager.mainWindow?.webContents) return;
-      void writeDictationTiming(app.getPath("userData"), entry).catch(() => {});
+      // Add the steps of this recording's paste. With the rest they add up to pasteMs.
+      const steps = this._pasteSteps;
+      const split = entry?.recordingId &&
+        steps?.recordingId === entry.recordingId && {
+          ...steps,
+          pasteRestMs: entry.pasteMs - steps.focusCheckMs - steps.pasteHelperMs,
+        };
+      void writeDictationTiming(app.getPath("userData"), { ...entry, ...split }).catch(() => {});
     });
 
     ipcMain.handle("app-log", async (event, entry) => {
