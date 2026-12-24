@@ -14,6 +14,7 @@ const PORTS = [42158, 42160, 42161, 42162, 42163, 42164, 42165, 42166, 42167];
 const CODE_MS = 5 * 60_000;
 const CONNECT_MS = 5000;
 const MESSAGE_MS = 10_000;
+const CLOSE_MS = 5000;
 const MAX_NAME = 60;
 const MAX_HEADER = 4096;
 // 10 minutes of 16 kHz, 16-bit, mono sound.
@@ -79,6 +80,8 @@ async function startReceiver({
   const open = new Map();
   // The phones of the running dictations.
   const dictating = [];
+  // The dictations after Stop whose phone does not have the answer yet.
+  let answering = 0;
   // The addresses of the connections that have no ID yet.
   const unknown = [];
   const lastLogs = {};
@@ -177,42 +180,56 @@ async function startReceiver({
   async function takeDictation(connection, { send, recv }, isBusy) {
     const started = performance.now();
     let audioBytes = 0;
-    const done = (event) =>
-      log({
-        event,
-        path: pathOf(connection),
-        audioBytes,
-        ms: Math.round(performance.now() - started),
-      });
+    const details = () => ({
+      path: pathOf(connection),
+      audioBytes,
+      ms: Math.round(performance.now() - started),
+    });
     let dictation, reply;
     try {
       if (isBusy) reply = { error: "busy" };
       else if (!(await readHeader(recv))) reply = { error: "failed" };
       else dictation = startDictation();
-      while (!reply) {
+      for (;;) {
         const part = Buffer.from(await recv.read(65_536));
         if (!part.length) break;
         audioBytes += part.length;
-        if (audioBytes > MAX_AUDIO) reply = { error: "too_long" };
-        else dictation.write(part);
+        // After an error it reads on and keeps nothing. The phone reads the answer only after Stop,
+        // and it hangs when nobody takes its sound.
+        if (reply) continue;
+        if (audioBytes <= MAX_AUDIO) dictation.write(part);
+        else {
+          reply = { error: "too_long" };
+          dictation.end(true);
+          dictation = null;
+        }
       }
     } catch {
       // Before Stop, a lost connection is a Cancel too.
       dictation?.end(true);
-      done("cancelled");
+      log({ event: "cancelled", ...details() });
       // It can also be half a message, and then the phone waits for an answer.
       return deliver(send, { error: "failed" });
     }
-    if (reply) dictation?.end(true);
-    else {
+    answering++;
+    if (!reply) {
       // The user tapped Stop, so from here on the text must not get lost with the connection.
       // finish() saves it in the history. Only a Cancel deletes it again.
       connection.closed().then(() => dictation.end(isCancelled(connection)));
       reply = await dictation.finish().catch(() => ({ error: "failed" }));
     }
     const isDelivered = await deliver(send, reply);
-    if (isCancelled(connection)) done("cancelled");
-    else done(reply.error ? "failed" : isDelivered ? "answered" : "kept");
+    answering--;
+    const entry = details();
+    // The phone closes right after the answer. Only then it is clear if the user tapped Cancel.
+    if (isDelivered) {
+      await inTime(connection.closed(), CLOSE_MS).catch(() =>
+        connection.close(0n, Buffer.alloc(0))
+      );
+    }
+    if (isCancelled(connection)) entry.event = "cancelled";
+    else entry.event = reply.error ? "failed" : isDelivered ? "answered" : "kept";
+    log(entry);
   }
 
   // "refused" means that this PC is not on the list of the relay.
@@ -259,6 +276,10 @@ async function startReceiver({
     },
     async close() {
       finder?.close();
+      // When the app closes, the last answers still go out.
+      for (let tries = 0; answering && tries < 50; tries++) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
       await endpoint.close();
       await accepting;
     },

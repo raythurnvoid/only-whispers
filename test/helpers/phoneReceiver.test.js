@@ -58,7 +58,9 @@ async function startLaptop(t, { start = startReceiver, ...options } = {}) {
     ...options,
   });
   // iroh waits long for a half-open connection. The app also gives it only 3 s.
-  t.after(() => Promise.race([laptop.close(), new Promise((done) => setTimeout(done, 3000))]));
+  // The test can have closed it already.
+  const close = () => laptop.close().catch(() => {});
+  t.after(() => Promise.race([close(), new Promise((done) => setTimeout(done, 3000))]));
   return { laptop, phone, paired, log, dictations, findPort };
 }
 
@@ -81,24 +83,27 @@ function message(content) {
   return Buffer.concat([size, body]);
 }
 
+const EMPTY = Buffer.alloc(0);
+const DONE = [0n, EMPTY];
+const CANCEL = [1n, Buffer.from("cancelled")];
+
 // Sends a dictation and gives the answer, or fails with the reason of the closed connection.
-async function dictate(connection, header = HEADER, seconds = 1) {
+// Like the phone, it reads the answer only after Stop, and then closes the connection.
+async function dictate(connection, { header = HEADER, seconds = 1, end = DONE } = {}) {
   try {
     const { send, recv } = await connection.openBi();
-    const sending = (async () => {
-      await send.writeAll(message(header));
-      for (let i = 0; i < seconds; i++) await send.writeAll(Buffer.alloc(SECOND, 1));
-      await send.finish();
-    })();
-    // The laptop can answer before it has all the sound.
-    sending.catch(() => {});
-    return JSON.parse(Buffer.from(await recv.readToEnd(4096)).toString("utf8"));
+    await send.writeAll(message(header));
+    for (let i = 0; i < seconds; i++) await send.writeAll(Buffer.alloc(SECOND, 1));
+    await send.finish();
+    const answer = JSON.parse(Buffer.from(await recv.readToEnd(4096)).toString("utf8"));
+    if (end) connection.close(...end);
+    return answer;
   } catch (error) {
     throw new Error(connection.closeReason() ?? error.message);
   }
 }
-
-const EMPTY = Buffer.alloc(0);
+// iroh takes about 39 s of sound that the laptop does not read.
+const LONG = 60;
 
 async function pair(t, laptop, content, key = SecretKey.generate()) {
   const connection = await connect(t, laptop, key, PAIR_ALPN);
@@ -136,22 +141,26 @@ async function takePort(t, port) {
 
 test("a paired phone gets the text, one dictation for each connection", async (t) => {
   const { laptop, phone, dictations, log } = await startLaptop(t);
-  let connection;
   for (const seconds of [1, 3]) {
-    connection = await connect(t, laptop, phone);
-    assert.deepEqual(await dictate(connection, HEADER, seconds), {
+    const connection = await connect(t, laptop, phone);
+    assert.deepEqual(await dictate(connection, { seconds, end: null }), {
       text: "hello test",
       language: "en",
     });
     assert.equal(dictations.at(-1).bytes, seconds * SECOND);
+    dictate(connection).catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    connection.close(...DONE);
+    await waitFor(() => log.at(-1).event === "answered");
   }
-  dictate(connection).catch(() => {});
-  await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(dictations.length, 2);
   assert.deepEqual(
     log.map((entry) => entry.event),
     ["ready", "connected", "answered", "connected", "answered"]
   );
+  assert.match(log.at(-1).path, /^direct \d+ms$/);
+  assert.equal(log.at(-1).audioBytes, 3 * SECOND);
+  assert.ok(log.at(-1).ms < 300, "without the wait for the phone");
 });
 
 test("an unknown phone is refused before anything is read", async (t) => {
@@ -199,8 +208,11 @@ test("a message that the laptop cannot use gets an answer", async (t) => {
     { ...HEADER, channels: 2 },
   ];
   for (const header of bad) {
-    assert.deepEqual(await dictate(await connect(t, laptop, phone), header), { error: "failed" });
+    const connection = await connect(t, laptop, phone);
+    assert.deepEqual(await dictate(connection, { header }), { error: "failed" });
   }
+  const long = await connect(t, laptop, phone);
+  assert.deepEqual(await dictate(long, { header: "no json", seconds: LONG }), { error: "failed" });
   // The end comes in the middle of the header.
   const { send, recv } = await (await connect(t, laptop, phone)).openBi();
   await send.writeAll(message(HEADER).subarray(0, 20));
@@ -214,10 +226,11 @@ test("a message that the laptop cannot use gets an answer", async (t) => {
 test("more than 10 minutes of sound is too long", async (t) => {
   const { laptop, phone, dictations } = await startLaptop(t);
   const longest = await connect(t, laptop, phone);
-  assert.equal((await dictate(longest, HEADER, 600)).text, "hello test");
+  assert.equal((await dictate(longest, { seconds: 600 })).text, "hello test");
   const longer = await connect(t, laptop, phone);
-  assert.deepEqual(await dictate(longer, HEADER, 601), { error: "too_long" });
+  assert.deepEqual(await dictate(longer, { seconds: 600 + LONG }), { error: "too_long" });
   assert.equal(dictations[1].state, "thrown away");
+  assert.ok(dictations[1].bytes <= 600 * SECOND, "the rest is not kept");
 });
 
 test("an error while the text is written gives an answer", async (t) => {
@@ -272,12 +285,33 @@ test("after Stop, only a Cancel throws the dictation away", async (t) => {
   }
 });
 
-test("a Cancel right after the answer still throws the dictation away", async (t) => {
-  const { laptop, phone, dictations } = await startLaptop(t);
+test("a Cancel right after the answer still throws the dictation away, every time", async (t) => {
+  const { laptop, phone, dictations, log } = await startLaptop(t);
+  for (let i = 0; i < 20; i++) {
+    await dictate(await connect(t, laptop, phone), { end: CANCEL });
+    await waitFor(() => log.at(-1).event !== "connected");
+    assert.equal(log.at(-1).event, "cancelled");
+    assert.equal(dictations[i].state, "thrown away");
+  }
+});
+
+test("a phone that does not close after the answer is closed by the laptop", async (t) => {
+  const { laptop, phone, dictations, log } = await startLaptop(t);
   const connection = await connect(t, laptop, phone);
-  await dictate(connection);
-  connection.close(1n, Buffer.from("cancelled"));
-  await waitFor(() => dictations[0].state === "thrown away");
+  await dictate(connection, { end: null });
+  await connection.closed();
+  await waitFor(() => log.at(-1).event === "answered");
+  assert.equal(dictations[0].state, "kept");
+});
+
+test("when the app closes, the last answer still goes out", async (t) => {
+  const { promise, resolve } = Promise.withResolvers();
+  const { laptop, phone, dictations } = await startLaptop(t, { answer: () => promise });
+  const answer = dictate(await connect(t, laptop, phone));
+  await waitFor(() => dictations[0]?.state === "finished");
+  resolve({ text: "hello test" });
+  await laptop.close();
+  assert.equal((await answer).text, "hello test");
 });
 
 // Strangers that connect for a pairing and then say nothing.
@@ -363,7 +397,8 @@ test("a phone has at most two dictations at once", async (t) => {
   const start = async () => dictate(await connect(t, laptop, phone));
   const first = [start(), start()];
   await waitFor(() => dictations.filter((item) => item.state === "finished").length === 2);
-  assert.deepEqual(await start(), { error: "busy" });
+  const third = await connect(t, laptop, phone);
+  assert.deepEqual(await dictate(third, { seconds: LONG }), { error: "busy" });
   assert.equal(dictations.length, 2);
   resolve({ text: "hello test" });
   await Promise.all(first);
@@ -488,6 +523,7 @@ test("the log has no text, name, key, ID or address, also not of the relay", asy
   await pair(t, laptop, { code: newCode(laptop), name: "Pixel" });
   await assert.rejects(dictate(await connect(t, laptop, SecretKey.generate())));
   await assert.rejects(pair(t, laptop, { code: "wrong" }), REFUSED);
+  await waitFor(() => log.some((entry) => entry.event === "answered"));
   const text = JSON.stringify(log);
   for (const event of ["answered", "paired", "refused", "pairing_refused"]) {
     assert.match(text, new RegExp(`"${event}"`));
