@@ -169,7 +169,7 @@ const cases = [
   ["16 Mac or Linux, signed out", { cleanup: null }, CLOSED, CLOSED],
   [
     "16 no graphics card for Qwen, signed out",
-    { cleanup: qwen({ state: "missing", removed: true, unsupported: "gpu" }) },
+    { cleanup: qwen({ state: "missing", unsupported: "gpu" }) },
     CLOSED,
     CLOSED,
   ],
@@ -189,7 +189,7 @@ const cases = [
     "18 signed in, only Speech missing",
     {
       speech: speech({ state: "downloading" }),
-      cleanup: qwen({ state: "missing", removed: true }),
+      cleanup: qwen({ state: "missing" }),
       chatgpt: { signedIn: true },
     },
     SPEECH,
