@@ -110,13 +110,25 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
     assert.deepEqual(codes(), [], "no old code after the next Turn on");
   });
 
-  await t.test("closing the window to the tray stops the code", async () => {
-    await press("phone.pair");
-    isStopped();
-    await React.act(async () => onHidden());
-    assert.deepEqual(codes(), []);
-    assert.equal(isStopped(), true);
-  });
+  await t.test(
+    "closing the window to the tray stops the code, also one that comes later",
+    async () => {
+      await press("phone.pair");
+      isStopped();
+      await React.act(async () => onHidden());
+      assert.deepEqual(codes(), []);
+      assert.equal(isStopped(), true);
+
+      const { promise, resolve } = Promise.withResolvers();
+      api.startPhonePairing.mock.mockImplementationOnce(() => promise);
+      await press("phone.pair");
+      await React.act(async () => onHidden());
+      assert.equal(isStopped(), false, "there is no code yet");
+      await React.act(async () => resolve({ image: "data:late", until: Date.now() + 1000 }));
+      assert.deepEqual(codes(), []);
+      assert.equal(isStopped(), true);
+    }
+  );
 
   await t.test("an old code goes, and a new one comes with one click", async () => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -135,7 +147,7 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
     assert.deepEqual(codes(), []);
   });
 
-  await t.test("nearby: the digits take the place of the code, and need a click", async () => {
+  await t.test("nearby: the digits come below the code, and need a click", async () => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const look = (ms) => React.act(async () => t.mock.timers.tick(ms));
     const button = (label) => buttons().find((item) => item.textContent === label);
@@ -147,8 +159,9 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
     };
     await press("phone.pair");
     await showNear({ digits: "066487" });
-    assert.deepEqual(codes(), []);
-    assert.match(container.textContent, /phone\.near\.asks066 487phone\.near\.compare/);
+    // A stranger can bring digits too, and the user may want to scan.
+    assert.equal(codes().length, 1);
+    assert.match(container.textContent, /phone\.scanphone\.near\.asks066 487phone\.near\.compare/);
     // Other digits can come just when the user clicks.
     await look(999);
     assert.ok(isDisabled());
@@ -172,6 +185,8 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
     await showNear({ digits: "000001" });
     await look(5 * 60_000);
     assert.match(container.textContent, /000 001/);
+    assert.deepEqual(codes(), []);
+    assert.doesNotMatch(container.textContent, /phone\.codeOld/);
     await showNear({ result: "failed" });
     assert.match(container.textContent, /phone\.codeOld.*phone\.near\.failed/);
     await press("phone.newCode");

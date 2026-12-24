@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PhoneDictationState, PhoneNearState } from "../../types/electron";
 import { Button } from "../ui/button";
@@ -13,8 +13,11 @@ function PhoneDigits({ digits }: { digits: string }) {
   const { t } = useTranslation();
   const [isReady, setIsReady] = useState(false);
   const [isConfirmed, setIsConfirmed] = useState(false);
+  const buttons = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    // The QR code stays above the digits and can fill the window.
+    buttons.current?.scrollIntoView({ block: "nearest" });
     const timer = setTimeout(() => setIsReady(true), LOOK_MS);
     return () => clearTimeout(timer);
   }, []);
@@ -33,7 +36,7 @@ function PhoneDigits({ digits }: { digits: string }) {
       <p className="text-sm text-muted-foreground">
         {t(isConfirmed ? "phone.near.waiting" : "phone.near.compare")}
       </p>
-      <div className="flex gap-2">
+      <div ref={buttons} className="flex gap-2">
         <Button variant="outline" size="sm" onClick={() => answer(false)}>
           {t("phone.near.different")}
         </Button>
@@ -53,6 +56,8 @@ export default function PhoneSection() {
   const [near, setNear] = useState<PhoneNearState>(null);
   const [isOld, setIsOld] = useState(false);
   const [isUnsaved, setIsUnsaved] = useState(false);
+  // False when the user has left the page or closed the window.
+  const isOpen = useRef(false);
   const phones = state?.phones ?? [];
   // The newest phone is the last one.
   const lastPaired = phones.at(-1)?.addedAt;
@@ -67,7 +72,17 @@ export default function PhoneSection() {
   }, []);
 
   useEffect(() => window.electronAPI.onPhoneNearChanged?.(setNear), []);
-  useEffect(() => window.electronAPI.onControlPanelHidden?.(() => setCode(null)), []);
+  useEffect(() => {
+    const leave = () => {
+      isOpen.current = false;
+      setCode(null);
+    };
+    const stopListening = window.electronAPI.onControlPanelHidden?.(leave);
+    return () => {
+      leave();
+      stopListening?.();
+    };
+  }, []);
 
   // The code stops working when it is not on the screen.
   const isPairing = isOn && code !== null;
@@ -97,8 +112,12 @@ export default function PhoneSection() {
     setBusy(false);
   };
   const showCode = async () => {
+    isOpen.current = true;
     setNear(null);
-    setCode(await window.electronAPI.startPhonePairing());
+    const next = await window.electronAPI.startPhonePairing();
+    // The code can need some seconds.
+    if (isOpen.current) setCode(next);
+    else void window.electronAPI.stopPhonePairing();
   };
 
   return (
@@ -168,19 +187,20 @@ export default function PhoneSection() {
             </SettingsRow>
             {code && (
               <div className="mt-3 flex flex-col items-center gap-3 text-center">
-                {near?.digits ? (
-                  <PhoneDigits key={near.digits} digits={near.digits} />
-                ) : isOld ? (
+                {!isOld && (
+                  <>
+                    <img src={code.image} alt={t("phone.pair")} width={260} height={260} />
+                    <p className="max-w-sm text-sm text-muted-foreground">{t("phone.scan")}</p>
+                  </>
+                )}
+                {/* Below the code: a stranger can start a comparison, and must not hide the code. */}
+                {near?.digits && <PhoneDigits key={near.digits} digits={near.digits} />}
+                {isOld && !near?.digits && (
                   <>
                     <p className="text-sm text-muted-foreground">{t("phone.codeOld")}</p>
                     <Button size="sm" onClick={() => void showCode()}>
                       {t("phone.newCode")}
                     </Button>
-                  </>
-                ) : (
-                  <>
-                    <img src={code.image} alt={t("phone.pair")} width={260} height={260} />
-                    <p className="max-w-sm text-sm text-muted-foreground">{t("phone.scan")}</p>
                   </>
                 )}
               </div>
