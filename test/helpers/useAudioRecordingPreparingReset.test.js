@@ -283,7 +283,7 @@ test("the cue does not wait forever for a silent mic and comes at once when the 
 });
 
 test("no cue comes after a cancel or a release while the mic opens", async (t) => {
-  const { cues, send, openMic, giveSound, wait } = await mountCold(t);
+  const { cues, manager, send, openMic, giveSound, wait } = await mountCold(t);
   const noSound = () => wait(1500);
   // Main sends these for a release before the hold check, and for a lone tap or a shortcut.
   for (const cancel of [["cancelPreparation"], ["start", "cancelPreparation", "cancel"]]) {
@@ -299,10 +299,12 @@ test("no cue comes after a cancel or a release while the mic opens", async (t) =
       assert.equal(cues.length, 0, `${cancel} before the first sound`);
     }
   }
+  // The first sound comes while the recording is still starting.
+  manager.startRecording = () => new Promise(() => {});
   await send("prepare", "start", "stop");
   await openMic();
   await giveSound();
-  assert.deepEqual(cues, ["stop"], "no start cue after the release");
+  assert.equal(cues.length, 0, "no start cue after the release");
 });
 
 test("a direct start also beeps before target capture", async (t) => {
