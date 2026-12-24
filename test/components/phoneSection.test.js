@@ -207,6 +207,29 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
     assert.equal(isStopped(), true);
   });
 
+  await t.test("nearby: They don't match also works when the phone is saved already", async () => {
+    // A stranger confirms at once, and says nothing after it.
+    await press("phone.pair");
+    await showNear({ digits: "000003" });
+    await React.act(async () => new Promise((resolve) => setTimeout(resolve, 1000)));
+    await press("phone.near.equal");
+    isStopped();
+    api.answerPhoneDigits.mock.resetCalls();
+    const stranger = { id: "c3", name: "Pixel", addedAt: "2026-12-24T12:00:00.000Z" };
+    await React.act(async () => change({ phones: [...state.phones, stranger] }));
+    assert.deepEqual(codes(), [], "the code is used up");
+    assert.equal(isStopped(), true);
+    assert.match(container.textContent, /000 003phone\.near\.waiting/, "and not from the start");
+    await press("phone.near.different");
+    assert.deepEqual(api.answerPhoneDigits.mock.calls[0].arguments, ["000003", false]);
+
+    await React.act(async () => change({ phones: state.phones.slice(0, -1) }));
+    await showNear({ result: "mismatch" });
+    assert.match(container.textContent, /phone\.near\.mismatch/);
+    assert.doesNotMatch(container.textContent, /000 003|phone\.scan|phone\.codeOld/);
+    assert.deepEqual(codes(), [], "no dead code next to the text");
+  });
+
   await t.test("Remove removes only its own phone", async () => {
     await React.act(async () => change({ phones: [PIXEL, OTHER] }));
     const [first] = buttons().filter((button) => button.textContent === "common.remove");

@@ -265,6 +265,14 @@ async function startReceiver({
         if (near === current) near = null;
         reject(Object.assign(new Error("ended"), { result }));
       },
+      // This counts until the last word of the phone: somebody in the middle confirms at once, and
+      // can hold the connection open after it.
+      mismatch() {
+        current.isMismatch = true;
+        current.end();
+        // A close here could take the place of the last word.
+        if (connection.closeReason() === null) refuseNear(connection);
+      },
       // The end can come late, when the page already shows the next one.
       show: (state) => shown === current && showNear(state),
     };
@@ -287,7 +295,7 @@ async function startReceiver({
       showNear({ digits: current.digits });
       const last = Promise.all([readMessage(recv), confirmed]);
       const [{ name: phoneName }] = await step(last, COMPARE_MS);
-      // It works only once. From here on nothing stops it but the phone.
+      // It works only once. From here on only the phone and "They don't match" stop it.
       code = null;
       const added = await addPhone(phone, cleanName(phoneName));
       if (connection.closeReason() !== null) {
@@ -295,11 +303,11 @@ async function startReceiver({
         await takeBackPhone(added);
         throw new Error("closed");
       }
-      await finishNear(connection, send, current.show, () => takeBackPhone(added));
+      await finishNear(connection, send, current, () => takeBackPhone(added));
     } catch (error) {
       // Nobody here knows why the phone cancelled.
       const isLost = connection.closeReason() !== null && !isCancelled(connection);
-      const { result = isLost ? "lost" : "failed" } = error;
+      const { result = current.isMismatch ? "mismatch" : isLost ? "lost" : "failed" } = error;
       refuseNear(connection);
       current.show(result && { result });
     } finally {
@@ -310,21 +318,21 @@ async function startReceiver({
   }
 
   // The phone is saved here. It saves this PC when it has the last message, and then says "paired".
-  async function finishNear(connection, send, show, takeBack) {
+  async function finishNear(connection, send, current, takeBack) {
     const last = send.writeAll(frame({ name: cleanName(name), ticket: ticket() }));
     await last.then(() => send.finish()).catch(() => {});
     await inTime(connection.closed(), LOST_MS).catch(() => connection.close(0n, Buffer.alloc(0)));
     if (connection.closeReason() === "closed by peer: paired (code 0)") {
       log({ event: "paired" });
-      show(null);
-    } else if (isCancelled(connection)) {
+      current.show(null);
+    } else if (current.isMismatch || isCancelled(connection)) {
       logStranger("pairing_refused");
       await takeBack();
-      show({ result: "failed" });
+      current.show({ result: current.isMismatch ? "mismatch" : "failed" });
     } else {
       // Nobody knows if the phone has the last message, and the user has confirmed it on both sides.
       log({ event: "pairing_unsure" });
-      show({ result: "unsure" });
+      current.show({ result: "unsure" });
     }
   }
 
@@ -455,9 +463,9 @@ async function startReceiver({
     },
     // A click counts only for the digits that were on the screen. Others can come at the same moment.
     answerDigits(digits, isEqual) {
-      if (near?.digits !== digits) return;
-      if (isEqual) near.confirm();
-      else near.end("mismatch");
+      if (shown?.digits !== digits) return;
+      if (isEqual) shown.confirm();
+      else shown.mismatch();
     },
     // A phone that is not on the new list loses its connections at once.
     setPhones(ids) {

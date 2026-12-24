@@ -130,6 +130,11 @@ export default function PhoneSection() {
     else void window.electronAPI.stopPhonePairing();
   };
 
+  const cancel = () => {
+    setCode(null);
+    setNear(null);
+  };
+
   return (
     <section>
       <div className="mb-3">
@@ -190,14 +195,14 @@ export default function PhoneSection() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => (code ? setCode(null) : void showCode())}
+                onClick={() => (code ? cancel() : void showCode())}
               >
                 {t(code ? "common.cancel" : "phone.pair")}
               </Button>
             </SettingsRow>
-            {code && (
+            {(code || near?.digits) && (
               <div className="mt-3 flex flex-col items-center gap-3 text-center">
-                {!isOld && (
+                {code && !isOld && (
                   <>
                     <img src={code.image} alt={t("phone.pair")} width={260} height={260} />
                     <p className="max-w-sm text-sm text-muted-foreground">{t("phone.scan")}</p>
@@ -208,9 +213,11 @@ export default function PhoneSection() {
                     )}
                   </>
                 )}
-                {/* Below the code: a stranger can start a comparison, and must not hide the code. */}
+                {/* Below the code: a stranger can start a comparison, and must not hide the code.
+                    When the phone is saved, the code goes. The digits stay until its last word, so
+                    "They don't match" still works. */}
                 {near?.digits && <PhoneDigits key={near.digits} digits={near.digits} />}
-                {isOld && !near?.digits && (
+                {code && isOld && !near?.digits && (
                   <>
                     <p className="text-sm text-muted-foreground">{t("phone.codeOld")}</p>
                     <Button size="sm" onClick={() => void showCode()}>

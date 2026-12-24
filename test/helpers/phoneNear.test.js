@@ -396,6 +396,76 @@ test("Cancel on the phone after the last message puts the list back", async (t) 
   }
 });
 
+test("They don't match also counts after the save, until the phone says its last word", async (t) => {
+  const phone = newPhone(t);
+  for (const phones of [[], [{ id: phone.id, name: "Old name" }]]) {
+    const laptop = await startLaptop(t, { phones });
+    const pairing = await compare(phone, laptop);
+    await waitFor(() => laptop.digits);
+    laptop.answerDigits(pairing.digits, true);
+    await confirm(pairing);
+    await read(pairing.recv);
+    assert.equal(laptop.phones[0].name, "Pixel 8");
+    // The page does it when the new phone is on the list. It ends nothing.
+    laptop.stopPairing();
+    // The phone says nothing more, like somebody in the middle.
+    laptop.answerDigits(pairing.digits, false);
+    const late = new Promise((resolve) => setTimeout(resolve, 5000, "still open"));
+    assert.equal(await Promise.race([endOf(pairing), late]), REFUSED);
+    await waitFor(() => laptop.shown.at(-1)?.result);
+    assert.deepEqual(laptop.phones, phones);
+    assert.deepEqual(laptop.shown.at(-1), { result: "mismatch" });
+    assert.ok(
+      laptop.log.every((entry) => entry.event === "ready" || entry.event === "pairing_refused")
+    );
+  }
+});
+
+test("They don't match during the save takes the phone back too", async (t) => {
+  const { promise: saved, resolve: save } = Promise.withResolvers();
+  const laptop = await startLaptop(t, {
+    addPhone: async (id, name) => {
+      laptop.phones = [{ id, name }];
+      await saved;
+      return { id };
+    },
+  });
+  const pairing = await compare(newPhone(t), laptop);
+  await waitFor(() => laptop.digits);
+  laptop.answerDigits(pairing.digits, true);
+  await confirm(pairing);
+  await waitFor(() => laptop.phones.length);
+  laptop.answerDigits(pairing.digits, false);
+  save();
+  await assert.rejects(read(pairing.recv));
+  await waitFor(() => laptop.shown.at(-1)?.result);
+  assert.deepEqual(laptop.shown.at(-1), { result: "mismatch" });
+  assert.deepEqual(laptop.phones, []);
+});
+
+test("They don't match after the last word of the phone changes nothing", async (t) => {
+  // The laptop learns late that the connection is closed, so the click surely comes before it.
+  const { promise: gate, resolve: goOn } = Promise.withResolvers();
+  const { closed } = Connection.prototype;
+  t.mock.method(Connection.prototype, "closed", function () {
+    return closed.call(this).then(() => gate);
+  });
+  const ends = laptopEnds(t);
+  const laptop = await startLaptop(t);
+  const pairing = await compare(newPhone(t), laptop);
+  await waitFor(() => laptop.digits);
+  laptop.answerDigits(pairing.digits, true);
+  await confirm(pairing);
+  await read(pairing.recv);
+  pairing.connection.close(0n, Buffer.from("paired"));
+  await waitFor(() => ends()[0].closeReason() !== null);
+  laptop.answerDigits(pairing.digits, false);
+  goOn();
+  await waitFor(() => !laptop.digits);
+  assert.equal(laptop.shown.at(-1), null);
+  assert.equal(laptop.phones.length, 1);
+});
+
 test("a connection that is lost at the last step keeps the phone, and says it", async (t) => {
   const laptop = await startLaptop(t);
   const pairing = await compare(newPhone(t), laptop);

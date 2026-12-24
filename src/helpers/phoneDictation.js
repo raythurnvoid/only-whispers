@@ -182,7 +182,9 @@ class PhoneDictation {
   async closeReceiver() {
     const receiver = this.receiver;
     this.receiver = null;
-    await receiver?.close();
+    if (!receiver) return;
+    await receiver.close();
+    this.showNear(null);
   }
 
   // Without a rule the ports stay closed. An open port makes Windows ask the user itself, and
@@ -312,8 +314,8 @@ class PhoneDictation {
     return { id, addedAt, old };
   }
 
-  // The user cancelled on the phone at the last moment. This can come late: a phone that is removed
-  // since then stays away, and one that is paired again stays.
+  // The user cancelled on the phone at the last moment, or saw other digits here. This can come
+  // late: a phone that is removed since then stays away, and one that is paired again stays.
   takeBackPhone({ id, addedAt, old }) {
     const phones = this.state.phones.flatMap((phone) =>
       phone.id === id && phone.addedAt === addedAt ? (old ?? []) : phone

@@ -679,6 +679,13 @@ test("a phone pairs nearby through the whole app, and a late Cancel brings the o
   assert.deepEqual(calls.states.at(-1).phones, phones);
 });
 
+test("Turn off takes the digits off the page", async (t) => {
+  const { phone, calls } = create(t);
+  phone.receiver = { close: async () => {} };
+  await phone.setEnabled(false);
+  assert.deepEqual(calls.near, [null]);
+});
+
 test("a late Cancel changes only the entry of its own pairing, also with a full disk", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
   t.mock.method(debugLogger, "warn", () => {});
