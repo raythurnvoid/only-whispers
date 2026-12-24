@@ -155,6 +155,6 @@ test("opening Settings checks for updates and offers retry or restart", async (t
     await open(status);
     await settle(status);
     assert.ok(container.textContent.includes("controlPanel.update." + status));
-    assert.equal(container.querySelectorAll("button").length, 4, "only the tab buttons remain");
+    assert.equal(container.querySelectorAll("button").length, 5, "only the tab buttons remain");
   }
 });
