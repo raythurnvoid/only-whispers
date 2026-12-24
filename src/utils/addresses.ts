@@ -44,7 +44,7 @@ export function writeSpokenEmails(text: string): string {
       NOT_A_NAME.test(written) ||
       NOT_A_START.test(name) ||
       // "I was at work.Then at example.com": two sentences without a space.
-      /\b[a-z]+\.[A-Z]/.test(name)
+      /\b[a-z]{2,}\.[A-Z]/.test(name)
     ) {
       return match;
     }

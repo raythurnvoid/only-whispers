@@ -1000,6 +1000,8 @@ test("local cleanup routing", async (t) => {
   const WRITTEN = SPOKEN.replace(/anna.*com/, "anna.b.miller@example.com");
   const ADDRESS_LOST = "hooks.audioRecording.errorDescriptions.cleanupChangedText";
   const LOSSY = "Send the notes to Anna before lunch, please.";
+  // Only the address check rejects this one after the saved instructions.
+  const CHANGED = tidy(WRITTEN).replace("anna.b.miller", "anna-b-miller");
 
   await t.test("(k) history retry and upload follow the same routes", async () => {
     const source = fs.readFileSync(
@@ -1217,7 +1219,7 @@ test("local cleanup routing", async (t) => {
           signedIn: true,
           socketFails: true,
           settings,
-          local: (user) => (user.includes("Saved instructions") ? LOSSY : tidy(WRITTEN)),
+          local: (user) => (user.includes("Saved instructions") ? CHANGED : tidy(WRITTEN)),
         },
         tidy(WRITTEN),
         INSTRUCTIONS_FAILED,
@@ -1230,6 +1232,11 @@ test("local cleanup routing", async (t) => {
         assert.equal(toasts.find((toast) => toast.variant === "destructive")?.description, failure);
       }
     }
+    // The written email is one word, too short for Qwen after Luna.
+    const spoken = "anna dot b dot miller at example dot com";
+    await retryRow(spoken, { ready: "slow", signedIn: true, socketFails: true, settings });
+    assert.equal(count("localCleanupRequest"), 0);
+    assert.equal(saved, "anna.b.miller@example.com");
   });
 
   // The field context: text around the cursor, captured at recording start.
@@ -1462,8 +1469,7 @@ test("local cleanup routing", async (t) => {
         final: SPOKEN,
         signedIn: false,
         settings,
-        local: (user) =>
-          user.includes("Saved instructions") === lossy ? without() : tidy(WRITTEN),
+        local: (user) => (user.includes("Saved instructions") === lossy ? CHANGED : tidy(WRITTEN)),
       });
     const first = await run(false);
     assert.equal(first.result.text, WRITTEN);
@@ -1490,7 +1496,7 @@ test("local cleanup routing", async (t) => {
       ...lunaFirst,
       socketFails: true,
       settings,
-      local: (user) => (user.includes("Saved instructions") ? without() : tidy(WRITTEN)),
+      local: (user) => (user.includes("Saved instructions") ? CHANGED : tidy(WRITTEN)),
     });
     assert.equal(instructions.result.text, tidy(WRITTEN));
     assert.equal(instructions.result.cleanupFailure?.messageKey, INSTRUCTIONS_FAILED);

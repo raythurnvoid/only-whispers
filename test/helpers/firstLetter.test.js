@@ -89,8 +89,16 @@ test("a new sentence, line or quote keeps the capital", () => {
     "He left. (",
     "Great job! 🎉 ",
     "Thanks. :) ",
+    "I can't come. :( ",
+    "I can't come. ;-( ",
+    "Great job! 🇮🇹 ",
     "Done.\n✅ ",
     "- [x] ",
+    "1. [ ] ",
+    "1. [x] ",
+    "a) ",
+    "(1) ",
+    "> 1) ",
     "// ",
   ]) {
     assert.equal(fit(`${before}|`, text), text, JSON.stringify(before));
@@ -161,6 +169,7 @@ test("the small letter does not change what happens to the final period", async 
     ["Say | …", "Yes.", "yes."],
     ["Say | , later", "Hello.", "hello"],
     ["Hi Anna, |", "Thanks.", "thanks. "],
+    ["Run `git add .` | but check the files", "Then commit.", "then commit"],
   ]) {
     const [before, after] = field.split("|");
     const paste = (words) => fitToField(words, { before, after }, isEnglishWord);

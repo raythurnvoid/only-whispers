@@ -17,6 +17,7 @@ test("a spoken email becomes a real address", () => {
       "My email is anna.b.miller@example.com, thanks.",
     ],
     ["Write to Anna.B.Miller at Example.com.", "Write to anna.b.miller@example.com."],
+    ["Write to Anna.b.Miller at example.com.", "Write to anna.b.miller@example.com."],
     ["Write to anna dot miller at example.com.", "Write to anna.miller@example.com."],
     [
       "Ask tom underscore baker at mail dot example dot co dot uk?",

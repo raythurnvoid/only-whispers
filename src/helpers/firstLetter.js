@@ -15,17 +15,24 @@ const INSIDE = /(?<=[\p{L}\p{N},;)] )\p{L}[\p{L}\p{N}]*/gu;
 
 // "Great job! 🎉" and "Thanks. :)" end like "Great job!" and "Thanks."
 const SMILEYS =
-  /(?:\s*(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\u200d|\ufe0f|[:;]-?[()DP]))+\s*$/u;
+  /(?:\s*(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|\u200d|\ufe0f|[:;]-?[()DP]))+\s*$/u;
 
 function goesOn(before) {
   const line = before.slice(before.lastIndexOf("\n") + 1).replace(/[^\S\n]+$/, "");
-  // A line that has only a marker: "## ", "> ", "- [x] ", "✅ ", "// ".
-  if (!/[\p{L}\p{N}]/u.test(line) || /^\s*[-*•]\s*\[x\]$/i.test(line)) return false;
+  // A line that has only a marker: "## ", "> ", "✅ ", "// ", "a) ", "(1) ", "- [x] ".
+  if (
+    !/[\p{L}\p{N}]/u.test(line) ||
+    /^[\s>]*(?:[-*•]|\(?(?:\d+|[a-z])[.)])?\s*(?:\[[ x]\])?$/i.test(line)
+  )
+    return false;
   // The start of a quote.
   if (/(?:^|[\s([{])["']$|[“‘«„]$/.test(line)) return false;
   if (/\b(?:e\.g|i\.e|vs|approx)\.$/i.test(line)) return true;
-  // "He left. (" starts a sentence, "we can (" does not.
-  before = before.replace(/[([{]\s*$/, "").replace(SMILEYS, "");
+  // "He left. (" and "**He left.** " end a sentence, "we can (" does not.
+  before = before
+    .replace(/(?<![:;]-?)[([{]\s*$/, "")
+    .replace(SMILEYS, "")
+    .replace(/[*_~]+\s*$/, "");
   return cursorPosition({ before, after: "" }) === "mid_sentence";
 }
 
