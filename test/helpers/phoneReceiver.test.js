@@ -48,7 +48,7 @@ async function startLaptop(t, options = {}) {
             ? options.answer(dictation)
             : { text: "hello test", language: "en" };
         },
-        cancel: () => (dictation.state = "cancelled"),
+        end: (isCancelled) => (dictation.state = isCancelled ? "thrown away" : "kept"),
       };
     },
     log: (entry) => log.push(entry),
@@ -94,6 +94,8 @@ async function dictate(connection, header = HEADER, seconds = 1) {
   }
 }
 
+const EMPTY = Buffer.alloc(0);
+
 async function pair(t, laptop, content, key = SecretKey.generate()) {
   const connection = await connect(t, laptop, key, PAIR_ALPN);
   try {
@@ -128,19 +130,23 @@ async function takePort(t, port) {
   t.after(() => socket.close());
 }
 
-test("a paired phone gets the text of each dictation on one connection", async (t) => {
+test("a paired phone gets the text, one dictation for each connection", async (t) => {
   const { laptop, phone, dictations, log } = await startLaptop(t);
-  const connection = await connect(t, laptop, phone);
+  let connection;
   for (const seconds of [1, 3]) {
+    connection = await connect(t, laptop, phone);
     assert.deepEqual(await dictate(connection, HEADER, seconds), {
       text: "hello test",
       language: "en",
     });
     assert.equal(dictations.at(-1).bytes, seconds * SECOND);
   }
+  dictate(connection).catch(() => {});
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(dictations.length, 2);
   assert.deepEqual(
     log.map((entry) => entry.event),
-    ["ready", "connected", "answered", "answered"]
+    ["ready", "connected", "answered", "connected", "answered"]
   );
 });
 
@@ -161,7 +167,7 @@ test("a removed phone loses its open connection at once", async (t) => {
 
   laptop.setPhones([]);
   assert.match(await connection.closed(), /unknown device/);
-  await waitFor(() => dictations[0].state === "cancelled");
+  await waitFor(() => dictations[0].state === "thrown away");
 });
 
 test("removing one phone keeps the other one connected", async (t) => {
@@ -178,7 +184,6 @@ test("removing one phone keeps the other one connected", async (t) => {
 
 test("a message that the laptop cannot use gets an answer", async (t) => {
   const { laptop, phone, dictations } = await startLaptop(t);
-  const connection = await connect(t, laptop, phone);
   const bad = [
     "x".repeat(5000),
     "no json",
@@ -190,10 +195,10 @@ test("a message that the laptop cannot use gets an answer", async (t) => {
     { ...HEADER, channels: 2 },
   ];
   for (const header of bad) {
-    assert.deepEqual(await dictate(connection, header), { error: "failed" });
+    assert.deepEqual(await dictate(await connect(t, laptop, phone), header), { error: "failed" });
   }
   // The end comes in the middle of the header.
-  const { send, recv } = await connection.openBi();
+  const { send, recv } = await (await connect(t, laptop, phone)).openBi();
   await send.writeAll(message(HEADER).subarray(0, 20));
   await send.finish();
   assert.deepEqual(JSON.parse(Buffer.from(await recv.readToEnd(4096)).toString()), {
@@ -204,10 +209,11 @@ test("a message that the laptop cannot use gets an answer", async (t) => {
 
 test("more than 10 minutes of sound is too long", async (t) => {
   const { laptop, phone, dictations } = await startLaptop(t);
-  const connection = await connect(t, laptop, phone);
-  assert.equal((await dictate(connection, HEADER, 600)).text, "hello test");
-  assert.deepEqual(await dictate(connection, HEADER, 601), { error: "too_long" });
-  assert.equal(dictations.at(-1).state, "cancelled");
+  const longest = await connect(t, laptop, phone);
+  assert.equal((await dictate(longest, HEADER, 600)).text, "hello test");
+  const longer = await connect(t, laptop, phone);
+  assert.deepEqual(await dictate(longer, HEADER, 601), { error: "too_long" });
+  assert.equal(dictations[1].state, "thrown away");
 });
 
 test("an error while the text is written gives an answer", async (t) => {
@@ -220,23 +226,54 @@ test("an error while the text is written gives an answer", async (t) => {
   assert.deepEqual(await dictate(connection), { error: "failed" });
 });
 
-test("Cancel throws the dictation away, before and after Stop", async (t) => {
-  const { laptop, phone, dictations, log } = await startLaptop(t, {
-    // Still writing the text when the phone cancels.
-    answer: () => new Promise(() => {}),
-  });
-  const reset = await connect(t, laptop, phone);
-  const { send } = await reset.openBi();
-  await send.writeAll(message(HEADER));
-  await waitFor(() => dictations.length === 1);
-  await send.reset(0n);
-  await waitFor(() => dictations[0].state === "cancelled");
+test("before Stop, a Cancel and a lost connection throw the dictation away", async (t) => {
+  const { laptop, phone, dictations, log } = await startLaptop(t);
+  const stops = [
+    (connection, send) => send.reset(0n),
+    (connection) => connection.close(1n, Buffer.from("cancelled")),
+    (connection) => connection.close(0n, EMPTY),
+  ];
+  for (const [i, stop] of stops.entries()) {
+    const connection = await connect(t, laptop, phone);
+    const { send } = await connection.openBi();
+    await send.writeAll(Buffer.concat([message(HEADER), Buffer.alloc(SECOND)]));
+    await waitFor(() => dictations[i]?.bytes === SECOND);
+    await stop(connection, send);
+    await waitFor(() => dictations[i].state === "thrown away");
+    assert.equal(log.at(-1).event, "cancelled");
+  }
+});
 
-  dictate(reset).catch(() => {});
-  await waitFor(() => dictations[1]?.state === "finished");
-  reset.close(0n, Buffer.alloc(0));
-  await waitFor(() => dictations[1].state === "cancelled");
-  assert.ok(log.some((entry) => entry.event === "cancelled"));
+test("after Stop, only a Cancel throws the dictation away", async (t) => {
+  let write;
+  const { laptop, phone, dictations, log } = await startLaptop(t, {
+    answer: () => new Promise((resolve) => (write = resolve)),
+  });
+  const ends = [
+    [1n, "cancelled", "thrown away", "cancelled"],
+    [0n, "", "kept", "kept"],
+    [1n, "", "kept", "kept"],
+    [2n, "cancelled", "kept", "kept"],
+  ];
+  for (const [i, [code, reason, state, event]] of ends.entries()) {
+    const connection = await connect(t, laptop, phone);
+    dictate(connection).catch(() => {});
+    await waitFor(() => dictations[i]?.state === "finished");
+    connection.close(code, Buffer.from(reason));
+    await waitFor(() => dictations[i].state !== "finished");
+    assert.equal(dictations[i].state, state);
+    write({ text: "hello test", language: "en" });
+    await waitFor(() => log.at(-1).event !== "connected");
+    assert.equal(log.at(-1).event, event);
+  }
+});
+
+test("a Cancel right after the answer still throws the dictation away", async (t) => {
+  const { laptop, phone, dictations } = await startLaptop(t);
+  const connection = await connect(t, laptop, phone);
+  await dictate(connection);
+  connection.close(1n, Buffer.from("cancelled"));
+  await waitFor(() => dictations[0].state === "thrown away");
 });
 
 test("strangers cannot hold many connections, and a paired phone gets in after them", async (t) => {
@@ -247,7 +284,7 @@ test("strangers cannot hold many connections, and a paired phone gets in after t
     Array.from({ length: 30 }, () => connect(t, laptop, SecretKey.generate(), PAIR_ALPN))
   );
   assert.equal(strangers.filter((item) => item.status === "fulfilled").length, 20);
-  for (const { value } of strangers) value?.close(0n, Buffer.alloc(0));
+  for (const { value } of strangers) value?.close(0n, EMPTY);
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal((await dictate(await connect(t, laptop, phone))).text, "hello test");
 });

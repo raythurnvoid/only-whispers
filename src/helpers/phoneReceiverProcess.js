@@ -35,14 +35,9 @@ async function startReceiverProcess({ addPhone, startDictation, log, onCrash, ..
     addPhone,
     startDictation: (id) => void dictations.set(id, startDictation()),
     write: (id, part) => dictations.get(id).write(part),
-    finish: (id) =>
-      dictations
-        .get(id)
-        .finish()
-        .finally(() => dictations.delete(id)),
-    // It also comes when the phone hangs up after the answer.
-    cancel: (id) => {
-      dictations.get(id)?.cancel();
+    finish: (id) => dictations.get(id).finish(),
+    end: (id, isCancelled) => {
+      dictations.get(id).end(isCancelled);
       dictations.delete(id);
     },
   };
@@ -65,7 +60,7 @@ async function startReceiverProcess({ addPhone, startDictation, log, onCrash, ..
 
   const ended = new Promise((resolve) => {
     const end = () => {
-      for (const dictation of dictations.values()) dictation.cancel();
+      for (const dictation of dictations.values()) dictation.end(false);
       for (const { reject } of waiting.values()) reject(new Error("The phone part ended."));
       resolve();
     };

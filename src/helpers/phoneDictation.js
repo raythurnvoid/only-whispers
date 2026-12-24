@@ -6,6 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const debugLogger = require("./debugLogger");
+const { newWav, pauseCut } = require("./parakeetWorker");
 const { startReceiverProcess } = require("./phoneReceiverProcess");
 const { getSafeTempDir } = require("./safeTempDir");
 const { writePhoneLog } = require("./startTimingLog");
@@ -20,15 +21,17 @@ const ANSWER_MS = 100_000;
 const RESTART_MS = 5000;
 
 class PhoneDictation {
-  // transcribe(file) and clean(text, signal) give the text. save() writes the history row.
+  // waitForModel() ends when the speech model can write. transcribe(file) and clean(text, signal)
+  // give the text. save() writes the history row and gives its id, remove(id) deletes it.
   constructor({
     userData,
     safeStorage,
     isDictating,
-    warm,
+    waitForModel,
     transcribe,
     clean,
     save,
+    remove,
     onChange,
     answerMs,
   }) {
@@ -36,15 +39,19 @@ class PhoneDictation {
     this.file = path.join(userData, "phone-dictation.json");
     this.safeStorage = safeStorage;
     this.isDictating = isDictating;
-    this.warm = warm;
+    this.waitForModel = waitForModel;
     this.transcribe = transcribe;
     this.clean = clean;
     this.save = save;
+    this.remove = remove;
     this.onChange = onChange;
     this.answerMs = answerMs ?? ANSWER_MS;
     this.receiver = null;
     this.problem = null;
     this.change = Promise.resolve();
+    // Dictations after Stop that have no answer yet.
+    this.finishing = new Set();
+    this.closing = new AbortController();
     // relay: the address of our own relay, for the time when it is online. Empty means home only.
     this.state = { enabled: false, relay: "", key: "", phones: [] };
     try {
@@ -103,8 +110,11 @@ class PhoneDictation {
     });
   }
 
-  shutdown() {
-    return this.queue(() => this.closeReceiver());
+  // The app closes. Dictations without a text go to the history with their sound.
+  async shutdown() {
+    this.closing.abort();
+    await Promise.allSettled(this.finishing);
+    await this.queue(() => this.closeReceiver());
   }
 
   async closeReceiver() {
@@ -184,13 +194,16 @@ class PhoneDictation {
   // The sound is written in pieces while the user speaks. After Stop only the last one is left.
   startDictation() {
     const stop = new AbortController();
-    const sound = [];
     const texts = [];
+    let sound = [];
     let rest = Buffer.alloc(0);
-    let speech;
+    let isFinishing = false;
+    let speech, rowId;
     let work = Promise.resolve();
     const addPiece = (pcm) => {
       work = work.then(async () => {
+        // Here and not in the speech queue, where it would hold a normal dictation.
+        await orAbort(this.waitForModel(), stop.signal);
         await this.waitForQuiet(stop.signal);
         speech = await this.transcribePiece(pcm);
         texts.push(speech.text.trim());
@@ -201,54 +214,73 @@ class PhoneDictation {
     const saveRow = (row) => {
       try {
         const { source, model } = speech ?? {};
-        this.save({ ...row, wav: toWav(Buffer.concat(sound)), provider: source, model });
+        const wav = newWav(sound.reduce((size, part) => size + part.length, 0));
+        Buffer.concat(sound).copy(wav, 44);
+        rowId = this.save({ ...row, wav, provider: source, model });
       } catch (error) {
         debugLogger.warn("Could not save a phone dictation", { code: error.code }, "phone");
       }
+      sound = [];
     };
-    this.warm();
+    const finish = async () => {
+      if (rest.length >= MIN_BYTES) addPiece(rest.subarray(0, rest.length - (rest.length % 2)));
+      const late = AbortSignal.timeout(this.answerMs);
+      const signal = AbortSignal.any([stop.signal, late, this.closing.signal]);
+      try {
+        await orAbort(work, signal);
+      } catch (error) {
+        stop.signal.throwIfAborted();
+        const isBusy = late.aborted && this.isDictating();
+        // Home can write the text later, from the sound (Retry).
+        saveRow({ text: "", rawText: null, error });
+        // The pieces that still wait are not needed any more.
+        stop.abort();
+        return { error: isBusy ? "busy" : "failed" };
+      }
+      const rawText = texts.filter(Boolean).join(" ");
+      if (!rawText) return { error: "no_speech" };
+      // Late or failed: the phone gets the text without cleanup.
+      const text = await this.cleanUp(rawText, signal).catch(() => rawText);
+      stop.signal.throwIfAborted();
+      saveRow({ text, rawText });
+      // The speech models are set to English.
+      return { text, language: "en" };
+    };
+    // The model can load while the user speaks. addPiece() reports an error.
+    this.waitForModel().catch(() => {});
     return {
       write: (part) => {
         sound.push(part);
         rest = Buffer.concat([rest, part]);
         while (rest.length > PIECE_BYTES) {
-          const cut = pauseCut(rest.subarray(0, PIECE_BYTES));
+          const cut = pauseCut(rest.subarray(0, PIECE_BYTES), 2);
           addPiece(rest.subarray(0, cut));
           rest = rest.subarray(cut);
         }
       },
-      finish: async () => {
-        if (rest.length >= MIN_BYTES) addPiece(rest.subarray(0, rest.length - (rest.length % 2)));
-        const late = AbortSignal.timeout(this.answerMs);
-        const signal = AbortSignal.any([stop.signal, late]);
-        try {
-          await orAbort(work, signal);
-        } catch (error) {
-          stop.signal.throwIfAborted();
-          const isBusy = late.aborted && this.isDictating();
-          // The pieces that still wait are not needed any more.
-          stop.abort();
-          // Home can write the text later, from the sound (Retry).
-          saveRow({ text: "", rawText: null, error });
-          return { error: isBusy ? "busy" : "failed" };
-        }
-        const rawText = texts.filter(Boolean).join(" ");
-        if (!rawText) return { error: "no_speech" };
-        // Late or failed: the phone gets the text without cleanup.
-        const text = await this.cleanUp(rawText, signal).catch(() => rawText);
-        stop.signal.throwIfAborted();
-        saveRow({ text, rawText });
-        // The speech models are set to English.
-        return { text, language: "en" };
+      finish: () => {
+        isFinishing = true;
+        const reply = finish();
+        this.finishing.add(reply);
+        const forget = () => this.finishing.delete(reply);
+        reply.then(forget, forget);
+        return reply;
       },
-      cancel: () => stop.abort(),
+      // After Stop, only a Cancel throws the dictation away. Without a phone it goes to the history.
+      end: (isCancelled) => {
+        if (isFinishing && !isCancelled) return;
+        stop.abort();
+        if (rowId) this.remove(rowId);
+      },
     };
   }
 
   async transcribePiece(pcm) {
     const file = path.join(getSafeTempDir(), `only-whispers-phone-${crypto.randomUUID()}.wav`);
     try {
-      await fs.promises.writeFile(file, toWav(pcm), { mode: 0o600 });
+      const wav = newWav(pcm.length);
+      pcm.copy(wav, 44);
+      await fs.promises.writeFile(file, wav, { mode: 0o600 });
       return await this.transcribe(file);
     } finally {
       await fs.promises.rm(file, { force: true });
@@ -279,39 +311,6 @@ function orAbort(work, signal) {
     signal.addEventListener("abort", () => reject(signal.reason), { once: true });
   });
   return Promise.race([work, aborted]);
-}
-
-// The middle of the quietest 100 ms in the last 4 s, so the cut is usually between two words.
-function pauseCut(pcm) {
-  const frame = BYTES_PER_SECOND / 10;
-  let quietest = Infinity;
-  let cut = pcm.length;
-  for (let start = pcm.length - 4 * BYTES_PER_SECOND; start < pcm.length; start += frame) {
-    let energy = 0;
-    for (let i = start; i < start + frame; i += 2) energy += pcm.readInt16LE(i) ** 2;
-    if (energy < quietest) {
-      quietest = energy;
-      cut = start + frame / 2;
-    }
-  }
-  return cut;
-}
-
-function toWav(pcm) {
-  const header = Buffer.alloc(44);
-  header.write("RIFF", 0);
-  header.writeUInt32LE(36 + pcm.length, 4);
-  header.write("WAVEfmt ", 8);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(1, 22);
-  header.writeUInt32LE(16000, 24);
-  header.writeUInt32LE(BYTES_PER_SECOND, 28);
-  header.writeUInt16LE(2, 32);
-  header.writeUInt16LE(16, 34);
-  header.write("data", 36);
-  header.writeUInt32LE(pcm.length, 40);
-  return Buffer.concat([header, pcm]);
 }
 
 module.exports = PhoneDictation;

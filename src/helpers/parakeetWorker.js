@@ -64,14 +64,16 @@ const SECOND_TRY_BYTES = 10 * BYTES_PER_SECOND;
 
 // Find the quietest 100 ms near the end, so a long recording usually
 // splits between words. Keep all samples on both sides of the cut.
-function pauseCut(pcm) {
-  const frame = BYTES_PER_SECOND / 10;
+// sampleBytes: 4 for float samples, 2 for 16-bit ones (phoneDictation.js).
+function pauseCut(pcm, sampleBytes = 4) {
+  const read = sampleBytes === 4 ? pcm.readFloatLE : pcm.readInt16LE;
+  const frame = 1600 * sampleBytes;
   let quietest = Infinity;
   let cut = pcm.length;
-  for (let start = pcm.length - 4 * BYTES_PER_SECOND; start < pcm.length; start += frame) {
+  for (let start = pcm.length - 40 * frame; start < pcm.length; start += frame) {
     let energy = 0;
-    for (let i = start; i < start + frame; i += 4) {
-      energy += pcm.readFloatLE(i) ** 2;
+    for (let i = start; i < start + frame; i += sampleBytes) {
+      energy += read.call(pcm, i) ** 2;
     }
     if (energy < quietest) {
       quietest = energy;
@@ -81,8 +83,9 @@ function pauseCut(pcm) {
   return cut;
 }
 
-async function decodeWithGpu(samples, gpu, signal = AbortSignal.timeout(30000)) {
-  const wav = Buffer.alloc(44 + samples.length * 2);
+// A WAV file with room for this many bytes of 16 kHz, 16-bit, mono sound.
+function newWav(bytes) {
+  const wav = Buffer.alloc(44 + bytes);
   wav.write("RIFF", 0);
   wav.writeUInt32LE(wav.length - 8, 4);
   wav.write("WAVEfmt ", 8);
@@ -94,7 +97,12 @@ async function decodeWithGpu(samples, gpu, signal = AbortSignal.timeout(30000)) 
   wav.writeUInt16LE(2, 32);
   wav.writeUInt16LE(16, 34);
   wav.write("data", 36);
-  wav.writeUInt32LE(wav.length - 44, 40);
+  wav.writeUInt32LE(bytes, 40);
+  return wav;
+}
+
+async function decodeWithGpu(samples, gpu, signal = AbortSignal.timeout(30000)) {
+  const wav = newWav(samples.length * 2);
   for (let i = 0; i < samples.length; i++) {
     wav.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(samples[i] * 32768))), 44 + 2 * i);
   }
@@ -381,7 +389,7 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
   }
 }
 
-module.exports = { transcribe, decodeWithGpu };
+module.exports = { transcribe, decodeWithGpu, pauseCut, newWav };
 
 if (isWorker) {
   process.on("disconnect", () => process.exit());

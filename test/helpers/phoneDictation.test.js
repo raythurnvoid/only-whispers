@@ -29,12 +29,12 @@ function newFolder(t) {
 }
 
 function create(t, options = {}) {
-  const calls = { pieces: [], cleaned: [], rows: [], states: [], dictating: false };
+  const calls = { pieces: [], cleaned: [], rows: [], removed: [], states: [], dictating: false };
   const phone = new PhoneDictation({
     userData: options.userData ?? newFolder(t),
     safeStorage,
     isDictating: () => calls.dictating,
-    warm: () => {},
+    waitForModel: async () => {},
     transcribe: async (file) => {
       const wav = fs.readFileSync(file);
       calls.pieces.push({ file, pcm: wav.subarray(44) });
@@ -44,7 +44,9 @@ function create(t, options = {}) {
       calls.cleaned.push(text);
       return `Clean ${text}.`;
     },
+    // The ID of the new row: 1, 2, ...
     save: (row) => calls.rows.push(row),
+    remove: (id) => calls.removed.push(id),
     onChange: (state) => calls.states.push(state),
     ...options,
   });
@@ -164,6 +166,8 @@ test("a phone pairs, dictates, stays paired after a restart, and is cut off by R
     text: "Clean part 1.",
     language: "en",
   });
+  connection.close(1n, Buffer.from("cancelled"));
+  await waitFor(() => calls.removed.length === 1);
   await phone.shutdown();
 
   const { phone: again } = create(t, { userData });
@@ -309,15 +313,126 @@ test("busy, failed and no speech", async (t) => {
   assert.equal(silent.calls.rows.length, 0);
 });
 
-test("Cancel saves nothing", async (t) => {
-  const { phone, calls } = create(t, { clean: () => new Promise(() => {}) });
+// A dictation after Stop, with its answer.
+function finishOne(phone, seconds = 1) {
   const dictation = phone.startDictation();
-  speak(dictation, sound(1));
+  speak(dictation, sound(seconds));
   const answer = dictation.finish();
-  await waitFor(() => calls.pieces.length === 1);
-  dictation.cancel();
-  await assert.rejects(answer);
+  answer.catch(() => {});
+  return { dictation, answer };
+}
+
+test("before Stop, a lost connection stops the work and saves nothing", async (t) => {
+  const { phone, calls } = create(t);
+  calls.dictating = true;
+  const dictation = phone.startDictation();
+  speak(dictation, sound(30));
+  dictation.end(false);
+  calls.dictating = false;
+  await wait(200);
+  assert.equal(calls.pieces.length, 0);
   assert.equal(calls.rows.length, 0);
+});
+
+test("Cancel after Stop saves nothing, wherever the work is", async (t) => {
+  const never = () => new Promise(() => {});
+  const places = {
+    "a normal dictation runs": { isDictating: () => true },
+    "the model starts": { waitForModel: never },
+    "the text is written": { transcribe: never },
+    "the text is cleaned up": { clean: never },
+  };
+  for (const [place, options] of Object.entries(places)) {
+    const { phone, calls } = create(t, options);
+    const { dictation, answer } = finishOne(phone);
+    await wait(50);
+    dictation.end(true);
+    await assert.rejects(answer, undefined, place);
+    assert.equal(calls.rows.length, 0, place);
+    assert.deepEqual(calls.removed, [], place);
+  }
+});
+
+test("Cancel after the text is saved deletes only this row, also a failed one", async (t) => {
+  const { phone, calls } = create(t);
+  await finishOne(phone).answer;
+  const second = finishOne(phone);
+  await second.answer;
+  second.dictation.end(true);
+  assert.deepEqual(calls.removed, [2]);
+
+  const failed = create(t, { transcribe: () => Promise.reject(new Error("no model")) });
+  const third = finishOne(failed.phone);
+  await third.answer;
+  assert.equal(failed.calls.rows.length, 1);
+  third.dictation.end(true);
+  assert.deepEqual(failed.calls.removed, [1]);
+});
+
+test("after Stop, a lost connection keeps the text in the history", async (t) => {
+  const { phone, calls } = create(t);
+  const { dictation, answer } = finishOne(phone);
+  dictation.end(false);
+  assert.equal((await answer).text, "Clean part 1.");
+  assert.equal(calls.rows[0].text, "Clean part 1.");
+  assert.deepEqual(calls.removed, []);
+});
+
+test("the app closes after Stop: the sound or the text is in the history", async (t) => {
+  const { phone, calls } = create(t, { isDictating: () => true });
+  const { answer } = finishOne(phone);
+  await phone.shutdown();
+  assert.equal(calls.rows[0].text, "");
+  assert.equal(calls.rows[0].wav.length, 44 + SECOND);
+  assert.deepEqual(await answer, { error: "failed" });
+
+  const cleaning = create(t, { clean: () => new Promise(() => {}) });
+  finishOne(cleaning.phone);
+  await waitFor(() => cleaning.calls.pieces.length === 1);
+  await wait(50);
+  await cleaning.phone.shutdown();
+  assert.equal(cleaning.calls.rows[0].text, "part 1");
+});
+
+test("a dictation waits for a model that still starts", async (t) => {
+  let ready;
+  const starting = new Promise((resolve) => (ready = resolve));
+  const { phone, calls } = create(t, { waitForModel: () => starting });
+  const { answer } = finishOne(phone);
+  await wait(150);
+  // Nothing is in the speech queue, so a normal dictation has its place.
+  assert.equal(calls.pieces.length, 0);
+  ready();
+  assert.equal((await answer).text, "Clean part 1.");
+});
+
+test("the model starts already while the user speaks", async (t) => {
+  let starts = 0;
+  const { phone } = create(t, { waitForModel: async () => void starts++ });
+  phone.startDictation().end(true);
+  assert.equal(starts, 1);
+});
+
+test("a model that cannot start, or is too slow, gives failed and keeps the sound", async (t) => {
+  const starts = [() => Promise.reject(new Error("no card")), () => new Promise(() => {})];
+  for (const waitForModel of starts) {
+    const { phone, calls } = create(t, { waitForModel, answerMs: 200 });
+    const [answer] = await Promise.all([finishOne(phone).answer, wait(300)]);
+    assert.deepEqual(answer, { error: "failed" });
+    assert.equal(calls.pieces.length, 0);
+    assert.equal(calls.rows[0].wav.length, 44 + SECOND);
+  }
+});
+
+test("Turn off after Stop keeps the text", async (t) => {
+  const { phone, calls } = create(t);
+  await phone.setEnabled(true);
+  calls.dictating = true;
+  const { answer } = finishOne(phone);
+  await phone.setEnabled(false);
+  calls.dictating = false;
+  assert.equal((await answer).text, "Clean part 1.");
+  assert.equal(calls.rows.length, 1);
 });
 
 test("a history that cannot be saved does not lose the text", async (t) => {

@@ -17,10 +17,10 @@ const MAX_HEADER = 4096;
 const MAX_AUDIO = 10 * 60 * 32000;
 // Strangers can connect too, until the app knows their ID.
 const MAX_UNKNOWN = 20;
-const MAX_DICTATIONS = 2;
 
 // phones: the IDs of the paired phones. addPhone(id, name) saves a new one and calls setPhones.
-// startDictation() gives { write(sound), finish(), cancel() }. finish() gives the answer for the phone.
+// startDictation() gives { write(sound), finish(), end(isCancelled) }. finish() gives the answer for
+// the phone. end() comes when the connection is gone.
 async function startReceiver({
   secretKey,
   name,
@@ -92,16 +92,14 @@ async function startReceiver({
     const connection = await admit(incoming).finally(() => unknown--);
     if (!connection) return;
     const phone = connection.remoteId().toString();
-    connection.setMaxConcurrentBiStreams(BigInt(MAX_DICTATIONS));
+    // One connection is one dictation.
+    connection.setMaxConcurrentBiStreams(1n);
     log({ event: "connected", path: pathOf(connection) });
-    for (;;) {
-      const stream = await connection.acceptBi().catch(() => null);
-      if (!stream) return;
-      // The user can remove the phone while its connection is open.
-      if (!paired.has(phone)) return refuse(connection);
-      // No reason in the log: an error message can hold parts of the data.
-      takeDictation(connection, stream).catch(() => log({ event: "failed" }));
-    }
+    const stream = await connection.acceptBi().catch(() => null);
+    if (!stream) return;
+    // The user can remove the phone while its connection is open.
+    if (!paired.has(phone)) return refuse(connection);
+    await takeDictation(connection, stream);
   }
 
   function refuse(connection) {
@@ -137,10 +135,6 @@ async function startReceiver({
         audioBytes,
         ms: Math.round(performance.now() - started),
       });
-    const answer = async (message) => {
-      await send.writeAll(Buffer.from(JSON.stringify(message)));
-      await send.finish();
-    };
     let dictation, reply;
     try {
       if (!(await readHeader(recv))) reply = { error: "failed" };
@@ -153,24 +147,22 @@ async function startReceiver({
         else dictation.write(part);
       }
     } catch {
-      // The phone cancelled, or the connection broke while the user spoke.
-      dictation?.cancel();
+      // Before Stop, a lost connection is a Cancel too.
+      dictation?.end(true);
       done("cancelled");
       // It can also be half a message, and then the phone waits for an answer.
-      return answer({ error: "failed" }).catch(() => {});
+      return deliver(send, { error: "failed" });
     }
-    if (reply) dictation?.cancel();
+    if (reply) dictation?.end(true);
     else {
-      // Cancel after Stop, or a removed phone. A lost network ("timed out") is no Cancel: the
-      // phone gets nothing, but the text still goes to the history.
-      connection.closed().then((reason) => {
-        if (/^closed/.test(reason)) dictation.cancel();
-      });
+      // The user tapped Stop, so from here on the text must not get lost with the connection.
+      // finish() saves it in the history. Only a Cancel deletes it again.
+      connection.closed().then(() => dictation.end(isCancelled(connection)));
       reply = await dictation.finish().catch(() => ({ error: "failed" }));
-      if (connection.closeReason()) return done("cancelled");
     }
-    await answer(reply);
-    done(reply.error ? "failed" : "answered");
+    const isDelivered = await deliver(send, reply);
+    if (isCancelled(connection)) done("cancelled");
+    else done(reply.error ? "failed" : isDelivered ? "answered" : "kept");
   }
 
   // "refused" means that this PC is not on the list of the relay.
@@ -189,6 +181,7 @@ async function startReceiver({
     for (;;) {
       const incoming = await endpoint.acceptNext();
       if (!incoming) return;
+      // No reason in the log: an error message can hold parts of the data.
       serve(incoming).catch(() => log({ event: "failed" }));
     }
   })();
@@ -225,6 +218,21 @@ async function startReceiver({
     },
   };
 }
+
+// True when the phone has the whole answer.
+async function deliver(send, reply) {
+  try {
+    await send.writeAll(Buffer.from(JSON.stringify(reply)));
+    await send.finish();
+    return (await send.stopped()) === null;
+  } catch {
+    return false;
+  }
+}
+
+// Cancel after Stop: the phone closes with this word and code 1. A lost connection has another reason.
+const isCancelled = (connection) =>
+  connection.closeReason() === "closed by peer: cancelled (code 1)";
 
 async function readMessage(recv) {
   const size = Buffer.from(await recv.readExact(4)).readUInt32BE();
@@ -310,7 +318,7 @@ function runAsProcess() {
           return {
             write: (part) => tell("write", dictation, part),
             finish: () => ask("finish", dictation),
-            cancel: () => tell("cancel", dictation),
+            end: (isCancelled) => tell("end", dictation, isCancelled),
           };
         },
       });
