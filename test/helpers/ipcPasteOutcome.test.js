@@ -128,6 +128,20 @@ test("paste-text preserves a clipboard-only fallback as not pasted", async () =>
   assert.deepEqual(result, { success: true, pasted: false, clipboardCopied: true });
 });
 
+// First in this file, since a later test loads the spell check.
+test("paste-text pastes before the spell check is loaded", async (t) => {
+  assert.equal(require("../../src/utils/correctionLearner").fieldWordChecks(), null);
+  for (const before of ["Hi, ", "I sent the mail, "]) {
+    const { pasted } = await pasteFitted(
+      t,
+      "But it is late.",
+      { fitToField: true },
+      fieldAt(before, "")
+    );
+    assert.equal(pasted, "But it is late. ");
+  }
+});
+
 test("paste-text on Linux hands back the keyboard the assistant panel took before pasting", async () => {
   const original = Object.getOwnPropertyDescriptor(process, "platform");
   try {

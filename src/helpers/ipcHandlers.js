@@ -1045,9 +1045,10 @@ class IPCHandlers {
         const isEnglishWord = fieldWordChecks()?.isEnglishWord ?? null;
         const context = normalizeFieldContext(focus.context, { checkLanguage: false });
         // "Hi Priya, " has only a name that the spell check does not know.
-        const isEnglishOrName =
-          isEnglishWord && ((word) => /^[A-Z]/.test(word) || isEnglishWord(word));
+        const isEnglishOrName = (word) => /^[A-Z]/.test(word) || isEnglishWord(word);
+        // The spell check loads a few seconds after the start. Until then the capital stays.
         const english =
+          isEnglishWord &&
           normalizeFieldContext(focus.context, { isEnglishWord: isEnglishOrName }).status === "ok";
         const fitted = english
           ? fitFirstLetter(text, context, isEnglishWord, this._getDictionarySafe())
