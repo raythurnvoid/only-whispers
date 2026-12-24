@@ -54,6 +54,7 @@ const SETTINGS_CALLS = [
   ["remove-phone", "removePhone", "some-id"],
   ["start-phone-pairing", "startPairing"],
   ["stop-phone-pairing", "stopPairing"],
+  ["answer-phone-digits", "answerDigits", "066487", true],
 ];
 
 test("only the top frame of Settings changes the phone feature", async () => {

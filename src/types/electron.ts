@@ -116,6 +116,13 @@ export interface PhoneDictationState {
   phones: PairedPhone[];
 }
 
+// A phone that pairs without the QR code. digits: the user compares them with the phone.
+// "mismatch": they were different. "unsure": the connection was lost at the last step.
+export type PhoneNearState =
+  | { digits: string; result?: undefined }
+  | { digits?: undefined; result: "mismatch" | "failed" | "lost" | "unsure" }
+  | null;
+
 export interface PluginRow {
   id: string;
   name: string;
@@ -1008,6 +1015,8 @@ declare global {
       removePhone: (id: string) => Promise<PhoneDictationState | null>;
       startPhonePairing: () => Promise<{ image: string; until: number } | null>;
       stopPhonePairing: () => Promise<void>;
+      answerPhoneDigits: (digits: string, isEqual: boolean) => Promise<void>;
+      onPhoneNearChanged?: (callback: (state: PhoneNearState) => void) => () => void;
       onPhoneDictationChanged?: (callback: (state: PhoneDictationState) => void) => () => void;
       onControlPanelHidden?: (callback: () => void) => () => void;
       onPhoneTextToClean?: (callback: (id: string, text: string) => void) => () => void;

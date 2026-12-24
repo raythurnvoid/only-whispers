@@ -324,6 +324,12 @@ contextBridge.exposeInMainWorld("electronAPI", {
   removePhone: (id) => ipcRenderer.invoke("remove-phone", id),
   startPhonePairing: () => ipcRenderer.invoke("start-phone-pairing"),
   stopPhonePairing: () => ipcRenderer.invoke("stop-phone-pairing"),
+  answerPhoneDigits: (digits, isEqual) =>
+    ipcRenderer.invoke("answer-phone-digits", digits, isEqual),
+  onPhoneNearChanged: registerListener(
+    "phone-near-changed",
+    (callback) => (_event, state) => callback(state)
+  ),
   onPhoneDictationChanged: registerListener(
     "phone-dictation-changed",
     (callback) => (_event, state) => callback(state)

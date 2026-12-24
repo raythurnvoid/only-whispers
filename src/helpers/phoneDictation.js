@@ -26,6 +26,7 @@ const NO_SPEECH = "NO_SPEECH_DETECTED";
 class PhoneDictation {
   // waitForModel() ends when the speech model can write. transcribe(file) and clean(text, signal)
   // give the text. save() writes the history row and gives its id, remove(id) deletes it.
+  // showNear(): see phoneReceiver.js.
   // network: other ports than the normal ones, for tests.
   constructor({
     userData,
@@ -37,6 +38,7 @@ class PhoneDictation {
     save,
     remove,
     onChange,
+    showNear,
     answerMs,
     firewall = createPhoneFirewall(),
     network,
@@ -54,6 +56,7 @@ class PhoneDictation {
     this.save = save;
     this.remove = remove;
     this.onChange = onChange;
+    this.showNear = showNear;
     this.answerMs = answerMs ?? ANSWER_MS;
     this.firewall = firewall;
     this.isFirewallUnknown = false;
@@ -222,11 +225,14 @@ class PhoneDictation {
           relay: this.state.relay,
           phones: this.state.phones.map((phone) => phone.id),
           addPhone: (id, name) => this.addPhone(id, name),
+          takeBackPhone: (id, old) => this.takeBackPhone(id, old),
+          showNear: this.showNear,
           startDictation: () => this.startDictation(),
           log,
           onCrash: () => {
             debugLogger.warn("The phone part ended by itself and starts again", {}, "phone");
             this.receiver = null;
+            this.showNear(null);
             this.applyLater();
           },
         });
@@ -242,10 +248,21 @@ class PhoneDictation {
   }
 
   addPhone(id, name) {
+    const old = this.state.phones.find((phone) => phone.id === id);
     const others = this.state.phones.filter((phone) => phone.id !== id);
     this.write({ phones: [...others, { id, name, addedAt: new Date().toISOString() }] });
     this.sendPhones();
     this.onChange(this.getState());
+    return old;
+  }
+
+  // The user cancelled on the phone at the last moment. A phone that is removed since then stays away.
+  takeBackPhone(id, old) {
+    const phones = this.state.phones.flatMap((phone) => (phone.id !== id ? phone : (old ?? [])));
+    this.state = { ...this.state, phones };
+    this.sendPhones();
+    this.onChange(this.getState());
+    this.write({ phones });
   }
 
   sendPhones() {
@@ -274,6 +291,10 @@ class PhoneDictation {
 
   stopPairing() {
     this.receiver?.stopPairing();
+  }
+
+  answerDigits(digits, isEqual) {
+    this.receiver?.answerDigits(digits, isEqual);
   }
 
   // A normal dictation on this PC goes first.

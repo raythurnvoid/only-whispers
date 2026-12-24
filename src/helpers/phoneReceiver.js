@@ -1,13 +1,14 @@
 // Pairs phones and takes their dictations over iroh. The rules are in CONTRACT.md of the
 // only-whispers-mobile repo: what the phone sends, who may connect, and what a log may hold.
 // It runs in its own process (phoneReceiverProcess.js).
-const { randomBytes } = require("node:crypto");
+const { createHash, randomBytes } = require("node:crypto");
 const { createSocket } = require("node:dgram");
 const { BlockList, isIPv4 } = require("node:net");
 const os = require("node:os");
 
 const ALPN = Buffer.from("only-whispers/dictation/1");
 const PAIR_ALPN = Buffer.from("only-whispers/pair/1");
+const NEAR_ALPN = Buffer.from("only-whispers/pair-near/1");
 const FIND_PORT = 42159;
 // The first free one. The firewall rule names all of them.
 const PORTS = [42158, 42160, 42161, 42162, 42163, 42164, 42165, 42166, 42167];
@@ -15,6 +16,11 @@ const CODE_MS = 5 * 60_000;
 const CONNECT_MS = 5000;
 const MESSAGE_MS = 10_000;
 const CLOSE_MS = 5000;
+// Pairing nearby: 5 tries for each QR code, so a stranger can guess the 6 digits only 5 times.
+const MAX_TRIES = 5;
+const COMPARE_MS = 120_000;
+// So long iroh can need to see that a connection is lost.
+const LOST_MS = 35_000;
 const MAX_NAME = 60;
 const MAX_HEADER = 4096;
 // 10 minutes of 16 kHz, 16-bit, mono sound.
@@ -26,7 +32,9 @@ const MAX_FROM_ONE_ADDRESS = 3;
 const MAX_DICTATIONS = 2;
 const STRANGER_LOG_MS = 60_000;
 
-// phones: the IDs of the paired phones. addPhone(id, name) saves a new one and calls setPhones.
+// phones: the IDs of the paired phones. addPhone(id, name) saves a new one, calls setPhones and
+// gives the old entry with this ID. takeBackPhone(id, old) puts the old one back.
+// showNear() is for pairing nearby: { digits } to compare, { result } when it did not work, or null.
 // startDictation() gives { write(sound), finish(), end(isCancelled) }. finish() gives the answer for
 // the phone. end() comes when the connection is gone.
 async function startReceiver({
@@ -35,6 +43,8 @@ async function startReceiver({
   relay,
   phones,
   addPhone,
+  takeBackPhone,
+  showNear,
   startDictation,
   log,
   ports = PORTS,
@@ -54,7 +64,7 @@ async function startReceiver({
       builder.relayMode(iroh.RelayMode.custom(relays));
     }
     builder.secretKey(secretKey);
-    builder.alpns([ALPN, PAIR_ALPN]);
+    builder.alpns([ALPN, PAIR_ALPN, NEAR_ALPN]);
     builder.bindAddr(`0.0.0.0:${port}`);
     return builder.bind();
   }
@@ -67,14 +77,26 @@ async function startReceiver({
   if (!endpoint)
     throw Object.assign(new Error("All phone ports are busy."), { code: "PORTS_BUSY" });
   const id = endpoint.id().toString();
-  const finder = await answerSearches(id, port, findPort, isNear).catch(() => {
-    log({ event: "search_port_busy" });
-    return null;
-  });
 
   // The code in the QR code on the screen. It is only in memory.
   let code = null;
   const isValid = () => code !== null && now() < code.until;
+  // The way without the QR code works only while there is one.
+  const isNearOn = () => isValid() && code.tries < MAX_TRIES;
+  // The phone that pairs nearby now. Only one at a time.
+  let near = null;
+
+  const finder = await answerSearches(findPort, (search, address) => {
+    if (!isNear(address)) return null;
+    if (search === `only-whispers/find/1 ${id}`) return `only-whispers/here/1 ${id} ${port}`;
+    if (search === "only-whispers/find-new/1" && isNearOn()) {
+      return `only-whispers/here-new/1 ${id} ${port} ${cleanName(name)}`;
+    }
+    return null;
+  }).catch(() => {
+    log({ event: "search_port_busy" });
+    return null;
+  });
   let paired = new Set(phones);
   // The open connections of paired phones, each with the ID of its phone.
   const open = new Map();
@@ -107,6 +129,10 @@ async function startReceiver({
       .addr()
       .directAddresses()
       .filter((item) => isNear(hostOf(item)));
+  const ticket = () =>
+    iroh.EndpointTicket.fromAddr(
+      new iroh.EndpointAddr(endpoint.id(), relay || null, addresses())
+    ).toString();
 
   // The connection, when its phone may dictate.
   async function admit(incoming) {
@@ -117,7 +143,9 @@ async function startReceiver({
     });
     // iroh has proved that the phone holds the secret key of this ID.
     const phone = connection.remoteId().toString();
-    if (PAIR_ALPN.equals(connection.alpn())) await pair(connection, phone);
+    const alpn = connection.alpn();
+    if (PAIR_ALPN.equals(alpn)) await pair(connection, phone);
+    else if (NEAR_ALPN.equals(alpn)) await pairNear(connection, phone);
     else if (!paired.has(phone)) refuse(connection);
     else {
       open.set(connection, phone);
@@ -164,6 +192,7 @@ async function startReceiver({
     }
     // It works only once.
     code = null;
+    near?.end(null);
     try {
       await addPhone(phone, cleanName(message.name));
     } catch (error) {
@@ -175,6 +204,90 @@ async function startReceiver({
     await send.finish();
     // The phone closes it when it has the answer.
     await connection.closed();
+  }
+
+  // Both screens show the same 6 digits, and the user confirms on both. The digits come from the IDs
+  // of both ends and from two random numbers, and nobody can choose their number after they saw the
+  // other one. So with somebody in the middle the two screens show different digits.
+  async function pairNear(connection, phone) {
+    // The same phone comes back before iroh sees that its last connection is lost.
+    if (near?.phone === phone) near.end(null);
+    if (near || !isNearOn()) return refuseNear(connection);
+    const { promise: confirmed, resolve: confirm } = Promise.withResolvers();
+    const { promise: ended, reject } = Promise.withResolvers();
+    ended.catch(() => {});
+    const current = {
+      phone,
+      digits: null,
+      confirm,
+      end(result) {
+        if (near === current) near = null;
+        reject(Object.assign(new Error("ended"), { result }));
+      },
+    };
+    near = current;
+    connection.closed().then(() => reject(new Error("closed")));
+    const step = (work, ms) => inTime(Promise.race([work, ended]), ms);
+    // The user tapped "Codes match" on the phone.
+    let isConfirmed = false;
+    try {
+      const { send, recv, message } = await step(readPairing(connection), MESSAGE_MS);
+      if (!isNearOn() || !isHex(message.commit, 64)) throw new Error("bad message");
+      // Here and not at the end: a stranger could stop each try before the end.
+      code.tries++;
+      const own = randomBytes(16).toString("hex");
+      await step(send.writeAll(frame({ random: own })), MESSAGE_MS);
+      const { random } = await step(readMessage(recv), MESSAGE_MS);
+      if (!isHex(random, 32) || sha256(random).toString("hex") !== message.commit) {
+        throw new Error("bad message");
+      }
+      current.digits = digitsOf(phone, id, random, own);
+      showNear({ digits: current.digits });
+      const last = readMessage(recv).then((value) => {
+        isConfirmed = true;
+        return value;
+      });
+      const [{ name: phoneName }] = await step(Promise.all([last, confirmed]), COMPARE_MS);
+      // It works only once. From here on nothing stops it but the phone.
+      code = null;
+      const old = await addPhone(phone, cleanName(phoneName));
+      await finishNear(connection, send, () => takeBackPhone(phone, old));
+    } catch (error) {
+      const reason = connection.closeReason();
+      let { result } = error;
+      if (result === undefined) {
+        if (reason === null || (isCancelled(connection) && isConfirmed)) result = "failed";
+        else result = isCancelled(connection) ? "mismatch" : "lost";
+      }
+      refuseNear(connection);
+      if (current.digits) showNear(result && { result });
+    } finally {
+      if (near === current) near = null;
+    }
+  }
+
+  // The phone is saved here. It saves this PC when it has the last message, and then says "paired".
+  async function finishNear(connection, send, takeBack) {
+    const last = send.writeAll(frame({ name: cleanName(name), ticket: ticket() }));
+    await last.then(() => send.finish()).catch(() => {});
+    await inTime(connection.closed(), LOST_MS).catch(() => connection.close(0n, Buffer.alloc(0)));
+    if (connection.closeReason() === "closed by peer: paired (code 0)") {
+      log({ event: "paired" });
+      showNear(null);
+    } else if (isCancelled(connection)) {
+      logStranger("pairing_refused");
+      await takeBack();
+      showNear({ result: "failed" });
+    } else {
+      // Nobody knows if the phone has the last message, and the user has confirmed it on both sides.
+      log({ event: "pairing_unsure" });
+      showNear({ result: "unsure" });
+    }
+  }
+
+  function refuseNear(connection) {
+    logStranger("pairing_refused");
+    connection.close(403n, Buffer.from("not paired"));
   }
 
   async function takeDictation(connection, { send, recv }, isBusy) {
@@ -261,13 +374,19 @@ async function startReceiver({
     hasAddress: () => addresses().length > 0,
     // The text for a new QR code. The last one stops working.
     pairingLink() {
-      code = { text: randomBytes(16).toString("hex"), until: now() + CODE_MS };
-      const address = new iroh.EndpointAddr(endpoint.id(), relay || null, addresses());
-      const ticket = iroh.EndpointTicket.fromAddr(address).toString();
-      return { link: `onlywhispers://pair#${ticket}.${code.text}`, until: code.until };
+      near?.end(null);
+      code = { text: randomBytes(16).toString("hex"), until: now() + CODE_MS, tries: 0 };
+      return { link: `onlywhispers://pair#${ticket()}.${code.text}`, until: code.until };
     },
     stopPairing() {
       code = null;
+      near?.end(null);
+    },
+    // A click counts only for the digits that were on the screen. Others can come at the same moment.
+    answerDigits(digits, isEqual) {
+      if (near?.digits !== digits) return;
+      if (isEqual) near.confirm();
+      else near.end("mismatch");
     },
     // A phone that is not on the new list loses its connections at once.
     setPhones(ids) {
@@ -322,7 +441,23 @@ async function readMessage(recv) {
 
 async function readPairing(connection) {
   const { send, recv } = await connection.acceptBi();
-  return { send, message: await readMessage(recv) };
+  return { send, recv, message: await readMessage(recv) };
+}
+
+function frame(message) {
+  const body = Buffer.from(JSON.stringify(message));
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(body.length);
+  return Buffer.concat([size, body]);
+}
+
+const sha256 = (text) => createHash("sha256").update(text).digest();
+const isHex = (text, length) =>
+  typeof text === "string" && text.length === length && /^[0-9a-f]+$/.test(text);
+
+function digitsOf(phone, laptop, phoneRandom, laptopRandom) {
+  const parts = ["only-whispers/pair-near/1", phone, laptop, phoneRandom, laptopRandom];
+  return String(sha256(parts.join(" ")).readUInt32BE() % 1_000_000).padStart(6, "0");
 }
 
 // False when this version cannot use the message.
@@ -352,19 +487,14 @@ function cleanName(name) {
   return text.slice(0, MAX_NAME) || "No name";
 }
 
-// The phone asks the whole network for the laptop with this ID. Only that laptop answers, with
-// its port. The phone does not trust the answer: iroh checks the key of the laptop after it.
-async function answerSearches(id, port, findPort, isNear) {
+// The phone asks the whole network for the laptop with this ID, or for each one that pairs now. The
+// phone does not trust the answer: iroh checks the key of the laptop after it.
+async function answerSearches(findPort, answerTo) {
   const socket = createSocket("udp4");
   socket.on("message", (message, phone) => {
+    const answer = answerTo(message.toString(), phone.address);
     // Port 0 is not a real sender, and an answer to it throws.
-    if (
-      phone.port &&
-      message.toString() === `only-whispers/find/1 ${id}` &&
-      isNear(phone.address)
-    ) {
-      socket.send(`only-whispers/here/1 ${id} ${port}`, phone.port, phone.address, () => {});
-    }
+    if (answer && phone.port) socket.send(answer, phone.port, phone.address, () => {});
   });
   await new Promise((resolve, reject) => {
     socket.once("error", reject).bind(findPort, "0.0.0.0", resolve);
@@ -397,6 +527,8 @@ function runAsProcess() {
         ...options,
         log: (entry) => tell("log", entry),
         addPhone: (id, name) => ask("addPhone", id, name),
+        takeBackPhone: (id, old) => ask("takeBackPhone", id, old),
+        showNear: (state) => tell("showNear", state),
         startDictation: () => {
           const dictation = ++lastId;
           tell("startDictation", dictation);
@@ -417,6 +549,7 @@ function runAsProcess() {
       return receiver.pairingLink();
     },
     stopPairing: () => receiver.stopPairing(),
+    answerDigits: (digits, isEqual) => receiver.answerDigits(digits, isEqual),
     setPhones: (ids) => receiver.setPhones(ids),
     // The end of the process frees the ports. iroh itself does that only when JavaScript
     // drops its objects, and nobody knows when.
@@ -443,6 +576,6 @@ function runAsProcess() {
   });
 }
 
-module.exports = { startReceiver, cleanName, ALPN, PAIR_ALPN };
+module.exports = { startReceiver, cleanName, digitsOf, ALPN, PAIR_ALPN, NEAR_ALPN };
 
 if (require.main === module) runAsProcess();

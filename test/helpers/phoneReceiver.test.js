@@ -300,7 +300,7 @@ test("a phone that does not close after the answer is closed by the laptop", asy
   const connection = await connect(t, laptop, phone);
   await dictate(connection, { end: null });
   await connection.closed();
-  await waitFor(() => log.at(-1).event === "answered");
+  await waitFor(() => log.at(-1).event === "answered" && dictations[0].state !== "finished");
   assert.equal(dictations[0].state, "kept");
 });
 

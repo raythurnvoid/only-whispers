@@ -297,6 +297,7 @@ class IPCHandlers {
       save: (row) => this._savePhoneDictation(row),
       remove: (id) => this.deleteTranscriptionInternal(id),
       onChange: (state) => broadcastToWindows("phone-dictation-changed", state),
+      showNear: (state) => this.windowManager.sendToControlPanel("phone-near-changed", state),
     });
   }
 
@@ -1619,6 +1620,11 @@ class IPCHandlers {
     );
     ipcMain.handle("stop-phone-pairing", (event) =>
       isSettingsFrame(event) ? this.phoneDictation.stopPairing() : null
+    );
+    ipcMain.handle("answer-phone-digits", (event, digits, isEqual) =>
+      isSettingsFrame(event)
+        ? this.phoneDictation.answerDigits(String(digits), isEqual === true)
+        : null
     );
 
     const isPillFrame = (event) =>

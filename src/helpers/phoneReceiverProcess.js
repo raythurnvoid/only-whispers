@@ -10,7 +10,15 @@ const FILE = path
 const CLOSE_MS = 3000;
 
 // The same options as startReceiver() in phoneReceiver.js. onCrash: the process ended by itself.
-async function startReceiverProcess({ addPhone, startDictation, log, onCrash, ...options }) {
+async function startReceiverProcess({
+  addPhone,
+  takeBackPhone,
+  showNear,
+  startDictation,
+  log,
+  onCrash,
+  ...options
+}) {
   const child = fork(FILE, [], {
     env: pluginEnv(),
     execArgv: [],
@@ -33,6 +41,8 @@ async function startReceiverProcess({ addPhone, startDictation, log, onCrash, ..
   const actions = {
     log,
     addPhone,
+    takeBackPhone,
+    showNear,
     startDictation: (id) => void dictations.set(id, startDictation()),
     write: (id, part) => dictations.get(id).write(part),
     finish: (id) => dictations.get(id).finish(),
@@ -83,6 +93,7 @@ async function startReceiverProcess({ addPhone, startDictation, log, onCrash, ..
     ended,
     pairingLink: () => ask("pairingLink"),
     stopPairing: () => tell("stopPairing"),
+    answerDigits: (digits, isEqual) => tell("answerDigits", digits, isEqual),
     setPhones: (ids) => tell("setPhones", ids),
     // The phones learn it at once, then the process ends.
     async close() {

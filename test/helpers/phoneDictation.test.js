@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
 const { createSocket } = require("node:dgram");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -39,6 +40,7 @@ function newFolder() {
 
 function create(t, options = {}) {
   const calls = { pieces: [], cleaned: [], rows: [], removed: [], states: [], dictating: false };
+  calls.near = [];
   const phone = new (options.PhoneDictation ?? PhoneDictation)({
     userData: options.userData ?? newFolder(),
     safeStorage,
@@ -57,6 +59,7 @@ function create(t, options = {}) {
     save: (row) => calls.rows.push(row),
     remove: (id) => calls.removed.push(id),
     onChange: (state) => calls.states.push(state),
+    showNear: (state) => calls.near.push(state),
     // A PC that lets phones in.
     firewall: { findProblem: async () => null, readNetworkEvent: async () => "" },
     network,
@@ -389,6 +392,58 @@ test("a phone pairs, dictates, stays paired after a restart, and is cut off by R
   assert.deepEqual(again.removePhone(saved.id).phones, []);
   assert.match(await open.closed(), /unknown device/);
   assert.deepEqual(JSON.parse(fs.readFileSync(again.file, "utf8")).phones, []);
+});
+
+test("a phone pairs nearby through the whole app, and a late Cancel brings the old entry back", async (t) => {
+  const iroh = require("@number0/iroh");
+  const { digitsOf, NEAR_ALPN } = require("../../src/helpers/phoneReceiver");
+  const builder = iroh.Endpoint.builder();
+  iroh.presetMinimal(builder);
+  const endpoint = await builder.bind();
+  t.after(() => endpoint.close());
+  const { phone, calls } = create(t);
+  await phone.setEnabled(true);
+  const pairNearby = async (name, end) => {
+    await phone.startPairing();
+    const { id, port } = phone.receiver;
+    const address = new iroh.EndpointAddr(iroh.EndpointId.fromString(id), null, [
+      `127.0.0.1:${port}`,
+    ]);
+    const connection = await endpoint.connect(address, NEAR_ALPN);
+    const { send, recv } = await connection.openBi();
+    const write = (message) => {
+      const body = Buffer.from(JSON.stringify(message));
+      return send.writeAll(Buffer.concat([Buffer.from([0, 0, 0, body.length]), body]));
+    };
+    const read = async () => {
+      const size = Buffer.from(await recv.readExact(4)).readUInt32BE();
+      return JSON.parse(Buffer.from(await recv.readExact(size)).toString());
+    };
+    const random = "a".repeat(32);
+    await write({ commit: createHash("sha256").update(random).digest("hex") });
+    const answer = await read();
+    await write({ random });
+    const digits = digitsOf(endpoint.id().toString(), id, random, answer.random);
+    await waitFor(() => calls.near.at(-1)?.digits);
+    assert.equal(calls.near.at(-1).digits, digits);
+    phone.answerDigits(digits, true);
+    await write({ name });
+    assert.equal((await read()).name, os.hostname());
+    assert.equal(phone.getState().phones.at(-1).name, name);
+    connection.close(...end);
+    await waitFor(() => !calls.near.at(-1)?.digits);
+  };
+  await pairNearby("Pixel 8", [0n, Buffer.from("paired")]);
+  const { phones } = phone.getState();
+  await pairNearby("Cancelled", [1n, Buffer.from("cancelled")]);
+  assert.deepEqual(calls.near.at(-1), { result: "failed" });
+  assert.deepEqual(phone.getState().phones, phones);
+  assert.deepEqual(JSON.parse(fs.readFileSync(phone.file, "utf8")).phones, phones);
+  assert.deepEqual(calls.states.at(-1).phones, phones);
+  // The user removed the phone before the Cancel came.
+  phone.removePhone(phones[0].id);
+  phone.takeBackPhone(phones[0].id, phones[0]);
+  assert.deepEqual(phone.getState().phones, []);
 });
 
 test("the pairing page gets a QR picture, and the file has no readable key", async (t) => {
