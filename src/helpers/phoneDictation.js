@@ -397,6 +397,7 @@ class PhoneDictation {
       sound = [];
     };
     const finish = async () => {
+      const stopped = performance.now();
       if (rest.length >= MIN_BYTES) addPiece(rest.subarray(0, rest.length - (rest.length % 2)));
       const late = AbortSignal.timeout(this.answerMs);
       const signal = AbortSignal.any([stop.signal, late, this.closing.signal]);
@@ -422,9 +423,13 @@ class PhoneDictation {
         return { error: "no_speech" };
       }
       // Late or failed: the phone gets the text without cleanup.
+      const written = performance.now();
       const text = await this.cleanUp(rawText, signal).catch(() => rawText);
+      const cleaned = performance.now();
       stop.signal.throwIfAborted();
       saveRow({ text, rawText });
+      const speechMs = Math.round(written - stopped);
+      this.log({ event: "written", speechMs, cleanupMs: Math.round(cleaned - written) });
       // English only for now.
       return { text, language: "en" };
     };

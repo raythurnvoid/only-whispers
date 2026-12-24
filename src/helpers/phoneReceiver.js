@@ -341,6 +341,7 @@ async function startReceiver({
       // It can also be half a message, and then the phone waits for an answer.
       return deliver(send, { error: "failed" });
     }
+    const stopped = performance.now();
     answering++;
     if (!reply) {
       // The user tapped Stop, so from here on the text must not get lost with the connection.
@@ -350,7 +351,7 @@ async function startReceiver({
     }
     const isDelivered = await deliver(send, reply);
     answering--;
-    const entry = details();
+    const entry = { ...details(), answerMs: Math.round(performance.now() - stopped) };
     // The phone closes right after the answer. Only then it is clear if the user tapped Cancel.
     if (isDelivered) {
       await inTime(connection.closed(), CLOSE_MS).catch(() =>
