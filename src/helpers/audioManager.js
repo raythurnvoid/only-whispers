@@ -86,6 +86,7 @@ import {
   stripTrailingDictionaryEcho,
 } from "../utils/dictionaryEchoFilter.js";
 import { writeSpokenEmails } from "../utils/addresses";
+import { keepSpeakersOpen } from "../utils/dictationCues";
 import { getDictionaryHintWords } from "../utils/snippets";
 import { normalizeAgentSelectionContext } from "../utils/agentSelectionContext";
 import { getAgentName } from "../utils/agentName";
@@ -1249,6 +1250,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         this._silenceAnalyser.fftSize = 2048;
         this._silenceSource = this._silenceCtx.createMediaStreamSource(micStream);
         this._silenceSource.connect(this._silenceAnalyser);
+        // After a start cue the stop cue comes too, so closed speakers must not hold it up.
+        void events.cueDone?.then(() => {
+          if (this.isRecording && events.cueScheduledAt) this._freeSpeakers = keepSpeakersOpen();
+        });
         // Kept here too, since audio from before the start sets the field to null.
         const gateState = (this._localSpeechGateState = createLocalSpeechGateState());
         const dataArray = new Uint8Array(this._silenceAnalyser.fftSize);
@@ -1629,6 +1634,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
     this._silenceCtx?.close().catch(() => {});
     this._silenceCtx = null;
+    this._freeSpeakers?.();
+    this._freeSpeakers = null;
     this._silenceAnalyser = null;
     this._silenceSource = null;
     this._levelData = null;
@@ -4749,6 +4756,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (this.mediaRecorder?.state === "recording") {
       this.stopRecording();
     }
+    this.teardownSpeechGate();
     if (this.persistentAudioContext && this.persistentAudioContext.state !== "closed") {
       this.persistentAudioContext.close().catch(() => {});
       this.persistentAudioContext = null;
