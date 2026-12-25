@@ -96,6 +96,7 @@ int main(int argc, char **argv) {
         printf("ERROR the test window did not get the clipboard or the front\n");
         return 1;
     }
+    SetFocus(fields[front == windows[1]]); /* the window may have been in front before it had a field */
     if (shift) holdShift(TRUE);
     pump(NULL, 100);
 
