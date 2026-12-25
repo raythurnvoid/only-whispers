@@ -462,6 +462,8 @@ class AudioManager {
         this._micWarmedAt = 0;
         this.cancelPreparedMicCapture();
       }
+      // At app start the key comes later than this object.
+      if (!this.persistentAudioContext) this._preloadStreamingInput();
     });
 
     this._onApiKeyChanged = () => {
@@ -504,6 +506,7 @@ class AudioManager {
     this.persistentAudioContext = null;
     this.workletModuleLoaded = false;
     this.workletBlobUrl = null;
+    this._preloadStreamingInput();
     this.streamingStartInProgress = false;
     this._streamingStartSettlementWaiters = [];
     this.stopRequestedDuringStreamingStart = false;
@@ -3157,22 +3160,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         this.mistralRetryAt = wsResult.retryAt;
       }
       if (wsResult.success) {
-        // Pre-load AudioWorklet module so first recording is faster
-        try {
-          const audioContext = await this.getOrCreateAudioContext();
-          if (!this.workletModuleLoaded) {
-            await audioContext.audioWorklet.addModule(this.getWorkletBlobUrl());
-            this.workletModuleLoaded = true;
-            logger.debug("AudioWorklet module pre-loaded during warmup", {}, "streaming");
-          }
-        } catch (e) {
-          logger.debug(
-            "AudioWorklet pre-load failed (will retry on recording)",
-            { error: e.message },
-            "streaming"
-          );
-        }
-
+        await this._preloadStreamingInput();
         this.warmupFailureStreak = 0;
         logger.info(
           "Streaming connection warmed up",
@@ -3204,6 +3192,26 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       { provider, error, code, consecutiveFailures: this.warmupFailureStreak },
       "streaming"
     );
+  }
+
+  // Opens no mic and sends nothing. When the first live dictation had to make the context itself,
+  // the mic was already open and its first words were lost.
+  async _preloadStreamingInput() {
+    if (!this.shouldUseStreaming()) return;
+    try {
+      const audioContext = await this.getOrCreateAudioContext();
+      if (!this.workletModuleLoaded) {
+        await audioContext.audioWorklet.addModule(this.getWorkletBlobUrl());
+        this.workletModuleLoaded = true;
+        logger.debug("AudioWorklet module pre-loaded", {}, "streaming");
+      }
+    } catch (e) {
+      logger.debug(
+        "AudioWorklet pre-load failed (will retry on recording)",
+        { error: e.message },
+        "streaming"
+      );
+    }
   }
 
   async getOrCreateAudioContext(timing) {
