@@ -1,0 +1,69 @@
+name: Build iroh
+
+# Our own build of the native part of @number0/iroh, with one change: it does not ask the router to
+# open a port to the internet. JavaScript has no switch for that yet
+# (https://github.com/n0-computer/iroh-ffi/issues/305).
+#
+# The files are published by hand as the release that scripts/download-iroh.js names, with their
+# SHA-256. See "Own iroh build" in CLAUDE.md.
+
+on:
+  push:
+    paths:
+      - "resources/iroh/**"
+      - ".github/workflows/build-iroh.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            built: number0_iroh.dll
+            file: iroh.win32-x64-msvc.node
+          - os: macos-26
+            built: libnumber0_iroh.dylib
+            file: iroh.darwin-arm64.node
+          - os: ubuntu-22.04
+            built: libnumber0_iroh.so
+            file: iroh.linux-x64-gnu.node
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      # The lowest macOS of the npm file.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      # The npm file needs VCRUNTIME140.dll, and a new Windows does not have it.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    steps:
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      # v2.0.0
+      - uses: actions/checkout@v7
+        with:
+          repository: n0-computer/iroh-ffi
+          ref: ea9c213ac66d898a4c650c8ae6194ad2a6ed8ccb
+          path: iroh-ffi
+
+      - name: Build
+        shell: bash
+        run: |
+          git -C iroh-ffi apply ../resources/iroh/no-router-port.patch
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo +1.100.1 build --release --locked --package number0_iroh --manifest-path iroh-ffi/Cargo.toml
+          cp iroh-ffi/target/release/${{ matrix.built }} ${{ matrix.file }}
+          node -p "require('node:crypto').createHash('sha256').update(fs.readFileSync('${{ matrix.file }}')).digest('hex') + '  ${{ matrix.file }}'"
+          node -e "require('./${{ matrix.file }}')"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.file }}
+          path: ${{ matrix.file }}
+          if-no-files-found: error

@@ -1,0 +1,12 @@
+diff --git a/iroh-js/src/endpoint.rs b/iroh-js/src/endpoint.rs
+index 6c5243b..9591705 100644
+--- a/iroh-js/src/endpoint.rs
++++ b/iroh-js/src/endpoint.rs
+@@ -203,6 +203,7 @@ impl EndpointBuilder {
+         // on last or a preset applied after it would silently undo it.
+         let key_exchange = *self.key_exchange.lock().unwrap();
+         let builder = key_exchange.apply(builder)?;
++        let builder = builder.portmapper_config(endpoint::PortmapperConfig::Disabled);
+         let endpoint = builder.bind().await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
+         Ok(Endpoint { inner: endpoint })
+     }
