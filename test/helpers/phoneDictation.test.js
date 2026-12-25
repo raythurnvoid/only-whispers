@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createHash } = require("node:crypto");
 const { createSocket } = require("node:dgram");
+const { once } = require("node:events");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -68,6 +69,20 @@ function create(t, options = {}) {
   });
   t.after(() => phone.shutdown());
   return { phone, calls };
+}
+
+// PhoneDictation with another file for its process. getFile() gives nothing for the normal one.
+function withProcessFile(t, getFile) {
+  const childProcess = require("node:child_process");
+  const { fork } = childProcess;
+  t.mock.method(childProcess, "fork", (file, ...args) => fork(getFile() ?? file, ...args));
+  const files = ["phoneReceiverProcess", "phoneDictation"].map((name) =>
+    require.resolve(`../../src/helpers/${name}`)
+  );
+  const loaded = files.map((file) => [file, require.cache[file]]);
+  for (const file of files) delete require.cache[file];
+  t.after(() => loaded.forEach(([file, module]) => (require.cache[file] = module)));
+  return require(files[1]);
 }
 
 const isFree = (port) =>
@@ -428,21 +443,74 @@ test("the phone part starts again after a crash, but not after a turn off", asyn
   assert.equal(phone.receiver, null);
 });
 
+test("a start that fails is tried again by itself, with one line in Logs", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const warn = t.mock.method(debugLogger, "warn", () => {});
+  // Another program has all the ports.
+  const others = network.ports.map((port) => createSocket("udp4").bind(port, "0.0.0.0"));
+  await Promise.all(others.map((socket) => once(socket, "listening")));
+  let starts = 0;
+  const findProblem = async () => (starts++, null);
+  const { phone } = create(t, { firewall: { findProblem, readNetworkEvent: async () => "" } });
+  const log = t.mock.method(phone, "log");
+  assert.equal((await phone.setEnabled(true)).problem, "ports");
+  // Off and on starts from the beginning.
+  await phone.setEnabled(false);
+  assert.equal((await phone.setEnabled(true)).problem, "ports");
+  for (const ms of [5000, 60_000, 300_000, 300_000]) {
+    const before = starts;
+    t.mock.timers.tick(ms - 1);
+    await phone.change;
+    assert.equal(starts, before, `not before ${ms} ms`);
+    t.mock.timers.tick(1);
+    await phone.change;
+    assert.equal(starts, before + 1, `after ${ms} ms`);
+    assert.equal(phone.getState().problem, "ports");
+  }
+  const failed = () => log.mock.calls.filter((call) => call.arguments[0].event === "failed").length;
+  assert.deepEqual([warn.mock.callCount(), failed()], [2, 2]);
+
+  await Promise.all(others.map((socket) => (socket.close(), once(socket, "close"))));
+  t.mock.timers.tick(300_000);
+  await phone.change;
+  assert.equal(phone.getState().problem, null);
+  assert.ok(phone.receiver);
+
+  // Off ends the tries.
+  phone.receiver.child.kill("SIGKILL");
+  await phone.receiver?.ended;
+  await phone.setEnabled(false);
+  const before = starts;
+  t.mock.timers.tick(300_000);
+  await phone.change;
+  assert.equal(starts, before);
+});
+
+test("a start that never ends is stopped after 60 s and tried again", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  // It never answers.
+  let file = path.join(newFolder(), "phoneReceiver.js");
+  fs.writeFileSync(file, "setInterval(() => {}, 1000);");
+  let starts = 0;
+  const getFile = () => (starts++, file);
+  const { phone } = create(t, { PhoneDictation: withProcessFile(t, getFile) });
+  const change = phone.setEnabled(true);
+  while (!starts) await new Promise(setImmediate);
+  t.mock.timers.tick(60_000);
+  assert.equal((await change).problem, "failed");
+  file = null;
+  t.mock.timers.tick(5000);
+  await phone.change;
+  assert.equal(phone.getState().problem, null);
+  assert.ok(phone.receiver);
+});
+
 test("without the network library the app goes on, and Settings shows a problem", async (t) => {
-  const childProcess = require("node:child_process");
-  const { fork } = childProcess;
   // A copy in a folder without node_modules.
   const copy = path.join(newFolder(), "phoneReceiver.js");
   fs.copyFileSync(path.join(__dirname, "../../src/helpers/phoneReceiver.js"), copy);
-  t.mock.method(childProcess, "fork", (_file, ...args) => fork(copy, ...args));
-  const files = ["phoneReceiverProcess", "phoneDictation"].map((name) =>
-    require.resolve(`../../src/helpers/${name}`)
-  );
-  const loaded = files.map((file) => [file, require.cache[file]]);
-  for (const file of files) delete require.cache[file];
-  t.after(() => loaded.forEach(([file, module]) => (require.cache[file] = module)));
 
-  const { phone } = create(t, { PhoneDictation: require(files[1]) });
+  const { phone } = create(t, { PhoneDictation: withProcessFile(t, () => copy) });
   assert.deepEqual(await phone.setEnabled(true), { enabled: true, problem: "failed", phones: [] });
   assert.equal(await phone.startPairing(), null);
   assert.equal((await phone.setEnabled(false)).problem, null);
@@ -625,6 +693,7 @@ test("without a safe place for the key it does not start, and saves no key", asy
   }).phone;
   assert.equal((await phone.setEnabled(true)).problem, "failed");
   assert.equal(JSON.parse(fs.readFileSync(phone.file, "utf8")).key, "");
+  assert.equal(phone.startTimer, undefined, "a Mac would ask for the keychain again");
 });
 
 test("a key that cannot be read is replaced, and the phones must pair again", async (t) => {

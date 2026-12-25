@@ -20,6 +20,8 @@ const MIN_BYTES = BYTES_PER_SECOND / 10;
 // After Stop. The phone waits 120 s.
 const ANSWER_MS = 100_000;
 const RESTART_MS = 5000;
+// After a start that failed. The last one stays.
+const START_AGAIN_MS = [RESTART_MS, 60_000, 5 * 60_000];
 const NETWORK_MS = 10_000;
 const SAVE_MS = 60_000;
 const NO_SPEECH = "NO_SPEECH_DETECTED";
@@ -69,6 +71,7 @@ class PhoneDictation {
     this.network = network;
     this.receiver = null;
     this.problem = null;
+    this.failedStarts = 0;
     this.change = Promise.resolve();
     // Dictations after Stop that have no answer yet.
     this.finishing = new Set();
@@ -209,6 +212,14 @@ class PhoneDictation {
     setTimeout(() => void this.queue(() => this.apply()), RESTART_MS).unref();
   }
 
+  // For example a PC that is very busy after the login, or another program with all the ports.
+  startLater({ code }) {
+    const wait = START_AGAIN_MS[this.failedStarts++] ?? START_AGAIN_MS.at(-1);
+    // Without a place for the key: a Mac would ask the user for the keychain each time.
+    if (code === "NO_KEY_STORAGE") return;
+    this.startTimer = setTimeout(() => void this.queue(() => this.apply()), wait).unref();
+  }
+
   // Only after a click in Settings: Windows asks for an administrator.
   async allowInFirewall() {
     await this.firewall.allow().catch((error) => {
@@ -223,6 +234,9 @@ class PhoneDictation {
 
   // Opens or closes the ports, so that they fit the switch.
   async apply() {
+    if (this.closing.signal.aborted) return;
+    clearTimeout(this.startTimer);
+    if (!this.state.enabled) this.failedStarts = 0;
     this.problem = this.state.enabled ? await this.findFirewallProblem() : null;
     if (!this.state.enabled || this.problem) await this.closeReceiver();
     if (this.state.enabled && !this.receiver && !this.problem) {
@@ -245,12 +259,17 @@ class PhoneDictation {
             this.applyLater();
           },
         });
+        this.failedStarts = 0;
         // The user can remove a phone during the start.
         this.sendPhones();
       } catch (error) {
         this.problem = error.code === "PORTS_BUSY" ? "ports" : "failed";
-        this.log({ event: "failed" });
-        debugLogger.warn("Phone dictation did not start", { code: error.code }, "phone");
+        // One line in Logs until it starts.
+        if (!this.failedStarts) {
+          this.log({ event: "failed" });
+          debugLogger.warn("Phone dictation did not start", { code: error.code }, "phone");
+        }
+        this.startLater(error);
       }
     }
     this.onChange(this.getState());
