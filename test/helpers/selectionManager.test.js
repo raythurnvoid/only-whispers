@@ -1017,7 +1017,7 @@ test("a focused text field takes the paste, even with selected text", async () =
   const { manager, probes } = focusManager({ verdict: "editable" });
   assert.equal(await manager.isFocusWritable(), true);
   assert.deepEqual(probes, [
-    [null, 5000, { allowSelection: true, fieldContext: null, details: {} }],
+    [null, 5000, { allowSelection: true, fieldContext: null, details: {}, contextTimeoutMs: 2000 }],
   ]);
 });
 
@@ -1953,6 +1953,7 @@ test("paste time keeps a context only for a non-terminal in the same window", as
     allowSelection: true,
     fieldContext: { before: 80, after: 40 },
     details: {},
+    contextTimeoutMs: 2000,
   });
 
   const terminal = focusManager({

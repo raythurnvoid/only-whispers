@@ -269,7 +269,34 @@ test("the timing log splits a paste into check, helper and rest", async (t) => {
   assert.equal(refused.focusCheckMs + refused.pasteRestMs, refused.pasteMs);
 });
 
-// A new dictation can be pasted while the old one still waits for its check.
+test("a text with a slow check stays before a newer text", async (t) => {
+  t.after(() => {
+    target.selectionManager = null;
+  });
+  const pasted = [];
+  target.windowManager = {};
+  target.clipboardManager = { pasteText: async (text) => void pasted.push(text.trim()) };
+  let answerOld;
+  target.selectionManager = {
+    isFocusWritable: () =>
+      answerOld
+        ? Promise.resolve({ writable: true, context: null })
+        : new Promise((resolve) => {
+            answerOld = () => resolve({ writable: true, context: null });
+          }),
+  };
+  const paste = (text) =>
+    handlers.get("paste-text")({ sender: { id: 1 } }, text, { fitToField: true });
+
+  const old = paste("old text");
+  const newer = paste("new text");
+  await new Promise((resolve) => setImmediate(resolve));
+  answerOld();
+  await Promise.all([old, newer]);
+  assert.deepEqual(pasted, ["old text", "new text"]);
+});
+
+// The renderer can be slow to answer a refusal. The newer paste can run by then.
 test("a refused old text never gets into the paste of a newer dictation", async (t) => {
   t.after(() => {
     target.selectionManager = null;
@@ -309,6 +336,7 @@ test("a refused old text never gets into the paste of a newer dictation", async 
   await settled();
   refuseOld();
   assert.deepEqual(await old, { success: true, pasted: false, reason: "no-text-field" });
+  await settled();
   // The renderer now keeps the old text on the clipboard, in the middle of the new paste.
   const kept = handlers.get("write-clipboard")({ sender: { id: 1 } }, "old text");
   await settled();

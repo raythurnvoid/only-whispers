@@ -992,7 +992,7 @@ class IPCHandlers {
       });
     });
 
-    ipcMain.handle("paste-text", async (event, text, options) => {
+    const pasteText = async (event, text, options) => {
       const mainWindow = this.windowManager?.mainWindow;
       const targetPid = this.textEditMonitor?.lastTargetPid || null;
 
@@ -1123,6 +1123,13 @@ class IPCHandlers {
         ...(pasteResult?.clipboardCopied && { clipboardCopied: true }),
         ...(pasteResult?.reason ? { reason: pasteResult.reason } : {}),
       };
+    };
+    // One at a time, the focus check too. Else a slow check puts a text after a newer one.
+    let lastPaste = Promise.resolve();
+    ipcMain.handle("paste-text", (...args) => {
+      const paste = lastPaste.then(() => pasteText(...args));
+      lastPaste = paste.catch(() => {});
+      return paste;
     });
 
     ipcMain.handle("check-accessibility-permission", async (_event, silent = false) => {
