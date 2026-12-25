@@ -154,6 +154,37 @@ DWORD ParseKeyCode(const char* keyName) {
     if (_stricmp(keyName, "Tab") == 0) return VK_TAB;
     if (_stricmp(keyName, "CapsLock") == 0) return VK_CAPITAL;
     if (_stricmp(keyName, "NumLock") == 0) return VK_NUMLOCK;
+    if (_stricmp(keyName, "Enter") == 0) return VK_RETURN;
+    if (_stricmp(keyName, "Backspace") == 0) return VK_BACK;
+    if (_stricmp(keyName, "Delete") == 0) return VK_DELETE;
+    if (_stricmp(keyName, "Up") == 0) return VK_UP;
+    if (_stricmp(keyName, "Down") == 0) return VK_DOWN;
+    if (_stricmp(keyName, "Left") == 0) return VK_LEFT;
+    if (_stricmp(keyName, "Right") == 0) return VK_RIGHT;
+    if (_stricmp(keyName, "PrintScreen") == 0) return VK_SNAPSHOT;
+
+    // Number pad
+    if (_stricmp(keyName, "num0") == 0) return VK_NUMPAD0;
+    if (_stricmp(keyName, "num1") == 0) return VK_NUMPAD1;
+    if (_stricmp(keyName, "num2") == 0) return VK_NUMPAD2;
+    if (_stricmp(keyName, "num3") == 0) return VK_NUMPAD3;
+    if (_stricmp(keyName, "num4") == 0) return VK_NUMPAD4;
+    if (_stricmp(keyName, "num5") == 0) return VK_NUMPAD5;
+    if (_stricmp(keyName, "num6") == 0) return VK_NUMPAD6;
+    if (_stricmp(keyName, "num7") == 0) return VK_NUMPAD7;
+    if (_stricmp(keyName, "num8") == 0) return VK_NUMPAD8;
+    if (_stricmp(keyName, "num9") == 0) return VK_NUMPAD9;
+    if (_stricmp(keyName, "numadd") == 0) return VK_ADD;
+    if (_stricmp(keyName, "numsub") == 0) return VK_SUBTRACT;
+    if (_stricmp(keyName, "nummult") == 0) return VK_MULTIPLY;
+    if (_stricmp(keyName, "numdiv") == 0) return VK_DIVIDE;
+    if (_stricmp(keyName, "numdec") == 0) return VK_DECIMAL;
+
+    // Media keys
+    if (_stricmp(keyName, "MediaPlayPause") == 0) return VK_MEDIA_PLAY_PAUSE;
+    if (_stricmp(keyName, "MediaStop") == 0) return VK_MEDIA_STOP;
+    if (_stricmp(keyName, "MediaNextTrack") == 0) return VK_MEDIA_NEXT_TRACK;
+    if (_stricmp(keyName, "MediaPreviousTrack") == 0) return VK_MEDIA_PREV_TRACK;
 
     // Right-side modifier keys (used as single-key hotkeys)
     if (_stricmp(keyName, "RightAlt") == 0 || _stricmp(keyName, "RightOption") == 0) return VK_RMENU;

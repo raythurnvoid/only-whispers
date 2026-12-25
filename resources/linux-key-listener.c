@@ -150,6 +150,36 @@ static int map_key_name(const char *name) {
     if (strcasecmp(name, "End") == 0) return KEY_END;
     if (strcasecmp(name, "PageUp") == 0) return KEY_PAGEUP;
     if (strcasecmp(name, "PageDown") == 0) return KEY_PAGEDOWN;
+    if (strcasecmp(name, "NumLock") == 0) return KEY_NUMLOCK;
+    if (strcasecmp(name, "Enter") == 0) return KEY_ENTER;
+    if (strcasecmp(name, "Backspace") == 0) return KEY_BACKSPACE;
+    if (strcasecmp(name, "Delete") == 0) return KEY_DELETE;
+    if (strcasecmp(name, "Up") == 0) return KEY_UP;
+    if (strcasecmp(name, "Down") == 0) return KEY_DOWN;
+    if (strcasecmp(name, "Left") == 0) return KEY_LEFT;
+    if (strcasecmp(name, "Right") == 0) return KEY_RIGHT;
+    if (strcasecmp(name, "PrintScreen") == 0) return KEY_SYSRQ;
+
+    if (strcasecmp(name, "num0") == 0) return KEY_KP0;
+    if (strcasecmp(name, "num1") == 0) return KEY_KP1;
+    if (strcasecmp(name, "num2") == 0) return KEY_KP2;
+    if (strcasecmp(name, "num3") == 0) return KEY_KP3;
+    if (strcasecmp(name, "num4") == 0) return KEY_KP4;
+    if (strcasecmp(name, "num5") == 0) return KEY_KP5;
+    if (strcasecmp(name, "num6") == 0) return KEY_KP6;
+    if (strcasecmp(name, "num7") == 0) return KEY_KP7;
+    if (strcasecmp(name, "num8") == 0) return KEY_KP8;
+    if (strcasecmp(name, "num9") == 0) return KEY_KP9;
+    if (strcasecmp(name, "numadd") == 0) return KEY_KPPLUS;
+    if (strcasecmp(name, "numsub") == 0) return KEY_KPMINUS;
+    if (strcasecmp(name, "nummult") == 0) return KEY_KPASTERISK;
+    if (strcasecmp(name, "numdiv") == 0) return KEY_KPSLASH;
+    if (strcasecmp(name, "numdec") == 0) return KEY_KPDOT;
+
+    if (strcasecmp(name, "MediaPlayPause") == 0) return KEY_PLAYPAUSE;
+    if (strcasecmp(name, "MediaStop") == 0) return KEY_STOPCD;
+    if (strcasecmp(name, "MediaNextTrack") == 0) return KEY_NEXTSONG;
+    if (strcasecmp(name, "MediaPreviousTrack") == 0) return KEY_PREVIOUSSONG;
 
     if (strcmp(name, "`") == 0 || strcasecmp(name, "Backquote") == 0) return KEY_GRAVE;
 
@@ -247,7 +277,9 @@ static int is_keyboard_device(int fd) {
     if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(key_bits)), key_bits) < 0)
         return 0;
 
-    return (key_bits[KEY_A / 8] >> (KEY_A % 8)) & 1;
+    // Many keyboards send their media keys from a second device without letters.
+    return ((key_bits[KEY_A / 8] >> (KEY_A % 8)) & 1) ||
+           (target_key && ((key_bits[target_key / 8] >> (target_key % 8)) & 1));
 }
 
 static int add_device(const char *path) {
