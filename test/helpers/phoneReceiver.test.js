@@ -182,7 +182,7 @@ test("a removed phone loses its open connection at once", async (t) => {
   const connection = await connect(t, laptop, phone);
   const { send } = await connection.openBi();
   await send.writeAll(Buffer.concat([message(HEADER), Buffer.alloc(SECOND)]));
-  await waitFor(() => dictations[0]?.bytes === SECOND);
+  await waitFor(() => dictations[0]?.bytes > 0);
 
   laptop.setPhones([]);
   assert.match(await connection.closed(), /unknown device/);
@@ -229,6 +229,31 @@ test("a message that the laptop cannot use gets an answer", async (t) => {
   assert.equal(dictations.length, 0);
 });
 
+test("very small parts of sound reach the app together", async (t) => {
+  let parts = 0;
+  let bytes = 0;
+  const startDictation = () => ({
+    write(part) {
+      parts++;
+      bytes += part.length;
+    },
+    finish: async () => ({ text: "hello test" }),
+    end() {},
+  });
+  const { laptop, phone } = await startLaptop(t, { startDictation });
+  const connection = await connect(t, laptop, phone);
+  const { send, recv } = await connection.openBi();
+  await send.writeAll(message(HEADER));
+  for (let i = 0; i < 330; i++) {
+    await send.writeAll(Buffer.alloc(10, 1));
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+  await send.finish();
+  await recv.readToEnd(4096);
+  connection.close(...DONE);
+  assert.deepEqual([parts, bytes], [2, 3300]);
+});
+
 test("more than 10 minutes of sound is too long", async (t) => {
   const { laptop, phone, dictations } = await startLaptop(t);
   const longest = await connect(t, laptop, phone);
@@ -260,7 +285,7 @@ test("before Stop, a Cancel and a lost connection throw the dictation away", asy
     const connection = await connect(t, laptop, phone);
     const { send } = await connection.openBi();
     await send.writeAll(Buffer.concat([message(HEADER), Buffer.alloc(SECOND)]));
-    await waitFor(() => dictations[i]?.bytes === SECOND);
+    await waitFor(() => dictations[i]?.bytes > 0);
     await stop(connection, send);
     await waitFor(() => dictations[i].state === "thrown away");
     assert.equal(log.at(-1).event, "cancelled");

@@ -25,6 +25,8 @@ const MAX_NAME = 60;
 const MAX_HEADER = 4096;
 // 10 minutes of 16 kHz, 16-bit, mono sound.
 const MAX_AUDIO = 10 * 60 * 32000;
+// 0.1 s of sound. Each part is work for the app, and a phone can send single bytes.
+const PART_BYTES = 3200;
 // Strangers can connect too, until the app knows their ID.
 const MAX_UNKNOWN = 20;
 const MAX_FROM_ONE_ADDRESS = 3;
@@ -318,6 +320,7 @@ async function startReceiver({
       ms: Math.round(performance.now() - started),
     });
     let dictation, reply;
+    let sound = Buffer.alloc(0);
     try {
       if (isBusy) reply = { error: "busy" };
       else if (!(await readHeader(recv))) reply = { error: "failed" };
@@ -329,8 +332,12 @@ async function startReceiver({
         // After an error it reads on and keeps nothing. The phone reads the answer only after Stop,
         // and it hangs when nobody takes its sound.
         if (reply) continue;
-        if (audioBytes <= MAX_AUDIO) dictation.write(part);
-        else {
+        if (audioBytes <= MAX_AUDIO) {
+          sound = Buffer.concat([sound, part]);
+          if (sound.length < PART_BYTES) continue;
+          dictation.write(sound);
+          sound = Buffer.alloc(0);
+        } else {
           reply = { error: "too_long" };
           dictation.end(true);
           dictation = null;
@@ -346,6 +353,7 @@ async function startReceiver({
     const stopped = performance.now();
     answering++;
     if (!reply) {
+      if (sound.length) dictation.write(sound);
       // The user tapped Stop, so from here on the text must not get lost with the connection.
       // finish() saves it in the history. Only a Cancel deletes it again.
       connection.closed().then(() => dictation.end(isCancelled(connection)));
