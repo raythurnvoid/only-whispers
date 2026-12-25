@@ -309,6 +309,17 @@
         "title": "Mikrofon wiederhergestellt",
         "description": "Die Audioaufnahme wurde fortgesetzt."
       },
+      "micProblem": {
+        "muted": {
+          "title": "Dein Mikrofon ist stummgeschaltet",
+          "description": "Schalte es in den Toneinstellungen ein und versuche es erneut."
+        },
+        "silent": {
+          "title": "Kein Ton von deinem Mikrofon",
+          "description": "Überprüfe das Mikrofon oder wähle in den Toneinstellungen ein anderes."
+        },
+        "openSettings": "Toneinstellungen"
+      },
       "partialTranscription": {
         "title": "Unvollständige Transkription",
         "description": "Ein Teil der Aufnahme konnte nicht transkribiert werden."

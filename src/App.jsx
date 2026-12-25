@@ -174,6 +174,7 @@ export default function App() {
     onDictationError: handleDictationError,
     getAssistantSelectionContext: assistant.getSelectionContext,
     assistantOpenRef,
+    dismissToast: dismiss,
   });
   const {
     isRecording,

@@ -309,6 +309,17 @@
         "title": "Microfono ripristinato",
         "description": "L'acquisizione audio è ripresa."
       },
+      "micProblem": {
+        "muted": {
+          "title": "Il microfono è disattivato",
+          "description": "Attivalo nelle impostazioni audio e riprova."
+        },
+        "silent": {
+          "title": "Nessun suono dal microfono",
+          "description": "Controlla il microfono o scegline un altro nelle impostazioni audio."
+        },
+        "openSettings": "Impostazioni audio"
+      },
       "partialTranscription": {
         "title": "Trascrizione parziale",
         "description": "Non è stato possibile trascrivere una parte della registrazione."

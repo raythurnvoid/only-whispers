@@ -454,6 +454,14 @@ The app can open OS-level settings for microphone permissions, sound input selec
 - Setup's "Start dictating" asks for the mic on macOS (the system prompt shows only once)
 - A start in the tray creates no control panel, so the dictation window checks the mic at launch and calls `show-microphone-required`. A recording that fails with `NotAllowedError` or `NotFoundError` (`audioManager.js`) calls it too
 
+**Microphone without sound** (`_setMicProblem` in `audioManager.js`, `onMicProblem` in `useAudioRecording.js`):
+
+- Two notices above the pill, both with a button to the sound settings (not on Linux). They are neutral, since red ones go only to Logs. "We didn't catch that" stays in Logs only
+- "Your microphone is muted": on Windows as soon as the mic is open, on macOS and Linux after the first check (600 ms). Also when the user mutes the mic while speaking. The words before the mute are kept. The app tries every mic once (about 2 s) and plays no start beep
+- "No sound from your microphone": 3 s of only zeros from the start, at the end of a recording without words after 1.5 s of zeros, or at once when every mic is dead. The noise of a quiet room is not zero. Known limit: a headset that cuts all noise can show it until the user speaks
+- One notice at a time. It goes away after 10 s, at the first sound or with the next press
+- Not tested with a real mute in Windows, or on a real Mac or Linux desktop
+
 **Setup window** (`SetupWindow.tsx`, `useSetupNeeds.ts`):
 
 - After the first setup and the microphone screen, this window opens over the control panel while Speech or Cleanup is missing, and closes by itself. The user can't close it. It shows the rows of Settings → AI Models (`inSetupWindow`: no badges, no Remove, and no word about Logs, which is out of reach). It gives no explanation; the user wants it that way

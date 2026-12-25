@@ -13,6 +13,7 @@ import {
   shouldDisplayDictationPreview,
 } from "../utils/transcriptionPreview";
 import { canStartDictation } from "../utils/dictationReadiness";
+import { getCachedPlatform } from "../utils/platform";
 import { waitForVisualFrames } from "../utils/visualFrame";
 import { resolveLifecycleInputKind } from "../helpers/dictationRouting";
 import { createAssistantResponseDelivery } from "../helpers/assistantResponseDelivery";
@@ -35,6 +36,7 @@ const WAYLAND_CLIPBOARD_REASON_KEYS = {
 };
 const COMPANION_AUDIO_LEVEL_INTERVAL_MS = 80;
 const PLUGIN_DONE_MS = 1000;
+const MIC_NOTICE_MS = 10000;
 // The start cue waits this long for a mic that is open but gives no sound. The slowest of 134
 // real starts took 1.3 s.
 const FIRST_SOUND_TIMEOUT_MS = 1500;
@@ -93,6 +95,7 @@ export const useAudioRecording = (toast, options = {}) => {
   const pastesInFlightRef = useRef(0);
   const cancellingRef = useRef(false);
   const wasMicUnavailableRef = useRef(false);
+  const micNoticeRef = useRef(null);
   const reportedLifecycleRef = useRef(null);
   // By recording ID, so a normal dictation can never go to a plugin.
   const recordingPluginsRef = useRef(new Map());
@@ -105,6 +108,7 @@ export const useAudioRecording = (toast, options = {}) => {
     onDictationError,
     getAssistantSelectionContext,
     assistantOpenRef,
+    dismissToast,
   } = options;
 
   useEffect(
@@ -149,7 +153,10 @@ export const useAudioRecording = (toast, options = {}) => {
     const playCue = () =>
       playStartCue(
         events,
-        () => generation !== preparationGenerationRef.current || startCueRef.current !== events
+        () =>
+          generation !== preparationGenerationRef.current ||
+          startCueRef.current !== events ||
+          audioManagerRef.current.micProblem != null
       );
     if (areSpeakersOpen()) {
       events.cueDone = playCue();
@@ -424,6 +431,14 @@ export const useAudioRecording = (toast, options = {}) => {
       toast({ title, description, variant: "destructive" });
     };
 
+    const reportNoAudio = () => {
+      reportDictationError({
+        title: t("hooks.audioRecording.noAudio.title"),
+        description: t("hooks.audioRecording.noAudio.description"),
+      });
+      audioManagerRef.current.reportSilentMic?.();
+    };
+
     audioManagerRef.current.setCallbacks({
       onSpeechProvider: setSpeechProvider,
       onStateChange: ({
@@ -517,10 +532,27 @@ export const useAudioRecording = (toast, options = {}) => {
           window.electronAPI?.resumeMediaPlayback?.();
         }
         window.electronAPI?.unmuteOtherApps?.();
-        reportDictationError({
-          title: t("hooks.audioRecording.noAudio.title"),
-          description: t("hooks.audioRecording.noAudio.description"),
-        });
+        reportNoAudio();
+      },
+      // Not red, since the pill window sends red messages only to Logs.
+      onMicProblem: (problem) => {
+        if (micNoticeRef.current) dismissToast(micNoticeRef.current);
+        micNoticeRef.current =
+          problem &&
+          toast({
+            title: t(`hooks.audioRecording.micProblem.${problem}.title`),
+            description: t(`hooks.audioRecording.micProblem.${problem}.description`),
+            duration: MIC_NOTICE_MS,
+            // Linux has no link to the sound settings.
+            ...(getCachedPlatform() !== "linux" && {
+              actions: [
+                {
+                  label: t("hooks.audioRecording.micProblem.openSettings"),
+                  onClick: () => void window.electronAPI.openSoundInputSettings(),
+                },
+              ],
+            }),
+          });
       },
       onPartialTranscript: (text) => {
         setPartialTranscript(text);
@@ -553,10 +585,7 @@ export const useAudioRecording = (toast, options = {}) => {
           if (!transcribedText) {
             logDelivery(result.timing, "empty");
             window.electronAPI?.hideDictationPreview?.();
-            reportDictationError({
-              title: t("hooks.audioRecording.noAudio.title"),
-              description: t("hooks.audioRecording.noAudio.description"),
-            });
+            reportNoAudio();
             return;
           }
 
@@ -1028,6 +1057,7 @@ export const useAudioRecording = (toast, options = {}) => {
     };
   }, [
     toast,
+    dismissToast,
     onToggle,
     performStartRecording,
     performStopRecording,

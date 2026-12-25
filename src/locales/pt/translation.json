@@ -309,6 +309,17 @@
         "title": "Microfone restaurado",
         "description": "A captura de áudio foi retomada."
       },
+      "micProblem": {
+        "muted": {
+          "title": "O microfone está silenciado",
+          "description": "Ative-o nas configurações de som e tente novamente."
+        },
+        "silent": {
+          "title": "Sem som do microfone",
+          "description": "Verifique o microfone ou escolha outro nas configurações de som."
+        },
+        "openSettings": "Configurações de som"
+      },
       "partialTranscription": {
         "title": "Transcrição parcial",
         "description": "Não foi possível transcrever parte da gravação."

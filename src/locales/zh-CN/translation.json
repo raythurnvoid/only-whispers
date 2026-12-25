@@ -309,6 +309,17 @@
         "title": "麦克风已恢复",
         "description": "音频采集已恢复。"
       },
+      "micProblem": {
+        "muted": {
+          "title": "麦克风已静音",
+          "description": "请在声音设置中取消静音，然后重试。"
+        },
+        "silent": {
+          "title": "麦克风没有声音",
+          "description": "请检查麦克风，或在声音设置中选择其他麦克风。"
+        },
+        "openSettings": "声音设置"
+      },
       "partialTranscription": {
         "title": "部分转录",
         "description": "部分录音内容无法转录。"

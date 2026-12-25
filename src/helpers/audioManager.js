@@ -26,6 +26,7 @@ import {
   isSpeechWindow,
   recordLocalSpeechWindow,
   recordPcm16SpeechWindow,
+  SILENCE_RMS_THRESHOLD,
 } from "./localSpeechGate";
 import { reacquireIfDead } from "./micTrackHealth";
 import { isMicWarm } from "./micWarmState";
@@ -110,6 +111,10 @@ const MIC_UNAVAILABLE_ERRORS = new Set([
   "DevicesNotFoundError",
 ]);
 const neverCancelled = () => false;
+// A mic that gives only zeros for this long gives no sound at all. Of 187 real starts, the slowest
+// had its first sound after 1.3 s, so a shorter recording proves nothing.
+const NO_SOUND_MS = 3000;
+const NO_SOUND_AT_END_MS = 1500;
 
 // A selection edit that fails leaves its transcript behind; it rides out on the
 // error so the failed history entry keeps it. Only those errors carry it: they
@@ -446,6 +451,7 @@ class AudioManager {
     this.onTranscriptionComplete = null;
     this.onPartialTranscript = null;
     this.micCaptureStatus = "inactive";
+    this.micProblem = null;
     this._micWarmedAt = 0;
     this._startInProgress = false;
     this.preparedMicCapture = new PreparedMicCapture({
@@ -704,6 +710,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     onError,
     // Optional: the agent overlay has no dictation toast surface.
     onNoAudio = undefined,
+    onMicProblem = undefined,
     onTranscriptionComplete,
     onPartialTranscript,
     onStreamingCommit,
@@ -712,6 +719,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     this.onSpeechProvider = onSpeechProvider;
     this.onError = onError;
     this.onNoAudio = onNoAudio;
+    this.onMicProblem = onMicProblem;
     this.onTranscriptionComplete = onTranscriptionComplete;
     this.onPartialTranscript = onPartialTranscript;
     this.onStreamingCommit = onStreamingCommit;
@@ -726,6 +734,28 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       isStreaming: this.isStreaming,
       micCaptureStatus: status,
     });
+  }
+
+  // "muted", "silent", or null when sound comes or a new dictation starts.
+  _setMicProblem(problem) {
+    if (this.micProblem === problem) return;
+    this.micProblem = problem;
+    this.onMicProblem?.(problem);
+  }
+
+  // Both ways to record call this for each piece of sound, with the length measured so far.
+  _watchMicSound(rms, ms) {
+    if (rms >= SILENCE_RMS_THRESHOLD) {
+      this._zerosMs = null;
+      this._setMicProblem(null);
+    } else if (this._zerosMs != null) {
+      this._zerosMs = ms;
+      this.reportSilentMic(NO_SOUND_MS);
+    }
+  }
+
+  reportSilentMic(minMs = NO_SOUND_AT_END_MS) {
+    if (this._zerosMs >= minMs) this._setMicProblem(this.micProblem ?? "silent");
   }
 
   async beginMicRecovery(stream) {
@@ -745,6 +775,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     } else {
       await this.replaceBatchMic(replacement, previous);
     }
+    // The user muted the mic while speaking.
+    if (this.isRecording && replacement.getAudioTracks()[0].muted) this._setMicProblem("muted");
   }
 
   async mergeRecordedSegments(segments) {
@@ -1030,6 +1062,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     ) {
       return null;
     }
+    this._micUnusableError = null;
+    this._zerosMs = 0;
+    this._setMicProblem(null);
     try {
       const prepareAt = performance.now();
       const prepared = await this.preparedMicCapture.prepare(async (wasCancelled) => {
@@ -1041,7 +1076,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         const constraints = await this.getAudioConstraints();
         if (wasCancelled()) return null;
         const lookupDoneAt = performance.now();
-        const stream = await this._acquireCaptureStream(constraints, timing);
+        const stream = await this._acquireCaptureStream(constraints, timing, wasCancelled);
         const value = {
           timing,
           micRequestAt,
@@ -1113,17 +1148,20 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     this._micWarmedAt = Date.now();
   }
 
-  async _acquireCaptureStream(constraints, timing = {}) {
+  async _acquireCaptureStream(constraints, timing = {}, wasCancelled = neverCancelled) {
+    // The early open has already tried every mic.
+    if (this._micUnusableError) throw this._micUnusableError;
     timing.micWarm = isMicWarm(this._micWarmedAt, Date.now());
     timing.callAt = performance.now();
     let stream;
     try {
       const raw = await navigator.mediaDevices.getUserMedia(constraints);
       timing.returnAt = performance.now();
-      stream = await this.acquireHealthyMicStream(raw, constraints);
+      stream = await this.acquireHealthyMicStream(raw, constraints, wasCancelled);
     } catch (error) {
       // Chromium can rotate device IDs without a devicechange event.
       if (isStaleDeviceError(error)) this._clearMicDeviceCache();
+      if (error.name === "MicUnusableError" && !wasCancelled()) this._micUnusableError = error;
       throw error;
     }
     const track = stream.getAudioTracks()[0];
@@ -1143,7 +1181,13 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   // Recovers a dead/muted capture: retries the same device, then hops to the OS default,
   // remembering a silent pinned device for the session. Throws MicUnusableError when no
   // input delivers audio. See #1152.
-  async acquireHealthyMicStream(rawStream, constraints) {
+  async acquireHealthyMicStream(rawStream, constraints, wasCancelled = neverCancelled) {
+    const reportMute = () => {
+      if (!wasCancelled() && rawStream.getAudioTracks()[0]?.muted) this._setMicProblem("muted");
+    };
+    // Windows knows the mute at once. On macOS and Linux a mic can look muted for a moment after
+    // sleep, so there the first check comes before the notice.
+    if (window.electronAPI?.getPlatform?.() === "win32") reportMute();
     const pinnedMicDeviceId = constraints.audio?.deviceId?.exact ?? null;
     let fallbackMicUnusable = false;
     // Keep verifying after a rejection too, otherwise a muted default records silence unnoticed.
@@ -1151,6 +1195,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     const stream = await reacquireIfDead(
       rawStream,
       () => {
+        reportMute();
         this._clearMicDeviceCache();
         return this.getAudioConstraints();
       },
@@ -1170,11 +1215,13 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
     if (fallbackMicUnusable) {
       stream.getTracks().forEach((track) => track.stop());
+      if (!wasCancelled()) this._setMicProblem(this.micProblem ?? "silent");
       const micError = new Error("No microphone is delivering audio");
       micError.name = "MicUnusableError";
       throw micError;
     }
 
+    if (!stream.getAudioTracks()[0]?.muted) this._setMicProblem(null);
     return stream;
   }
 
@@ -1214,7 +1261,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       const timing = prepared?.timing ?? {};
       timing.recordingId = recordingId;
       this.startTiming = timing;
-      const micStream = prepared?.stream ?? (await this._acquireCaptureStream(constraints, timing));
+      const micStream =
+        prepared?.stream ?? (await this._acquireCaptureStream(constraints, timing, wasCancelled));
       if (wasCancelled()) {
         this._disposePrepared({ stream: micStream });
         logDelivery({ recordingId }, "cancelled");
@@ -1289,6 +1337,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           }
           const rms = Math.sqrt(sum / dataArray.length);
           recordLocalSpeechWindow(this._localSpeechGateState, rms, peak);
+          this._watchMicSound(rms, clockMs);
           if (this._localLive && isSpeechWindow(rms, peak)) {
             this._localLive.speechEndAt = performance.now();
           }
@@ -3397,7 +3446,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       const timing = prepared?.timing ?? {};
       timing.recordingId = recordingId;
       this.startTiming = timing;
-      const stream = prepared?.stream ?? (await this._acquireCaptureStream(constraints, timing));
+      const stream =
+        prepared?.stream ??
+        (await this._acquireCaptureStream(constraints, timing, startWasCancelled));
       // Cancellation must be able to stop the mic while the worklet loads.
       this.streamingStream = stream;
       const tMedia = performance.now();
@@ -3470,7 +3521,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         }
         // Measured from the first chunk: a recording that fails over later
         // still has its opening words in the gate.
-        recordPcm16SpeechWindow(this._streamingSpeechGateState, event.data);
+        const levels = recordPcm16SpeechWindow(this._streamingSpeechGateState, event.data);
+        this._watchMicSound(levels.rms, levels.windowCount * 50);
         // The end of the last 25 ms with speech, for the early cleanup. A chunk
         // is 50 ms of audio that ended about now.
         const samples = new Int16Array(event.data);
