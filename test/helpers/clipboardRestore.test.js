@@ -581,6 +581,105 @@ test("pasteWithFastPaste sends no args when nothing was captured", async () => {
   assert.deepEqual(spawnCalls[0].args, []);
 });
 
+// Starts a paste with a made-up Windows paste program that only the test can end.
+async function startHangingPaste(t) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const started = [];
+  const program = new EventEmitter();
+  program.stdout = new EventEmitter();
+  program.stderr = new EventEmitter();
+  program.exitCode = null;
+  program.kill = t.mock.fn();
+  const TestClipboardManager = loadClipboardManager({
+    spawn: (command) => {
+      started.push(command);
+      return program;
+    },
+  });
+  const paste = new TestClipboardManager().pasteWithFastPaste("windows-fast-paste.exe", null).then(
+    () => "pasted",
+    (error) => error.message
+  );
+  t.mock.timers.tick(100);
+  assert.deepEqual(started, ["windows-fast-paste.exe"]);
+  return { program, paste, started };
+}
+
+test("a slow Windows paste program gets 5 seconds, and nothing else pastes", async (t) => {
+  const { program, paste, started } = await startHangingPaste(t);
+  t.mock.timers.tick(4000);
+  t.mock.timers.tick(800);
+  assert.deepEqual(started, ["windows-fast-paste.exe"]);
+  assert.equal(program.kill.mock.callCount(), 0);
+
+  program.emit("close", 0);
+  assert.equal(await paste, "pasted");
+});
+
+for (const [when, code, expected] of [
+  ["was stopped", null, /timed out\. Text is copied to clipboard/],
+  ["can't be stopped", undefined, /timed out\. Text is copied to clipboard/],
+  ["was just done", 0, /^pasted$/],
+]) {
+  test(`a Windows paste program that ${when} after 5 seconds has no second paste`, async (t) => {
+    const { program, paste, started } = await startHangingPaste(t);
+    t.mock.timers.tick(5000);
+    assert.equal(program.kill.mock.callCount(), 1);
+    if (code !== undefined) program.emit("close", code);
+    let ended = false;
+    void paste.then(() => (ended = true));
+    t.mock.timers.tick(499);
+    await new Promise(setImmediate);
+    assert.equal(ended, code === 0, "the app may still read the clipboard");
+    t.mock.timers.tick(1000);
+
+    assert.deepEqual(started, ["windows-fast-paste.exe"]);
+    assert.match(await paste, expected);
+  });
+}
+
+test("a Windows paste program that pasted nothing is followed by the second way", async (t) => {
+  const { program, started } = await startHangingPaste(t);
+  program.emit("close", 2);
+  t.mock.timers.tick(1000);
+  assert.equal(started.length, 2);
+});
+
+test("a Windows paste program that is gone is followed by one other paste", async (t) => {
+  const { program, started } = await startHangingPaste(t);
+  program.emit("error", new Error("spawn ENOENT"));
+  program.emit("close", -4058);
+  t.mock.timers.tick(1000);
+  assert.equal(started.length, 2);
+});
+
+test("a Windows paste program that Windows refuses to start is followed by the second way", async () => {
+  const started = [];
+  const spawnSecond = createSuccessfulSpawn(started);
+  const TestClipboardManager = loadClipboardManager({
+    spawn: (command, args) => {
+      if (command === "windows-fast-paste.exe") throw new Error("spawn EPERM");
+      return spawnSecond(command, args);
+    },
+  });
+  await new TestClipboardManager().pasteWithFastPaste("windows-fast-paste.exe", null);
+  assert.equal(started.length, 1);
+});
+
+test("a Windows paste program and a second way that can't start end with an error", async () => {
+  const TestClipboardManager = loadClipboardManager({
+    spawn: () => {
+      throw new Error("spawn EPERM");
+    },
+  });
+  const manager = new TestClipboardManager();
+  manager.getNircmdPath = () => null;
+  await assert.rejects(
+    manager.pasteWithFastPaste("windows-fast-paste.exe", null),
+    /Windows paste failed: spawn EPERM\. Text is copied to clipboard/
+  );
+});
+
 test("Hyprland paste uses the current symbolic shortcut dispatcher", async () => {
   const spawnCalls = [];
   const TestClipboardManager = loadClipboardManager({
@@ -1737,6 +1836,63 @@ test("terminal detection matches window classes and macOS app names alike", () =
   assert.equal(manager.isLinuxTerminalWindowClass("org.mozilla.firefox"), false);
   assert.equal(manager.isLinuxTerminalWindowClass(null), false);
 });
+
+// Each entry is how one started program ends: a code, or null when it hangs.
+for (const [name, ends, expected, message] of [
+  ["that hangs is not tried again", [null], ["fast-paste"], /timed out/],
+  [
+    "with a hanging second way is not tried again",
+    [2, null],
+    ["fast-paste", "osascript"],
+    /timed out/,
+  ],
+  [
+    "that fails is tried again",
+    [2, 1, 1],
+    ["fast-paste", "osascript", "osascript"],
+    /Paste failed \(code 1\)/,
+  ],
+]) {
+  test(`a macOS paste ${name}`, async (t) => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    t.after(() => Object.defineProperty(process, "platform", platform));
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let now = 0;
+    let stoppedAt;
+    const started = [];
+    const Manager = loadClipboardManager({
+      spawn: (command) => {
+        const code = ends[started.length] ?? null;
+        started.push(command);
+        const program = new EventEmitter();
+        program.stderr = new EventEmitter();
+        program.exitCode = null;
+        program.kill = () => (stoppedAt = now);
+        if (code !== null) process.nextTick(() => program.emit("close", code));
+        return program;
+      },
+    });
+    const manager = new Manager();
+    manager.fastPasteChecked = true;
+    manager.fastPastePath = "fast-paste";
+    resetClipboard();
+
+    let error;
+    void manager
+      ._pasteText("dictated text", { restoreClipboard: false })
+      .catch((reason) => (error = reason));
+    while (now < 8000 && !error) {
+      await new Promise(setImmediate);
+      now += 50;
+      t.mock.timers.tick(50);
+    }
+    assert.deepEqual(started, expected);
+    assert.match(error.message, message);
+    assert.equal(fakeClipboard.text, "dictated text");
+    if (stoppedAt) assert.ok(now - stoppedAt >= 450, "the app may still read the clipboard");
+  });
+}
 
 for (const silent of [true, false]) {
   test(`macOS denial preserves text and owns the dialog only when silent=${silent}`, async (t) => {

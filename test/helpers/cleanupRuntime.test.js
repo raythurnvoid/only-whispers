@@ -39,7 +39,7 @@ test("only Windows CUDA can select Kiita, even when cleanup has a working device
   }
 });
 
-test("Windows NVIDIA keeps its launch arguments and new runners limit the RAM cache", async (t) => {
+test("Windows NVIDIA limits its old prompts and new runners keep none", async (t) => {
   const cp = require("child_process");
   const file = require.resolve("../../src/helpers/localCleanup");
   const previous = require.cache[file];
@@ -66,6 +66,8 @@ test("Windows NVIDIA keeps its launch arguments and new runners limit the RAM ca
   assert.deepEqual(args, [
     "-m",
     model,
+    "--cache-ram",
+    "1024",
     "--host",
     "127.0.0.1",
     "--port",

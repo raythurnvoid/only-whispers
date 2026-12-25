@@ -18,6 +18,8 @@ const FOCUS_CHECK_WAIT_MS = 800;
 const PASTE_CHECK_TIMEOUT_MS = 5000;
 // With a found text field the paste works without the text around the cursor, so it waits less.
 const PASTE_CONTEXT_TIMEOUT_MS = 2000;
+// A terminal takes a paste without a text field. After a slower check, look if it is still in front.
+const TERMINAL_ANSWER_MAX_MS = 500;
 // A Chromium page hides its text fields until a first check wakes its
 // accessibility tree. So after a first "no" there, ask again for this long.
 const CHROMIUM_WAKE_MS = 900;
@@ -212,7 +214,7 @@ class SelectionManager {
       const timeout = PASTE_CHECK_TIMEOUT_MS - (this.now() - start);
       const check = {};
       const details = {};
-      const [target, probe] = await Promise.all([
+      let [target, probe] = await Promise.all([
         this._probeTarget(timeout).then((found) => {
           check.targetMs = this.now() - start;
           return found;
@@ -230,14 +232,27 @@ class SelectionManager {
           }),
       ]);
       const verdict = withContext ? probe.verdict : probe;
-      if (verdict !== "editable" && !target?.isTerminal) {
+      if (
+        verdict !== "editable" &&
+        target?.isTerminal &&
+        this.now() - start > TERMINAL_ANSWER_MAX_MS
+      ) {
+        target = await this._probeTarget(PASTE_CHECK_TIMEOUT_MS);
+      }
+      // The field is in a window that is no longer in front.
+      const moved =
+        target && probe.context?.window && probe.context.window !== parseInt(target.id, 16);
+      if ((verdict !== "editable" || moved) && !target?.isTerminal) {
         const now = this.now();
+        if (moved && now < start + PASTE_CHECK_TIMEOUT_MS) {
+          return this._focusWritable(withContext, start, askUntil);
+        }
         const until = Math.min(askUntil, now + CHROMIUM_WAKE_MS, start + PASTE_CHECK_TIMEOUT_MS);
         if (target?.windowClass === "Chrome_WidgetWin_1" && now + CHROMIUM_RECHECK_MS < until) {
           await new Promise((resolve) => setTimeout(resolve, CHROMIUM_RECHECK_MS));
           return this._focusWritable(withContext, start, until); // reads the window again too
         }
-        check.answer = details.reason ?? verdict;
+        check.answer = moved ? "focus_changed" : (details.reason ?? verdict);
         check.step = details.step;
         check.processName = target?.exeName ?? null;
         return { writable: false, context: null, check };

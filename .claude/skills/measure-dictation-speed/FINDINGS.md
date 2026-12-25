@@ -81,6 +81,27 @@ The first live Mistral dictation after an app start lost its first 0.2 to 0.7 s 
 - The early context opens the speakers without a sound for 30 s at each app start. Then Chromium closes them, and the context costs 2 to 3% of one of the 16 logical processors here. Before, that cost began with the first live dictation.
 - Tried and dropped: the same context without the speakers (`sinkId: { type: "none" }`). It then runs on a timer. With 4 busy programs on 4 processors it lost 630 ms during 40 s, a bit at a time, where the context with speakers stayed at 50 ms. It also let the speakers close after 30 s, so the stop beep had to open them again.
 
+## Qwen's memory on NVIDIA (2026-12-25)
+
+Now `--cache-ram 1024` on NVIDIA. Before, `llama-server` kept its default history of old prompts in normal memory, up to 8 GiB. The other runners use `--cache-ram 0`.
+
+Setup: b13146 and 4B IQ4_XS with the app's NVIDIA arguments, but on the processor only (`-ngl 0`, no CUDA files) on a busy Windows laptop. Made-up texts. Each dictation sends the early request with `ok` and then the real one. One run per row. Private memory was 773 MiB after the start.
+
+| History | Kinds of requests, one after the other | Dictations | Growth, MiB | Rules read again at each change |
+| --- | --- | --- | --- | --- |
+| Default | Field, plain | 16 | 542 to 578, flat from the 2nd | No (13 tokens) |
+| Default | Field, plain, about the size of saved instructions | 12 | 831 to 867, flat from the 5th | No |
+| `--cache-ram 1024` | Field, plain | 4 | 543 to 579, flat from the 2nd | No (13 tokens) |
+| `--cache-ram 1024` | The same run, then 6 tiny ones, each different | 6 | 934 at most | - |
+| `--cache-ram 512` | Field, plain | 10 | 578 once, then 290 to 377 | Yes: 1,617 tokens for field, 516 for plain |
+| `--cache-ram 0` | 3 field, 4 plain, 3 field | 10 | 106, flat from the 1st | Yes: 1,617 for field, 1,000 for the first plain |
+| Default | Field, one more Dictionary word each time | 4 | 259, 580, 902, 1,223 | Yes, the rules are new |
+
+- **Normal use stays flat.** The server saves the old prompt when the kind of request changes, and takes it back when that kind returns. So it keeps one for each kind: 151 MiB for the tiny first request and about 280 to 320 MiB for a field or plain one. On a PC with an RTX 4060 the installed app grew by 568 MiB in 5 hours with 2 Qwen dictations, and by 584 MiB in 22 hours with 28.
+- **A smaller history does not keep the speed.** With 0 and 512 the server reads the rules again at each change between field and plain. With 1,024 it does not.
+- **Each new Dictionary word leaves an old field prompt behind**, about 321 MiB. With the default, that went on until the runner restarted or the history reached 8 GiB, after about 25 changes. The Dictionary is part of the rules, so no later request can use the whole old prompt. A limit of 1,024 MiB has room for the three kinds above (760 MiB at most). At the limit the server dropped its oldest prompt first, 3 times, and the history stayed at 912 MiB or less. Very long instructions or a very long Dictionary were not tested.
+- Not measured: the time on the card. A change between field and plain would mostly cost time while the user speaks, since the early request reads the rules.
+
 ## Where the paste time goes (2026-12-24)
 
 RTX 4060 laptop PC, i9-14900HX, 51 to 75% CPU busy with a film render. Median / p90 in ms. The checks ran on the real desktop without asking for field text. "Old" is `windows-text-monitor` with COM's single-threaded mode (up to 0.1.69), "new" is the same source with `COINIT_MULTITHREADED`, run in turns. The app's log has 337 pastes from 21 to 23 Dec, all with the old one: 473 / 703. A paste within a minute of the last one took 475, a later one 473.

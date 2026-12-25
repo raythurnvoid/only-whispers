@@ -940,8 +940,11 @@ class LocalCleanup {
         "-m",
         this.runtime ? path.join(this.directory, MODEL) : MODEL,
         // With an absolute -m path, llama-server can report that whole path as its id.
-        // Keep only the active slot in memory.
-        ...(this.runtime ? ["--alias", MODEL, "--cache-ram", "0"] : []),
+        ...(this.runtime ? ["--alias", MODEL] : []),
+        // Old prompts kept in normal memory, in MiB. New runners keep only the active slot.
+        // On CUDA there is room for each kind of request, so a change reads no rules again.
+        "--cache-ram",
+        this.runtime ? "0" : "1024",
         "--host",
         "127.0.0.1",
         "--port",

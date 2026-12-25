@@ -1045,6 +1045,12 @@ class ClipboardManager {
             expectedClipboardText: text,
           });
         } catch (firstError) {
+          if (firstError.code === "PASTE_TIMED_OUT") {
+            // It may have sent the keys already, so another try could paste the text twice.
+            // The app gets time to read the text.
+            await new Promise((r) => setTimeout(r, READ_DELAYS.darwin));
+            throw firstError;
+          }
           this.safeLog("⚠️ First paste attempt failed, retrying...", firstError?.message);
           clipboard.writeText(text);
           await new Promise((r) => setTimeout(r, 200));
@@ -1196,7 +1202,7 @@ class ClipboardManager {
           pasteProcess.removeAllListeners();
           const errorMsg =
             "Paste operation timed out. Text is copied to clipboard - please paste manually with Cmd+V.";
-          reject(new Error(errorMsg));
+          reject(Object.assign(new Error(errorMsg), { code: "PASTE_TIMED_OUT" }));
         }, 3000);
       }, pasteDelay);
     });
@@ -1247,11 +1253,9 @@ class ClipboardManager {
         hasTimedOut = true;
         killProcess(pasteProcess, "SIGKILL");
         pasteProcess.removeAllListeners();
-        reject(
-          new Error(
-            "Paste operation timed out. Text is copied to clipboard - please paste manually with Cmd+V."
-          )
-        );
+        const errorMsg =
+          "Paste operation timed out. Text is copied to clipboard - please paste manually with Cmd+V.";
+        reject(Object.assign(new Error(errorMsg), { code: "PASTE_TIMED_OUT" }));
       }, 3000);
     });
   }
@@ -1282,10 +1286,18 @@ class ClipboardManager {
 
         this.safeLog("⚡ Windows fast-paste starting", { targetWindow: options.targetWindow });
 
-        const pasteProcess = spawn(fastPastePath, args, {
-          stdio: ["ignore", "pipe", "pipe"],
-          windowsHide: true,
-        });
+        let pasteProcess;
+        try {
+          pasteProcess = spawn(fastPastePath, args, {
+            stdio: ["ignore", "pipe", "pipe"],
+            windowsHide: true,
+          });
+        } catch (error) {
+          // Windows can refuse to start it. Without this all later pastes would wait forever.
+          this.safeLog("❌ Windows fast-paste did not start", { error: error.message });
+          this.pasteWithNircmdOrPowerShell(originalClipboard, options).then(resolve).catch(reject);
+          return;
+        }
 
         let stdoutData = "";
         let stderrData = "";
@@ -1299,7 +1311,7 @@ class ClipboardManager {
         });
 
         pasteProcess.on("close", (code) => {
-          if (hasTimedOut) return;
+          if (hasTimedOut && code !== 0) return;
           clearTimeout(timeoutId);
 
           const elapsed = Date.now() - startTime;
@@ -1334,6 +1346,8 @@ class ClipboardManager {
         pasteProcess.on("error", (error) => {
           if (hasTimedOut) return;
           clearTimeout(timeoutId);
+          // "close" comes after this and would paste the text a second time.
+          pasteProcess.removeAllListeners("close");
           this.safeLog("❌ Windows fast-paste error, falling back to nircmd/PowerShell", {
             elapsedMs: Date.now() - startTime,
             error: error.message,
@@ -1343,11 +1357,18 @@ class ClipboardManager {
 
         const timeoutId = setTimeout(() => {
           hasTimedOut = true;
-          this.safeLog("⏱️ Windows fast-paste timeout, falling back to nircmd/PowerShell");
-          killProcess(pasteProcess, "SIGKILL");
-          pasteProcess.removeAllListeners();
-          this.pasteWithNircmdOrPowerShell(originalClipboard, options).then(resolve).catch(reject);
-        }, 2000);
+          this.safeLog("⏱️ Windows fast-paste timeout");
+          pasteProcess.kill();
+          // It may have sent the keys already, so another way could paste the text twice.
+          // "close" can still say that it was done, and the app gets time to read the text.
+          setTimeout(() => {
+            reject(
+              new Error(
+                "Paste operation timed out. Text is copied to clipboard - please paste manually with Ctrl+V."
+              )
+            );
+          }, READ_DELAYS.win32);
+        }, 5000);
       }, PASTE_DELAYS.win32_fast);
     });
   }
@@ -1445,20 +1466,30 @@ class ClipboardManager {
 
         this.safeLog(`🪟 PowerShell paste starting (delay: ${pasteDelay}ms)`);
 
-        const pasteProcess = spawn(
-          "powershell.exe",
-          [
-            "-NoProfile",
-            "-NonInteractive",
-            "-WindowStyle",
-            "Hidden",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            "[void][System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms');[System.Windows.Forms.SendKeys]::SendWait('^v')",
-          ],
-          { windowsHide: true }
-        );
+        let pasteProcess;
+        try {
+          pasteProcess = spawn(
+            "powershell.exe",
+            [
+              "-NoProfile",
+              "-NonInteractive",
+              "-WindowStyle",
+              "Hidden",
+              "-ExecutionPolicy",
+              "Bypass",
+              "-Command",
+              "[void][System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms');[System.Windows.Forms.SendKeys]::SendWait('^v')",
+            ],
+            { windowsHide: true }
+          );
+        } catch (error) {
+          reject(
+            new Error(
+              `Windows paste failed: ${error.message}. Text is copied to clipboard - please paste manually with Ctrl+V.`
+            )
+          );
+          return;
+        }
 
         let errorOutput = "";
 
