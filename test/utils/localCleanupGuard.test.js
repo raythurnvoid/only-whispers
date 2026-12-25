@@ -327,6 +327,41 @@ test("an answer that copies six field words in a row is rejected", () => {
   );
 });
 
+test("a field sentence that the user says again is not a copy", () => {
+  const sentence = "Please send the quarterly report to John before lunch on Friday.";
+  const chairs = "We need 25 chairs for the big room.";
+  const repo = "The next step is to push it to GitHub today.";
+  const context = { ...field, before: `${sentence} ${chairs} ${repo} `, after: "" };
+  for (const [name, transcript, output] of [
+    ["filler", "please send the um quarterly report to uh john before lunch on friday", sentence],
+    ["stutter", "please send the the quarterly report to to john before lunch on friday", sentence],
+    [
+      "correction",
+      "please send the monthly no sorry the quarterly report to john before lunch on friday",
+      sentence,
+    ],
+    ["number", "we need twenty five chairs for the big room", chairs],
+    ["name", "please send the quarterly report to um jon before lunch on friday", sentence],
+    ["split name", "the next step is to push it to git hub today", repo],
+  ]) {
+    assert.equal(fieldContextRejection(transcript, output, context), null, name);
+  }
+  for (const [name, transcript, output] of [
+    ["added word", "please send the report to john before lunch on friday", sentence],
+    ["other word", "please send the final report to john before lunch on friday", sentence],
+    ["other name", "please send the quarterly report to anna before lunch on friday", sentence],
+    ["other number", "we need twenty six chairs for the big room", chairs],
+    ["said once, copied after it", "um send it to uh john", `Send it to John. ${chairs}`],
+    [
+      "words picked from a long text",
+      "we all need to know if the 25 new and very old chairs are still good enough for the party in the big and cold room",
+      chairs,
+    ],
+  ]) {
+    assert.equal(fieldContextRejection(transcript, output, context), "copied_field", name);
+  }
+});
+
 test("an answer in other words than the transcript is rejected", () => {
   assert.equal(
     fieldContextRejection(
