@@ -140,7 +140,8 @@ async function mount(t) {
       "/utils/logger": `const log = (...args) => window.__log(...args);
         export default { trace: log, debug: log, info: log, warn: log, error: log };`,
       "/components/ui/useToast": `const toast = (props) => window.__toasts.push(props);
-        export const useToast = () => ({ toast, dismiss() {}, toastCount: 0 });`,
+        const dismiss = () => {};
+        export const useToast = () => ({ toast, dismiss, toastCount: 0 });`,
       "/hooks/useMainProcessNotifications": "export function useMainProcessNotifications() {}",
       "/hooks/useAssistantPanel": `const openRef = { current: false };
         export const useAssistantPanel = () => ({ openRef });

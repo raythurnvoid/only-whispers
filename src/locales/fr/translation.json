@@ -309,6 +309,17 @@
         "title": "Microphone rétabli",
         "description": "La capture audio a repris."
       },
+      "micProblem": {
+        "muted": {
+          "title": "Votre microphone est coupé",
+          "description": "Activez-le dans les paramètres du son, puis réessayez."
+        },
+        "silent": {
+          "title": "Aucun son de votre microphone",
+          "description": "Vérifiez le microphone ou choisissez-en un autre dans les paramètres du son."
+        },
+        "openSettings": "Paramètres du son"
+      },
       "partialTranscription": {
         "title": "Transcription partielle",
         "description": "Une partie de l'enregistrement n'a pas pu être transcrite."

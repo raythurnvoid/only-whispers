@@ -309,6 +309,17 @@
         "title": "マイクが復旧しました",
         "description": "音声の録音を再開しました。"
       },
+      "micProblem": {
+        "muted": {
+          "title": "マイクがミュートになっています",
+          "description": "サウンド設定でミュートを解除して、もう一度お試しください。"
+        },
+        "silent": {
+          "title": "マイクから音が届いていません",
+          "description": "マイクを確認するか、サウンド設定で別のマイクを選んでください。"
+        },
+        "openSettings": "サウンド設定"
+      },
       "partialTranscription": {
         "title": "部分的な文字起こし",
         "description": "録音の一部を文字起こしできませんでした。"

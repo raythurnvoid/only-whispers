@@ -309,6 +309,17 @@
         "title": "麥克風已恢復",
         "description": "音訊擷取已恢復。"
       },
+      "micProblem": {
+        "muted": {
+          "title": "麥克風已靜音",
+          "description": "請在音效設定中取消靜音，然後再試一次。"
+        },
+        "silent": {
+          "title": "麥克風沒有聲音",
+          "description": "請檢查麥克風，或在音效設定中選擇其他麥克風。"
+        },
+        "openSettings": "音效設定"
+      },
       "partialTranscription": {
         "title": "部分轉錄",
         "description": "部分錄音內容無法轉錄。"

@@ -1,4 +1,4 @@
-const SILENCE_RMS_THRESHOLD = 0.002;
+export const SILENCE_RMS_THRESHOLD = 0.002;
 const SPEECH_WINDOW_RMS_THRESHOLD = 0.003;
 const SPEECH_WINDOW_PEAK_THRESHOLD = 0.02;
 const STRONG_SPEECH_RMS_THRESHOLD = 0.006;
@@ -9,6 +9,7 @@ const STRONG_SPEECH_RMS_THRESHOLD = 0.006;
 const MAX_MISSED_MS = 250;
 
 export const createLocalSpeechGateState = () => ({
+  rms: 0, // of the newest window
   peakRms: 0,
   peakAmplitude: 0,
   windowCount: 0,
@@ -26,6 +27,7 @@ export const recordLocalSpeechWindow = (state, rms, peak) => {
     return null;
   }
 
+  state.rms = rms;
   state.windowCount += 1;
   state.peakRms = Math.max(state.peakRms, rms);
   state.peakAmplitude = Math.max(state.peakAmplitude, peak);

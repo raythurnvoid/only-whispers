@@ -309,6 +309,17 @@
         "title": "Microphone restored",
         "description": "Audio capture has resumed."
       },
+      "micProblem": {
+        "muted": {
+          "title": "Your microphone is muted",
+          "description": "Turn it on in the sound settings, then try again."
+        },
+        "silent": {
+          "title": "No sound from your microphone",
+          "description": "Check the microphone, or pick another one in the sound settings."
+        },
+        "openSettings": "Sound settings"
+      },
       "partialTranscription": {
         "title": "Partial Transcription",
         "description": "Part of the recording couldn't be transcribed."
