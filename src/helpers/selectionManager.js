@@ -200,6 +200,7 @@ class SelectionManager {
   // With withContext it resolves { writable, context }: the text around the
   // cursor (or null), read in the same probe and kept in the main process.
   // A Windows refusal also has `check`: the answer and the times, for the log.
+  // A Windows yes also has `window`: the only window that may get the paste.
   async isFocusWritable({ withContext = false } = {}) {
     const result = await this._focusWritable(withContext);
     return withContext ? result : result.writable;
@@ -232,16 +233,17 @@ class SelectionManager {
           }),
       ]);
       const verdict = withContext ? probe.verdict : probe;
+      // The field is in a window that is no longer in front.
+      const isMoved = () =>
+        target && probe.context?.window && probe.context.window !== parseInt(target.id, 16);
+      // A terminal needs no field, so only the window is read again.
       if (
-        verdict !== "editable" &&
         target?.isTerminal &&
-        this.now() - start > TERMINAL_ANSWER_MAX_MS
+        (isMoved() || (verdict !== "editable" && this.now() - start > TERMINAL_ANSWER_MAX_MS))
       ) {
         target = await this._probeTarget(PASTE_CHECK_TIMEOUT_MS);
       }
-      // The field is in a window that is no longer in front.
-      const moved =
-        target && probe.context?.window && probe.context.window !== parseInt(target.id, 16);
+      const moved = isMoved();
       if ((verdict !== "editable" || moved) && !target?.isTerminal) {
         const now = this.now();
         if (moved && now < start + PASTE_CHECK_TIMEOUT_MS) {
@@ -262,6 +264,7 @@ class SelectionManager {
       return {
         writable: true,
         context: withContext && sameWindow && "before" in probe.context ? probe.context : null,
+        window: target?.id ?? probe.context?.window?.toString(16),
       };
     }
     // A dormant Chromium tree answers only after its retry ladder, a stuck

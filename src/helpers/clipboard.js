@@ -1070,6 +1070,7 @@ class ClipboardManager {
         pasteResult = await this.pasteWindows(originalClipboard, {
           expectedClipboardText: text,
           targetWindow: options.targetWindow,
+          onlyWindow: options.onlyWindow,
         });
       } else if (
         getLinuxSessionInfo().requiresWlCopy &&
@@ -1283,6 +1284,8 @@ class ClipboardManager {
         // and pastes into the current foreground — the pre-fix behavior.
         const args =
           options.targetWindow != null ? ["--restore-window", String(options.targetWindow)] : [];
+        // The window that the focus check saw. An older binary ignores this flag too.
+        if (options.onlyWindow) args.push("--only-window", options.onlyWindow);
 
         this.safeLog("⚡ Windows fast-paste starting", { targetWindow: options.targetWindow });
 
@@ -1332,6 +1335,15 @@ class ClipboardManager {
             } else {
               resolve({ restoreComplete: Promise.resolve() });
             }
+          } else if (code === 3) {
+            // Another window is in front now. It got no key, so nothing else may paste there.
+            resolve({
+              pasted: false,
+              clipboardCopied: true,
+              reason: "other-window",
+              processName: output.match(/^OTHER_WINDOW (.+)$/m)?.[1]?.trim() ?? null,
+              restoreComplete: Promise.resolve(),
+            });
           } else {
             this.safeLog(
               `❌ Windows fast-paste failed (code ${code}), falling back to nircmd/PowerShell`,

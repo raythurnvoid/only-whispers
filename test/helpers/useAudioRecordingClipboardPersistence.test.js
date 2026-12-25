@@ -468,6 +468,19 @@ test("a dictation with no text field to paste into goes to the clipboard", async
   assert.deepEqual(harness.bridgeWrites, ["Text with nowhere to go"]);
 });
 
+test("a dictation that another window kept out writes no second copy and shows nothing", async (t) => {
+  const harness = await mountCompletionHarness(t, {
+    settings: { autoPasteEnabled: true },
+    safePaste: async () => ({ pasted: false, clipboardCopied: true, reason: "other-window" }),
+  });
+
+  await harness.complete({ success: true, text: "Text on the clipboard", source: "openai" });
+
+  assert.equal(harness.pastes.length, 1);
+  assert.deepEqual(harness.bridgeWrites, []);
+  assert.deepEqual(harness.toasts, []);
+});
+
 test("the paste-last hotkey pastes the newest completed transcript", async (t) => {
   const harness = await mountCompletionHarness(t, {
     transcriptions: [
@@ -487,6 +500,11 @@ test("the paste-last hotkey pastes the newest completed transcript", async (t) =
 for (const [name, outcome, written] of [
   ["without a text field", { pasted: false, reason: "no-text-field" }, ["From the history"]],
   ["after a failed paste", { pasted: false }, []],
+  [
+    "after another window came to the front",
+    { pasted: false, clipboardCopied: true, reason: "other-window" },
+    [],
+  ],
 ]) {
   test(`paste-last ${name} writes ${written.length} times to the clipboard, quietly`, async (t) => {
     const harness = await mountCompletionHarness(t, {

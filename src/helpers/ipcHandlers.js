@@ -1160,9 +1160,21 @@ class IPCHandlers {
       try {
         pasteResult = await this.clipboardManager.pasteText(textToPaste, {
           ...options,
+          onlyWindow: focus.window,
           webContents: event.sender,
           silentAccessibilityCheck: true,
         });
+        if (pasteResult?.reason === "other-window") {
+          debugLogger.warn(
+            "Another window came to the front, paste skipped",
+            {
+              ...recording(options),
+              reason: "other-window",
+              processName: pasteResult.processName,
+            },
+            "clipboard"
+          );
+        }
         // The split of the renderer's "Paste timing".
         this._pasteSteps = {
           ...recording(options),
@@ -1215,8 +1227,8 @@ class IPCHandlers {
       // Promise cannot cross Electron's IPC boundary, though, and renderer
       // callers need to know whether text was pasted, but not the delayed
       // clipboard restoration promise. Successful platform paths predate the
-      // explicit `pasted` outcome; only the clipboard-only fallback and a held-back
-      // paste (held modifiers or a missing or failed wl-copy, which carries a `reason`) set false.
+      // explicit `pasted` outcome; only the clipboard-only fallback and a held-back paste (held
+      // modifiers, another window or a missing or failed wl-copy, which carries a `reason`) set false.
       return {
         success: true,
         pasted,
