@@ -10,7 +10,6 @@ const EXPECTED_BINARY_FRAGMENTS = {
   "gpu-speech": ["nemo-speech.exe"],
   "gpu-speech-v2": ["nemo-speech.exe"],
   "local-cleanup": ["llama-server"],
-  "cuda-speech": ["kiita.exe"],
 };
 // Sidecars whose executable must sit in this userData folder: a reused PID
 // could belong to another copy of the same program.
@@ -18,8 +17,6 @@ const OWNED_FOLDERS = {
   "gpu-speech": "gpu-speech",
   "gpu-speech-v2": "gpu-speech",
   "local-cleanup": "local-cleanup",
-  // Kiita runs from Qwen's folder.
-  "cuda-speech": "local-cleanup",
 };
 
 // A wedged sidecar can ignore SIGTERM entirely, so reaping must verify death

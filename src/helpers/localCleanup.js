@@ -99,9 +99,9 @@ const MIN_FREE_MIB = 3072;
 // compile it on first use, which needs a driver for CUDA 12.4 or newer.
 const MIN_DRIVER = 551.61;
 const SIDECAR = "local-cleanup";
-// How long Qwen and Kiita may take to stop their work before the app kills them. A program that
-// is killed while the card works for it may cost all programs the card. The server looks only
-// once a second if a request has ended.
+// How long Qwen and Kiita may take to stop their work before the app kills them. Killing a
+// program while the card works for it can make all programs lose the card. Qwen's server looks
+// only once a second if a request has ended.
 const END_MS = 1500;
 // On other cards the first start compiles the CUDA code: about 2.5 to 5 minutes
 // on an RTX 4060 forced to do it (CUDA_FORCE_PTX_JIT). CUDA keeps the result in
@@ -938,7 +938,7 @@ class LocalCleanup {
     const url = `http://127.0.0.1:${port}`;
     const key = randomUUID();
     const connection = { url, key, device: device.name, slow: 0, openRequests: 0 };
-    // The abort of `signal` ends our open requests first, and then this ends the program.
+    // When `signal` aborts, our open requests end first. The program ends after that.
     const end = new AbortController();
     const stop = () => {
       if (cpu || !connection.openRequests) end.abort();
@@ -1163,7 +1163,7 @@ class LocalCleanup {
     if (signal?.aborted || this.shuttingDown || error.runnerFailure === false) return;
     if (this.connection !== connection) return;
     this.runtimeError = true;
-    // The card is back when this check finds the loss, so nobody waits a minute for Qwen.
+    // After a lost card, the first start comes at once.
     this.scheduleRetry(connection.checking);
     void this.stop();
   }

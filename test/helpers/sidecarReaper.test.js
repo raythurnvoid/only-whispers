@@ -142,10 +142,10 @@ test("clears entries for processes that already exited", async (t) => {
 // of llama-server (another app, or a reused PID) must never be stopped.
 const windowsOnly = { skip: process.platform !== "win32" };
 
-async function spawnFakeLlamaServer(t, folder, name = "llama-server.exe") {
+async function spawnFakeLlamaServer(t, folder) {
   const dir = path.join(userDataDir, folder);
   fs.mkdirSync(dir, { recursive: true });
-  const executable = path.join(dir, name);
+  const executable = path.join(dir, "llama-server.exe");
   try {
     fs.linkSync(process.execPath, executable);
   } catch {
@@ -185,16 +185,6 @@ test("stops a local-cleanup runner only from its own folder", windowsOnly, async
 
   await reapStaleSidecars(GRACES);
   assert.equal(await waitUntilDead(own.pid), true, "the stale runner is stopped");
-  assert.deepEqual(sidecarPidFile.readAll(), []);
-});
-
-test("stops a Kiita that hung when the app ended", windowsOnly, async (t) => {
-  createUserDataDir(t);
-  const folder = path.join("local-cleanup", "b13146-test");
-  const kiita = await spawnFakeLlamaServer(t, folder, "kiita.exe");
-  sidecarPidFile.write("cuda-speech", kiita.pid);
-  await reapStaleSidecars(GRACES);
-  assert.equal(await waitUntilDead(kiita.pid), true);
   assert.deepEqual(sidecarPidFile.readAll(), []);
 });
 

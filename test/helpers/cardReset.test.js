@@ -38,7 +38,6 @@ crypto.createHash = (name) => {
   return hash;
 };
 const { LocalSpeechModel } = require("../../src/helpers/localModel");
-const pidFile = require("../../src/helpers/sidecarPidFile");
 
 const until = async (check, what) => {
   const end = Date.now() + 10000;
@@ -219,18 +218,12 @@ const timed = async (ending) => {
 
 test("Kiita finishes its work before it ends", async (t) => {
   const { model, cuda, sound } = await setup(t);
-  assert.deepEqual(
-    pidFile.readAll(),
-    [{ name: "cuda-speech", pid: spawned[0].child.pid }],
-    "the next app start can find one that hangs"
-  );
   hold("300");
   const text = model.transcribe(sound);
   await until(() => works("kiita").length, "the work");
   await cuda.close();
   assert.equal(works("kiita").at(-1), "ended", "no kill");
   assert.equal((await text).text, "text");
-  assert.deepEqual(pidFile.readAll(), []);
 });
 
 test("a Kiita that hangs in its work is killed after 1.5 seconds, one that loads at once", async (t) => {
@@ -238,7 +231,8 @@ test("a Kiita that hangs in its work is killed after 1.5 seconds, one that loads
   hold("");
   const lost = assert.rejects(model.transcribe(sound), /stopped/);
   await until(() => works("kiita").length, "the work");
-  assert.ok((await timed(cuda.stop())) > 1400);
+  const ms = await timed(cuda.stop());
+  assert.ok(ms > 1400 && ms < 4000, `${ms} ms`);
   await lost;
   assert.equal(spawned[0].child.signalCode, "SIGTERM");
 
@@ -247,6 +241,22 @@ test("a Kiita that hangs in its work is killed after 1.5 seconds, one that loads
   await until(() => works("kiita").at(-1) === "loads", "the second start");
   assert.ok((await timed(cuda.stop())) < 1400, "nothing reads its input yet");
   await start;
+});
+
+test("a stop in the moment when Kiita gets ready ends it", async (t) => {
+  const { model, cuda } = await setup(t);
+  await cuda.stop();
+  const read = cuda.read.bind(cuda);
+  let stopped;
+  t.mock.method(cuda, "read", async (limit) => {
+    const line = await read(limit);
+    stopped = cuda.stop();
+    return line;
+  });
+  await assert.rejects(model.startCuda());
+  await stopped;
+  assert.equal(cuda.ready, false, "not ready without a program");
+  await cuda.stop();
 });
 
 test("Qwen can drop its open request before it is killed", async (t) => {

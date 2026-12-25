@@ -164,20 +164,15 @@ class CudaSpeech {
       },
     });
     this.child = child;
-    const pidFile = require("./sidecarPidFile");
-    pidFile.write("cuda-speech", child.pid);
-    this.closed = new Promise((resolve) => {
-      child.once("close", () => {
-        pidFile.clear("cuda-speech");
-        resolve();
-      });
-    });
+    this.closed = new Promise((resolve) => child.once("close", resolve));
     this.lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
     child.on("error", () => child.kill());
     child.stdin.on("error", () => child.kill());
     child.once("close", () => this.fail(child));
     // Some cards compile the CUDA code first, for some minutes.
-    if ((await this.read(600000)) !== "READY" || child.exitCode !== null)
+    const line = await this.read(600000);
+    // A stop can come in the moment when the program gets ready.
+    if (line !== "READY" || child.exitCode !== null || this.child !== child)
       throw new Error("CUDA speech startup failed.");
     this.ready = true;
     this.problem = undefined;
