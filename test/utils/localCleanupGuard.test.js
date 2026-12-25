@@ -332,7 +332,9 @@ test("a field sentence that the user says again is not a copy", () => {
   const chairs = "We need 25 chairs for the big room.";
   const repo = "The next step is to push it to GitHub today.";
   const room = "Room 1250 is free on Monday until lunch.";
-  const before = `${sentence} ${chairs} ${repo} ${room} It is time to send it to John. `;
+  const john = "It is time to send it to John.";
+  const reports = "Send reports to John before we go on Friday.";
+  const before = [sentence, chairs, repo, room, john, reports, ""].join(" ");
   const context = { ...field, before, after: "" };
   for (const [name, transcript, output] of [
     ["filler", "please send the um quarterly report to uh john before lunch on friday", sentence],
@@ -341,16 +343,15 @@ test("a field sentence that the user says again is not a copy", () => {
       "please send the like quarterly report to john before lunch on friday",
       sentence,
     ],
-    ["stutter", "please send the the quarterly report to to john before lunch on friday", sentence],
-    ["longer stutter", "we need 25 we need 25 chairs for the for the big room", chairs],
     [
-      "correction",
-      "please send the monthly no sorry the quarterly report to john before lunch on friday",
+      "stutter",
+      "please send the the the quarterly report to to john before lunch on friday",
       sentence,
     ],
+    ["longer stutter", "we need 25 we need 25 chairs for the for the big room", chairs],
     ["number", "we need twenty um five chairs for the big room", chairs],
     ["name", "please send the quarterly report to um jon uh before lunch on friday", sentence],
-    ["name at the end", "it is time to to send it to jon", "It is time to send it to John."],
+    ["name at the end", "it is time to to send it to jon", john],
     ["split name", "the next step is to push it to git hub today", repo],
   ]) {
     assert.equal(fieldContextRejection(transcript, output, context), null, name);
@@ -363,10 +364,10 @@ test("a field sentence that the user says again is not a copy", () => {
     ["other number", "we need twenty six chairs for the big room", chairs],
     ["other long number", "room 1260 is free on monday until lunch", room],
     ["lost not", "we do not need twenty five chairs for the big room", chairs],
-    ["lost not, corrected", "we do not actually need 25 chairs for the big room", chairs],
+    ["lost number", "send report five to john before we go on friday", reports],
     [
       "lost words",
-      "please send the quarterly report to john and also to ben before lunch on friday",
+      "please send the quarterly report to john and actually also to ben before lunch on friday",
       sentence,
     ],
     ["said once, copied after it", "um send it to uh john", `Send it to John. ${chairs}`],

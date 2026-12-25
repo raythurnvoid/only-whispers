@@ -522,10 +522,11 @@ export function trimCopiedTail(transcript: string, output: string, after: string
 // How many of the last spoken words are the written ones in another spelling, at most
 // one letter apart: 1 for "jon" and "John", 2 for "type script" and "TypeScript".
 function respelledWords(spoken: string[], written: string): number {
-  if (written.length < 4 || /\d/.test(written)) return 0;
+  if (written.length < 4) return 0;
   const start = spoken.findIndex((_, i) => {
     const heard = spoken.slice(i).join("");
     return (
+      !/\d/.test(heard + written) &&
       heard[0] === written[0] &&
       Math.abs(heard.length - written.length) <= 1 &&
       levenshteinDistance(heard, written) <= 1
@@ -534,16 +535,12 @@ function respelledWords(spoken: string[], written: string): number {
   return start < 0 ? 0 : spoken.length - start;
 }
 
-// Whether cleanup may drop these spoken words: fillers, a stutter or a correction.
+// Whether these dropped words are only fillers, or words that were just said.
 function mayDrop(spoken: string[], from: number, to: number): boolean {
-  const dropped = spoken.slice(from, to).filter((word) => !FILLERS.has(word));
-  const text = dropped.join(" ");
-  return (
-    !text ||
-    text === spoken.slice(Math.max(0, from - dropped.length), from).join(" ") ||
-    (!dropped.some((word) => NEGATIONS.has(word)) &&
-      SELF_CORRECTIONS.some((marker) => ` ${text} `.includes(` ${marker.join(" ")} `)))
-  );
+  const dropped = spoken
+    .slice(from, to)
+    .filter((word, i) => !FILLERS.has(word) && word !== spoken[from + i - 1]);
+  return dropped.join(" ") === spoken.slice(Math.max(0, from - dropped.length), from).join(" ");
 }
 
 // Gives each answer word the number of its stretch. The words of one stretch were
