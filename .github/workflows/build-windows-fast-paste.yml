@@ -7,8 +7,8 @@ on:
       - ".github/workflows/build-windows-fast-paste.yml"
     branches:
       - main
-  # Compile-only on PRs. The Test workflow uses the released binary, so this
-  # is the only place a broken source fails before merge.
+  # Compile-only on PRs. The Test workflow uses the released binary where it can,
+  # and compiles the source only for windowsPasteWindow.test.js.
   pull_request:
     paths:
       - "resources/windows-fast-paste.c"
