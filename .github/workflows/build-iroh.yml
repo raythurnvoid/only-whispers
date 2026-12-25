@@ -9,6 +9,8 @@ name: Build iroh
 
 on:
   push:
+    # Without this it also runs for each tag, since tags ignore the paths.
+    branches: ["**"]
     paths:
       - "resources/iroh/**"
       - ".github/workflows/build-iroh.yml"

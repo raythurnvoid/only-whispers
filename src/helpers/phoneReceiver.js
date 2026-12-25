@@ -128,8 +128,8 @@ async function startReceiver({
     log({ event });
   }
 
-  // iroh asks the router to open the port to the internet, and has no switch for it. And a rule of
-  // Windows can let every address in. So only devices in the networks of this PC get an answer.
+  // A rule of Windows can let every address in. So only devices in the networks of this PC get an
+  // answer.
   let networks, networksAt;
   function isNear(address) {
     // Windows needs about 10 ms for the list, and a stranger can send many packets.

@@ -1,5 +1,6 @@
 phoneReceiver.js uses iroh (https://github.com/n0-computer/iroh), which is under the MIT license
-or the Apache License 2.0. We use it under the MIT license:
+or the Apache License 2.0. We build it ourselves with one change: it does not ask the router to
+open a port (resources/iroh/no-router-port.patch in our repository). We use it under the MIT license:
 
 Copyright 2025 N0, INC.
 

@@ -10,12 +10,13 @@
 //    user flags from ~/.config/only-whispers-flags.conf, and falls back to
 //    --no-sandbox where the Chromium sandbox cannot work (AppImage/tar.gz
 //    on distros that restrict unprivileged user namespaces).
-// 3. Checks the unpacked FFmpeg, Parakeet, T3 Code plugin and Windows process helpers.
+// 3. Checks the unpacked FFmpeg, Parakeet, iroh, T3 Code plugin and Windows process helpers.
 
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const { Arch } = require("app-builder-lib");
+const { irohFile, irohName, isOurs } = require("./download-iroh");
 const { buildLinuxWrapperScript } = require("./lib/linux-launcher");
 
 // ---------------------------------------------------------------------------
@@ -233,7 +234,6 @@ function verifyAppPlugin(unpackedDir) {
 function verifyNativeModules(unpackedDir, platform, architectures) {
   const isWindows = platform === "win32";
   const sherpa = isWindows ? "win" : platform;
-  const irohEnd = { win32: "-msvc", linux: "-gnu" }[platform] ?? "";
   for (const file of [
     "src/helpers/parakeetWorker.js",
     "node_modules/sherpa-onnx-node/sherpa-onnx.js",
@@ -241,13 +241,20 @@ function verifyNativeModules(unpackedDir, platform, architectures) {
     "src/helpers/phoneNetworks.js",
     "src/helpers/phoneReceiver.js",
     "node_modules/@number0/iroh/index.js",
-    ...architectures.map((cpu) => {
-      const name = `${platform}-${cpu}${irohEnd}`;
-      return `node_modules/@number0/iroh-${name}/iroh.${name}.node`;
-    }),
+    ...architectures.map((cpu) => irohFile(irohName(platform, cpu))),
   ]) {
     if (!fs.existsSync(path.join(unpackedDir, file))) {
       throw new Error(`afterPack: the app is missing ${file}`);
+    }
+  }
+}
+
+// The npm file asks the router to open a port to the internet.
+function verifyIroh(unpackedDir, platform, architectures) {
+  for (const cpu of architectures) {
+    const name = irohName(platform, cpu);
+    if (!isOurs(path.join(unpackedDir, irohFile(name)), name)) {
+      throw new Error(`afterPack: ${irohFile(name)} is not our build. Run pnpm run download:iroh.`);
     }
   }
 }
@@ -260,6 +267,7 @@ function verifyUnpackedBinaries(context) {
   const arch = Arch[context.arch];
   const architectures = arch === "universal" ? ["arm64", "x64"] : [arch];
   verifyNativeModules(unpackedDir, context.electronPlatformName, architectures);
+  verifyIroh(unpackedDir, context.electronPlatformName, architectures);
 
   verifyAppPlugin(unpackedDir);
 
@@ -320,3 +328,4 @@ exports.default = async function (context) {
 exports.verifyWindowsKeyListener = verifyWindowsKeyListener;
 exports.verifyAppPlugin = verifyAppPlugin;
 exports.verifyNativeModules = verifyNativeModules;
+exports.verifyIroh = verifyIroh;

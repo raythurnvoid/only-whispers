@@ -1,10 +1,12 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const { verifyNativeModules } = require("../../scripts/afterPack");
+const { verifyIroh, verifyNativeModules } = require("../../scripts/afterPack");
+const { SHA256 } = require("../../scripts/download-iroh");
 
 const IROH = {
   "win32 x64": "node_modules/@number0/iroh-win32-x64-msvc/iroh.win32-x64-msvc.node",
@@ -43,5 +45,25 @@ for (const target of Object.keys(IROH)) {
       });
       fs.renameSync(file + ".away", file);
     }
+  });
+
+  test(`a ${target} build with another iroh file than ours stops`, (t) => {
+    const unpacked = fs.mkdtempSync(path.join(os.tmpdir(), "afterpack-iroh-"));
+    t.after(() => fs.rmSync(unpacked, { recursive: true, force: true }));
+    const [platform, cpu] = target.split(" ");
+    const file = path.join(unpacked, IROH[target]);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "from npm");
+    const check = () => verifyIroh(unpacked, platform, [cpu]);
+    const message = `afterPack: ${IROH[target]} is not our build. Run pnpm run download:iroh.`;
+    assert.throws(check, { message });
+    const name = path.basename(file).slice("iroh.".length, -".node".length);
+    const ours = SHA256[name];
+    t.after(() => (SHA256[name] = ours));
+    SHA256[name] = createHash("sha256").update("from npm").digest("hex");
+    assert.doesNotThrow(check);
+    // A system without a build of ours.
+    delete SHA256[name];
+    assert.throws(check, { message });
   });
 }
