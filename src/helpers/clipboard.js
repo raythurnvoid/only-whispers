@@ -1282,10 +1282,18 @@ class ClipboardManager {
 
         this.safeLog("⚡ Windows fast-paste starting", { targetWindow: options.targetWindow });
 
-        const pasteProcess = spawn(fastPastePath, args, {
-          stdio: ["ignore", "pipe", "pipe"],
-          windowsHide: true,
-        });
+        let pasteProcess;
+        try {
+          pasteProcess = spawn(fastPastePath, args, {
+            stdio: ["ignore", "pipe", "pipe"],
+            windowsHide: true,
+          });
+        } catch (error) {
+          // Windows can refuse to start it. Without this all later pastes would wait forever.
+          this.safeLog("❌ Windows fast-paste did not start", { error: error.message });
+          this.pasteWithNircmdOrPowerShell(originalClipboard, options).then(resolve).catch(reject);
+          return;
+        }
 
         let stdoutData = "";
         let stderrData = "";
@@ -1334,6 +1342,8 @@ class ClipboardManager {
         pasteProcess.on("error", (error) => {
           if (hasTimedOut) return;
           clearTimeout(timeoutId);
+          // "close" comes after this and would paste the text a second time.
+          pasteProcess.removeAllListeners("close");
           this.safeLog("❌ Windows fast-paste error, falling back to nircmd/PowerShell", {
             elapsedMs: Date.now() - startTime,
             error: error.message,
@@ -1452,20 +1462,30 @@ class ClipboardManager {
 
         this.safeLog(`🪟 PowerShell paste starting (delay: ${pasteDelay}ms)`);
 
-        const pasteProcess = spawn(
-          "powershell.exe",
-          [
-            "-NoProfile",
-            "-NonInteractive",
-            "-WindowStyle",
-            "Hidden",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            "[void][System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms');[System.Windows.Forms.SendKeys]::SendWait('^v')",
-          ],
-          { windowsHide: true }
-        );
+        let pasteProcess;
+        try {
+          pasteProcess = spawn(
+            "powershell.exe",
+            [
+              "-NoProfile",
+              "-NonInteractive",
+              "-WindowStyle",
+              "Hidden",
+              "-ExecutionPolicy",
+              "Bypass",
+              "-Command",
+              "[void][System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms');[System.Windows.Forms.SendKeys]::SendWait('^v')",
+            ],
+            { windowsHide: true }
+          );
+        } catch (error) {
+          reject(
+            new Error(
+              `Windows paste failed: ${error.message}. Text is copied to clipboard - please paste manually with Ctrl+V.`
+            )
+          );
+          return;
+        }
 
         let errorOutput = "";
 

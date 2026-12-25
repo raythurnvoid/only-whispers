@@ -645,6 +645,41 @@ test("a Windows paste program that pasted nothing is followed by the second way"
   assert.equal(started.length, 2);
 });
 
+test("a Windows paste program that is gone is followed by one other paste", async (t) => {
+  const { program, started } = await startHangingPaste(t);
+  program.emit("error", new Error("spawn ENOENT"));
+  program.emit("close", -4058);
+  t.mock.timers.tick(1000);
+  assert.equal(started.length, 2);
+});
+
+test("a Windows paste program that Windows refuses to start is followed by the second way", async () => {
+  const started = [];
+  const spawnSecond = createSuccessfulSpawn(started);
+  const TestClipboardManager = loadClipboardManager({
+    spawn: (command, args) => {
+      if (command === "windows-fast-paste.exe") throw new Error("spawn EPERM");
+      return spawnSecond(command, args);
+    },
+  });
+  await new TestClipboardManager().pasteWithFastPaste("windows-fast-paste.exe", null);
+  assert.equal(started.length, 1);
+});
+
+test("a Windows paste program and a second way that can't start end with an error", async () => {
+  const TestClipboardManager = loadClipboardManager({
+    spawn: () => {
+      throw new Error("spawn EPERM");
+    },
+  });
+  const manager = new TestClipboardManager();
+  manager.getNircmdPath = () => null;
+  await assert.rejects(
+    manager.pasteWithFastPaste("windows-fast-paste.exe", null),
+    /Windows paste failed: spawn EPERM\. Text is copied to clipboard/
+  );
+});
+
 test("Hyprland paste uses the current symbolic shortcut dispatcher", async () => {
   const spawnCalls = [];
   const TestClipboardManager = loadClipboardManager({
