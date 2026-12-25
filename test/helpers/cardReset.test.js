@@ -253,7 +253,7 @@ test("a stop in the moment when Kiita gets ready ends it", async (t) => {
     stopped = cuda.stop();
     return line;
   });
-  await assert.rejects(model.startCuda());
+  await assert.rejects(model.startCuda(), /startup failed/);
   await stopped;
   assert.equal(cuda.ready, false, "not ready without a program");
   await cuda.stop();
