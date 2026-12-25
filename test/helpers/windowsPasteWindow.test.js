@@ -5,11 +5,9 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
-// These tests open windows, take the focus, change the clipboard and send keys.
-const skip =
-  process.platform !== "win32"
-    ? "Windows only"
-    : !process.env.CI && "only in CI, since it types on the PC";
+// It opens windows, takes the focus, changes the clipboard and sends keys. So it must not run on
+// a PC that someone uses, or next to other tests. The Test workflow runs it alone.
+const skip = !process.env.REAL_PASTE_TEST && "only in its own step of the Test workflow";
 
 const PASTED = { code: 0, output: "PASTE_OK OnlyWhispersPasteTest ctrl+v", keys: 4 };
 const PASTED_IN_TERMINAL = { code: 0, output: "PASTE_OK mintty ctrl+shift+v", keys: 6 };
@@ -47,7 +45,7 @@ test(
         env: { ...process.env, ...env },
       });
       const value = (name) => run.stdout.match(new RegExp(`^${name} (.*?)\\r?$`, "m"))?.[1];
-      assert.ok(value("CODE"), run.stdout + run.stderr);
+      assert.ok(value("CODE"), run.error?.message ?? run.stdout + run.stderr);
       return {
         code: Number(value("CODE")),
         output: value("OUTPUT").trim(),

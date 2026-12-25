@@ -107,6 +107,13 @@ jobs:
             echo "::warning::Skipped the AppKit field check. This runner lacks Accessibility permission."
           fi
 
+      # It types and needs the focus, so no other test may run at the same time.
+      - name: Paste in a real window
+        if: runner.os == 'Windows'
+        run: node --test test/helpers/windowsPasteWindow.test.js
+        env:
+          REAL_PASTE_TEST: "1"
+
       # REQUIRE_DB_TESTS turns a skipped database test into a failure.
       - name: Test
         run: pnpm test

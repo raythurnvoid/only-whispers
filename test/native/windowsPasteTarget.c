@@ -92,8 +92,18 @@ int main(int argc, char **argv) {
     openWindow(1, "mintty");
     front = windows[argv[2][0] == '1'];
     SetWindowsHookExA(WH_KEYBOARD_LL, onKey, GetModuleHandleA(NULL), 0);
-    if (!copyText() || !bringToFront(front)) {
-        printf("ERROR the test window did not get the clipboard or the front\n");
+    if (!copyText()) {
+        printf("ERROR the clipboard did not take the text\n");
+        return 1;
+    }
+    if (!bringToFront(front)) {
+        char className[256] = "", program[MAX_PATH] = "";
+        DWORD pid = 0, size = sizeof(program);
+        GetClassNameA(GetForegroundWindow(), className, sizeof(className));
+        GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if (process) QueryFullProcessImageNameA(process, 0, program, &size);
+        printf("ERROR another window stays in front: %s %s\n", className, program);
         return 1;
     }
     SetFocus(fields[front == windows[1]]); /* the window may have been in front before it had a field */
