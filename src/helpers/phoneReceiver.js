@@ -3,6 +3,7 @@
 // It runs in its own process (phoneReceiverProcess.js).
 const { createHash, randomBytes } = require("node:crypto");
 const { createSocket } = require("node:dgram");
+const os = require("node:os");
 const { BlockList, isIPv4 } = require("node:net");
 const { nearAddresses, nearNetworks } = require("./phoneNetworks");
 
@@ -72,6 +73,10 @@ async function startReceiver({
     builder.secretKey(secretKey);
     builder.alpns([ALPN, PAIR_ALPN, NEAR_ALPN]);
     builder.bindAddr(`0.0.0.0:${port}`);
+    // Without this, iroh also opens a port on every IPv6 address, and no phone uses it. A PC without
+    // IPv6 does not have this address.
+    const own = Object.values(os.networkInterfaces()).flat();
+    if (own.some((item) => item.address === "::1")) builder.bindAddr("[::1]:0");
     return builder.bind();
   }
 
