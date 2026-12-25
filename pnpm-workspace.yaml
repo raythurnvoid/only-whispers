@@ -4,6 +4,8 @@ nodeLinker: hoisted
 # store) and no build cache keep a Node build from coming back on the next install.
 packageImportMethod: copy
 sideEffectsCache: false
+# An install with a Node that "engines" in package.json doesn't allow stops with an error.
+engineStrict: true
 allowBuilds:
   better-sqlite3: true
   electron: true
