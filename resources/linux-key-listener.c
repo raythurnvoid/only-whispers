@@ -277,6 +277,12 @@ static int is_keyboard_device(int fd) {
     if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(key_bits)), key_bits) < 0)
         return 0;
 
+    // The devices that linux-fast-paste makes: their keys are not the user's.
+    char name[256] = "";
+    ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+    if (strncmp(name, "only-whispers-", 14) == 0)
+        return 0;
+
     // Many keyboards send their media keys from a second device without letters.
     return ((key_bits[KEY_A / 8] >> (KEY_A % 8)) & 1) ||
            (target_key && ((key_bits[target_key / 8] >> (target_key % 8)) & 1));
@@ -436,7 +442,8 @@ int main(int argc, char *argv[]) {
     if (inotify_fd < 0) {
         fprintf(stderr, "Warning: inotify_init1 failed, hotplug detection disabled\n");
     } else {
-        inotify_add_watch(inotify_fd, INPUT_DIR, IN_CREATE | IN_DELETE);
+        // IN_ATTRIB: a new device often gets its read access after it is created.
+        inotify_add_watch(inotify_fd, INPUT_DIR, IN_CREATE | IN_DELETE | IN_ATTRIB);
         struct epoll_event ev = { .events = EPOLLIN, .data.fd = inotify_fd };
         epoll_ctl(epoll_fd, EPOLL_CTL_ADD, inotify_fd, &ev);
     }

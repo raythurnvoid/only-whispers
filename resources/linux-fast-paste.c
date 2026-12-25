@@ -972,7 +972,7 @@ static int test_key_bit(const unsigned char *bits, int code) {
  * The name is the same in ydotool 0.1.x and 1.0.x. */
 #define YDOTOOLD_DEVICE_NAME "ydotoold virtual device"
 
-/* The KEY_A test from linux-key-listener.c: EV_KEY devices with a KEY_A bit. */
+/* EV_KEY devices with a KEY_A bit, as in linux-key-listener.c. */
 static int open_keyboards(int *fds) {
     DIR *dir = opendir("/dev/input");
     if (!dir) return 0;
