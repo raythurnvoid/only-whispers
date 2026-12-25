@@ -1045,6 +1045,12 @@ class ClipboardManager {
             expectedClipboardText: text,
           });
         } catch (firstError) {
+          if (firstError.code === "PASTE_TIMED_OUT") {
+            // It may have sent the keys already, so another try could paste the text twice.
+            // The app gets time to read the text.
+            await new Promise((r) => setTimeout(r, READ_DELAYS.darwin));
+            throw firstError;
+          }
           this.safeLog("⚠️ First paste attempt failed, retrying...", firstError?.message);
           clipboard.writeText(text);
           await new Promise((r) => setTimeout(r, 200));
@@ -1196,7 +1202,7 @@ class ClipboardManager {
           pasteProcess.removeAllListeners();
           const errorMsg =
             "Paste operation timed out. Text is copied to clipboard - please paste manually with Cmd+V.";
-          reject(new Error(errorMsg));
+          reject(Object.assign(new Error(errorMsg), { code: "PASTE_TIMED_OUT" }));
         }, 3000);
       }, pasteDelay);
     });
@@ -1247,11 +1253,9 @@ class ClipboardManager {
         hasTimedOut = true;
         killProcess(pasteProcess, "SIGKILL");
         pasteProcess.removeAllListeners();
-        reject(
-          new Error(
-            "Paste operation timed out. Text is copied to clipboard - please paste manually with Cmd+V."
-          )
-        );
+        const errorMsg =
+          "Paste operation timed out. Text is copied to clipboard - please paste manually with Cmd+V.";
+        reject(Object.assign(new Error(errorMsg), { code: "PASTE_TIMED_OUT" }));
       }, 3000);
     });
   }

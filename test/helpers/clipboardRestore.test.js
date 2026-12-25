@@ -1837,6 +1837,63 @@ test("terminal detection matches window classes and macOS app names alike", () =
   assert.equal(manager.isLinuxTerminalWindowClass(null), false);
 });
 
+// Each entry is how one started program ends: a code, or null when it hangs.
+for (const [name, ends, expected, message] of [
+  ["that hangs is not tried again", [null], ["fast-paste"], /timed out/],
+  [
+    "with a hanging second way is not tried again",
+    [2, null],
+    ["fast-paste", "osascript"],
+    /timed out/,
+  ],
+  [
+    "that fails is tried again",
+    [2, 1, 1],
+    ["fast-paste", "osascript", "osascript"],
+    /Paste failed \(code 1\)/,
+  ],
+]) {
+  test(`a macOS paste ${name}`, async (t) => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    t.after(() => Object.defineProperty(process, "platform", platform));
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let now = 0;
+    let stoppedAt;
+    const started = [];
+    const Manager = loadClipboardManager({
+      spawn: (command) => {
+        const code = ends[started.length] ?? null;
+        started.push(command);
+        const program = new EventEmitter();
+        program.stderr = new EventEmitter();
+        program.exitCode = null;
+        program.kill = () => (stoppedAt = now);
+        if (code !== null) process.nextTick(() => program.emit("close", code));
+        return program;
+      },
+    });
+    const manager = new Manager();
+    manager.fastPasteChecked = true;
+    manager.fastPastePath = "fast-paste";
+    resetClipboard();
+
+    let error;
+    void manager
+      ._pasteText("dictated text", { restoreClipboard: false })
+      .catch((reason) => (error = reason));
+    while (now < 8000 && !error) {
+      await new Promise(setImmediate);
+      now += 50;
+      t.mock.timers.tick(50);
+    }
+    assert.deepEqual(started, expected);
+    assert.match(error.message, message);
+    assert.equal(fakeClipboard.text, "dictated text");
+    if (stoppedAt) assert.ok(now - stoppedAt >= 450, "the app may still read the clipboard");
+  });
+}
+
 for (const silent of [true, false]) {
   test(`macOS denial preserves text and owns the dialog only when silent=${silent}`, async (t) => {
     const platform = Object.getOwnPropertyDescriptor(process, "platform");
