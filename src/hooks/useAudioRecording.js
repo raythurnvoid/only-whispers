@@ -929,10 +929,21 @@ export const useAudioRecording = (toast, options = {}) => {
         const rows = await window.electronAPI.getTranscriptions(20);
         const last = rows?.find((row) => row.status === "completed" && row.text?.trim());
         if (!last) return;
-        await audioManagerRef.current.safePaste(last.text, {
+        const { reason } = await audioManagerRef.current.safePaste(last.text, {
           restoreClipboard: false,
           fitToField: true,
         });
+        // As after a dictation: the text is in the clipboard, without a message.
+        if (reason === "no-text-field") {
+          const copied = await window.electronAPI.writeClipboard(last.text).catch(() => null);
+          if (!copied?.success) {
+            logger.warn(
+              "Failed to keep transcription in clipboard",
+              { delivery: "paste-last" },
+              "clipboard"
+            );
+          }
+        }
       } finally {
         pastingLast = false;
       }

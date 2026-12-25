@@ -167,8 +167,10 @@ async function mountCompletionHarness(
   });
   const { useAudioRecording } = await vite.ssrLoadModule("/hooks/useAudioRecording.js");
 
+  const toasts = [];
+  const toast = (props) => toasts.push(props);
   function Harness() {
-    useAudioRecording(NOOP);
+    useAudioRecording(toast);
     return null;
   }
 
@@ -179,6 +181,7 @@ async function mountCompletionHarness(
 
   return {
     bridgeWrites,
+    toasts,
     complete: async (result) => {
       await React.act(async () => {
         await globalThis.__clipboardPersistenceAudioManager.complete(result);
@@ -479,6 +482,39 @@ test("the paste-last hotkey pastes the newest completed transcript", async (t) =
   assert.deepEqual(harness.pastes, [
     ["Newest finished text", { restoreClipboard: false, fitToField: true }],
   ]);
+});
+
+for (const [name, outcome, written] of [
+  ["without a text field", { pasted: false, reason: "no-text-field" }, ["From the history"]],
+  ["after a failed paste", { pasted: false }, []],
+]) {
+  test(`paste-last ${name} writes ${written.length} times to the clipboard, quietly`, async (t) => {
+    const harness = await mountCompletionHarness(t, {
+      transcriptions: [{ status: "completed", text: "From the history" }],
+      safePaste: async () => outcome,
+    });
+
+    await harness.pasteLast();
+
+    assert.deepEqual(harness.bridgeWrites, written);
+    assert.deepEqual(harness.toasts, []);
+  });
+}
+
+test("a paste-last press still works after the clipboard refused a text", async (t) => {
+  const harness = await mountCompletionHarness(t, {
+    transcriptions: [{ status: "completed", text: "From the history" }],
+    safePaste: async () => ({ pasted: false, reason: "no-text-field" }),
+    writeClipboard: async () => {
+      throw new Error("clipboard unavailable");
+    },
+  });
+
+  await harness.pasteLast();
+  await harness.pasteLast();
+
+  assert.equal(harness.pastes.length, 2);
+  assert.equal(harness.logs.filter(({ meta }) => meta?.delivery === "paste-last").length, 2);
 });
 
 test("a second paste-last press does nothing while the first one still runs", async (t) => {
