@@ -158,7 +158,8 @@ export const useAudioRecording = (toast, options = {}) => {
           startCueRef.current !== events ||
           audioManagerRef.current.micProblem != null
       );
-    if (areSpeakersOpen()) {
+    // After a press with a mic problem, the cue waits to see if the mic works now.
+    if (areSpeakersOpen() && audioManagerRef.current.micProblem == null) {
       events.cueDone = playCue();
       void audioManagerRef.current.prepareMicCapture?.(events.hotkeyAt);
       return;

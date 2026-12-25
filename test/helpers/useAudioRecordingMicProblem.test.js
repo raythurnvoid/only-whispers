@@ -49,7 +49,9 @@ async function mount(t, platform = "win32") {
   });
   const container = installHookDom(t);
   let cues = 0;
+  // As in the app, the check comes a moment after the call.
   globalThis.window.playStartCue = async (_timing, wasCancelled) => {
+    await null;
     if (!wasCancelled()) cues += 1;
   };
   const vite = await createRendererServer(t, {
@@ -57,7 +59,7 @@ async function mount(t, platform = "win32") {
     mockModules: {
       "/helpers/audioManager": FAKE_AUDIO_MANAGER_SOURCE,
       "/utils/dictationCues": `
-        export const areSpeakersOpen = () => false;
+        export const areSpeakersOpen = () => window.speakersOpen;
         export const { playStartCue } = window;
         export const playStopCue = () => {};
         export const stopStartCue = () => {};
@@ -154,5 +156,25 @@ test("a muted mic gets no start cue, and a mic that works does", async (t) => {
   assert.equal(cueCount(), 0);
   await report(null);
   await press({ timing: {} });
+  assert.equal(cueCount(), 1);
+});
+
+test("with open speakers only the first press with a muted mic can beep", async (t) => {
+  const { manager, events, cueCount } = await mount(t);
+  globalThis.window.speakersOpen = true;
+  manager.prepareMicCapture = async () => {
+    manager.micProblem = null;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    manager.micProblem = "muted";
+    return null;
+  };
+  const press = () =>
+    React.act(async () => {
+      events.prepare({});
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+  await press();
+  assert.equal(cueCount(), 1, "nobody knows about the mute yet");
+  await press();
   assert.equal(cueCount(), 1);
 });

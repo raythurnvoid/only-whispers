@@ -9,7 +9,7 @@ const flush = async () => {
 
 // The manager of the app with made-up mics. `mics` gives the tracks in the order the app opens
 // them, and the last one again and again.
-async function setup(t, { platform = "win32", mics = [{}] } = {}) {
+async function setup(t, { platform = "win32", mics = [{}], settings } = {}) {
   let manager = null;
   // Before the harness, since hooks run in this order and this one needs its window.
   t.after(() => {
@@ -20,6 +20,7 @@ async function setup(t, { platform = "win32", mics = [{}] } = {}) {
   const { AudioManager } = await loadAudioManager(t, {
     cachePrefix: "only-whispers-mic-problem-",
     settingsKey: "__micProblemSettings",
+    settings,
     mockModules: {
       "/stores/settingsStore": `
         export const getSettings = () => globalThis.__micProblemSettings;
@@ -64,12 +65,14 @@ async function setup(t, { platform = "win32", mics = [{}] } = {}) {
   const { mediaDevices } = navigator;
   mediaDevices.enumerateDevices = async () => [
     { kind: "audioinput", deviceId: "desk", label: "Desk" },
+    { kind: "audioinput", deviceId: "usb", label: "Headset" },
   ];
   const tracks = [];
-  mediaDevices.getUserMedia = async () => {
+  mediaDevices.getUserMedia = async ({ audio }) => {
     const track = Object.assign(new EventTarget(), {
       muted: false,
       readyState: "live",
+      asked: audio.deviceId?.exact,
       getSettings: () => ({ deviceId: "desk" }),
       stop() {
         this.readyState = "ended";
@@ -171,6 +174,26 @@ test("the notice goes away when another mic works, and the dictation runs", asyn
   assert.deepEqual(problems, ["muted", null]);
 });
 
+test("a picked mic that was muted is tried again at the next press", async (t) => {
+  const { manager, problems, tracks, wait } = await setup(t, {
+    mics: [muted, muted, muted, {}],
+    settings: {
+      microphoneSelectionMode: "specific",
+      selectedMicDeviceId: "usb",
+      selectedMicDeviceLabel: "Headset",
+    },
+  });
+  void manager.prepareMicCapture();
+  await wait(1800);
+  assert.deepEqual(
+    tracks.map(({ asked }) => asked),
+    ["usb", "usb", undefined]
+  );
+  assert.ok(await manager.prepareMicCapture());
+  assert.equal(tracks[3].asked, "usb");
+  assert.deepEqual(problems, ["muted", null]);
+});
+
 test("mics that are dead but not muted give the notice about no sound", async (t) => {
   const { manager, problems } = await setup(t, { mics: [{ readyState: "ended" }] });
   assert.equal(await manager.prepareMicCapture(), null);
@@ -258,12 +281,12 @@ test("a mute during a dictation shows the notice once and keeps the words before
   assert.deepEqual(problems, ["muted", null], "the first sound takes it away");
 });
 
-test("live transcription finds a mic without sound in the same way", async (t) => {
-  const { manager, problems } = await setup(t);
-  let port;
+// Live transcription with a made-up Mistral. Gives the port that the sound comes through.
+function goLive(manager) {
+  const live = {};
   globalThis.AudioWorkletNode = class {
     constructor() {
-      port = this.port = { postMessage() {} };
+      live.port = this.port = { postMessage() {} };
     }
     connect() {}
     disconnect() {}
@@ -281,12 +304,31 @@ test("live transcription finds a mic without sound in the same way", async (t) =
     }),
     getKeyterms: () => [],
   });
+  return live;
+}
+
+test("live transcription tries a muted mic only once too", async (t) => {
+  const { manager, problems, errors, tracks, wait } = await setup(t, { mics: [muted] });
+  goLive(manager);
+  void manager.prepareMicCapture();
+  let started;
+  void manager.startStreamingRecording().then((result) => (started = result));
+  await wait(1800);
+  assert.equal(started, false, "the live press ends after one round of tries");
+  assert.equal(tracks.length, 3);
+  assert.deepEqual(errors, ["Microphone Muted"]);
+  assert.deepEqual(problems, ["muted"]);
+});
+
+test("live transcription finds a mic without sound in the same way", async (t) => {
+  const { manager, problems } = await setup(t);
+  const live = goLive(manager);
   void manager.prepareMicCapture();
   assert.equal(await manager.startStreamingRecording(), true);
   // 50 ms of sound each.
   const send = (count, sample) => {
     for (let i = 0; i < count; i++)
-      port.onmessage({ data: new Int16Array(800).fill(sample).buffer });
+      live.port.onmessage({ data: new Int16Array(800).fill(sample).buffer });
   };
   send(59, 0);
   assert.deepEqual(problems, []);

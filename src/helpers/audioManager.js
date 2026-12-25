@@ -1216,6 +1216,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (fallbackMicUnusable) {
       stream.getTracks().forEach((track) => track.stop());
       if (!wasCancelled()) this._setMicProblem(this.micProblem ?? "silent");
+      // No mic is better than the picked one, and the user may turn it on now.
+      this.rejectedMicDeviceId = null;
       const micError = new Error("No microphone is delivering audio");
       micError.name = "MicUnusableError";
       throw micError;
