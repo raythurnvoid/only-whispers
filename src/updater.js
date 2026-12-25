@@ -2,6 +2,7 @@ const { app } = require("electron");
 const { once } = require("node:events");
 const { autoUpdater } = require("electron-updater");
 const debugLogger = require("./helpers/debugLogger");
+const { shutdownAll } = require("./helpers/sidecarRegistry");
 
 // Updates come from this repo's GitHub releases: the "publish" block in
 // electron-builder.json, which the build writes into app-update.yml.
@@ -27,6 +28,7 @@ class UpdateManager {
     this.progress = null;
     this.checking = null;
     this.installing = null;
+    this.isStopping = false;
     this.isQuittingForUpdate = false;
     this.updateCheckInterval = null;
     this.handleBeforeQuitForUpdate = null;
@@ -125,8 +127,9 @@ class UpdateManager {
       if (!result) return { status: "error", currentVersion };
       if (!result.isUpdateAvailable) return { status: "current", currentVersion };
       const version = result.updateInfo.version;
-      if (version === this.downloadedVersion) {
-        return { status: "ready", currentVersion, updateVersion: version };
+      // A download would delete the installer that starts in a moment.
+      if (version === this.downloadedVersion || this.isStopping) {
+        return { status: "ready", currentVersion, updateVersion: this.downloadedVersion };
       }
       // A newer download deletes the older installer from electron-updater's
       // cache, so there is nothing to install until it ends. An install on
@@ -187,6 +190,11 @@ class UpdateManager {
       await wait(2000);
     }
     if (!this.downloadedVersion) return false;
+    // The installer kills the app, and Kiita ends with it. So they end their work first, as on a
+    // normal quit: the text for a phone, a Retry or an Upload can still run on the graphics card.
+    this.isStopping = true;
+    await shutdownAll();
+    this.isStopping = false;
     // Silent on Windows, so the NSIS installer shows no wizard; relaunch after.
     // macOS ignores both arguments: Squirrel.Mac swaps the app and relaunches it.
     autoUpdater.quitAndInstall(true, true);
