@@ -1101,7 +1101,9 @@ class LocalCleanup {
     const connection = this.isReady() && this.connection;
     if (!connection) return;
     const check = connection.checkAfterLoss;
-    if (!check && this.primedPrompt === systemPrompt) return;
+    // Windows can move an idle runner off the card, and only a request brings it back.
+    // So each recording sends one, also when the rules are still in memory.
+    if (!check && this.slowDevice && this.primedPrompt === systemPrompt) return;
     // A recording must not wait behind a check of a broken runner.
     if (check) {
       connection.checkAfterLoss = false;
