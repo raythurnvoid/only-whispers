@@ -30,6 +30,8 @@ const MAX_UNKNOWN = 20;
 const MAX_FROM_ONE_ADDRESS = 3;
 // For each phone. The last one can still get its text when the user starts a new one.
 const MAX_DICTATIONS = 2;
+// Its dictations, and lost connections that iroh has not seen yet.
+const MAX_CONNECTIONS = 10;
 const STRANGER_LOG_MS = 60_000;
 const NETWORKS_MS = 1000;
 
@@ -153,7 +155,9 @@ async function startReceiver({
     if (PAIR_ALPN.equals(alpn)) await pair(connection, phone);
     else if (NEAR_ALPN.equals(alpn)) await pairNear(connection, phone);
     else if (!paired.has(phone)) refuse(connection);
-    else {
+    else if (count([...open.values()], phone) >= MAX_CONNECTIONS) {
+      connection.close(1n, Buffer.from("too many"));
+    } else {
       open.set(connection, phone);
       connection.closed().finally(() => open.delete(connection));
       return connection;
@@ -177,9 +181,12 @@ async function startReceiver({
     if (!connection) return;
     const phone = connection.remoteId().toString();
     log({ event: "connected", path: pathOf(connection) });
-    // One connection is one dictation, so a second stream is never read.
+    // One connection is one dictation. Nobody would read a second stream, and it would fill the memory.
+    const closeIt = () => connection.close(1n, Buffer.from("one stream"));
+    connection.acceptUni().then(closeIt, () => {});
     const stream = await connection.acceptBi().catch(() => null);
     if (!stream) return;
+    connection.acceptBi().then(closeIt, () => {});
     // The user can remove the phone while its connection is open.
     if (!paired.has(phone)) return refuse(connection);
     dictating.push(phone);

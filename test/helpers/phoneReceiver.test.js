@@ -155,9 +155,8 @@ test("a paired phone gets the text, one dictation for each connection", async (t
     });
     took = performance.now() - started;
     assert.equal(dictations.at(-1).bytes, seconds * SECOND);
-    dictate(connection).catch(() => {});
     await new Promise((resolve) => setTimeout(resolve, 1000));
-    connection.close(...DONE);
+    await assert.rejects(dictate(connection), /one stream/);
     await waitFor(() => log.at(-1).event === "answered");
   }
   assert.equal(dictations.length, 2);
@@ -533,6 +532,32 @@ test("a phone has at most two dictations at once", async (t) => {
   resolve({ text: "hello test" });
   await Promise.all(first);
   assert.equal((await start()).text, "hello test");
+});
+
+test("a paired phone cannot hold many connections or open a second stream", async (t) => {
+  const { laptop, phone } = await startLaptop(t);
+  const held = [];
+  for (let i = 0; i < 10; i++) held.push(await connect(t, laptop, phone));
+  const more = await connect(t, laptop, phone);
+  await more.closed();
+  assert.match(more.closeReason(), /too many/);
+  for (const connection of held) connection.close(...DONE);
+
+  for (const second of ["openUni", "openBi"]) {
+    let reason;
+    do {
+      const connection = await connect(t, laptop, phone);
+      for (const open of ["openBi", second]) {
+        const stream = await connection[open]().catch(() => null);
+        held.push(stream);
+        await (stream?.send ?? stream)?.writeAll(message(HEADER)).catch(() => {});
+      }
+      await connection.closed();
+      reason = connection.closeReason();
+      // The laptop sees the end of the first ones a moment later.
+    } while (/too many/.test(reason));
+    assert.match(reason, /one stream/);
+  }
 });
 
 test("strangers cannot fill the log", async (t) => {
