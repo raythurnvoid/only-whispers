@@ -35,7 +35,7 @@ function makeAutoUpdater() {
 // updater.js requires electron lazily too, so the mocks stay until the test ends.
 function createUpdateManager(t, { isPackaged = true, platform = "win32" } = {}) {
   const autoUpdater = makeAutoUpdater();
-  const dictation = { active: false };
+  const dictation = { active: false, blocked: false };
   const nativeUpdater = new EventEmitter();
   Object.defineProperty(process, "platform", { value: platform, configurable: true });
   delete require.cache[updaterModulePath];
@@ -62,6 +62,7 @@ function createUpdateManager(t, { isPackaged = true, platform = "win32" } = {}) 
   const manager = new UpdateManager();
   manager.setWindowManager({
     isDictationActive: () => dictation.active,
+    setOnboardingActive: (active) => (dictation.blocked = active),
     controlPanelWindow: {
       isDestroyed: () => false,
       webContents: { send: (channel, payload) => sent.push({ channel, payload }) },
@@ -301,7 +302,7 @@ test("Install waits for a newer release that a check finds during the dictation"
 });
 
 test("Install lets the speech and cleanup programs end first, at most 8 seconds", async (t) => {
-  const { manager, autoUpdater } = createUpdateManager(t);
+  const { manager, autoUpdater, dictation } = createUpdateManager(t);
   const { register } = require(sidecarsModulePath);
   const check = t.mock.method(autoUpdater, "checkForUpdates", available("0.2.0"));
   await manager.checkForUpdates();
@@ -319,6 +320,7 @@ test("Install lets the speech and cleanup programs end first, at most 8 seconds"
   await tick();
   assert.equal(ended, true, "the programs are asked to end");
   assert.deepEqual(autoUpdater.installs, [], "the installer waits for them");
+  assert.equal(dictation.blocked, true, "no new dictation starts in this time");
 
   // The check of every 4 hours comes now.
   check.mock.mockImplementation(available("0.3.0"));

@@ -193,6 +193,8 @@ class UpdateManager {
     // The installer kills the app, and Kiita ends with it. So they end their work first, as on a
     // normal quit: the text for a phone, a Retry or an Upload can still run on the graphics card.
     this.isStopping = true;
+    // The installer would cut a dictation that starts now.
+    this.windowManager?.setOnboardingActive(true);
     await shutdownAll();
     this.isStopping = false;
     // Silent on Windows, so the NSIS installer shows no wizard; relaunch after.
