@@ -1280,7 +1280,7 @@ test("Windows asks again when the field is in a window that is no longer in fron
       "terminal",
       { field: false, isTerminal: true },
       100,
-      { writable: true, window: "B2", checks: 2 },
+      { writable: true, window: "B2", checks: 1 },
     ],
     ["notepad", { field: true }, 5000, { writable: false, answer: "focus_changed", checks: 1 }],
   ]) {
@@ -1307,20 +1307,19 @@ test("Windows asks again when the field is in a window that is no longer in fron
   }
 });
 
-test("Windows asks again when the user left a terminal for a text field during the check", async () => {
-  const { manager } = focusManager({});
+test("Windows reads only the window again when the user left a terminal during the check", async () => {
+  const { manager, probes } = focusManager({
+    verdict: { verdict: "editable", context: { window: 0xb2, before: "slack", after: "" } },
+  });
   let checks = 0;
   manager._probeTarget = async () =>
     checks++ ? { id: "B2", isTerminal: false } : { id: "A1", isTerminal: true };
-  manager.textEditMonitor.isFocusedEditable = async () => ({
-    verdict: "editable",
-    context: { window: 0xb2, before: "slack", after: "" },
-  });
   const { writable, window, context } = await manager.isFocusWritable({ withContext: true });
   assert.deepEqual(
     { writable, window, before: context?.before },
     { writable: true, window: "B2", before: "slack" }
   );
+  assert.deepEqual([checks, probes.length], [2, 1]);
 });
 
 test("without the probe binary the paste goes ahead as before", async () => {

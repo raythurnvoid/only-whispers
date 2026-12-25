@@ -103,7 +103,7 @@ int main(int argc, char **argv) {
         GetWindowThreadProcessId(GetForegroundWindow(), &pid);
         HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
         if (process) QueryFullProcessImageNameA(process, 0, program, &size);
-        printf("ERROR another window stays in front: %s %s\n", className, program);
+        printf("ERROR the test window did not get the front, it has: %s %s\n", className, program);
         return 1;
     }
     SetFocus(fields[front == windows[1]]); /* the window may have been in front before it had a field */

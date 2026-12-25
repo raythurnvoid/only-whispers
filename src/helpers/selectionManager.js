@@ -233,21 +233,22 @@ class SelectionManager {
           }),
       ]);
       const verdict = withContext ? probe.verdict : probe;
+      // The field is in a window that is no longer in front.
+      const isMoved = () =>
+        target && probe.context?.window && probe.context.window !== parseInt(target.id, 16);
+      // A terminal needs no field, so only the window is read again.
       if (
-        verdict !== "editable" &&
         target?.isTerminal &&
-        this.now() - start > TERMINAL_ANSWER_MAX_MS
+        (isMoved() || (verdict !== "editable" && this.now() - start > TERMINAL_ANSWER_MAX_MS))
       ) {
         target = await this._probeTarget(PASTE_CHECK_TIMEOUT_MS);
       }
-      // The field is in a window that is no longer in front.
-      const moved =
-        target && probe.context?.window && probe.context.window !== parseInt(target.id, 16);
-      const now = this.now();
-      if (moved && now < start + PASTE_CHECK_TIMEOUT_MS) {
-        return this._focusWritable(withContext, start, askUntil);
-      }
+      const moved = isMoved();
       if ((verdict !== "editable" || moved) && !target?.isTerminal) {
+        const now = this.now();
+        if (moved && now < start + PASTE_CHECK_TIMEOUT_MS) {
+          return this._focusWritable(withContext, start, askUntil);
+        }
         const until = Math.min(askUntil, now + CHROMIUM_WAKE_MS, start + PASTE_CHECK_TIMEOUT_MS);
         if (target?.windowClass === "Chrome_WidgetWin_1" && now + CHROMIUM_RECHECK_MS < until) {
           await new Promise((resolve) => setTimeout(resolve, CHROMIUM_RECHECK_MS));
