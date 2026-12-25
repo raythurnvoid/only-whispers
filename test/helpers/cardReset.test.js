@@ -124,7 +124,7 @@ test("each new recording can restart Kiita, also after a cancel and without a te
 });
 
 test("a card that always fails starts Kiita only with a recording", async (t) => {
-  const { model, sound } = await setup(t);
+  const { model, cuda, sound } = await setup(t);
   card("broken");
   const { readFileSync } = fs;
   // Each new program gets another card than the one it works on.
@@ -132,6 +132,7 @@ test("a card that always fails starts Kiita only with a recording", async (t) =>
     file === path.join(folder, "card") ? "other" : readFileSync(file, ...rest)
   );
   await model.warm(true);
+  await until(() => starts("kiita") === 2 && cuda.ready, "the restart for the recording");
   await assert.rejects(model.transcribe(sound), /stopped/);
   await new Promise((resolve) => setTimeout(resolve, 500));
   assert.equal(starts("kiita"), 3, "one restart for the recording, one for its sound, and no more");
