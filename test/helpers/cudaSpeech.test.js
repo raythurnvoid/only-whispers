@@ -582,9 +582,14 @@ for (const cancel of [false, true]) {
       if (cudaResult) worker.emit("message", { text });
       else if (finish || !live) worker.emit("message", { cudaPcm: Buffer.alloc(1280), cudaId: 1 });
     });
-    await assert.rejects(model.startRecording().finish(), /stopped/);
+    const live = model.startRecording();
+    const given = assert.rejects(live.finish(), { name: "AbortError" });
+    await new Promise(setImmediate);
     const restart = model.cudaStart;
     assert.ok(restart, "live loss started recovery before the file retry");
+    // The live sound waits for the restart. After 15 s the renderer sends the file instead.
+    live.cancel();
+    await given;
     const controller = new AbortController();
     const deliver = t.mock.fn();
     const saved = model.transcribe("file", { signal: controller.signal }).then(deliver);
@@ -643,6 +648,8 @@ test("a saved retry cannot hold up the repair it needs", async (t) => {
 for (const fail of [false, true]) {
   test(`live timing only logs the three offsets from release, failure = ${fail}`, async (t) => {
     const model = await recovery(t, fail ? "bad" : "OUT 6f6b");
+    // This recording already had its restart, so the lost sound is not sent again.
+    model.cuda.retried = true;
     const { writeDictationTiming } = require("../../src/helpers/startTimingLog");
     t.mock.method(Date, "now", () => 1100);
     fakeWorker(t, model, (worker, { chunk, finish, cudaResult, text }) => {
@@ -673,31 +680,48 @@ for (const fail of [false, true]) {
   });
 }
 
-test("only the next Qwen prime checks a lost card and hard failure schedules retry", async (t) => {
+test("a lost card checks Qwen at once, and a hard failure schedules its retry", async (t) => {
   const model = await recovery(t);
   const { cuda, cleanup } = model;
+  const turn = () => new Promise(setImmediate);
   cleanup.controller = new AbortController();
   cleanup.connection = { slow: 0 };
   const complete = t.mock.method(cleanup, "complete", async () => {});
-  await cleanup.prime("rules");
-  const waking = cleanup.prime("rules");
+  await cleanup.prime("rules", ["example"]);
+  const waking = cleanup.prime("rules", ["example"]);
   assert.equal(complete.mock.callCount(), 2, "one call for each recording");
   assert.equal(cleanup.isReady(), true, "a normal call does not hold Qwen back");
   await waking;
+  const checked = Promise.withResolvers();
+  complete.mock.mockImplementation(() => checked.promise);
   cuda.fail(cuda.child);
-  await model.cudaStart;
-  const checking = cleanup.prime("rules");
-  assert.equal(complete.mock.callCount(), 3);
+  assert.equal(complete.mock.callCount(), 3, "without a new recording");
+  const { arguments: sent } = complete.mock.calls[2];
+  assert.deepEqual([sent[1], sent[6]], ["rules", ["example"]], "the rules stay in memory");
   assert.equal(cleanup.isReady(), false, "do not wait behind the check");
+  checked.resolve();
+  await turn();
+  assert.equal(cleanup.isReady(), true);
+  await model.cudaStart;
+
+  // A slow answer still runs. The next recording checks.
+  cleanup.connection.slow = 1;
+  cuda.fail(cuda.child);
+  assert.equal(complete.mock.callCount(), 3);
+  cleanup.connection.slow = 0;
+  const checking = cleanup.prime("rules");
+  assert.equal(cleanup.isReady(), false);
   await checking;
   await cleanup.prime("rules");
+  assert.equal(complete.mock.callCount(), 5);
   assert.equal(cleanup.isReady(), true);
-  assert.equal(complete.mock.callCount(), 4);
-  cuda.fail(cuda.child);
+  await model.startCuda();
+
   complete.mock.mockImplementation(async () => {
     throw Error("offline");
   });
-  await cleanup.prime("rules");
+  cuda.fail(cuda.child);
+  await turn();
   assert.equal(cleanup.connection, null, "hard failure stops Qwen");
   assert.equal(cleanup.retries, 1, "normal retry is scheduled");
   await cleanup.shutdown();
@@ -819,6 +843,99 @@ test("the saved audio waits for the cancelled live one, and starts Kiita again i
   hangs.reject(new Error("CUDA speech stopped."));
   assert.equal((await saved).text, "text");
   assert.equal(start.mock.callCount(), 1);
+});
+
+test("a recording start sends a silent job, and a slow answer never restarts Kiita", async (t) => {
+  const model = await recovery(t);
+  const { cuda } = model;
+  const { child } = cuda;
+  fakeWorker(t, model, () => {});
+  model.getDictionary = () => ["Kiita"];
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await model.warm();
+  await model.warm("waitForGpu");
+  assert.equal(child.stdin.write.mock.callCount(), 0, "only for a new recording");
+  // A card that slept needed 1.8 s. A full one can need longer.
+  for (const ms of [3000, 13999]) {
+    const answer = Promise.withResolvers();
+    cuda.lines.next = () => answer.promise;
+    assert.equal((await model.warm(true)).gpuReady, true, "the recording does not wait for it");
+    const [data] = child.stdin.write.mock.calls.at(-1).arguments;
+    assert.equal(data.readUInt32LE(), 16000);
+    assert.equal(data.readUInt32LE(4), 0x80000005, "a draft, so a final text stops it");
+    assert.equal(data.toString("utf8", 8, 13), "Kiita", "the list of the real text");
+    assert.ok(data.subarray(13).every((byte) => !byte));
+    now += ms;
+    t.mock.timers.tick(ms);
+    answer.resolve({ value: "OUT " });
+    await new Promise(setImmediate);
+    assert.equal(child.kill.mock.callCount(), 0, `an answer after ${ms} ms`);
+    assert.equal(cuda.ready, true);
+    assert.ok(!cuda.slow, "it does not hold back the drafts");
+  }
+  assert.equal(cuda.start.mock.callCount(), 0);
+});
+
+test("no silent job while Kiita starts or is on trial, or with Parakeet", async (t) => {
+  for (const state of ["starts", "trial", "parakeet"]) {
+    const model = await recovery(t);
+    const { cuda } = model;
+    const { child } = cuda;
+    t.mock.method(model, "installedModel", async () => ({ directory: "old" }));
+    fakeWorker(t, model, () => {});
+    if (state === "starts") cuda.ready = false;
+    if (state === "trial") cuda.trial = true;
+    if (state === "parakeet") cuda.selected = "parakeet";
+    assert.ok(await model.warm(true));
+    assert.equal(cuda.start.mock.callCount(), state === "starts" ? 1 : 0, state);
+    assert.equal(child.stdin.write.mock.callCount(), 0, state);
+    assert.equal(cuda.child.stdin.write.mock.callCount(), 0, state);
+    assert.equal(cuda.trial, state === "trial", "still waits for the first text");
+  }
+});
+
+test("a sound is sent at most twice, also when new recordings allow more restarts", async (t) => {
+  const model = await recovery(t);
+  const { cuda } = model;
+  cuda.start.mock.mockImplementation(async () => {
+    cuda.retried = false;
+    running(t, cuda, cuda.start.mock.callCount() ? "OUT 6f6b" : undefined);
+  });
+  fakeWorker(t, model, (worker, { cudaResult, text }) =>
+    worker.emit("message", cudaResult ? { text } : { cudaPcm: Buffer.alloc(1280), cudaId: 1 })
+  );
+  await assert.rejects(model.transcribe("file"), /stopped/);
+  await model.cudaStart;
+  assert.equal((await model.transcribe("file")).text, "ok", "Retry");
+});
+
+test("a lost sound waits 30 seconds for the restart, then the recording fails", async (t) => {
+  const model = await recovery(t);
+  const { cuda } = model;
+  const started = Promise.withResolvers();
+  cuda.start.mock.mockImplementation(async () => {
+    await started.promise;
+    running(t, cuda, "OUT 6f6b");
+  });
+  fakeWorker(t, model, (worker, { cudaResult, text }) =>
+    worker.emit("message", cudaResult ? { text } : { cudaPcm: Buffer.alloc(1280), cudaId: 1 })
+  );
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const failed = t.mock.fn();
+  const recording = model.transcribe("file").catch(failed);
+  const turn = () => new Promise(setImmediate);
+  await turn();
+  t.mock.timers.tick(29999);
+  await turn();
+  assert.equal(failed.mock.callCount(), 0);
+  t.mock.timers.tick(1);
+  await recording;
+  assert.match(failed.mock.calls[0].arguments[0].message, /still starting/);
+  started.resolve();
+  await model.cudaStart;
+  assert.equal((await model.transcribe("file")).text, "ok", "Retry");
 });
 
 test("a draft is marked, never fails, and only finished work says if the card is slow", async (t) => {

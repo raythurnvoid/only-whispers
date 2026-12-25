@@ -617,11 +617,13 @@ test("streaming keeps mic audio local until the press is confirmed", async (t) =
   prepared.recorder.ondataavailable({ data: chunk });
   await new Promise(setImmediate);
   assert.equal(provider.send.mock.callCount(), 0, "no audio sent during preparation");
+  manager.warmLocalRecording = t.mock.fn();
   const starting = manager.startStreamingRecording();
   assert.deepEqual(await sent.promise, pcm, "the first buffered audio reaches the provider");
   assert.equal(start.mock.callCount(), 1, "start the provider before sending buffered audio");
   recovery.resolve();
   assert.equal(await starting, true);
+  assert.equal(manager.warmLocalRecording.mock.callCount(), 0, "Mistral writes the text");
   assert.equal(manager.streamingProcessor, input.processor);
   assert.deepEqual(manager.streamingFallbackChunks, [chunk], "saved audio also keeps the opening");
   manager._finalizeStreamingRecording = async () => {};

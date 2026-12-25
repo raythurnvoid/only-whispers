@@ -282,10 +282,10 @@ class IPCHandlers {
       userData: app.getPath("userData"),
       safeStorage,
       isDictating: () => this.windowManager.isDictationActive(),
-      waitForModel: async () => {
+      waitForModel: async (isStart) => {
         const { hasMistralKey } = await import("./transcriptionRoute.ts");
         if (hasMistralKey(this.environmentManager.getMistralKey())) return;
-        await localModel.warmLocalModel();
+        await localModel.warmLocalModel(isStart);
       },
       transcribe: (file) =>
         transcribeSavedAudio(

@@ -16,6 +16,9 @@ const SOURCE = `https://huggingface.co/cattworks/kiita-nano-gguf/resolve/${REVIS
 const BYTES = 367251072;
 const CHECKSUM = "93f372f3d15b8f0d6cfe92d31220ed8bf672ac1ac8b5fb45dc9517616dcbd491";
 
+// One second, the same sound that the program runs at each start.
+const SILENCE = Buffer.alloc(64000);
+
 async function verified(file, signal) {
   try {
     const hash = createHash("sha256");
@@ -25,6 +28,12 @@ async function verified(file, signal) {
     if (error.code === "ENOENT") return false;
     throw error;
   }
+}
+
+// The same file on the disk, with nothing changed in it.
+async function fileId(file) {
+  const { dev, ino, size, mtimeNs } = await fs.promises.stat(file, { bigint: true });
+  return [dev, ino, size, mtimeNs].join(" ");
 }
 
 class CudaSpeech {
@@ -78,7 +87,11 @@ class CudaSpeech {
     if (!fs.existsSync(this.model)) {
       await fs.promises.link(this.oldModel, this.model).catch(() => {});
     }
-    const hasModel = await verified(this.model, signal);
+    // A restart in the same run doesn't read the same file again (launchCuda forgets it
+    // after a failed start).
+    const id = await fileId(this.model).catch(() => null);
+    const hasModel = (!!id && id === this.verifiedId) || (await verified(this.model, signal));
+    this.verifiedId = hasModel ? id : null;
     const hasRuntime = await this.runtime.hasRuntime();
     if (hasModel && hasRuntime) return;
     this.download = {
@@ -162,6 +175,16 @@ class CudaSpeech {
     this.problem = undefined;
   }
 
+  // After a graphics driver reset the program has lost the card, but it notices that only
+  // with its next work. So each recording starts with a short one, and a dead program ends now.
+  // It also wakes a sleeping card while the user speaks.
+  async checkCard(terms) {
+    if (!this.ready || this.trial) return;
+    this.checking = true;
+    await this.decode(SILENCE, terms, true, true).catch(() => {});
+    this.checking = false;
+  }
+
   fail(child, reason = "exit") {
     if (this.child !== child) return;
     const wasReady = this.ready;
@@ -169,7 +192,7 @@ class CudaSpeech {
     child.kill();
     if (!wasReady) return;
     this.problem = "runtime";
-    this.onLoss?.(reason);
+    this.onLoss?.(this.checking ? `check-${reason}` : reason);
   }
 
   async read(timeout) {
@@ -202,7 +225,8 @@ class CudaSpeech {
     const seconds = pcm.length / 64000;
     const line = await this.read(live ? Math.max(14000, 10000 + 500 * seconds) : 60000);
     if (isDraft && line === "STOP") return null;
-    this.slow = performance.now() - start > 1000;
+    // Silence says nothing about the speed of a real text.
+    if (pcm !== SILENCE) this.slow = performance.now() - start > 1000;
     const [, kind, hex] = /^(OUT|FAIL) ((?:[0-9a-fA-F]{2})*)$/.exec(line) ?? [];
     if (!kind) {
       this.fail(child, "bad-reply");
