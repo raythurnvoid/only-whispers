@@ -123,13 +123,14 @@ const muted = { muted: true };
 test("Windows says at once that the mic is muted, and the app tries every mic only once", async (t) => {
   const { manager, problems, errors, tracks, wait } = await setup(t, { mics: [muted] });
   void manager.prepareMicCapture();
-  const started = manager.startRecording();
+  let started;
+  void manager.startRecording().then((result) => (started = result));
   await flush();
   assert.deepEqual(problems, ["muted"], "before the first wait");
   assert.deepEqual(errors, []);
   await wait(1800);
-  assert.equal(await started, false);
-  assert.equal(tracks.length, 3, "one round: the same mic twice, then the default one");
+  assert.equal(started, false, "the press ends after one round of tries");
+  assert.equal(tracks.length, 3, "the same mic twice, then the default one");
   assert.deepEqual(errors, ["Microphone Muted"]);
   assert.deepEqual(problems, ["muted"], "one notice for one press");
 
@@ -177,10 +178,13 @@ test("mics that are dead but not muted give the notice about no sound", async (t
 });
 
 test("a cancelled press shows no notice", async (t) => {
-  const { manager, problems, wait } = await setup(t, { mics: [muted] });
+  const { manager, problems, tracks, wait } = await setup(t, { platform: "darwin", mics: [muted] });
   void manager.prepareMicCapture();
+  await wait(300);
+  assert.equal(tracks.length, 1);
   manager.cancelPreparedMicCapture();
-  await wait(1800);
+  await wait(1500);
+  assert.equal(tracks.length, 3, "the tries go on without the press");
   assert.deepEqual(problems, []);
   assert.equal(manager._micUnusableError, null, "the next press tries the mics itself");
 });

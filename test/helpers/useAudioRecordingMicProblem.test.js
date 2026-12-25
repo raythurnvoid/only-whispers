@@ -130,7 +130,7 @@ test("Linux has no link to the sound settings, so the notice has no button", asy
   const { all, report } = await mount(t, "linux");
   await report("muted");
   assert.equal(all[0].title, muted.title);
-  assert.equal(all[0].actions, undefined);
+  assert.equal("actions" in all[0], false);
 });
 
 test("a recording without words asks whether the mic gave any sound", async (t) => {
