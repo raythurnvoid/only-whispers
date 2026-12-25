@@ -102,7 +102,7 @@ test("a recording start finds the lost card, and a very short dictation still ge
   card(2);
   await model.warm(true);
   assert.equal(cuda.ready, true, "an idle program does not notice the reset");
-  // Half a second later the user has already released the key.
+  // The user has already released the key.
   assert.equal((await model.transcribe(sound)).text, "text");
   assert.equal(starts("kiita"), 2);
   assert.equal(works("kiita")[0], 'draft 16000 "Kiita\\nQwen"');
@@ -134,17 +134,24 @@ test("a card that always fails starts Kiita only with a recording", async (t) =>
   await model.warm(true);
   await assert.rejects(model.transcribe(sound), /stopped/);
   await new Promise((resolve) => setTimeout(resolve, 500));
-  assert.equal(starts("kiita"), 2, "one restart, and no more without a new recording");
+  assert.equal(starts("kiita"), 3, "one restart for the recording, one for its sound, and no more");
 });
 
 test("a sound that is lost with the program goes to the new one, but only once", async (t) => {
-  const { model, sound, logged } = await setup(t);
+  const { model, cuda, sound, logged } = await setup(t);
   // Without a recording start before it: Retry, Upload or a later part of a long recording.
   card(2);
   assert.equal((await model.transcribe(sound)).text, "text");
   assert.equal(works("kiita").filter((line) => line.startsWith("final")).length, 2);
   assert.equal(starts("kiita"), 2);
   assert.equal(logged()[0][1].reason, "exit");
+  // Two more resets: the recording start finds the first one, its sound the second one.
+  card(3);
+  await model.warm(true);
+  await until(() => starts("kiita") === 3 && cuda.ready, "the restart");
+  card(4);
+  assert.equal((await model.transcribe(sound)).text, "text");
+  assert.equal(logged().length, 3);
 });
 
 test("after a cancel or a quit, nothing starts and nothing is logged", async (t) => {

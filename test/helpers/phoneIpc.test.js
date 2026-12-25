@@ -87,6 +87,20 @@ test("a phone text goes to the pill window and comes back only from there", asyn
   assert.equal(main._phoneTexts.size, 0);
 });
 
+test("the start of a phone dictation looks for a lost card, but not with a Mistral key", async (t) => {
+  const { main } = setup();
+  let key = "";
+  main.environmentManager = { getMistralKey: () => key };
+  model.warmLocalModel = t.mock.fn(async () => true);
+  const phone = IPCHandlers.prototype._createPhoneDictation.call(main);
+  await phone.waitForModel(true);
+  await phone.waitForModel();
+  key = "key";
+  await phone.waitForModel(true);
+  const asked = model.warmLocalModel.mock.calls.map((call) => call.arguments[0]);
+  assert.deepEqual(asked, [true, undefined]);
+});
+
 test("the notice for a cut-off phone waits for the end of a dictation, and only the last state counts", async (t) => {
   const { main, pill } = setup();
   t.mock.timers.enable({ apis: ["setTimeout"] });

@@ -542,7 +542,10 @@ class LocalSpeechModel {
   // A sound that was lost with the program goes once more to the new one. Without a restart
   // on its way (onLoss), for example when the app closes, it fails.
   async writeText(pcm, terms, live, signal, isSecond = false) {
-    await this.waitForCuda(signal);
+    // In its trial, a lost Kiita is not started again (run).
+    if (!this.cuda.trial) await this.waitForCuda(signal);
+    // Each sound can restart a lost Kiita once, also if the recording start already did.
+    if (!isSecond) this.cuda.retried = false;
     const call = this.cuda.decode(pcm, terms, false, live);
     this.cudaCall = call.catch(() => {});
     try {

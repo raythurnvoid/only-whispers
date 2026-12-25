@@ -48,6 +48,7 @@ class CudaSpeech {
     this.preference = path.join(this.directory, "selected");
     this.controller = new AbortController();
     this.ready = false;
+    this.openJobs = 0;
     try {
       this.selected = fs.readFileSync(this.preference, "utf8");
     } catch (error) {
@@ -177,9 +178,10 @@ class CudaSpeech {
 
   // After a graphics driver reset the program has lost the card, but it notices that only
   // with its next work. So each recording starts with a short one, and a dead program ends now.
-  // It also wakes a sleeping card while the user speaks.
+  // It also wakes a sleeping card while the user speaks. Work that already runs finds a dead
+  // card by itself, and behind a long one this job could reach its time limit.
   async checkCard(terms) {
-    if (!this.ready || this.trial) return;
+    if (!this.ready || this.trial || this.openJobs) return;
     this.checking = true;
     await this.decode(SILENCE, terms, true, true).catch(() => {});
     this.checking = false;
@@ -223,7 +225,10 @@ class CudaSpeech {
     // A live recording that fails is decoded again from its saved audio, which gets
     // more time. The live one gives up 15 s after the release (liveLocalRecording.js).
     const seconds = pcm.length / 64000;
-    const line = await this.read(live ? Math.max(14000, 10000 + 500 * seconds) : 60000);
+    this.openJobs++;
+    const line = await this.read(live ? Math.max(14000, 10000 + 500 * seconds) : 60000).finally(
+      () => this.openJobs--
+    );
     if (isDraft && line === "STOP") return null;
     // Silence says nothing about the speed of a real text.
     if (pcm !== SILENCE) this.slow = performance.now() - start > 1000;

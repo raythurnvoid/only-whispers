@@ -648,8 +648,8 @@ test("a saved retry cannot hold up the repair it needs", async (t) => {
 for (const fail of [false, true]) {
   test(`live timing only logs the three offsets from release, failure = ${fail}`, async (t) => {
     const model = await recovery(t, fail ? "bad" : "OUT 6f6b");
-    // This recording already had its restart, so the lost sound is not sent again.
-    model.cuda.retried = true;
+    // Nothing restarts during a repair of the files, so the lost sound is not sent again.
+    model.cleanup.runtimeInstall = Promise.resolve();
     const { writeDictationTiming } = require("../../src/helpers/startTimingLog");
     t.mock.method(Date, "now", () => 1100);
     fakeWorker(t, model, (worker, { chunk, finish, cudaResult, text }) => {
@@ -878,22 +878,50 @@ test("a recording start sends a silent job, and a slow answer never restarts Kii
   assert.equal(cuda.start.mock.callCount(), 0);
 });
 
-test("no silent job while Kiita starts or is on trial, or with Parakeet", async (t) => {
-  for (const state of ["starts", "trial", "parakeet"]) {
+test("no silent job while Kiita starts, works or is on trial, or with Parakeet", async (t) => {
+  for (const state of ["starts", "works", "trial", "parakeet"]) {
     const model = await recovery(t);
     const { cuda } = model;
     const { child } = cuda;
     t.mock.method(model, "installedModel", async () => ({ directory: "old" }));
     fakeWorker(t, model, () => {});
     if (state === "starts") cuda.ready = false;
+    // For example an Upload on a full card, with a limit of 60 s.
+    const answer = Promise.withResolvers();
+    if (state === "works") {
+      cuda.lines.next = () => answer.promise;
+      cuda.decode(Buffer.alloc(1280), Buffer.alloc(0));
+    }
     if (state === "trial") cuda.trial = true;
     if (state === "parakeet") cuda.selected = "parakeet";
     assert.ok(await model.warm(true));
     assert.equal(cuda.start.mock.callCount(), state === "starts" ? 1 : 0, state);
-    assert.equal(child.stdin.write.mock.callCount(), 0, state);
-    assert.equal(cuda.child.stdin.write.mock.callCount(), 0, state);
+    const jobs = state === "works" ? 1 : 0;
+    assert.equal(child.stdin.write.mock.callCount(), jobs, state);
+    assert.equal(cuda.child.stdin.write.mock.callCount(), jobs, state);
     assert.equal(cuda.trial, state === "trial", "still waits for the first text");
+    answer.resolve({ value: "OUT 6f6b" });
+    await new Promise(setImmediate);
+    if (state !== "works") continue;
+    await model.warm(true);
+    assert.equal(child.stdin.write.mock.callCount(), 2, "the next recording asks again");
   }
+});
+
+test("a draft ends Kiita in its trial: the old model writes the text and stays", async (t) => {
+  const model = await recovery(t);
+  const { cuda } = model;
+  cuda.trial = true;
+  t.mock.method(model, "installedModel", async () => ({ directory: "old", model: "parakeet" }));
+  fakeWorker(t, model, (worker, { gpu, cudaResult }) => {
+    const sound = { cudaPcm: Buffer.alloc(1280), cudaId: 1 };
+    if (gpu?.cuda) worker.emit("message", { ...sound, isDraft: true });
+    else if (cudaResult === 1) worker.emit("message", { ...sound, cudaId: 2 });
+    else if (!cudaResult) worker.emit("message", { text: "old" });
+  });
+  assert.equal((await model.transcribe("file")).text, "old");
+  assert.equal(cuda.start.mock.callCount(), 0);
+  assert.equal(model.usesCuda, false);
 });
 
 test("a sound is sent at most twice, also when new recordings allow more restarts", async (t) => {
