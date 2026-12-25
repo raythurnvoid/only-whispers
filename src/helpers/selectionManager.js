@@ -243,11 +243,11 @@ class SelectionManager {
       // The field is in a window that is no longer in front.
       const moved =
         target && probe.context?.window && probe.context.window !== parseInt(target.id, 16);
+      const now = this.now();
+      if (moved && now < start + PASTE_CHECK_TIMEOUT_MS) {
+        return this._focusWritable(withContext, start, askUntil);
+      }
       if ((verdict !== "editable" || moved) && !target?.isTerminal) {
-        const now = this.now();
-        if (moved && now < start + PASTE_CHECK_TIMEOUT_MS) {
-          return this._focusWritable(withContext, start, askUntil);
-        }
         const until = Math.min(askUntil, now + CHROMIUM_WAKE_MS, start + PASTE_CHECK_TIMEOUT_MS);
         if (target?.windowClass === "Chrome_WidgetWin_1" && now + CHROMIUM_RECHECK_MS < until) {
           await new Promise((resolve) => setTimeout(resolve, CHROMIUM_RECHECK_MS));
