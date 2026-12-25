@@ -519,27 +519,40 @@ export function trimCopiedTail(transcript: string, output: string, after: string
   return /^[ \t]*[,:]/.test(after) ? kept.replace(/[,:]$/, "") : kept;
 }
 
-// Whether the last of these spoken words are the written ones in another spelling,
-// at most one letter apart: "jon" and "John", or "type script" and "TypeScript".
-function isRespelled(spoken: string[], written: string): boolean {
+// How many of the last spoken words are the written ones in another spelling, at most
+// one letter apart: 1 for "jon" and "John", 2 for "type script" and "TypeScript".
+function respelledWords(spoken: string[], written: string): number {
+  if (written.length < 4 || /\d/.test(written)) return 0;
+  const start = spoken.findIndex((_, i) => {
+    const heard = spoken.slice(i).join("");
+    return (
+      heard[0] === written[0] &&
+      Math.abs(heard.length - written.length) <= 1 &&
+      levenshteinDistance(heard, written) <= 1
+    );
+  });
+  return start < 0 ? 0 : spoken.length - start;
+}
+
+// Whether cleanup may drop these spoken words: fillers, a stutter or a correction.
+function mayDrop(spoken: string[], from: number, to: number): boolean {
+  const dropped = spoken.slice(from, to).filter((word) => !FILLERS.has(word));
+  const text = dropped.join(" ");
   return (
-    written.length > 3 &&
-    !/\d/.test(written) &&
-    spoken.some((_, i) => {
-      const heard = spoken.slice(i).join("");
-      return (
-        heard[0] === written[0] &&
-        Math.abs(heard.length - written.length) <= 1 &&
-        levenshteinDistance(heard, written) <= 1
-      );
-    })
+    !text ||
+    text === spoken.slice(Math.max(0, from - dropped.length), from).join(" ") ||
+    (!dropped.some((word) => NEGATIONS.has(word)) &&
+      SELF_CORRECTIONS.some((marker) => ` ${text} `.includes(` ${marker.join(" ")} `)))
   );
 }
 
-// The place of each answer word in the transcript, or -1 when it was not said there.
-function spokenPlaces(spoken: string[], answer: string[]): number[] {
+// Gives each answer word the number of its stretch. The words of one stretch were
+// said in this order, and cleanup dropped nothing between them that it must keep.
+// A word that was not said is a stretch of its own.
+function spokenStretches(spoken: string[], answer: string[]): number[] {
   const length = commonLengths(spoken, answer);
-  const places: number[] = [];
+  const stretches: number[] = [];
+  let stretch = 0;
   let i = 0;
   let j = 0;
   for (;;) {
@@ -553,11 +566,14 @@ function spokenPlaces(spoken: string[], answer: string[]): number[] {
       i = spoken.length;
       j = answer.length;
     }
-    const added = answer.slice(places.length, j);
-    const place = isRespelled(spoken.slice(from, i), added.join("")) ? from : -1;
-    places.push(...added.map(() => place));
-    if (isEnd) return places;
-    places.push(i++);
+    const added = answer.slice(stretches.length, j);
+    const respelled = respelledWords(spoken.slice(from, i), added.join(""));
+    if (!mayDrop(spoken, from, i - respelled)) stretch++;
+    for (const _ of added) stretches.push(respelled ? stretch : ++stretch);
+    if (added.length && !respelled) stretch++;
+    if (isEnd) return stretches;
+    stretches.push(stretch);
+    i++;
     j++;
   }
 }
@@ -576,21 +592,18 @@ export function fieldContextRejection(
   output: string,
   context: FieldContext
 ): string | null {
-  const withDigits = (text: string) => expanded(words(spokenDigits(text)));
+  const withDigits = (text: string) =>
+    expanded(words(spokenDigits(text.replace(NUMBER_FILLERS, ""))));
   const spoken = withDigits(transcript);
   const answer = withDigits(output);
   const original = ` ${spoken.join(" ")} `;
   const field = ` ${withDigits(`${context.before}\n${context.selected}\n${context.after}`).join(" ")} `;
-  let places: number[] | null = null;
+  let stretches: number[] | null = null;
   for (let i = 0; i + COPIED_RUN <= answer.length; i++) {
     const run = ` ${answer.slice(i, i + COPIED_RUN).join(" ")} `;
     if (!field.includes(run) || original.includes(run)) continue;
-    // Cleanup drops fillers, stutters and corrections between the spoken words.
-    places ??= spokenPlaces(spoken, answer);
-    const said = places.slice(i, i + COPIED_RUN);
-    if (said.includes(-1) || said[COPIED_RUN - 1] - said[0] >= COPIED_RUN * 2) {
-      return "copied_field";
-    }
+    stretches ??= spokenStretches(spoken, answer);
+    if (stretches[i] !== stretches[i + COPIED_RUN - 1]) return "copied_field";
   }
   const originalWords = expanded(words(transcript));
   const outputWords = expanded(words(output));
