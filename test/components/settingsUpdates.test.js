@@ -113,7 +113,7 @@ test("opening Settings checks for updates and offers retry or restart", async (t
   assert.equal(container.querySelector("progress").getAttribute("value"), "42");
   await settle("downloadError");
   assert.match(container.textContent, /controlPanel.update.downloadError/);
-  assert.equal(container.querySelector("progress"), null);
+  assert.equal(container.querySelectorAll("progress").length, 0);
   await click("common.retry");
   await React.act(async () => progress({ ...update, status: "preparing" }));
   assert.match(container.textContent, /controlPanel.update.preparing 1.1.0/);
