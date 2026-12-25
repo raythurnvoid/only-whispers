@@ -680,9 +680,10 @@ test("only the next Qwen prime checks a lost card and hard failure schedules ret
   cleanup.connection = { slow: 0 };
   const complete = t.mock.method(cleanup, "complete", async () => {});
   await cleanup.prime("rules");
-  await cleanup.prime("rules");
+  const waking = cleanup.prime("rules");
   assert.equal(complete.mock.callCount(), 2, "one call for each recording");
   assert.equal(cleanup.isReady(), true, "a normal call does not hold Qwen back");
+  await waking;
   cuda.fail(cuda.child);
   await model.cudaStart;
   const checking = cleanup.prime("rules");
