@@ -1299,7 +1299,7 @@ class ClipboardManager {
         });
 
         pasteProcess.on("close", (code) => {
-          if (hasTimedOut) return;
+          if (hasTimedOut && code !== 0) return;
           clearTimeout(timeoutId);
 
           const elapsed = Date.now() - startTime;
@@ -1343,11 +1343,18 @@ class ClipboardManager {
 
         const timeoutId = setTimeout(() => {
           hasTimedOut = true;
-          this.safeLog("⏱️ Windows fast-paste timeout, falling back to nircmd/PowerShell");
-          killProcess(pasteProcess, "SIGKILL");
-          pasteProcess.removeAllListeners();
-          this.pasteWithNircmdOrPowerShell(originalClipboard, options).then(resolve).catch(reject);
-        }, 2000);
+          this.safeLog("⏱️ Windows fast-paste timeout");
+          pasteProcess.kill();
+          // It may have sent the keys already, so another way could paste the text twice.
+          // "close" can still say that it was done, and the app gets time to read the text.
+          setTimeout(() => {
+            reject(
+              new Error(
+                "Paste operation timed out. Text is copied to clipboard - please paste manually with Ctrl+V."
+              )
+            );
+          }, READ_DELAYS.win32);
+        }, 5000);
       }, PASTE_DELAYS.win32_fast);
     });
   }

@@ -581,6 +581,70 @@ test("pasteWithFastPaste sends no args when nothing was captured", async () => {
   assert.deepEqual(spawnCalls[0].args, []);
 });
 
+// Starts a paste with a made-up Windows paste program that only the test can end.
+async function startHangingPaste(t) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const started = [];
+  const program = new EventEmitter();
+  program.stdout = new EventEmitter();
+  program.stderr = new EventEmitter();
+  program.exitCode = null;
+  program.kill = t.mock.fn();
+  const TestClipboardManager = loadClipboardManager({
+    spawn: (command) => {
+      started.push(command);
+      return program;
+    },
+  });
+  const paste = new TestClipboardManager().pasteWithFastPaste("windows-fast-paste.exe", null).then(
+    () => "pasted",
+    (error) => error.message
+  );
+  t.mock.timers.tick(100);
+  assert.deepEqual(started, ["windows-fast-paste.exe"]);
+  return { program, paste, started };
+}
+
+test("a slow Windows paste program gets 5 seconds, and nothing else pastes", async (t) => {
+  const { program, paste, started } = await startHangingPaste(t);
+  t.mock.timers.tick(4000);
+  t.mock.timers.tick(800);
+  assert.deepEqual(started, ["windows-fast-paste.exe"]);
+  assert.equal(program.kill.mock.callCount(), 0);
+
+  program.emit("close", 0);
+  assert.equal(await paste, "pasted");
+});
+
+for (const [when, code, expected] of [
+  ["was stopped", null, /timed out\. Text is copied to clipboard/],
+  ["can't be stopped", undefined, /timed out\. Text is copied to clipboard/],
+  ["was just done", 0, /^pasted$/],
+]) {
+  test(`a Windows paste program that ${when} after 5 seconds has no second paste`, async (t) => {
+    const { program, paste, started } = await startHangingPaste(t);
+    t.mock.timers.tick(5000);
+    assert.equal(program.kill.mock.callCount(), 1);
+    if (code !== undefined) program.emit("close", code);
+    let ended = false;
+    void paste.then(() => (ended = true));
+    t.mock.timers.tick(499);
+    await new Promise(setImmediate);
+    assert.equal(ended, code === 0, "the app may still read the clipboard");
+    t.mock.timers.tick(1000);
+
+    assert.deepEqual(started, ["windows-fast-paste.exe"]);
+    assert.match(await paste, expected);
+  });
+}
+
+test("a Windows paste program that pasted nothing is followed by the second way", async (t) => {
+  const { program, started } = await startHangingPaste(t);
+  program.emit("close", 2);
+  t.mock.timers.tick(1000);
+  assert.equal(started.length, 2);
+});
+
 test("Hyprland paste uses the current symbolic shortcut dispatcher", async () => {
   const spawnCalls = [];
   const TestClipboardManager = loadClipboardManager({
