@@ -4,6 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const PluginHost = require("../../../src/helpers/pluginHost");
 const removeFolder = require("./removeFolder");
+const sharedJson = require("./sharedJson");
 
 const PLUGIN = path.join(__dirname, "../../../examples/plugins/t3code/plugin.mjs");
 const FAKE_T3 = path.join(__dirname, "fakeT3.js");
@@ -40,11 +41,11 @@ async function setupT3Plugin(t, files) {
   }
   fs.writeFileSync(inHome("world.json"), JSON.stringify({ modes: {}, chats: [], calls: [] }));
   const world = (change) => {
-    const now = JSON.parse(fs.readFileSync(inHome("world.json"), "utf8"));
+    const now = sharedJson.read(inHome("world.json"));
     // Only with a change: fakeT3 can write the file at the same time.
     if (change) {
       change(now);
-      fs.writeFileSync(inHome("world.json"), JSON.stringify(now));
+      sharedJson.write(inHome("world.json"), now);
     }
     return now;
   };
@@ -128,9 +129,13 @@ async function setupT3Plugin(t, files) {
         .length,
     // The text for the pill, or "error: ..."
     say: async (text, modes = {}, limitMs) => {
-      const before = world((now) => (now.modes = modes)).calls.length;
       const slow = Object.keys(modes).filter((command) => /late|never/.test(modes[command]));
-      fs.writeFileSync(limitFile, String(limitMs ?? (slow.length ? 2500 : 15000)));
+      const limit = String(limitMs ?? (slow.length ? 2500 : 15000));
+      // Only what is new, since the call for the text before can still use both files.
+      const isNew = JSON.stringify(world().modes) !== JSON.stringify(modes);
+      if (isNew) world((now) => (now.modes = modes));
+      const before = world().calls.length;
+      if (fs.readFileSync(limitFile, "utf8") !== limit) fs.writeFileSync(limitFile, limit);
       const answer = await host.dictate({ hotkey: "talk", text, target: chosen });
       // On a slow PC the call can still be starting. It must read its mode before the next one is set.
       await until(() => slow.every((command) => world().calls.includes(command, before)));

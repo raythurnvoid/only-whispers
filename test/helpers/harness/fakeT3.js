@@ -9,24 +9,15 @@
 //   late     does it, and answers after 6 s
 //   renamed  does it, but "threadId" has another name in the answer
 const fs = require("node:fs");
+const sharedJson = require("./sharedJson");
 
 const [file, , ...args] = process.argv.slice(2);
 const [command, target] = args;
 const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const project = flag("--project");
 const text = command === "send" || command === "start" ? fs.readFileSync(0, "utf8") : "";
-const world = JSON.parse(fs.readFileSync(file, "utf8"));
-// In one step, since the test can read the file now. Windows refuses that while it is open.
-const save = () => {
-  fs.writeFileSync(`${file}.new`, JSON.stringify(world));
-  for (let tries = 1; ; tries++) {
-    try {
-      return fs.renameSync(`${file}.new`, file);
-    } catch (error) {
-      if (tries === 1000) throw error;
-    }
-  }
-};
+const world = sharedJson.read(file);
+const save = () => sharedJson.write(file, world);
 const mode = world.modes[command] ?? world.modes.all ?? "ok";
 world.calls.push(command);
 save();
