@@ -674,6 +674,7 @@
     "added": "Vinculado el {{date}}",
     "pair": "Vincular un teléfono",
     "scan": "En la app Only Whispers del teléfono, escanea este código o toca este ordenador. Funciona una sola vez, durante 5 minutos.",
+    "notPublic": "La app para el teléfono aún no es pública.",
     "codeOld": "Este código ya no funciona.",
     "newCode": "Código nuevo",
     "portsBusy": "Otros programas usan todos los puertos que esto necesita. Cierra uno de ellos y luego desactiva y vuelve a activar esto.",

@@ -206,6 +206,11 @@ export default function PhoneSection() {
                   <>
                     <img src={code.image} alt={t("phone.pair")} width={260} height={260} />
                     <p className="max-w-sm text-sm text-muted-foreground">{t("phone.scan")}</p>
+                    {phones.length === 0 && (
+                      <p className="max-w-sm text-sm text-muted-foreground">
+                        {t("phone.notPublic")}
+                      </p>
+                    )}
                     {isNearOff && (
                       <p role="alert" className="max-w-sm text-sm text-foreground">
                         {t("phone.near.off")}

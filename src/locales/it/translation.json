@@ -674,6 +674,7 @@
     "added": "Associato il {{date}}",
     "pair": "Associa un telefono",
     "scan": "Nell'app Only Whispers sul telefono, scansiona questo codice o tocca questo computer. Funziona una volta sola, per 5 minuti.",
+    "notPublic": "L'app per il telefono non è ancora pubblica.",
     "codeOld": "Questo codice non funziona più.",
     "newCode": "Nuovo codice",
     "portsBusy": "Altri programmi usano tutte le porte necessarie. Chiudine uno, poi disattiva e riattiva questa opzione.",

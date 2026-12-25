@@ -674,6 +674,7 @@
     "added": "Gekoppelt am {{date}}",
     "pair": "Handy koppeln",
     "scan": "Scanne diesen Code in der Only-Whispers-App auf deinem Handy, oder tippe dort auf diesen Computer. Er funktioniert einmal, 5 Minuten lang.",
+    "notPublic": "Die Handy-App ist noch nicht veröffentlicht.",
     "codeOld": "Dieser Code funktioniert nicht mehr.",
     "newCode": "Neuer Code",
     "portsBusy": "Andere Programme benutzen alle Ports, die dafür nötig sind. Schließe eines davon und schalte dies dann aus und wieder ein.",

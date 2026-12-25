@@ -674,6 +674,7 @@
     "added": "Pareado em {{date}}",
     "pair": "Parear um celular",
     "scan": "No app Only Whispers do celular, escaneie este código ou toque neste computador. Ele funciona uma vez, por 5 minutos.",
+    "notPublic": "O app para celular ainda não é público.",
     "codeOld": "Este código não funciona mais.",
     "newCode": "Novo código",
     "portsBusy": "Outros programas usam todas as portas necessárias. Feche um deles e depois desative e ative esta opção.",

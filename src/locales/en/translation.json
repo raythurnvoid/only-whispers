@@ -674,6 +674,7 @@
     "added": "Paired on {{date}}",
     "pair": "Pair a phone",
     "scan": "In the Only Whispers app on your phone, scan this code or tap this computer. It works once, for 5 minutes.",
+    "notPublic": "The phone app is not public yet.",
     "codeOld": "This code no longer works.",
     "newCode": "New code",
     "portsBusy": "Other programs use all the ports that this needs. Close one of them, then turn this off and on.",

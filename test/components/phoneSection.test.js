@@ -88,8 +88,10 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
     await click(toggle());
     assert.deepEqual(api.setPhoneDictationEnabled.mock.calls[0].arguments, [true]);
     assert.match(container.textContent, /phone\.none/);
+    assert.doesNotMatch(container.textContent, /phone\.notPublic/);
     await press("phone.pair");
     assert.deepEqual(codes(), ["data:code-0"]);
+    assert.match(container.textContent, /phone\.notPublic/);
     assert.equal(isStopped(), false);
     await React.act(async () => change({ phones: [PIXEL] }));
     assert.deepEqual(codes(), []);
@@ -100,6 +102,8 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
 
   await t.test("Cancel and Turn off stop the code", async () => {
     await press("phone.pair");
+    assert.match(container.textContent, /phone\.scan/);
+    assert.doesNotMatch(container.textContent, /phone\.notPublic/, "a phone is paired");
     await press("common.cancel");
     assert.deepEqual(codes(), []);
     assert.equal(isStopped(), true);
