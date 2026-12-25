@@ -15,7 +15,9 @@ const TARGET_CAPTURE_FRESHNESS_MS = 250;
 const ATSPI_COOLDOWN_MS = 2000;
 const FOCUS_CHECK_WAIT_MS = 800;
 // Windows: how long the paste check waits for its helpers. No answer means no paste.
-const PASTE_CHECK_TIMEOUT_MS = 2000;
+const PASTE_CHECK_TIMEOUT_MS = 5000;
+// With a found text field the paste works without the text around the cursor, so it waits less.
+const PASTE_CONTEXT_TIMEOUT_MS = 2000;
 // A Chromium page hides its text fields until a first check wakes its
 // accessibility tree. So after a first "no" there, ask again for this long.
 const CHROMIUM_WAKE_MS = 900;
@@ -220,6 +222,7 @@ class SelectionManager {
             allowSelection: true,
             fieldContext,
             details,
+            contextTimeoutMs: PASTE_CONTEXT_TIMEOUT_MS - (this.now() - start),
           })
           .then((answer) => {
             check.fieldMs = this.now() - start;

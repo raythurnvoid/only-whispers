@@ -2,6 +2,80 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## Late mic after a break (2026-12-24)
+
+Laptop with built-in speakers and mic, Windows 11, Electron 41. After 30 s of silence Chromium closes the speakers. The next beep opens them again, and Chromium opens one sound device at a time. The app asked for the beep first, so the mic waited behind the speakers.
+
+The user's own log, 134 starts before the change, median / p90 / max in ms from the mic request to the open mic:
+
+- Break under 30 s (67 starts): 141 / 387 / 769
+- 30 s to 1 min (9): 621 / 1,502 / 1,502
+- 1 to 5 min (26): 737 / 1,381 / 5,573
+- 5 to 30 min (18): 904 / 1,596 / 1,678
+- Over 30 min (14): 925 / 3,679 / 4,496
+
+Now the mic goes first after a break, and the beep comes with the first sound from the mic. The level meter runs without the speakers, or the bars would wait for them too. A hidden test window copied the app's sound calls and played a beep that nobody can hear. It never saved sound.
+
+Eight rounds, each with all versions in another order, after a 36 s break and mostly on a full PC. Medians in ms after the hotkey, fastest and slowest in brackets:
+
+| Version | Mic hears | Bars move | Beep heard |
+| --- | --- | --- | --- |
+| Before | 707 (379-1,009) | 974 (565-1,302) | 684 (413-794) |
+| Before, level meter without the speakers | 724 (459-825) | 748 (483-850) | 695 (497-788) |
+| Now: mic first, beep with the first sound | 120 (80-192) | 143 (103-243) | 783 (606-971) |
+| Mic first, beep right after the mic request | 683 (465-973) | 707 (488-1,039) | 684 (505-950) |
+| Mic first, beep when the mic is open | 155 (81-273) | 182 (104-295) | 913 (584-1,198) |
+| Beep from its own Windows process (7 starts) | 292 (245-533) | 316 (273-560) | 733 (683-799) |
+| Speakers kept awake, old order and meter | 114 (52-183) | 371 (267-440) | 119 (106-126) |
+
+Other breaks and the stop beep, same window, alternating before and now. Median (fastest to slowest). "Mic hears" is the first sound from the mic. By day only the time until the mic was open was measured: 918 (586-1,351) before and 166 (69-1,249) now.
+
+| Case | Starts before / now | Mic hears | Bars move | Beep heard |
+| --- | --- | --- | --- | --- |
+| Break of 9 s | 9 / 10 | 184 (73-269) / 180 (57-776) | 510 (236-741) / 208 (80-686) | 118 (108-136) / 119 (100-134) |
+| Break of 36 to 40 s, full PC by day | 11 / 21 | - | 1,401 (815-1,733) / 236 (132-1,463) | 777 (615-1,455) / 1,036 (735-2,535) |
+| Break of 90 s | 3 / 3 | 728 (576-1,030) / 357 (342-1,419) | 962 (825-1,228) / 364 (356-1,339) | 738 (531-1,047) / 1,040 (994-2,568) |
+| Stop beep after a 40 s dictation | 5 / 5 | - | - | 334 (309-367) / 118 (113-124) |
+
+So after a break the mic hears about 590 ms sooner, and the beep comes later: about 100 ms with some free processor time and about 260 ms on a full PC. There, 7 of 21 starts beeped more than 1.5 s after the hotkey, and 0 of 11 before the change. After a 90 s break it was 1 of 3 and 0 of 3. Breaks over 90 s were not measured at normal priority. Before, the beep could come up to 215 ms ahead of the mic. Now the mic always heard before the beep.
+
+Where a late beep loses its time (15 starts on a full PC): the mic opens after 69 to 584 ms, its first sound and the near-silent tone take 46 to 314 ms more, and then the speakers need 571 to 2,051 ms. The 1.5 s limit counts from the open mic and covers only a mic without sound. No measured start reached it. It does not limit how long the speakers take, and no order of the two devices made them faster. Only speakers that stay awake between dictations did.
+
+What we learned:
+
+- The speakers need about 0.3 to 0.7 s to open, also outside Chromium. The first device in the queue is fast and the other one waits.
+- Other Chromium sound settings (`latencyHint` playback or 500 ms, an audio element) opened the speakers no faster. The default took 640 ms (551 to 1,028) and playback 655 (553 to 779), 6 starts each.
+- Asking for the mic 20 ms before the beep did not help. The order can still turn around.
+- Opening the speakers with near silence when the mic opens, before the first sound, did not bring the beep forward: 1,061 against 905 with the change and 835 before it (4 starts each).
+- Chromium makes the first 11 ms of a cue before the speakers start to open, and plays them even after a cancel. The user would hear a tick (4 of 4). When the app is blocked for 100 ms at that moment it is 96 ms, so 20 ms of near silence first still ticked (2 of 2). Now a short near-silent tone opens the speakers. The notes follow when it has ended, since nothing is made ahead then.
+- That left one gap. Sound needs about 0.1 s from the app to the speakers, so a cancel 14 to 40 ms after the notes were added still let a cut-off tick through, about 0.1 s after the cancel (6 of 6). Before the change the whole beep played (3 of 3). `stop()` on a note can't call that sound back, but `suspend()` on the audio context drops it. It also closes the speakers, so the app does it only when the start had to open them. With the app's own beep file, on a full PC: silent in 5 of 5 cancels just after the notes, 5 of 5 right when they were added with the app blocked for 100 ms, and 5 of 5 before them. A second start 0.2 s after the cancel beeped in 4 of 4.
+- The Windows level meter holds its last value for about 85 ms. A "93 ms sound" was 5 ms of a note.
+- The old level meter kept the speakers open during the whole recording, as a side effect. Chromium does not close them for a context whose analyser leads nowhere. Without it they closed 30 s after the start beep, and the stop beep took 884 and 544 ms. Now a constant level that nobody can hear (0.000001) keeps them open from the start beep to the end of the recording.
+- Two other ways to keep them open failed. A meter that moves to the speakers after the beep (`setSinkId`) did not stop them from closing. An analyser that leads nowhere in the beep's own context can't be undone: the speakers stayed open for good after the recording. A unit test can't see this. Watch the Windows sound sessions.
+- An inaudible sound that never stops, also between dictations, would keep the speakers open and make every start fast. Windows' `audiodg` then uses 6.7% of one core instead of 0%. We did not build it. The user does not want speakers that stay open for 5 minutes after a dictation (2026-12-25).
+- The level meter without speakers runs on a timer that skips time on a busy PC: up to 4,469 ms after 75 s with every core busy, but in many short gaps. The check for silence was skipped when the meter was more than 250 ms behind in all. Now only the longest gap counts, since many short ones can't hide a word. Four recordings of 90 s with both clocks at once, on an 80 to 94% busy PC: a meter on the speakers was 205 to 1,290 ms behind after 10 s, so the old app skipped the check in 3 of 4, at 10, 40 and 90 s. Without speakers it was 145 to 464 ms behind after 90 s, with a longest gap of 28 to 97 ms. The window reads the meter with a 100 ms timer. That timer was at most 48 to 68 ms late in three of the recordings and 859 ms late once in the fourth. A read more than 250 ms late skips the check too, since it can hide a short word. So the check runs in 3 of the 4. On a 100% busy PC it was up to 2,513 ms behind after 40 s, with a longest gap of 34 to 150 ms (5 runs). In 1 of 10 short recordings there the longest gap was 282 ms. We did not measure late reads in those runs.
+- What a silent recording gives when the check is skipped (made-up noise of 10, 40 and 90 s, below the silence level): Kiita wrote nothing in 36 of 36, also with ten dictionary words. Parakeet wrote a short Spanish sentence in 1 of 18, which the app would paste. An empty text shows the same "no audio" message as the check, but also saves a failed item in the history.
+- The mic buffer in front of the level meter holds six blocks of 10 ms (Chromium source). So the bars show sound that is at most about 60 ms old. The 400 ms pause check of the live text can be off by about 0.1 s. It only decides when a draft starts, and a cleanup guess counts only for exactly the same text.
+- A test window at low priority waits 4 to 16 s on a full PC. Measure at normal priority.
+- When another program plays sound, Windows keeps the speakers awake and the numbers change. The Android emulator does this. Start it with `-no-audio`.
+
+The beep in the recording: 24 generated clips (12 sentences, 12 of one to three words), with the beep mixed in at 10 moments and 2 levels, through the app's own beep search and then the speech model.
+
+- Kiita: words under the beep stayed right, also when the beep was not removed (same text as without a beep in 48 of 48 clips). Over all 480 clips, 6 sentences had "a" for "the" and 3 one-word clips came back empty. All 9 had the first word after 4 s or more of silence or are the same unsure sentence, and the clips without a beep gave the same mistakes.
+- Parakeet: 0 of 98 words wrong under the beep, and the short clips gave the same text as without a beep.
+- A mic that starts 0.6 s late loses the first word or two: 27 of 98 words wrong in the sentences and 18 of 22 in the short clips (Kiita).
+
+A recording with only the start beep, no words (2026-12-25). Generated noise and beeps, no real room. After a break the beep now comes 0.5 to 1 s into the recording. Before, it started about when the mic opened, so a release that early left almost no recording.
+
+- Whole beep, 150 clips: Kiita wrote nothing. Parakeet wrote "Okay." or "Yeah." in 6, all 1.5 s long and all among the 51 where the app did not find the beep. With the beep muted: 0 of 99.
+- Beep cut by the release, 72 clips: the app never finds it. Kiita wrote "Okay." or "Oh." in 6, only with a very loud beep. Parakeet wrote a word in 33. Short words said before a cut beep stayed right on both (12 of 12 clips each at 2 levels).
+- Not built: also muting a lone first note at the very end. It found a beep cut after 60 ms or more in most clips without a strong echo, but none with one, and it changed nothing in 963 pieces of generated speech. The beep's known play time would be a better base.
+- Live Mistral gets the beep unmuted. Not tested.
+
+Not measured: Bluetooth, a USB headset, macOS and Linux.
+
+The first live Mistral dictation after an app start can still lose its first 0.2 to 0.7 s (3 runs: 672, 320, 220 ms). Its 16 kHz sound context is made at that moment and waits for the speakers. Later dictations use the same context again and lose nothing (2 runs after 45 s). Making the context when the app loads the key should fix it. Not built.
+
 ## Where the paste time goes (2026-12-24)
 
 RTX 4060 laptop PC, i9-14900HX, 51 to 75% CPU busy with a film render. Median / p90 in ms. The checks ran on the real desktop without asking for field text. "Old" is `windows-text-monitor` with COM's single-threaded mode (up to 0.1.69), "new" is the same source with `COINIT_MULTITHREADED`, run in turns. The app's log has 337 pastes from 21 to 23 Dec, all with the old one: 473 / 703. A paste within a minute of the last one took 475, a later one 473.
@@ -27,7 +101,8 @@ RTX 4060 laptop PC, i9-14900HX, 51 to 75% CPU busy with a film render. Median / 
 
 - **The slow part was COM's single-threaded mode in `windows-text-monitor`, not the program start.** Medians per check in a new program: start 28, COM setup 97, accessibility object 11, focused element 24, and 91 from the answer until closed. With `COINIT_MULTITHREADED`: 25, 1, 8, 19 and 4 (40 alternating runs each). Microsoft's guide asks for this mode in accessibility clients. Changed after 0.1.69.
 - The app runs this program at recording start and again at the paste, and the median recording is 9 s. So the row with 10 s of rest is the closest to a real dictation. The new one was faster in 23 of 24 pairs there, in 24 and 20 of 24 after 25 s, and in 40 of 40 without rest.
-- A check over 2 s means no paste (the app's limit). In all 118 pairs that was 3 times the old one and 2 times the new one, all in the two runs where other work ran on the PC too. The change does not remove these.
+- A check over 2 s meant no paste (the app's limit then, 5 s since 2026-12-24). In all 118 pairs that was 3 times the old one and 2 times the new one, all in the two runs where other work ran on the PC too. The change does not remove these.
+- **The limit is 5 s now.** On a full PC a check needed 2,029 ms, and the text was not pasted. The log said `"answer": "timeout"` at the step `probe`: the field program had not answered yet when the app stopped it. So more time can help there. We don't know how long that check would have needed. With `"no_element"` at about 2 s more time would not help, since Windows' accessibility service gives up on a program after 2 s by default (Microsoft's docs, not tested).
 - The old check plus the last three steps gives 372 after 10 s of rest and 474 on the busier PC. The log says 473. So the PC's load explains the gap at least in part.
 - One check in a program that is already open takes 7 / 29 (30 runs), and 6 / 27 after a wait of 20 s (20 programs). An open program would save about 60 ms more. Dropped: not worth the extra code.
 - Since 16 Dec (b6854beb) the app waits for the program to close, not only for its answer. With the old mode that added about 90 ms to each paste, with the new one about 4.
@@ -191,7 +266,7 @@ Before the change, the installed Windows log had 304 batch starts from Dec 17 10
 - Window show returned 9 / 17, listening frame requested for paint 21 / 38, mic lookup began 35 / 51, mic opened 110 / 311. First raw frame 146 / 373 (303), first level read 147.5 / 370 (304). A level can be zero or come from the companion poll. These times do not show when the bars moved.
 - Beep scheduled 180.5 / 433 (302). The app waited for the hold check, mic and recovery setup. After reporting recording it still took 38 / 80 to call the cue. Target capture took 2 / 4 and audio resume 0 / 0. Estimated first note 240.5 / 490 including the 5 ms lead and reported output latency. The log cannot measure the physical key, sound at the ear or screen pixels.
 
-The cue and mic now start on preparation. Check live again before claiming a speed gain. No headset or streaming samples here.
+The cue and mic now start on preparation. After a break of 30 s or more the mic goes first since 2026-12-24 (see "Late mic after a break"). Check live again before claiming a speed gain. No headset or streaming samples here.
 
 The log later rotated. Of the original 304 rows, 145 remained. With a first note at +62 ms, 30 of those rows put mic open more than 150 ms later, and 7 more than 300 ms later. On 25 rows the renderer clock put mic open before the hotkey. Excluding them leaves the same counts out of 120. The original table above includes the clock errors. Compare times on the same clock when possible.
 

@@ -341,10 +341,11 @@ class TextEditMonitor extends EventEmitter {
   // it resolves { verdict, context } instead: context is { pid, window,
   // before, selected, after, atStart, atEnd }, { status: "unknown" }, or null when the
   // binary printed no FIELD_CONTEXT line (an older binary). Never logs the text.
+  // After contextTimeoutMs an "editable" no longer waits for its context.
   async isFocusedEditable(
     target,
     timeoutMs = SELECTED_TEXT_TIMEOUT_MS,
-    { allowSelection = false, fieldContext = null, details } = {}
+    { allowSelection = false, fieldContext = null, details, contextTimeoutMs = timeoutMs } = {}
   ) {
     const withContext = allowSelection && !!fieldContext;
     const result = (verdict, context = null) => (withContext ? { verdict, context } : verdict);
@@ -406,6 +407,7 @@ class TextEditMonitor extends EventEmitter {
           }
         }
         clearTimeout(timer);
+        clearTimeout(contextTimer);
         try {
           child.kill();
         } catch {}
@@ -416,13 +418,14 @@ class TextEditMonitor extends EventEmitter {
         if (details && !buffered.includes("\n")) return settle("unknown", null, "exit");
         settle(toVerdict(lines[0]), withContext ? parseFieldContext(lines.slice(1)) : null);
       };
-      const timer = setTimeout(
-        () =>
-          /^EDITABLE\r?\n/.test(buffered)
-            ? settle("editable", { status: "unknown" }, "timeout")
-            : settle(details ? "unknown" : "not_editable", null, "timeout"),
-        timeoutMs
-      );
+      const settleWithoutContext = () => {
+        if (/^EDITABLE\r?\n/.test(buffered)) settle("editable", { status: "unknown" }, "timeout");
+      };
+      const contextTimer = setTimeout(settleWithoutContext, contextTimeoutMs);
+      const timer = setTimeout(() => {
+        settleWithoutContext();
+        settle(details ? "unknown" : "not_editable", null, "timeout");
+      }, timeoutMs);
       child.stdin.on("error", () => {});
       child.stdin.end();
       child.stdout.on("data", (data) => {

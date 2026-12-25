@@ -33,6 +33,18 @@ for (const [name, notes] of [
   });
 }
 
+test("removes a start cue from slow speakers and preserves the words around it", () => {
+  for (const at of [0.34, 5.4]) {
+    const samples = new Float32Array(7 * 16000);
+    for (const word of [0.1, at + 0.27]) addTone(samples, word, 180, 0.2);
+    const words = samples.slice();
+    addTone(samples, at, cues.startNotes[0]);
+    addTone(samples, at + cues.noteDurationSeconds + cues.noteGapSeconds, cues.startNotes[1]);
+    removeRecordedDictationCues(samples, true, false);
+    assert.deepEqual(samples, words, `cue at ${at} s`);
+  }
+});
+
 test("a mic opening between start notes catches only the fading second note", () => {
   const samples = new Float32Array(16000);
   addTone(samples, 0, cues.startNotes[1]);

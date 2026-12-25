@@ -63,8 +63,9 @@ function removeNotePair(samples, notes) {
 }
 
 function removeRecordedDictationCues(samples, isStart, isEnd) {
-  // Allow for microphone pre-roll at the start. Stop cues can only be near the end.
-  if (isStart) removeNotePair(samples.subarray(0, 3 * 16000), cues.startNotes);
+  // After a break the mic opens before the speakers, which can take over 5 s on a busy PC.
+  // Stop cues can only be near the end.
+  if (isStart) removeNotePair(samples.subarray(0, 6 * 16000), cues.startNotes);
   if (isEnd) removeNotePair(samples.subarray(Math.max(0, samples.length - 16000)), cues.stopNotes);
 }
 

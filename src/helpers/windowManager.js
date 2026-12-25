@@ -18,6 +18,7 @@ const {
 const { pathToFileURL } = require("url");
 const dockManager = require("./dockManager");
 const { i18nMain } = require("./i18nMain");
+const localModel = require("./localModel");
 const {
   DICTATION_LIFECYCLE,
   DICTATION_INPUT_KIND,
@@ -1256,6 +1257,7 @@ class WindowManager {
         hotkeyAt,
         pillShownAt,
         plugin: this._withTarget(plugin),
+        localProvider: localModel.localProvider(),
       });
     }
   }

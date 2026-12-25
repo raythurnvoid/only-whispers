@@ -77,13 +77,15 @@ test("A provider finding no speech is the no-audio outcome and keeps the recordi
   assert.deepEqual(saved, [{ message: "No speech detected in audio", code: "NO_SPEECH_DETECTED" }]);
 });
 
-// Starts a recording with a level meter that reads `level` (128 is flat) and has this clock.
-async function recordWithMeter(t, { level, currentTime, chunks = [] }) {
+// Starts a recording with a level meter that reads `level` (128 is flat). `clockMs` turns the real
+// age of the meter into its clock.
+async function recordWithMeter(t, { level, clockMs, chunks = [] }) {
   const AudioManager = await loadManagerClass(t);
   installMicCaptureGlobals(t);
   globalThis.AudioContext = class extends globalThis.AudioContext {
+    madeAt = performance.now();
     get currentTime() {
-      return currentTime();
+      return clockMs(performance.now() - this.madeAt) / 1000;
     }
     createAnalyser() {
       return { getByteTimeDomainData: (levels) => levels.fill(level) };
@@ -114,23 +116,29 @@ async function recordWithMeter(t, { level, currentTime, chunks = [] }) {
   return manager;
 }
 
-// The meter runs on the clock of the output device. A slow one says "running" and stands still.
-for (const [clock, transcribed] of [
-  ["stood still", true],
-  ["ran", false],
+// The state of the meter says "running" all the time.
+let skippedMs = 0;
+for (const [clock, clockMs, transcribed, lateMs = 0] of [
+  ["stood still", () => 0, true],
+  ["stood still at first", (ms) => Math.max(0, ms - 400), true],
+  ["skipped 50 ms again and again", (ms) => ms - (skippedMs += 50), false],
+  ["ran", (ms) => ms, false],
+  ["ran, but was read 500 ms late once,", (ms) => ms, true, 500],
 ]) {
   test(`silence from a level meter whose clock ${clock} ${transcribed ? "keeps" : "drops"} the recording`, async (t) => {
-    const openedAt = performance.now();
-    const manager = await recordWithMeter(t, {
-      level: 128,
-      currentTime: () => (transcribed ? 0 : (performance.now() - openedAt) / 1000),
-    });
+    let now = 0;
+    t.mock.method(performance, "now", () => now);
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const manager = await recordWithMeter(t, { level: 128, clockMs });
     let asked = false;
     manager.processWithOpenAIAPI = async () => {
       asked = true;
       throw new Error("No audio detected");
     };
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    for (let read = 1; read <= 9; read++) {
+      now += read === 5 ? 100 + lateMs : 100;
+      t.mock.timers.tick(100);
+    }
     manager.isProcessing = true;
     await manager.processAudio({ size: 4096, type: "audio/webm" });
     assert.equal(asked, transcribed);
@@ -140,7 +148,7 @@ for (const [clock, transcribed] of [
 test("the level meter still finds pauses when the recording has audio from before its start", async (t) => {
   const manager = await recordWithMeter(t, {
     level: 200,
-    currentTime: () => 0,
+    clockMs: () => 0,
     chunks: [new Blob(["audio"])],
   });
   assert.equal(manager._localSpeechGateState, null);

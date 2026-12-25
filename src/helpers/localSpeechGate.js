@@ -2,9 +2,10 @@ const SILENCE_RMS_THRESHOLD = 0.002;
 const SPEECH_WINDOW_RMS_THRESHOLD = 0.003;
 const SPEECH_WINDOW_PEAK_THRESHOLD = 0.02;
 const STRONG_SPEECH_RMS_THRESHOLD = 0.006;
-// The live level meter runs on the clock of the output device. While that clock stands still, the
-// meter reads flat silence, also when its state says "running". Often it is 10 to 50 ms behind, but
-// 200 to 1200 ms in the first recording after a start of the app.
+// The live level meter runs on a timer, not on the speakers. On a busy PC the timer skips time and
+// the meter misses that sound, also when its state says "running". That can add up to seconds, in
+// many short gaps. Only one long gap can hide a word, so missedMs is the longest one. The meter also
+// misses sound when the window reads it late.
 const MAX_MISSED_MS = 250;
 
 export const createLocalSpeechGateState = () => ({

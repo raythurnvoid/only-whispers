@@ -180,6 +180,22 @@ test("a context that never ends is unknown, and the verdict is kept", async () =
   assert.ok(Date.now() - start < 4000);
 });
 
+test("a found field does not wait the full time for its context", async () => {
+  const options = { allowSelection: true, fieldContext, contextTimeoutMs: 200 };
+  const start = Date.now();
+  const hangs = await monitorRunning(
+    `process.stdout.write("EDITABLE\\nFIELD_CONTEXT 1\\n"); setInterval(() => {}, 1000);`
+  ).isFocusedEditable(target, 9000, options);
+  assert.deepEqual(hangs, { verdict: "editable", context: { status: "unknown" } });
+  assert.ok(Date.now() - start < 6000);
+
+  // A late answer still gets its context.
+  const late = await monitorRunning(
+    `setTimeout(() => process.stdout.write(${JSON.stringify(CONTEXT_LINES.join("\n") + "\n")}), 500)`
+  ).isFocusedEditable(target, 9000, options);
+  assert.equal(late.context.before, "Can you send me the ");
+});
+
 test("stdin is closed, so a binary that reads it still ends", async () => {
   const monitor = monitorRunning(
     `process.stdin.resume(); process.stdin.on("end", () => process.stdout.write("EDITABLE\\n"));`

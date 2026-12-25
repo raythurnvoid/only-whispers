@@ -86,6 +86,7 @@ import {
   stripTrailingDictionaryEcho,
 } from "../utils/dictionaryEchoFilter.js";
 import { writeSpokenEmails } from "../utils/addresses";
+import { keepSpeakersOpen } from "../utils/dictationCues";
 import { getDictionaryHintWords } from "../utils/snippets";
 import { normalizeAgentSelectionContext } from "../utils/agentSelectionContext";
 import { getAgentName } from "../utils/agentName";
@@ -273,9 +274,9 @@ const LOCAL_LIVE_GAP_MS = 1000;
 // last speech has every word, so its text also goes out as a cleanup guess.
 const LOCAL_LIVE_PAUSE_MS = 400;
 
-// The waveform reads levels through an AudioContext, which runs on the output
-// device's clock. Log its state and when it starts running, since a slow
-// output device delays the waveform but not the recording.
+// The waveform reads levels through an AudioContext. In live transcription it runs on
+// the output device's clock. Log its state and when it starts running, since a slow
+// output device delays that waveform but not the recording.
 function watchLevelContext(ctx, timing) {
   timing.levelCtxState ??= ctx.state;
   if (ctx.state === "running") {
@@ -1124,7 +1125,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
     const track = stream.getAudioTracks()[0];
     if (track?.readyState === "live" && !track.muted) timing.trackReadyAt = performance.now();
-    void observeFirstFrame(track, timing);
+    timing.firstFrame = observeFirstFrame(track, timing);
     // Permission may have hidden the device list at app startup.
     timing.outputLookup = this.cacheMicrophoneDeviceId().then(() => {
       const output = this._audioDevices?.find(
@@ -1237,23 +1238,41 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       }
 
       try {
-        this._silenceCtx = new AudioContext();
+        // It plays nothing. Without this it would wait until the speakers are open.
+        this._silenceCtx = new AudioContext({ sinkId: { type: "none" } });
         const meterStartedAt = performance.now();
         watchLevelContext(this._silenceCtx, timing);
         if (this._silenceCtx.state === "suspended") {
-          // Not awaited — resume() can hang when the output device is wedged.
+          // Not awaited, so a slow resume() can not hold up the recording.
           this._silenceCtx.resume().catch(() => {});
         }
         this._silenceAnalyser = this._silenceCtx.createAnalyser();
         this._silenceAnalyser.fftSize = 2048;
         this._silenceSource = this._silenceCtx.createMediaStreamSource(micStream);
         this._silenceSource.connect(this._silenceAnalyser);
+        // After a start cue the stop cue comes too, so closed speakers must not hold it up.
+        void events.cueDone?.then(() => {
+          if (this.isRecording && events.cueScheduledAt) this._freeSpeakers = keepSpeakersOpen();
+        });
         // Kept here too, since audio from before the start sets the field to null.
         const gateState = (this._localSpeechGateState = createLocalSpeechGateState());
         const dataArray = new Uint8Array(this._silenceAnalyser.fftSize);
+        let clockMs = 0;
+        let missedBefore = 0;
+        let readAt = meterStartedAt;
         this._silenceInterval = setInterval(() => {
-          gateState.missedMs =
-            performance.now() - meterStartedAt - this._silenceCtx?.currentTime * 1000;
+          // A busy PC skips a few ms again and again. Only a long gap can hide a word, or a long
+          // time without a read.
+          const now = performance.now();
+          const newClockMs = this._silenceCtx?.currentTime * 1000;
+          const missed = now - meterStartedAt - newClockMs;
+          const lateMs = now - readAt - 100;
+          gateState.missedMs = Math.max(gateState.missedMs, missed - missedBefore, lateMs);
+          readAt = now;
+          if (newClockMs > clockMs) {
+            clockMs = newClockMs;
+            missedBefore = missed;
+          }
           // A stalled context reads flat silence; recording no windows fails the gate open.
           if (this._silenceCtx?.state !== "running") return;
           this._silenceAnalyser.getByteTimeDomainData(dataArray);
@@ -1628,6 +1647,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
     this._silenceCtx?.close().catch(() => {});
     this._silenceCtx = null;
+    this._freeSpeakers?.();
+    this._freeSpeakers = null;
     this._silenceAnalyser = null;
     this._silenceSource = null;
     this._levelData = null;
@@ -4748,6 +4769,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (this.mediaRecorder?.state === "recording") {
       this.stopRecording();
     }
+    this.teardownSpeechGate();
     if (this.persistentAudioContext && this.persistentAudioContext.state !== "closed") {
       this.persistentAudioContext.close().catch(() => {});
       this.persistentAudioContext = null;

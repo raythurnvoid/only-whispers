@@ -274,6 +274,148 @@ test("mic timing logs the first nonempty chunk once, including prepared audio", 
   assert.equal(close.mock.callCount(), 2);
 });
 
+test("a start waits for the mic's first frame, not for the speakers", async (t) => {
+  const { createManager, PreparedMicCapture } = await setup(t);
+  const contexts = [];
+  globalThis.AudioContext = class extends globalThis.AudioContext {
+    constructor(options) {
+      super(options);
+      contexts.push(options);
+    }
+  };
+  const frame = Promise.withResolvers();
+  globalThis.MediaStreamTrackProcessor = class {
+    readable = { getReader: () => ({ read: () => frame.promise, cancel() {} }) };
+  };
+  t.after(() => delete globalThis.MediaStreamTrackProcessor);
+  const manager = createManager({
+    preparedMicCapture: new PreparedMicCapture(),
+    getAudioConstraints: async () => ({ audio: true }),
+    acquireHealthyMicStream: async (stream) => stream,
+    shouldUseStreaming: () => false,
+    beginMicRecovery: async () => {},
+    warmLocalRecording() {},
+    _startLocalLiveText() {},
+  });
+  t.after(() => manager.teardownSpeechGate());
+  const { timing } = await manager.prepareMicCapture();
+  let heard = false;
+  void Promise.resolve(timing.firstFrame).then(() => (heard = true));
+  await new Promise(setImmediate);
+  assert.equal(heard, false, "an open mic has not given sound yet");
+  frame.resolve({ value: { close() {} } });
+  await timing.firstFrame;
+  assert.ok(timing.firstFrameAt);
+  assert.equal(await manager.startRecording(), true);
+  assert.deepEqual(contexts, [{ sinkId: { type: "none" } }], "the level meter opens no speakers");
+});
+
+test("after a start cue the speakers stay open until the recording ends", async (t) => {
+  const { createManager, PreparedMicCapture, vite } = await setup(t);
+  const { playStartCue } = await vite.ssrLoadModule("/utils/dictationCues.js");
+  let open = 0;
+  globalThis.window.AudioContext = class {
+    state = "running";
+    currentTime = 0;
+    createOscillator() {
+      const stop = function () {
+        this.onended?.();
+      };
+      return { frequency: { setValueAtTime() {} }, connect() {}, start() {}, stop };
+    }
+    createGain() {
+      const gain = { setValueAtTime() {}, linearRampToValueAtTime() {} };
+      gain.exponentialRampToValueAtTime = () => {};
+      return { gain, connect() {} };
+    }
+    destination = "speakers";
+    createConstantSource() {
+      const offset = { value: 1 };
+      const connect = (node) => assert.equal(node, "speakers");
+      const start = () => {
+        assert.ok(offset.value > 0 && offset.value < 0.00001, "a level that nobody can hear");
+        open += 1;
+      };
+      return { offset, connect, start, stop: () => (open -= 1) };
+    }
+  };
+  // Starts a recording. `during` runs while the cue still waits. With speakers that are already
+  // open the cue is `early`.
+  const start = async ({ during, early = false, ...props } = {}) => {
+    const manager = createManager({
+      preparedMicCapture: new PreparedMicCapture(),
+      getAudioConstraints: async () => ({ audio: true }),
+      acquireHealthyMicStream: async (stream) => stream,
+      shouldUseStreaming: () => false,
+      beginMicRecovery: async () => {},
+      micRecovery: { stop() {} },
+      warmLocalRecording() {},
+      _startLocalLiveText() {},
+      cleanupPreview() {},
+      processAudio: async () => {},
+      createBatchRecorder() {
+        this.mediaRecorder = { state: "recording", stop() {} };
+      },
+      ...props,
+    });
+    t.after(() => manager.teardownSpeechGate());
+    const events = {};
+    const sound = Promise.withResolvers();
+    events.cueDone = sound.promise.then(() => playStartCue(events, () => false));
+    if (early) {
+      sound.resolve();
+      await events.cueDone;
+    }
+    const didStart = await manager.startRecording(false, undefined, events);
+    assert.equal(didStart, !props.createBatchRecorder);
+    assert.equal(open, early ? 1 : 0, "with the cue");
+    during?.(manager);
+    sound.resolve();
+    await events.cueDone;
+    await new Promise(setImmediate);
+    return manager;
+  };
+  const cancel = (manager) => manager.cancelRecording({ skipHistory: true });
+  globalThis.__micStartSettings.audioCuesEnabled = true;
+  const stop = (manager) => manager.finalizeBatchRecording(null);
+  // A lost mic can leave a recorder that has stopped, and only cleanup() ends that recording.
+  const unload = (manager) => {
+    manager.mediaRecorder.state = "inactive";
+    manager.getStreamingProvider = () => ({});
+    manager.cleanup();
+  };
+  for (const [end, early] of [[cancel], [stop], [stop, true], [unload]]) {
+    const manager = await start({ early });
+    assert.equal(open, 1, "open for the stop cue");
+    void end(manager);
+    assert.equal(open, 0, "they may close after the recording");
+  }
+  const manager = await start({ during: cancel });
+  assert.equal(open, 0, "the recording was cancelled before the cue");
+  // The cue of a cancelled recording can end when the next one runs.
+  const [first, second] = [Promise.withResolvers(), Promise.withResolvers()];
+  await manager.startRecording(false, undefined, { cueDone: first.promise });
+  cancel(manager);
+  const events = { cueDone: second.promise };
+  await manager.startRecording(false, undefined, events);
+  first.resolve(playStartCue({}, () => true));
+  await new Promise(setImmediate);
+  assert.equal(open, 0, "the cue of the cancelled recording");
+  second.resolve(playStartCue(events, () => false));
+  await new Promise(setImmediate);
+  assert.equal(open, 1, "the cue of this recording");
+  cancel(manager);
+  assert.equal(open, 0, "nothing of either recording is left");
+  const createBatchRecorder = () => {
+    throw new Error("no recorder");
+  };
+  await start({ createBatchRecorder });
+  assert.equal(open, 0, "the recording did not start");
+  globalThis.__micStartSettings.audioCuesEnabled = false;
+  await start();
+  assert.equal(open, 0, "no cues, no speakers");
+});
+
 test("shortcut cancellation drops audio even during a mic change", async (t) => {
   const { createManager } = await setup(t);
   for (const state of ["recording", "inactive", "rotating"]) {
@@ -483,6 +625,109 @@ test("a cancelled cue stays silent when the output device wakes", async (t) => {
   assert.equal(events.cueScheduledAt, undefined, "do not schedule a cancelled cue");
 });
 
+test("the speakers count as open for 30 s after a cue, and a waiting start cue can be dropped", async (t) => {
+  const { vite } = await setup(t);
+  const { areSpeakersOpen, playStartCue, playStopCue, stopStartCue } =
+    await vite.ssrLoadModule("/utils/dictationCues.js");
+  let now = 1_000_000;
+  t.mock.method(Date, "now", () => now);
+  let sounds = [];
+  let context;
+  globalThis.window.AudioContext = class {
+    state = "running";
+    currentTime = 0;
+    suspend = t.mock.fn(async () => {
+      this.state = "suspended";
+    });
+    constructor() {
+      context = this;
+    }
+    async resume() {
+      this.state = "running";
+    }
+    createOscillator() {
+      const sound = { connect() {}, start() {}, stop: t.mock.fn(), frequency: {} };
+      sound.frequency.setValueAtTime = () => {};
+      sounds.push(sound);
+      return sound;
+    }
+    createGain() {
+      const gain = { setValueAtTime() {}, linearRampToValueAtTime() {} };
+      gain.exponentialRampToValueAtTime = () => {};
+      sounds.at(-1).gain = gain;
+      return { gain, connect() {} };
+    }
+  };
+  globalThis.__micStartSettings.audioCuesEnabled = false;
+  await playStopCue();
+  assert.equal(areSpeakersOpen(), false, "no cue yet");
+  globalThis.__micStartSettings.audioCuesEnabled = true;
+
+  // Plays a cue with closed speakers. `during` runs before the near silence ends.
+  const openWith = async (play, during = () => {}) => {
+    sounds = [];
+    const cue = play();
+    await new Promise(setImmediate);
+    assert.equal(sounds.length, 1, "no notes until near silence has opened closed speakers");
+    assert.equal(sounds[0].gain.value, 0.0001);
+    during();
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    sounds[0].onended();
+    t.mock.timers.tick(9);
+    await new Promise(setImmediate);
+    assert.equal(sounds.length, 1, "the speakers have not switched yet");
+    t.mock.timers.tick(1);
+    t.mock.timers.reset();
+    await cue;
+  };
+  await openWith(() => playStartCue({}, () => false));
+  assert.equal(sounds.length, 3, "then both notes");
+  now += 29_999;
+  assert.equal(areSpeakersOpen(), true);
+  sounds = [];
+  await playStopCue();
+  assert.equal(sounds.length, 2, "only the notes with open speakers");
+  now += 30_000;
+  assert.equal(areSpeakersOpen(), false, "Chromium closed them");
+  sounds = [];
+  void playStopCue();
+  await new Promise(setImmediate);
+  assert.equal(sounds.length, 2, "nobody can cancel a stop cue, so it does not wait");
+  now += 30_000;
+
+  let cancelled = false;
+  await openWith(
+    () => playStartCue({}, () => cancelled),
+    () => (cancelled = true)
+  );
+  assert.equal(sounds.length, 1, "no notes after a cancel");
+  await openWith(() => playStartCue({}, () => false));
+  await playStartCue({}, () => true);
+  const notes = sounds.slice(1);
+  stopStartCue();
+  assert.deepEqual(
+    notes.map((note) => note.stop.mock.calls.at(-1).arguments),
+    [[], []],
+    "both notes stop at once"
+  );
+  stopStartCue();
+  assert.equal(notes[0].stop.mock.callCount(), 2);
+  assert.equal(context.suspend.mock.callCount(), 0, "a stop keeps them open for the stop cue");
+
+  // The first notes are on their way to the speakers. Only a pause drops them.
+  stopStartCue(true);
+  assert.equal(context.suspend.mock.callCount(), 1);
+  assert.equal(areSpeakersOpen(), false, "the next start opens the mic first");
+  await openWith(() => playStartCue({}, () => false));
+  assert.equal(context.state, "running", "the next cue ends the pause");
+  context.currentTime = 1;
+  stopStartCue(true);
+  assert.equal(context.suspend.mock.callCount(), 1, "the cue was over");
+  await playStartCue({}, () => false);
+  stopStartCue(true);
+  assert.equal(context.suspend.mock.callCount(), 1, "open speakers stay open for the next start");
+});
+
 test("a slow cue can finish after stop without delaying the recording", async (t) => {
   const { manager, vite } = await streamingManager(t, async () => ({ success: true }));
   const { playStartCue } = await vite.ssrLoadModule("/utils/dictationCues.js");
@@ -500,7 +745,10 @@ test("a slow cue can finish after stop without delaying the recording", async (t
       this.state = "running";
     }
     createOscillator() {
-      return { frequency: { setValueAtTime() {} }, connect() {}, start() {}, stop() {} };
+      const stop = function () {
+        this.onended?.();
+      };
+      return { frequency: { setValueAtTime() {} }, connect() {}, start() {}, stop };
     }
     createGain() {
       return {
@@ -526,6 +774,7 @@ test("a slow cue can finish after stop without delaying the recording", async (t
   assert.equal(saved.length, 0);
   now += 400;
   resume.resolve();
+  await events.cueDone;
   await new Promise(setImmediate);
   assert.equal(saved.length, 1);
   assert.equal(saved[0].streaming, true);

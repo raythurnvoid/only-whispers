@@ -61,6 +61,7 @@ Module._load = function loadWindowManagerWithStubs(request, parent, isMain) {
 };
 const WindowManager = require("../../src/helpers/windowManager");
 const WindowsKeyManager = require("../../src/helpers/windowsKeyManager");
+const localModel = require("../../src/helpers/localModel");
 Module._load = originalLoad;
 
 // Returns the manager plus the channels it pushed to the renderer, in order.
@@ -95,6 +96,26 @@ function startPush(t) {
   assert.equal(harness.sent[0].payload.hotkeyAt, harness.manager.winPushState.downTime);
   return harness;
 }
+
+test("each press names the local speech model of that moment", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const { manager, sent } = makeManager();
+  const presses = [
+    () => manager.startWindowsPushToTalk("Control+Space"),
+    () => manager.sendToggleDictation(),
+  ];
+  for (const press of presses) {
+    for (const name of ["kiita", "parakeet"]) {
+      t.mock.method(localModel, "localProvider", () => name);
+      sent.length = 0;
+      press();
+      assert.equal(sent[0].channel, "prepare-dictation");
+      assert.equal(sent[0].payload.localProvider, name);
+      manager.resetWindowsPushState();
+      manager.setDictationLifecycleState("idle");
+    }
+  }
+});
 
 test("Ctrl+Win shortcut cancels before or after hold confirmation without a stop", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });

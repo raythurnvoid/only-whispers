@@ -4,8 +4,16 @@ import cues from "../config/dictationCues.json";
 const NOTE_ATTACK_SECONDS = 0.015;
 const MAX_GAIN = 0.2;
 const MIN_GAIN = 0.0001;
+// Chromium closes the speakers after 30 s of silence.
+const SPEAKERS_OPEN_MS = 30000;
 
 let audioContext = null;
+let speakersOpenUntil = 0;
+let startNotes = [];
+// On the clock of the audio context. Only for a start cue that had to open the speakers.
+let startCueEndsAt = 0;
+
+export const areSpeakersOpen = () => Date.now() < speakersOpenUntil;
 
 const getAudioContext = () => {
   if (typeof window === "undefined") {
@@ -46,6 +54,21 @@ const resumeContextIfNeeded = async () => {
   }
 };
 
+// Chromium makes sound ahead until closed speakers start to open, and plays that part even after a
+// cancel. So near silence opens them for a start cue, and the notes follow when nothing is made
+// ahead any more.
+const openSpeakers = (context) =>
+  new Promise((resolve) => {
+    const oscillator = context.createOscillator();
+    const gainNode = context.createGain();
+    gainNode.gain.value = MIN_GAIN;
+    oscillator.connect(gainNode);
+    gainNode.connect(context.destination);
+    oscillator.onended = () => setTimeout(resolve, 10);
+    oscillator.start();
+    oscillator.stop(context.currentTime + 0.008);
+  });
+
 const scheduleTone = (context, frequency, startTime) => {
   const oscillator = context.createOscillator();
   const gainNode = context.createGain();
@@ -63,6 +86,7 @@ const scheduleTone = (context, frequency, startTime) => {
 
   oscillator.start(startTime);
   oscillator.stop(stopTime + 0.01);
+  return oscillator;
 };
 
 const isEnabled = () => getSettings().audioCuesEnabled;
@@ -86,11 +110,14 @@ const playCue = async (notes, timing = {}, wasCancelled) => {
     timing.cueOutputLatencyMs = Math.round(
       ((context.baseLatency ?? 0) + (context.outputLatency ?? 0)) * 1000
     );
+    if (wasCancelled && !areSpeakersOpen()) await openSpeakers(context);
+    if (wasCancelled?.()) return;
     timing.cueScheduledAt = performance.now();
+    speakersOpenUntil = Date.now() + SPEAKERS_OPEN_MS;
     const baseTime = context.currentTime + 0.005;
-    notes.forEach((frequency, index) => {
+    return notes.map((frequency, index) => {
       const noteStart = baseTime + index * (cues.noteDurationSeconds + cues.noteGapSeconds);
-      scheduleTone(context, frequency, noteStart);
+      return scheduleTone(context, frequency, noteStart);
     });
   } catch (error) {
     logger.debug(
@@ -101,7 +128,33 @@ const playCue = async (notes, timing = {}, wasCancelled) => {
   }
 };
 
-export const playStartCue = (timing, wasCancelled) =>
-  playCue(cues.startNotes, timing, wasCancelled);
+export const playStartCue = async (timing, wasCancelled) => {
+  const wereClosed = !areSpeakersOpen();
+  const notes = await playCue(cues.startNotes, timing, wasCancelled);
+  if (!notes) return;
+  startNotes = notes;
+  if (wereClosed) startCueEndsAt = audioContext.currentTime + 0.3;
+};
+
+// Closed speakers play the notes only once they are open, which can be after a cancel.
+export const stopStartCue = (isCancel) => {
+  startNotes.splice(0).forEach((note) => note.stop());
+  // The last 0.1 s is already on its way to the speakers. Only a pause drops that, and it closes
+  // the speakers.
+  if (isCancel && audioContext?.currentTime < startCueEndsAt) {
+    speakersOpenUntil = 0;
+    void audioContext.suspend();
+  }
+};
 
 export const playStopCue = () => playCue(cues.stopNotes);
+
+// Plays a constant level that nobody can hear, since Chromium closes silent speakers after 30 s.
+// Returns a function that lets them close again.
+export const keepSpeakersOpen = () => {
+  const source = audioContext.createConstantSource();
+  source.offset.value = 0.000001;
+  source.connect(audioContext.destination);
+  source.start();
+  return () => source.stop();
+};

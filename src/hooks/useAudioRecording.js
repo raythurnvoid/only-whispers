@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import AudioManager from "../helpers/audioManager";
 import { logDelivery } from "../helpers/dictationTiming";
 import logger from "../utils/logger";
-import { playStartCue, playStopCue } from "../utils/dictationCues";
+import { areSpeakersOpen, playStartCue, playStopCue, stopStartCue } from "../utils/dictationCues";
 import { getSettings } from "../stores/settingsStore";
 import { expandSnippets } from "../utils/snippets";
 import { getRecordingErrorTitle, getRecordingErrorDescription } from "../utils/recordingErrors";
@@ -35,6 +35,9 @@ const WAYLAND_CLIPBOARD_REASON_KEYS = {
 };
 const COMPANION_AUDIO_LEVEL_INTERVAL_MS = 80;
 const PLUGIN_DONE_MS = 1000;
+// The start cue waits this long for a mic that is open but gives no sound. The slowest of 134
+// real starts took 1.3 s.
+const FIRST_SOUND_TIMEOUT_MS = 1500;
 
 const withoutCr = (text) => text.replaceAll("\r\n", "\n");
 
@@ -59,6 +62,8 @@ export const useAudioRecording = (toast, options = {}) => {
   // while a paste is still waiting.
   const [isPasting, setIsPasting] = useState(false);
   const [speechProvider, setSpeechProvider] = useState(null);
+  // The local model's name. Main sends it with each press, so the pill needn't wait for it.
+  const [localProvider, setLocalProvider] = useState(null);
   // True once the cleanup model works on this dictation's text.
   const [isCleaningUp, setIsCleaningUp] = useState(false);
   // "local" or "openai" (Luna) while cleaning up.
@@ -81,6 +86,8 @@ export const useAudioRecording = (toast, options = {}) => {
   const stopLockRef = useRef(false);
   const preparationGenerationRef = useRef(0);
   const startEventsRef = useRef(null);
+  // The start whose cue may still play.
+  const startCueRef = useRef(null);
   const dictationErrorGenerationRef = useRef(0);
   const wasRecordingRef = useRef(false);
   const pastesInFlightRef = useRef(0);
@@ -134,6 +141,36 @@ export const useAudioRecording = (toast, options = {}) => {
     window.electronAPI?.dictationLifecycleStateChanged?.(state, inputKind);
   }, []);
 
+  // Chromium opens one sound device at a time, and closed speakers can take half a second on
+  // Windows. Then the cue waits for the first sound from the mic, so it can't hold the mic up.
+  const openMicWithCue = useCallback((events) => {
+    const generation = preparationGenerationRef.current;
+    startCueRef.current = events;
+    const playCue = () =>
+      playStartCue(
+        events,
+        () => generation !== preparationGenerationRef.current || startCueRef.current !== events
+      );
+    if (areSpeakersOpen()) {
+      events.cueDone = playCue();
+      void audioManagerRef.current.prepareMicCapture?.(events.hotkeyAt);
+      return;
+    }
+    events.cueDone = Promise.resolve(audioManagerRef.current.prepareMicCapture?.(events.hotkeyAt))
+      .then((prepared) =>
+        Promise.race([
+          prepared?.timing.firstFrame,
+          new Promise((resolve) => setTimeout(resolve, FIRST_SOUND_TIMEOUT_MS)),
+        ])
+      )
+      .then(playCue);
+  }, []);
+
+  const dropStartCue = useCallback((isCancel = true) => {
+    startCueRef.current = null;
+    stopStartCue(isCancel);
+  }, []);
+
   const performStartRecording = useCallback(
     async ({ voiceAgentRequested = false, plugin = null } = {}) => {
       if (startLockRef.current) return false;
@@ -163,8 +200,7 @@ export const useAudioRecording = (toast, options = {}) => {
         setPluginDelivery(null);
         // A direct start has no hotkey preparation.
         if (!events.cueDone) {
-          events.cueDone = playStartCue(events, wasCancelled);
-          void audioManagerRef.current.prepareMicCapture?.(events.hotkeyAt);
+          openMicWithCue(events);
         }
 
         // The floating dictation panel only takes focus while the assistant panel
@@ -292,11 +328,12 @@ export const useAudioRecording = (toast, options = {}) => {
         }
       }
     },
-    [reportLifecycle]
+    [openMicWithCue, reportLifecycle]
   );
 
   const performStopRecording = useCallback(async () => {
     openPluginRef.current = null;
+    dropStartCue(false);
     const stopRequestedAt = performance.now();
     if (startLockRef.current) {
       stopRequestedDuringStartRef.current ??= stopRequestedAt;
@@ -335,7 +372,7 @@ export const useAudioRecording = (toast, options = {}) => {
       stopLockRef.current = false;
       setIsStopping(false);
     }
-  }, []);
+  }, [dropStartCue]);
 
   useEffect(() => {
     audioManagerRef.current = new AudioManager();
@@ -882,7 +919,7 @@ export const useAudioRecording = (toast, options = {}) => {
 
     // The paste-last hotkey: the newest transcript in the history goes to the
     // text field that has focus now. Ignored while a dictation runs or pastes,
-    // and while the press before it pastes: a focus check can take 2 seconds.
+    // and while the press before it pastes: a focus check can take 5 seconds.
     let pastingLast = false;
     const disposePasteLast = window.electronAPI.onPasteLastTranscript?.(async () => {
       if (pastingLast || pastesInFlightRef.current || !audioManagerRef.current) return;
@@ -909,7 +946,7 @@ export const useAudioRecording = (toast, options = {}) => {
     const disposePrepare = window.electronAPI.onPrepareDictation?.((options) => {
       if (!audioManagerRef.current || startLockRef.current) return;
       if (!canStartDictation(audioManagerRef.current.getState())) return;
-      const generation = ++preparationGenerationRef.current;
+      preparationGenerationRef.current += 1;
       const prepareReceivedAt = performance.now();
       const events = {
         hotkeyAt: options?.hotkeyAt,
@@ -919,18 +956,18 @@ export const useAudioRecording = (toast, options = {}) => {
         clockOrigin: Date.now() - prepareReceivedAt,
       };
       startEventsRef.current = events;
-      // Acknowledge the press while the mic opens, before the hold check.
-      events.cueDone = playStartCue(events, () => generation !== preparationGenerationRef.current);
+      // Acknowledge the press before the hold check.
+      openMicWithCue(events);
       setIsAssistantVoice(false);
       setRecordingPlugin(options?.plugin ?? null);
       setPluginDelivery(null);
       setIsPreparing(true);
+      setLocalProvider(options?.localProvider);
       setSpeechProvider(audioManagerRef.current.shouldUseStreaming() ? "mistral" : "local");
       // The prepare event precedes the flag-setting start, so the kind must come
       // from the payload — the audioManager flags still describe the PREVIOUS
       // recording at this point.
       reportLifecycle("preparing", options?.inputKind);
-      void audioManagerRef.current.prepareMicCapture?.(options?.hotkeyAt);
     });
 
     const disposePluginTarget = window.electronAPI.onPluginTarget?.(({ id, target }) => {
@@ -943,6 +980,7 @@ export const useAudioRecording = (toast, options = {}) => {
     const disposeCancelPreparation = window.electronAPI.onCancelDictationPreparation?.(() => {
       startEventsRef.current = null;
       preparationGenerationRef.current += 1;
+      dropStartCue();
       setIsPreparing(false);
       audioManagerRef.current?.cancelPreparedMicCapture?.();
       if (reportedLifecycleRef.current?.startsWith("preparing:")) reportLifecycle("idle");
@@ -983,6 +1021,8 @@ export const useAudioRecording = (toast, options = {}) => {
     performStartRecording,
     performStopRecording,
     onDictationError,
+    openMicWithCue,
+    dropStartCue,
     reportLifecycle,
     t,
   ]);
@@ -993,6 +1033,7 @@ export const useAudioRecording = (toast, options = {}) => {
         startEventsRef.current = null;
         openPluginRef.current = null;
         preparationGenerationRef.current += 1;
+        dropStartCue();
         setIsPreparing(false);
         setIsStopping(false);
         audioManagerRef.current.cancelPreparedMicCapture?.();
@@ -1021,7 +1062,7 @@ export const useAudioRecording = (toast, options = {}) => {
       }
       return false;
     },
-    [reportLifecycle]
+    [dropStartCue, reportLifecycle]
   );
 
   useEffect(() => {
@@ -1081,7 +1122,7 @@ export const useAudioRecording = (toast, options = {}) => {
     // A paste still waiting when the next recording starts must not paint that
     // recording's pill as processing.
     isProcessing: isProcessing || (isPasting && !isRecording),
-    speechProvider,
+    speechProvider: speechProvider === "local" ? localProvider : speechProvider,
     isCleaningUp,
     cleanupProvider,
     isAssistantVoice,

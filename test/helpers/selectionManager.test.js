@@ -1017,7 +1017,7 @@ test("a focused text field takes the paste, even with selected text", async () =
   const { manager, probes } = focusManager({ verdict: "editable" });
   assert.equal(await manager.isFocusWritable(), true);
   assert.deepEqual(probes, [
-    [null, 2000, { allowSelection: true, fieldContext: null, details: {} }],
+    [null, 5000, { allowSelection: true, fieldContext: null, details: {}, contextTimeoutMs: 2000 }],
   ]);
 });
 
@@ -1029,18 +1029,79 @@ test("Windows refuses a focus it cannot see", async () => {
   assert.equal(await focusManager({ verdict: "unknown" }).manager.isFocusWritable(), false);
 });
 
-test("Windows gives both paste helpers 2 seconds", async () => {
+test("Windows gives both paste helpers 5 seconds", async () => {
   const { manager, probes } = focusManager({ verdict: "editable" });
   const targetTimeouts = [];
   manager._probeTarget = async (timeout) => targetTimeouts.push(timeout) && null;
   await manager.isFocusWritable();
-  assert.deepEqual(targetTimeouts, [2000]);
-  assert.equal(probes[0][1], 2000);
+  assert.deepEqual(targetTimeouts, [5000]);
+  assert.equal(probes[0][1], 5000);
+});
+
+// The real calls of both helpers, with made-up programs and time.
+test("Windows pastes after a slow answer, and not without one in 5 seconds", async (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  t.after(() => Object.defineProperty(process, "platform", platform));
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  let answerMs;
+  const killed = [];
+  const spawn = (command) => {
+    const child = Object.assign(new EventEmitter(), {
+      stdin: Object.assign(new EventEmitter(), { end: () => {} }),
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter(),
+      kill: () => killed.push(command),
+    });
+    const answer =
+      command === "field" ? "EDITABLE\n" : "TARGET F00D\nWINDOW_CLASS Notepad\nIS_TERMINAL false\n";
+    setTimeout(() => {
+      child.stdout.emit("data", answer);
+      child.emit("close", 0);
+    }, answerMs[command]);
+    return child;
+  };
+  t.mock.method(childProcess, "spawn", spawn);
+  const monitorPath = require.resolve("../../src/helpers/textEditMonitor");
+  delete require.cache[monitorPath];
+  t.after(() => delete require.cache[monitorPath]);
+  const monitor = new (require(monitorPath))();
+  monitor.resolveBinary = () => ({ command: "field", args: [] });
+  const check = async (ms) => {
+    answerMs = ms;
+    killed.length = 0;
+    let result = "waiting";
+    const manager = new (loadSelectionManager({ spawn }))({
+      clipboardManager: { resolveWindowsFastPasteBinary: () => "window" },
+      textEditMonitor: monitor,
+      platform: "win32",
+      now: () => Date.now(),
+    });
+    manager.isFocusWritable().then((writable) => (result = writable));
+    return async (passMs) => {
+      t.mock.timers.tick(passMs);
+      await new Promise((resolve) => setImmediate(resolve));
+      return result;
+    };
+  };
+
+  let pass = await check({ field: 3000, window: 3000 });
+  assert.equal(await pass(2999), "waiting");
+  assert.equal(await pass(1), true, "an answer after 3 s pastes");
+
+  pass = await check({ field: 4900, window: 100 });
+  assert.equal(await pass(4899), "waiting");
+  assert.equal(await pass(1), true, "a field answer just in time pastes");
+
+  pass = await check({ field: 9000, window: 9000 });
+  assert.equal(await pass(4999), "waiting");
+  assert.equal(await pass(1), false, "no answer in 5 s does not paste");
+  assert.deepEqual(killed.sort(), ["field", "window"]);
 });
 
 test("Windows says why it refused a paste, for the log", async () => {
   for (const [reason, ms] of [
-    ["timeout", 2000],
+    ["timeout", 5000],
     ["not_editable", 300],
     ["no_element", 300],
   ]) {
@@ -1097,8 +1158,8 @@ test("Windows asks a Chromium page again until its field shows", async () => {
   const result = await manager.isFocusWritable({ withContext: true });
   assert.equal(result.writable, true);
   assert.equal(result.context.before, CHROMIUM);
-  // All checks share the 2 seconds.
-  assert.deepEqual(probes, [2000, 1900, 1800]);
+  // All checks share the 5 seconds.
+  assert.deepEqual(probes, [5000, 4900, 4800]);
   assert.deepEqual(targetTimeouts, probes);
 });
 
@@ -1110,10 +1171,10 @@ test("Windows refuses a Chromium page that shows no field within 900 ms after th
   assert.deepEqual([check.answer, check.fieldMs], ["not_editable", 1000]);
 });
 
-test("a slow first check in Chromium still gets a second one, inside the 2 seconds", async () => {
+test("a slow first check in Chromium still gets a second one, inside the 5 seconds", async () => {
   for (const [firstCheckMs, timeouts, writable] of [
-    [1200, [2000, 800], true],
-    [1960, [2000], false],
+    [1200, [5000, 3800], true],
+    [4960, [5000], false],
   ]) {
     const answers = [
       [CHROMIUM, "not_editable"],
@@ -1892,6 +1953,7 @@ test("paste time keeps a context only for a non-terminal in the same window", as
     allowSelection: true,
     fieldContext: { before: 80, after: 40 },
     details: {},
+    contextTimeoutMs: 2000,
   });
 
   const terminal = focusManager({
