@@ -19,6 +19,9 @@ const CHECKSUM = "93f372f3d15b8f0d6cfe92d31220ed8bf672ac1ac8b5fb45dc9517616dcbd4
 // One second, the same sound that the program runs at each start.
 const SILENCE = Buffer.alloc(64000);
 
+// How long Kiita may take to finish its work before the app kills it. Qwen has its own time.
+const END_MS = 1500;
+
 async function verified(file, signal) {
   try {
     const hash = createHash("sha256");
@@ -170,7 +173,9 @@ class CudaSpeech {
     child.stdin.on("error", () => child.kill());
     child.once("close", () => this.fail(child));
     // Some cards compile the CUDA code first, for some minutes.
-    if ((await this.read(600000)) !== "READY" || child.exitCode !== null)
+    const line = await this.read(600000);
+    // A stop can come in the moment when the program gets ready.
+    if (line !== "READY" || child.exitCode !== null || this.child !== child)
       throw new Error("CUDA speech startup failed.");
     this.ready = true;
     this.problem = undefined;
@@ -254,10 +259,16 @@ class CudaSpeech {
 
   async stop() {
     const child = this.child;
+    const wasReady = this.ready;
     this.ready = false;
     this.child = null;
-    child?.kill();
+    // Without more input the program finishes its work and ends by itself. While it loads, it
+    // doesn't read its input.
+    if (wasReady) child.stdin.end();
+    else child?.kill();
+    const timer = wasReady && setTimeout(() => child.kill(), END_MS);
     await this.closed;
+    clearTimeout(timer);
   }
 
   // Also ends a start that has no program yet.

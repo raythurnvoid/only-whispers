@@ -138,7 +138,7 @@ test("Kiita's first recording fails: the old model writes it, and Try again star
   t.mock.method(cuda, "prepare", async () => {});
   t.mock.method(model.cleanup, "checkRuntime", async () => false);
   t.mock.method(cuda, "start", async () => {
-    cuda.ready = true;
+    running(t, cuda);
   });
   const decode = async (_input, _ffmpeg, _live, _signal, directory) => {
     if (directory === cuda.directory) {
@@ -335,7 +335,7 @@ test("a start that fails on a damaged CUDA file downloads it once and starts aga
   t.mock.method(cuda, "start", async () => {
     if (cuda.closing) throw new Error("GPU speech was stopped.");
     if (failures-- > 0) throw new Error("CUDA speech startup failed.");
-    cuda.ready = true;
+    running(t, cuda);
   });
   await assert.rejects(model.startCuda(), /startup failed/);
   assert.equal(downloads, 0, "good files are not downloaded again");
@@ -406,7 +406,7 @@ test("a cancel leaves Kiita running", async (t) => {
 
 // A running program: `line` is its next answer, undefined when it has ended.
 function running(t, cuda, line) {
-  const child = { stdin: { write: t.mock.fn() }, kill: t.mock.fn() };
+  const child = { stdin: { write: t.mock.fn(), end: t.mock.fn() }, kill: t.mock.fn() };
   Object.assign(cuda, { child, ready: true, lines: { next: async () => ({ value: line }) } });
   return child;
 }
@@ -723,7 +723,8 @@ test("a lost card checks Qwen at once, and a hard failure schedules its retry", 
   cuda.fail(cuda.child);
   await turn();
   assert.equal(cleanup.connection, null, "hard failure stops Qwen");
-  assert.equal(cleanup.retries, 1, "normal retry is scheduled");
+  assert.ok(cleanup.retryAt <= Date.now(), "it starts again at once");
+  assert.equal(cleanup.retries, 0, "the normal waits are still to come");
   await cleanup.shutdown();
 });
 

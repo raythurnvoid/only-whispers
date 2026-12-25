@@ -8,6 +8,7 @@ const path = require("node:path");
 const { gzipSync } = require("node:zlib");
 
 const updaterModulePath = require.resolve("../../src/updater.js");
+const sidecarsModulePath = require.resolve("../../src/helpers/sidecarRegistry.js");
 const originalLoad = Module._load;
 const originalPlatform = process.platform;
 
@@ -34,10 +35,11 @@ function makeAutoUpdater() {
 // updater.js requires electron lazily too, so the mocks stay until the test ends.
 function createUpdateManager(t, { isPackaged = true, platform = "win32" } = {}) {
   const autoUpdater = makeAutoUpdater();
-  const dictation = { active: false };
+  const dictation = { active: false, blocked: false };
   const nativeUpdater = new EventEmitter();
   Object.defineProperty(process, "platform", { value: platform, configurable: true });
   delete require.cache[updaterModulePath];
+  delete require.cache[sidecarsModulePath];
   Module._load = function loadWithMocks(request, parent, isMain) {
     if (request === "electron-updater") return { autoUpdater };
     if (request === "electron") {
@@ -46,19 +48,21 @@ function createUpdateManager(t, { isPackaged = true, platform = "win32" } = {}) 
         autoUpdater: nativeUpdater,
       };
     }
-    if (request === "./helpers/debugLogger") return { info() {}, warn() {} };
+    if (request.endsWith("/debugLogger")) return { info() {}, warn() {}, error() {} };
     return originalLoad.call(this, request, parent, isMain);
   };
   t.after(() => {
     Module._load = originalLoad;
     Object.defineProperty(process, "platform", { value: originalPlatform, configurable: true });
     delete require.cache[updaterModulePath];
+    delete require.cache[sidecarsModulePath];
   });
   const UpdateManager = require(updaterModulePath);
   const sent = [];
   const manager = new UpdateManager();
   manager.setWindowManager({
     isDictationActive: () => dictation.active,
+    setOnboardingActive: (active) => (dictation.blocked = active),
     controlPanelWindow: {
       isDestroyed: () => false,
       webContents: { send: (channel, payload) => sent.push({ channel, payload }) },
@@ -295,6 +299,39 @@ test("Install waits for a newer release that a check finds during the dictation"
   download.resolve();
   assert.equal(await click, true);
   assert.equal(manager.getDownloadedVersion(), "0.3.0");
+});
+
+test("Install lets the speech and cleanup programs end first, at most 8 seconds", async (t) => {
+  const { manager, autoUpdater, dictation } = createUpdateManager(t);
+  const { register } = require(sidecarsModulePath);
+  const check = t.mock.method(autoUpdater, "checkForUpdates", available("0.2.0"));
+  await manager.checkForUpdates();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+
+  let ended = false;
+  register("speech", async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    ended = true;
+  });
+  register("hangs", () => new Promise(() => {}));
+  const click = manager.installUpdate();
+  await tick();
+  t.mock.timers.tick(1500);
+  await tick();
+  assert.equal(ended, true, "the programs are asked to end");
+  assert.deepEqual(autoUpdater.installs, [], "the installer waits for them");
+  assert.equal(dictation.blocked, true, "no new dictation starts in this time");
+
+  // The check of every 4 hours comes now.
+  check.mock.mockImplementation(available("0.3.0"));
+  await manager.checkForUpdates();
+  assert.equal(autoUpdater.downloads, 1, "a newer download would delete this installer");
+  t.mock.timers.tick(6499);
+  await tick();
+  assert.deepEqual(autoUpdater.installs, []);
+  t.mock.timers.tick(1);
+  assert.equal(await click, true);
+  assert.equal(autoUpdater.installs.length, 1, "a program that hangs does not hold the update");
 });
 
 test("the bar never goes back when a partial download starts again as a full one", async (t) => {

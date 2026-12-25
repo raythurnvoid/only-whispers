@@ -6,7 +6,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { pcm16Mono16kWav } = require("./harness/wavFixtures");
-require("./harness/electronStub").installElectronStub();
+const { installElectronStub, setUserDataDir } = require("./harness/electronStub");
+installElectronStub();
 
 // The programs and the card are made up, everything between them is the app's code.
 let folder;
@@ -55,6 +56,7 @@ const works = (kind) =>
 
 async function setup(t) {
   folder = fs.mkdtempSync(path.join(os.tmpdir(), "card-reset-"));
+  setUserDataDir(folder);
   spawned.length = 0;
   card(1);
   fs.writeFileSync(path.join(folder, "work"), "");
@@ -176,11 +178,6 @@ test("after a cancel or a quit, nothing starts and nothing is logged", async (t)
 
 test("after the reset, Qwen is checked with a real request before any dictation", async (t) => {
   const { model, cleanup } = await setup(t);
-  const { setTimeout: wait } = globalThis;
-  // Qwen's first retry comes after a minute.
-  t.mock.method(globalThis, "setTimeout", (run, ms, ...rest) =>
-    wait(run, ms === 60000 ? 300 : ms, ...rest)
-  );
   cleanup.warm();
   await cleanup.starting;
   const { url, key } = cleanup.connection;
@@ -191,9 +188,110 @@ test("after the reset, Qwen is checked with a real request before any dictation"
   // A phone dictation without words: nothing asks Qwen.
   await model.warm(true);
   await until(() => !cleanup.isReady(), "Qwen is not used until it answers");
-  await until(() => cleanup.isReady(), "Qwen is back");
+  await until(() => cleanup.isReady(), "Qwen is back without a minute of waiting");
   assert.equal(starts("qwen"), 2);
   assert.equal(starts("kiita"), 2);
+});
+
+test("only the first start after a lost card comes at once, then Qwen waits a minute", async (t) => {
+  const { model, cleanup } = await setup(t);
+  cleanup.warm();
+  await cleanup.starting;
+  cleanup.start.mock.mockImplementation(async () => {
+    throw new Error("The card is not back yet.");
+  });
+  const starting = cleanup.start.mock.callCount();
+  card(2);
+  await model.warm(true);
+  await until(() => cleanup.start.mock.callCount() > starting && cleanup.retries, "a failed start");
+  assert.equal(cleanup.start.mock.callCount(), starting + 1);
+  const wait = cleanup.retryAt - Date.now();
+  assert.ok(wait > 55000 && wait <= 60000, `the next one in ${wait} ms`);
+});
+
+const hold = (ms) => fs.writeFileSync(path.join(folder, "hold"), ms);
+const timed = async (ending) => {
+  const start = performance.now();
+  await ending;
+  return performance.now() - start;
+};
+
+test("Kiita finishes its work before it ends", async (t) => {
+  const { model, cuda, sound } = await setup(t);
+  hold("300");
+  const text = model.transcribe(sound);
+  await until(() => works("kiita").length, "the work");
+  await cuda.close();
+  assert.equal(works("kiita").at(-1), "ended", "no kill");
+  assert.equal((await text).text, "text");
+});
+
+test("a Kiita that hangs in its work is killed after 1.5 seconds, one that loads at once", async (t) => {
+  const { model, cuda, sound } = await setup(t);
+  hold("");
+  const lost = assert.rejects(model.transcribe(sound), /stopped/);
+  await until(() => works("kiita").length, "the work");
+  const ms = await timed(cuda.stop());
+  assert.ok(ms > 1400 && ms < 2900, `${ms} ms`);
+  await lost;
+  assert.equal(spawned[0].child.signalCode, "SIGTERM");
+
+  fs.writeFileSync(path.join(folder, "loads"), "");
+  const start = assert.rejects(model.startCuda());
+  await until(() => works("kiita").at(-1) === "loads", "the second start");
+  assert.ok((await timed(cuda.stop())) < 1400, "nothing reads its input yet");
+  await start;
+});
+
+test("a stop in the moment when Kiita gets ready ends it", async (t) => {
+  const { model, cuda } = await setup(t);
+  await cuda.stop();
+  const read = cuda.read.bind(cuda);
+  let stopped;
+  t.mock.method(cuda, "read", async (limit) => {
+    const line = await read(limit);
+    stopped = cuda.stop();
+    return line;
+  });
+  await assert.rejects(model.startCuda(), /startup failed/);
+  await stopped;
+  assert.equal(cuda.ready, false, "not ready without a program");
+  await cuda.stop();
+});
+
+test("Qwen can drop its open request before it is killed", async (t) => {
+  const { cleanup } = await setup(t);
+  const clean = (options) => cleanup.clean("Clean up.", "send the report", options);
+  const dropped = () => works("qwen").filter((line) => line === "dropped").length;
+  const requests = () => works("qwen").filter((line) => line === "request").length;
+  const start = async () => {
+    fs.rmSync(path.join(folder, "hold"), { force: true });
+    cleanup.warm();
+    await cleanup.starting;
+    assert.equal(await clean(), "text");
+    hold("");
+  };
+  await start();
+  const before = requests();
+  const open = assert.rejects(clean(), { name: "AbortError" });
+  await until(() => requests() > before, "the request");
+  await Promise.all([cleanup.stop(), open]);
+  assert.equal(dropped(), 1, "before the kill");
+
+  // The phone has just cancelled its request, and Qwen still works on it.
+  await start();
+  const cancel = new AbortController();
+  const last = requests();
+  const cancelled = assert.rejects(clean({ cancel: cancel.signal }), { name: "AbortError" });
+  await until(() => requests() > last, "the request of the phone");
+  cancel.abort();
+  await cancelled;
+  await new Promise((resolve) => setTimeout(resolve, 1600));
+  await cleanup.stop();
+  assert.equal(dropped(), 2, "also after a cancel");
+
+  await start();
+  assert.ok((await timed(cleanup.stop())) < 1400, "without a request it ends at once");
 });
 
 test("a reset while both models load: the next recording finds Kiita, and Qwen tries again", async (t) => {
