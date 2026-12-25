@@ -1188,7 +1188,7 @@ async function slowRunner(t) {
   closeOnStop = true;
   t.after(() => {
     const ended = runner.shutdown();
-    if (runner.controller) t.mock.timers.tick(1500);
+    if (runner.controller) t.mock.timers.tick(3000);
     return ended;
   });
   t.mock.method(runner, "isInstalled", async () => true);
@@ -1401,7 +1401,7 @@ for (const action of ["remove", "shutdown"]) {
         await slow;
       }
       const ended = runner[action]();
-      t.mock.timers.tick(1500);
+      t.mock.timers.tick(3000);
       await ended;
       await settle();
       t.mock.timers.tick(3600000);

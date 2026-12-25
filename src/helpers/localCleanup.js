@@ -99,10 +99,10 @@ const MIN_FREE_MIB = 3072;
 // compile it on first use, which needs a driver for CUDA 12.4 or newer.
 const MIN_DRIVER = 551.61;
 const SIDECAR = "local-cleanup";
-// How long Qwen and Kiita may take to stop their work before the app kills them. Killing a
-// program while the card works for it can make all programs lose the card. Qwen's server looks
-// only once a second if a request has ended.
-const END_MS = 1500;
+// How long Qwen may take to stop its work before the app kills it. Killing a program while the
+// card works for it can make all programs lose the card. The server looks only once a second if
+// a request has ended, and then finishes the step that it reads.
+const END_MS = 3000;
 // On other cards the first start compiles the CUDA code: about 2.5 to 5 minutes
 // on an RTX 4060 forced to do it (CUDA_FORCE_PTX_JIT). CUDA keeps the result in
 // %APPDATA%\NVIDIA\ComputeCache, so later starts take seconds.
@@ -1371,4 +1371,4 @@ class LocalCleanup {
   }
 }
 
-module.exports = { LocalCleanup, pickDevice, END_MS, RUNTIME_BYTES, RUNTIME_HASHES };
+module.exports = { LocalCleanup, pickDevice, RUNTIME_BYTES, RUNTIME_HASHES };

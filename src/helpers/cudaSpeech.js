@@ -5,7 +5,7 @@ const { createHash } = require("crypto");
 const { createInterface } = require("readline");
 const { downloadSpeechFile } = require("./speechModelDownload");
 const { nvidiaMemory } = require("./gpuMemory");
-const { END_MS, RUNTIME_BYTES } = require("./localCleanup");
+const { RUNTIME_BYTES } = require("./localCleanup");
 
 // Kiita, an English speech model that knows the user's Dictionary. Our own
 // program (resources/cuda-speech) runs it on Qwen's llama.cpp and CUDA files.
@@ -18,6 +18,9 @@ const CHECKSUM = "93f372f3d15b8f0d6cfe92d31220ed8bf672ac1ac8b5fb45dc9517616dcbd4
 
 // One second, the same sound that the program runs at each start.
 const SILENCE = Buffer.alloc(64000);
+
+// How long Kiita may take to finish its work before the app kills it. Qwen has its own time.
+const END_MS = 1500;
 
 async function verified(file, signal) {
   try {

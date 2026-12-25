@@ -72,13 +72,14 @@ if (kind === "kiita" && fs.existsSync(path.join(folder, "loads"))) {
             const message = { content: "text" };
             response.end(JSON.stringify({ choices: [{ finish_reason: "stop", message }] }));
           });
-          // The real one looks only once a second if a request has ended.
+          // The real one looks only once a second if a request has ended, and then finishes the
+          // step that it reads.
           response.on("close", () => {
             if (response.writableEnded) return;
             setTimeout(() => {
               clearTimeout(job);
               write("dropped");
-            }, 300);
+            }, 2000);
           });
         });
     }

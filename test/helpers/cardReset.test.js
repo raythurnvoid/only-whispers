@@ -232,7 +232,7 @@ test("a Kiita that hangs in its work is killed after 1.5 seconds, one that loads
   const lost = assert.rejects(model.transcribe(sound), /stopped/);
   await until(() => works("kiita").length, "the work");
   const ms = await timed(cuda.stop());
-  assert.ok(ms > 1400 && ms < 4000, `${ms} ms`);
+  assert.ok(ms > 1400 && ms < 2900, `${ms} ms`);
   await lost;
   assert.equal(spawned[0].child.signalCode, "SIGTERM");
 
@@ -286,6 +286,7 @@ test("Qwen can drop its open request before it is killed", async (t) => {
   await until(() => requests() > last, "the request of the phone");
   cancel.abort();
   await cancelled;
+  await new Promise((resolve) => setTimeout(resolve, 1600));
   await cleanup.stop();
   assert.equal(dropped(), 2, "also after a cancel");
 
