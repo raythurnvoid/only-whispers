@@ -913,11 +913,11 @@ test("a draft ends Kiita in its trial: the old model writes the text and stays",
   const { cuda } = model;
   cuda.trial = true;
   t.mock.method(model, "installedModel", async () => ({ directory: "old", model: "parakeet" }));
-  fakeWorker(t, model, (worker, { gpu, cudaResult }) => {
+  fakeWorker(t, model, (worker, { gpu, cudaResult, text = "old" }) => {
     const sound = { cudaPcm: Buffer.alloc(1280), cudaId: 1 };
     if (gpu?.cuda) worker.emit("message", { ...sound, isDraft: true });
     else if (cudaResult === 1) worker.emit("message", { ...sound, cudaId: 2 });
-    else if (!cudaResult) worker.emit("message", { text: "old" });
+    else worker.emit("message", { text });
   });
   assert.equal((await model.transcribe("file")).text, "old");
   assert.equal(cuda.start.mock.callCount(), 0);
