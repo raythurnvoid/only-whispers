@@ -275,6 +275,19 @@ test("an error while the text is written gives an answer", async (t) => {
   assert.deepEqual(await dictate(connection), { error: "failed" });
 });
 
+test("the log has an own name for a dictation without words", async (t) => {
+  let error;
+  const { laptop, phone, log } = await startLaptop(t, { answer: async () => ({ error }) });
+  for (error of ["no_speech", "failed", "busy"]) {
+    assert.deepEqual(await dictate(await connect(t, laptop, phone)), { error });
+    await waitFor(() => log.at(-1).event !== "connected");
+  }
+  assert.deepEqual(
+    log.map((entry) => entry.event),
+    ["ready", "connected", "no_speech", "connected", "failed", "connected", "failed"]
+  );
+});
+
 test("before Stop, a Cancel and a lost connection throw the dictation away", async (t) => {
   const { laptop, phone, dictations, log } = await startLaptop(t);
   const stops = [
