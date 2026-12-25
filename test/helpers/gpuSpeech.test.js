@@ -156,7 +156,7 @@ test("launch starts a GPU worker for CPU preload and sends silence once", async 
   assert.equal(options.headers.Authorization, "Bearer fake");
   const wav = Buffer.from(await options.body.get("file").arrayBuffer());
   assert.equal(wav.readUInt32LE(24), 16000);
-  assert.deepEqual(wav.subarray(44), Buffer.alloc(6400), "200 ms of silence");
+  assert.ok(wav.subarray(44).equals(Buffer.alloc(6400)), "200 ms of silence");
   assert.equal(gpu.connection, connection, "a failed warm-up leaves speech ready");
   await model.install();
   await model.warm(true);

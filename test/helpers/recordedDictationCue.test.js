@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const cues = require("../../src/config/dictationCues.json");
 const { removeRecordedDictationCues } = require("../../src/helpers/recordedDictationCue");
 
@@ -29,7 +30,7 @@ for (const [name, notes] of [
       samples.subarray(5300, 6200).every((x) => x === 0),
       "second cue note"
     );
-    assert.deepEqual(samples.subarray(7000), before.subarray(7000));
+    assert.ok(isDeepStrictEqual(samples.subarray(7000), before.subarray(7000)), "quiet audio");
   });
 }
 
@@ -41,7 +42,7 @@ test("removes a start cue from slow speakers and preserves the words around it",
     addTone(samples, at, cues.startNotes[0]);
     addTone(samples, at + cues.noteDurationSeconds + cues.noteGapSeconds, cues.startNotes[1]);
     removeRecordedDictationCues(samples, true, false);
-    assert.deepEqual(samples, words, `cue at ${at} s`);
+    assert.ok(isDeepStrictEqual(samples, words), `cue at ${at} s`);
   }
 });
 
@@ -65,7 +66,7 @@ test("a mic opening between start notes catches only the fading second note", ()
       "remove the clipped start cue"
     );
     const speech = (0.1 - offset) * 16000;
-    assert.deepEqual(clip.subarray(speech), before.subarray(speech));
+    assert.ok(isDeepStrictEqual(clip.subarray(speech), before.subarray(speech)), "speech");
   }
 });
 
@@ -76,10 +77,10 @@ test("a single note, a pair with the wrong timing, and a cue inside a long recor
   addTone(samples, 0.65, cues.startNotes[1]);
   const before = samples.slice();
   removeRecordedDictationCues(samples, true, true);
-  assert.deepEqual(samples, before);
+  assert.ok(isDeepStrictEqual(samples, before), "a single note and the wrong timing");
 
   addTone(samples, 0.315, cues.startNotes[1]);
   const middle = samples.slice();
   removeRecordedDictationCues(samples, false, false);
-  assert.deepEqual(samples, middle);
+  assert.ok(isDeepStrictEqual(samples, middle), "a cue inside a long recording");
 });

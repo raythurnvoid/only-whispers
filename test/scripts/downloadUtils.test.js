@@ -115,7 +115,7 @@ test("downloadFile lets the process exit after following a redirect", async () =
       assert.equal(result.signal, null, `process did not exit on its own:\n${result.output}`);
       assert.equal(result.code, 0, result.output);
     });
-    assert.deepEqual(fs.readFileSync(dest), FILE_BODY);
+    assert.ok(fs.readFileSync(dest).equals(FILE_BODY), "the whole file is there");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -150,7 +150,7 @@ test("downloadFile ignores a reset on the redirect it already followed", async (
       assert.equal(result.code, 0, result.output);
       assert.doesNotMatch(result.output, /Retry/);
     });
-    assert.deepEqual(fs.readFileSync(dest), FILE_BODY);
+    assert.ok(fs.readFileSync(dest).equals(FILE_BODY), "the whole file is there");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
