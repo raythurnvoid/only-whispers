@@ -1375,7 +1375,29 @@ From the app's logs: 273 Qwen calls, 20 to 23 Dec, RTX 4060 with 8 GB. Median 1,
 - The full test suite ran from 10:10:53 to 10:11:59. It can add to the second slow call, not to the first. A full processor alone did not slow Qwen down in the test above.
 - **After a slow call the next one is mostly normal** (1,691 ms after the 12.8 s one). So the app now lets the slow answer finish and uses the runner again. A restart needs 3 GB free, which Blender often takes.
 - **Replay of the 273 calls with the 4.5 s limit** (Luna after a failed Qwen call: median 1,662 ms, 4 cases, 1,002 to 2,932): 9 go to Luna. Worst wait 21.4 s before, about 6.2 s after. Median and p90 stay the same.
-- Idea, not tried: a one-token request at each recording start, also when the prompt is already loaded, could bring Qwen back on the card while the user speaks. It needs a test on the card.
+
+### Qwen off the card, and a small request at each recording start (2026-12-25)
+
+Test on an RTX 2060 with 6 GB. It ran the app's own `localCleanup.js` with its own llama-server and model, and another CUDA program that took and freed card memory. Each round had "speech" (1 s on a free card, else 4 to 10 s) and then one short cleanup.
+
+- **Windows moves an idle Qwen off the card when another program needs the memory. It stays off after that program ends.** The installed app's idle Qwen went from 2,719 to 59 MiB. About an hour later, with 5.4 GB free on the card, it still had 59 MiB there. Only the next request can bring it back.
+- **Why the early load did not help:** `primePrompt` sent nothing when the rules were the same as in the last request. In the logs of that laptop this was so for about 91 of 119 Qwen calls. In the others the rules had changed, so a request went out.
+- **The fix:** on a fast card, each recording start sends the one-token request, also with the same rules. A slow device still skips it.
+
+| Card | Without: total (reading) | With: total (reading) | The small request |
+| --- | --- | --- | --- |
+| free, Qwen on it | 569–648 ms (151–186), 8 runs | 574–662 (148–186), 4 runs | 137–173 ms |
+| Qwen on it, other program ended at the start | 845–966 (409–504), 3 runs | 816–829 (347–351), 2 runs | 143–201 ms |
+| Qwen partly off (about 1,580 MiB left), other program ended at the start | 1,202 (779), 1 run | 933 (460), 1 run | 1,589 ms |
+| Qwen partly off, other program still working | 1,620 (1,191), 1 run | not measured | |
+| Qwen on it, other program working | 1,807–3,938 (416–670), 6 runs | 1,614–3,830 (376–785), 5 runs | 399–430 ms |
+
+- **Cost when nothing is wrong:** about 0.15 s of card work at the recording start. Nothing changed after the key release when the small request had ended before it, as in all rounds here.
+- **With Qwen on the card, it does not help while another program keeps the card busy.** The two ways took about the same time.
+- **Not measured:** a Qwen that is fully off the card, more than one run of the partly-off rows, and fast cards other than NVIDIA, which send the request too. The gain there (1,202 to 933 ms) is a sign, not a proof. The full-card test also pushes the installed app's Qwen off, so do not run it beside an app that someone uses.
+- **Is there time before the release?** The request waits for the field read (median 434 ms, p90 1,404, 191 reads). The recordings that Qwen cleaned had a median of 9.4 s, and 13 of 120 were shorter than 3 s. Sending it before the field read would win about 0.4 s there, but it needs a second request when the rules change. Not done.
+- **A very short dictation can wait behind the small request**, since the server does one request at a time. By the times above that is about 0.15 s on a free card and 0.4 s on a busy one. The wait counts in the 4.5 s limit.
+- **Not every slow call has this cause.** Of 8 calls over 4.5 s on that laptop, 3 were long texts at the normal 52 to 60 tokens/s. One wrote only 9 tokens/s on a busy card.
 
 ## Known issues to fix later
 

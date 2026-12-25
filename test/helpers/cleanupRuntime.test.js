@@ -717,6 +717,9 @@ test("a sleeping slow card reads the prompt while recording and shares the answe
   await r.starting;
   await r.queue;
   assert.deepEqual(calls, [["field", "ok"]], "warm the slow card before release");
+  r.prime("field", []);
+  await r.queue;
+  assert.equal(calls.length, 1, "a slow card does not read the same rules again");
   r.prime("plain", []);
   await new Promise(setImmediate);
   assert.deepEqual(calls.at(-1), ["plain", "ok"]);
