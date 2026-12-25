@@ -3,8 +3,10 @@
 // It runs in its own process (phoneReceiverProcess.js).
 const { createHash, randomBytes } = require("node:crypto");
 const { createSocket } = require("node:dgram");
+const { once } = require("node:events");
 const os = require("node:os");
 const { BlockList, isIPv4 } = require("node:net");
+const { setImmediate: nextTurn, setTimeout: delay } = require("node:timers/promises");
 const { nearAddresses, nearNetworks } = require("./phoneNetworks");
 
 const ALPN = Buffer.from("only-whispers/dictation/1");
@@ -37,6 +39,17 @@ const MAX_DICTATIONS = 2;
 const MAX_CONNECTIONS = 10;
 const STRANGER_LOG_MS = 60_000;
 const NETWORKS_MS = 1000;
+// The check if iroh still listens. A very busy PC can miss one answer, but not three.
+const PORT_CHECK = { everyMs: 15_000, answerMs: 2000 };
+const PORT_TRIES = 3;
+// A QUIC packet with an unknown version. iroh answers it at once, and no connection sees it.
+const QUESTION = Buffer.concat([
+  Buffer.from([0xc0, 0x0a, 0x0a, 0x0a, 0x0a, 8]),
+  Buffer.alloc(8, 1),
+  Buffer.from([8]),
+  Buffer.alloc(8, 2),
+  Buffer.alloc(7),
+]);
 
 // phones: the IDs of the paired phones. addPhone(id, name) saves a new one and calls setPhones.
 // takeBackPhone() gets what addPhone() gave and undoes it.
@@ -44,6 +57,7 @@ const NETWORKS_MS = 1000;
 // { isOff: true } comes when all tries of a code are used up. It leaves the digits and the result.
 // startDictation() gives { write(sound), finish(), end(isCancelled) }. finish() gives the answer for
 // the phone. end() comes when the connection is gone.
+// onDeaf() comes when iroh has lost its port. Only a new process helps.
 async function startReceiver({
   secretKey,
   name,
@@ -54,8 +68,10 @@ async function startReceiver({
   showNear,
   startDictation,
   log,
+  onDeaf,
   ports = PORTS,
   findPort = FIND_PORT,
+  portCheck = PORT_CHECK,
   now = Date.now,
   networkInterfaces,
 }) {
@@ -401,6 +417,28 @@ async function startReceiver({
 
   void logRelay().catch(() => {});
 
+  // After a larger network change iroh closes its port and opens it again. When that fails, for
+  // example because Windows still holds the port, iroh tries again only after the next larger change
+  // (n0-computer/net-tools issue 200).
+  let isClosed = false;
+  async function watchPort() {
+    let hasAnswered = false;
+    while (!isClosed) {
+      let misses = 0;
+      while (misses < PORT_TRIES && !(await isListening(port, portCheck.answerMs))) misses++;
+      // open: dictations. unknown: connections that still start or pair.
+      const isUsed = open.size || unknown.length || isValid();
+      if (misses < PORT_TRIES) hasAnswered = true;
+      // Without any answer since the start, the check itself does not work on this PC.
+      else if (hasAnswered && !isUsed && !isClosed) {
+        log({ event: "deaf" });
+        return onDeaf();
+      }
+      await delay(portCheck.everyMs, undefined, { ref: false });
+    }
+  }
+  void watchPort();
+
   return {
     id,
     port,
@@ -426,6 +464,7 @@ async function startReceiver({
       for (const [connection, phone] of open) if (!paired.has(phone)) refuse(connection);
     },
     async close() {
+      isClosed = true;
       finder?.close();
       // When the app closes, the last answers still go out.
       for (let tries = 0; answering && tries < 50; tries++) {
@@ -540,6 +579,21 @@ async function answerSearches(findPort, answerTo) {
   return socket;
 }
 
+async function isListening(port, answerMs) {
+  const socket = createSocket("udp4");
+  const answer = once(socket, "message").then(() => true);
+  // On a busy PC the time can be over before Node reads an answer that is there already. The
+  // setImmediate lets Node read it first.
+  const noAnswer = delay(answerMs, false, { ref: false }).then((value) => nextTurn(value));
+  // Only on this PC, so Windows Firewall does not ask about it.
+  socket.bind(0, "127.0.0.1");
+  socket.send(QUESTION, port, "127.0.0.1", () => {});
+  // An error says nothing about iroh, for example when this PC has no free UDP port for the question.
+  const result = await Promise.race([answer, noAnswer]).catch(() => true);
+  socket.close();
+  return result;
+}
+
 // "direct" or "relay" with the round trip time. No address, because the log must not hold one.
 function pathOf(connection) {
   const path = connection.paths().find((item) => item.isSelected);
@@ -565,6 +619,7 @@ function runAsProcess() {
         addPhone: (id, name) => ask("addPhone", id, name),
         takeBackPhone: (added) => ask("takeBackPhone", added),
         showNear: (state) => tell("showNear", state),
+        onDeaf: () => tell("onDeaf"),
         startDictation: () => {
           const dictation = ++lastId;
           tell("startDictation", dictation);

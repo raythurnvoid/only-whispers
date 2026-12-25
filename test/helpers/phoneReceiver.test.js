@@ -675,7 +675,11 @@ test("only a search for its own ID gets an answer, with the real port", async (t
 
 test("a search that nobody can answer does not stop the app", async (t) => {
   let socket;
-  t.mock.method(dgram, "createSocket", (...args) => (socket = createSocket(...args)));
+  t.mock.method(dgram, "createSocket", (...args) => {
+    const made = createSocket(...args);
+    socket ??= made;
+    return made;
+  });
   const file = require.resolve("../../src/helpers/phoneReceiver");
   const loaded = require.cache[file];
   delete require.cache[file];
@@ -685,6 +689,79 @@ test("a search that nobody can answer does not stop the app", async (t) => {
   const search = Buffer.from(`only-whispers/find/1 ${laptop.id}`);
   socket.emit("message", search, { address: "127.0.0.1", port: 0 });
   assert.equal(await find(laptop.id, findPort), `only-whispers/here/1 ${laptop.id} ${laptop.port}`);
+});
+
+test("when iroh lost its port, it asks for a new process, but not while somebody uses it", async (t) => {
+  // A port that is lost gives no answer, so here the question goes nowhere.
+  let isLost = false;
+  let isFull = false;
+  let questions = 0;
+  t.mock.method(dgram, "createSocket", (...args) => {
+    const socket = createSocket(...args);
+    const { send } = socket;
+    socket.send = (...content) => {
+      questions++;
+      if (isFull) setImmediate(() => socket.emit("error", new Error("no free port")));
+      else if (!isLost) send.apply(socket, content);
+    };
+    return socket;
+  });
+  const file = require.resolve("../../src/helpers/phoneReceiver");
+  const loaded = require.cache[file];
+  delete require.cache[file];
+  t.after(() => (require.cache[file] = loaded));
+  const { startReceiver: start } = require(file);
+  let isDeaf = false;
+  const portCheck = { everyMs: 10, answerMs: 200 };
+  let isSaving = false;
+  const { promise: saved, resolve: save } = Promise.withResolvers();
+  const addPhone = () => ((isSaving = true), saved);
+  const options = { start, portCheck, addPhone, onDeaf: () => (isDeaf = true) };
+  // Three questions are one check.
+  const waitForChecks = async () => {
+    const before = questions;
+    await waitFor(() => isDeaf || questions > before + 6);
+  };
+
+  // It never answers: the check itself does not work, for example because of another program.
+  isLost = true;
+  const never = await startLaptop(t, options);
+  await waitForChecks();
+  assert.equal(isDeaf, false);
+  await never.laptop.close();
+
+  isLost = false;
+  const { laptop, phone, log } = await startLaptop(t, options);
+  await waitForChecks();
+  assert.equal(isDeaf, false);
+  isFull = true;
+  await waitForChecks();
+  assert.equal(isDeaf, false, "the PC has no free port for the question");
+  isFull = false;
+  const connection = await connect(t, laptop, phone);
+  await waitFor(() => log.at(-1)?.event === "connected");
+  isLost = true;
+  await waitForChecks();
+  assert.equal(isDeaf, false, "a phone is connected");
+
+  const code = newCode(laptop);
+  connection.close(...DONE);
+  await connection.closed();
+  await waitForChecks();
+  assert.equal(isDeaf, false, "a QR code is on the screen");
+
+  const pairing = await connect(t, laptop, SecretKey.generate(), PAIR_ALPN);
+  const { send, recv } = await pairing.openBi();
+  await send.writeAll(message({ code, name: "Pixel" }));
+  await send.finish();
+  await waitFor(() => isSaving);
+  await waitForChecks();
+  assert.equal(isDeaf, false, "a phone pairs");
+  save();
+  await recv.readToEnd(4096);
+  pairing.close(...DONE);
+  await waitFor(() => isDeaf);
+  assert.equal(log.at(-1).event, "deaf");
 });
 
 test("it works without the search port, and says when all other ports are busy", async (t) => {

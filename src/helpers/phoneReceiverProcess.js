@@ -11,7 +11,8 @@ const FILE = path
 const START_MS = 60_000;
 const CLOSE_MS = 3000;
 
-// The same options as startReceiver() in phoneReceiver.js. onCrash: the process ended by itself.
+// The same options as startReceiver() in phoneReceiver.js. onCrash: the process ended by itself, or
+// iroh in it has lost its port.
 async function startReceiverProcess({
   addPhone,
   takeBackPhone,
@@ -45,6 +46,7 @@ async function startReceiverProcess({
     addPhone,
     takeBackPhone,
     showNear,
+    onDeaf: () => child.kill("SIGKILL"),
     startDictation: (id) => void dictations.set(id, startDictation()),
     write: (id, part) => dictations.get(id).write(part),
     finish: (id) => dictations.get(id).finish(),

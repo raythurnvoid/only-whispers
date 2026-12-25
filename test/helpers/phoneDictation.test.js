@@ -443,6 +443,38 @@ test("the phone part starts again after a crash, but not after a turn off", asyn
   assert.equal(phone.receiver, null);
 });
 
+test("the phone part starts again when iroh has lost its port", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  // Its first question to iroh gets an answer, and the later ones are lost.
+  const file = path.join(newFolder(), "phoneReceiver.js");
+  const real = require.resolve("../../src/helpers/phoneReceiver");
+  fs.writeFileSync(
+    file,
+    `const dgram = require("node:dgram");
+    const { createSocket } = dgram;
+    let answers = 0;
+    dgram.createSocket = (...args) => {
+      const socket = createSocket(...args).on("message", () => answers++);
+      const { send } = socket;
+      socket.send = (...content) => answers || send.apply(socket, content);
+      return socket;
+    };
+    require("node:module")._load(${JSON.stringify(real)}, null, true);`
+  );
+  const files = [file];
+  const { phone } = create(t, {
+    PhoneDictation: withProcessFile(t, () => files.shift()),
+    network: { ...network, portCheck: { everyMs: 20, answerMs: 200 } },
+  });
+  await phone.setEnabled(true);
+  const first = phone.receiver;
+  await first.ended;
+  t.mock.timers.tick(5000);
+  await phone.change;
+  assert.ok(phone.receiver);
+  assert.notEqual(phone.receiver, first);
+});
+
 test("a start that fails is tried again by itself, with one line in Logs", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const warn = t.mock.method(debugLogger, "warn", () => {});
