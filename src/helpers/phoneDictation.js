@@ -27,8 +27,9 @@ const SAVE_MS = 60_000;
 const NO_SPEECH = "NO_SPEECH_DETECTED";
 
 class PhoneDictation {
-  // waitForModel() ends when the speech model can write. transcribe(file) and clean(text, signal)
-  // give the text. save() writes the history row and gives its id, remove(id) deletes it.
+  // waitForModel(isStart) ends when the speech model can write. isStart: a new dictation begins.
+  // transcribe(file) and clean(text, signal) give the text. save() writes the history row and
+  // gives its id, remove(id) deletes it.
   // showNear(): see phoneReceiver.js. showCutOff() ends or starts the notice for the paired phones.
   // network: other ports than the normal ones, for tests.
   constructor({
@@ -455,7 +456,7 @@ class PhoneDictation {
       return { text, language: "en" };
     };
     // The model can load while the user speaks. addPiece() reports an error.
-    this.waitForModel().catch(() => {});
+    this.waitForModel(true).catch(() => {});
     return {
       write: (part) => {
         sound.push(part);

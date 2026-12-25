@@ -56,7 +56,7 @@ class LocalSpeechModel {
         const { cuda, cleanup } = this;
         if (!this.usesCuda || cuda.trial || cuda.closing || cuda.controller.signal.aborted) return;
         if (cleanup.runtimeInstall) return;
-        if (cleanup.connection) cleanup.connection.checkAfterLoss = true;
+        cleanup.checkCard();
         if (cuda.retried) return;
         cuda.retried = true;
         void this.startCuda(reason).catch(() => {});
@@ -118,6 +118,8 @@ class LocalSpeechModel {
   async launchCuda(reason, repairing = false) {
     const cuda = this.cuda;
     if (cuda.ready && this.usesCuda) return;
+    // The app closes. A sound that still comes must not start it again.
+    cuda.controller.signal.throwIfAborted();
     // A working runner already loaded these files. Check them if the restart fails.
     const failedBefore = !reason && cuda.problem === "runtime";
     const started = Date.now();
@@ -168,6 +170,7 @@ class LocalSpeechModel {
       else if (Date.now() - started > 5000) report("Speech took long to start");
     } catch (error) {
       const failedAt = stage;
+      cuda.verifiedId = null;
       // A full disk can stop it before the download starts.
       cuda.problem ??= cuda.download || !cuda.hasModel() ? "download" : "runtime";
       cuda.download = null;
@@ -403,6 +406,11 @@ class LocalSpeechModel {
     // reach the same worker as soon as the key is released.
     this.gpu?.warm({ forRecording: true });
     if (this.usesCuda) {
+      if (details) {
+        // Each new recording can restart a lost Kiita once.
+        this.cuda.retried = false;
+        void this.cuda.checkCard(this.getTerms());
+      }
       return this.startCuda().then(() => {
         // Its start takes up to a second.
         if (this.usesCuda) this.getWorker(this.cuda.directory, true);
@@ -499,6 +507,14 @@ class LocalSpeechModel {
     };
   }
 
+  getTerms() {
+    return Buffer.from(
+      this.getDictionary()
+        .map((word) => word.replace(/[\r\n\0]/g, " "))
+        .join("\n")
+    );
+  }
+
   // After the wait, or a cancel, the start itself goes on.
   async waitForCuda(signal) {
     signal?.throwIfAborted();
@@ -520,6 +536,23 @@ class LocalSpeechModel {
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", cancel);
+    }
+  }
+
+  // A sound that was lost with the program goes once more to the new one. Without a restart
+  // on its way (onLoss), for example when the app closes, it fails.
+  async writeText(pcm, terms, live, signal, isSecond = false) {
+    // In its trial, a lost Kiita is not started again (run).
+    if (!this.cuda.trial) await this.waitForCuda(signal);
+    // Each sound can restart a lost Kiita once, also if the recording start already did.
+    if (!isSecond) this.cuda.retried = false;
+    const call = this.cuda.decode(pcm, terms, false, live);
+    this.cudaCall = call.catch(() => {});
+    try {
+      return await call;
+    } catch (error) {
+      if (isSecond || this.cuda.ready || !this.cudaStart) throw error;
+      return this.writeText(pcm, terms, live, signal, true);
     }
   }
 
@@ -546,11 +579,6 @@ class LocalSpeechModel {
         }
         try {
           await this.waitForCuda(signal);
-          const terms = Buffer.from(
-            this.getDictionary()
-              .map((word) => word.replace(/[\r\n\0]/g, " "))
-              .join("\n")
-          );
           const reply = await this.decode(
             input,
             ffmpeg,
@@ -559,7 +587,7 @@ class LocalSpeechModel {
             cuda.directory,
             { cuda: true },
             timing,
-            terms
+            this.getTerms()
           );
           if (cuda.trial && reply.text) await cuda.select("kiita");
           return {
@@ -660,8 +688,9 @@ class LocalSpeechModel {
             timing.ffmpegClosedMs = reply.ffmpegClosedEpochMs - input.stopEpochMs;
             timing.sentToKiitaMs = Date.now() - input.stopEpochMs;
           }
-          const call = this.cuda.decode(reply.cudaPcm, terms, isDraft, live);
-          if (!isDraft) this.cudaCall = call.catch(() => {});
+          const call = isDraft
+            ? this.cuda.decode(reply.cudaPcm, terms, true, live)
+            : this.writeText(reply.cudaPcm, terms, live, signal);
           call
             .catch((error) => {
               if (!isDraft) throw error;

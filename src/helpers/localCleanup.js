@@ -1100,9 +1100,19 @@ class LocalCleanup {
     });
   }
 
+  // Speech lost the card, and this runner can have lost it too. It doesn't notice that before
+  // its next request, so send one now: the last rules again, which keeps them in memory.
+  // It is not ready until it answers, so Luna or the raw text goes first.
+  checkCard() {
+    if (!this.connection) return;
+    this.connection.checkAfterLoss = true;
+    void this.primePrompt(...(this.lastRead ?? ["Hi"]));
+  }
+
   async primePrompt(systemPrompt, examples) {
     const connection = this.isReady() && this.connection;
     if (!connection) return;
+    this.lastRead = [systemPrompt, examples];
     const check = connection.checkAfterLoss;
     // Windows can move an idle runner off the card, and only a request brings it back.
     // So each recording sends one, also when the rules are still in memory.

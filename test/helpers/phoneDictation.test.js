@@ -996,10 +996,12 @@ test("a dictation waits for a model that still starts", async (t) => {
 });
 
 test("the model starts already while the user speaks", async (t) => {
-  let starts = 0;
-  const { phone } = create(t, { waitForModel: async () => void starts++ });
+  const starts = [];
+  const { phone } = create(t, { waitForModel: async (isStart) => void starts.push(isStart) });
   phone.startDictation().end(true);
-  assert.equal(starts, 1);
+  assert.deepEqual(starts, [true], "before any sound, as a new dictation");
+  await finishOne(phone).answer;
+  assert.deepEqual(starts, [true, true, undefined], "a piece is not a new dictation");
 });
 
 test("a model that cannot start, or is too slow, gives failed and keeps the sound", async (t) => {
