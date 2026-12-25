@@ -399,7 +399,8 @@ async function startReceiver({
       );
     }
     if (isCancelled(connection)) entry.event = "cancelled";
-    else entry.event = reply.error ? "failed" : isDelivered ? "answered" : "kept";
+    else if (reply.error) entry.event = reply.error === "no_speech" ? "no_speech" : "failed";
+    else entry.event = isDelivered ? "answered" : "kept";
     log(entry);
   }
 
