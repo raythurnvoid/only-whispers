@@ -298,7 +298,8 @@ test("the worker receives the live input before reporting a transcript", async (
   const input = Buffer.alloc(96 * 1024, 1);
   await recording.write(input);
   assert.equal((await recording.finish()).text, "done");
-  assert.deepEqual(bytes, [input]);
+  assert.equal(bytes.length, 1);
+  assert.ok(bytes[0].equals(input), "the worker gets the sound as it is");
 });
 
 test("cancelling a queued recording settles its blocked write and finish before the worker is free", async () => {

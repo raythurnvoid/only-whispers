@@ -757,7 +757,7 @@ test("the text is written, cleaned up, saved and sent back", async (t) => {
   const [row] = calls.rows;
   assert.equal(row.text, "Clean part 1.");
   assert.equal(row.rawText, "part 1");
-  assert.deepEqual(row.wav.subarray(44), pcm);
+  assert.ok(row.wav.subarray(44).equals(pcm), "the whole sound is saved");
   // The temporary file is gone.
   assert.equal(fs.existsSync(calls.pieces[0].file), false);
 });
@@ -775,7 +775,7 @@ test("long sound is written in pieces while the user speaks, and no sample is lo
   assert.equal((await dictation.finish()).text, "Clean part 1 part 2 part 3.");
   const pieces = calls.pieces.map((piece) => piece.pcm);
   assert.ok(pieces.every((piece) => piece.length <= 28 * SECOND));
-  assert.deepEqual(Buffer.concat(pieces), pcm);
+  assert.ok(Buffer.concat(pieces).equals(pcm), "no sample is lost");
 });
 
 test("two phones at once give the speech model one piece at a time", async (t) => {
