@@ -10,7 +10,9 @@ async function setup(t) {
     mockModules: {
       "/stores/settingsStore": `
         export const getSettings = () => globalThis.__micStartSettings;
-        export const useSettingsStore = { subscribe: () => () => {} };
+        export const useSettingsStore = {
+          subscribe: (listener) => ((globalThis.__micSettingsChanged = listener), () => {}),
+        };
         export const getEffectiveCleanupModel = () => null;
         export const selectResolvedLLMConfig = () => ({ model: null, provider: null });
       `,
@@ -33,6 +35,7 @@ async function setup(t) {
   };
   t.after(() => {
     delete globalThis.__micInfo;
+    delete globalThis.__micSettingsChanged;
     if (original) globalThis.MediaRecorder = original;
     else delete globalThis.MediaRecorder;
   });
@@ -527,6 +530,41 @@ test("streaming warmup refreshes the connection without opening the mic", async 
   const open = t.mock.method(navigator.mediaDevices, "getUserMedia");
   assert.equal(await manager.warmupStreamingConnection(), true);
   assert.equal(open.mock.callCount(), 0, "keep the mic closed between presses");
+});
+
+test("the Mistral key prepares live audio before the first mic open", async (t) => {
+  const { AudioManager } = await setup(t);
+  const contexts = [];
+  globalThis.AudioContext = class extends globalThis.AudioContext {
+    constructor(options) {
+      super(options);
+      contexts.push(options);
+    }
+  };
+  const open = t.mock.method(navigator.mediaDevices, "getUserMedia");
+  const connect = t.mock.fn(async () => ({ success: true }));
+  globalThis.window.electronAPI.dictationRealtimeWarmup = connect;
+  const manager = new AudioManager();
+  globalThis.__micSettingsChanged({});
+  assert.equal(contexts.length, 0, "without a key nothing is prepared");
+
+  globalThis.__micStartSettings = { mistralApiKey: "made-up" };
+  globalThis.__micSettingsChanged(globalThis.__micStartSettings);
+  await new Promise(setImmediate);
+  assert.deepEqual(contexts, [{ sampleRate: 16000 }], "the key makes the context");
+  assert.equal(manager.workletModuleLoaded, true);
+  assert.equal(open.mock.callCount(), 0, "the mic stays closed");
+  assert.equal(connect.mock.callCount(), 0, "nothing goes to Mistral");
+
+  const prepared = await manager.prepareMicCapture();
+  assert.ok(await prepared.pcmTap.ready);
+  assert.equal(contexts.length, 1, "the first dictation uses the same context");
+  manager.cancelPreparedMicCapture();
+  manager.cleanup();
+
+  const next = new AudioManager();
+  assert.equal(contexts.length, 2, "a new manager with a known key prepares at once");
+  next.cleanup();
 });
 
 test("a shortcut stops the mic while the streaming processor is still loading", async (t) => {

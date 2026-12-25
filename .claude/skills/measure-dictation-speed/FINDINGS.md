@@ -74,7 +74,12 @@ A recording with only the start beep, no words (2026-12-25). Generated noise and
 
 Not measured: Bluetooth, a USB headset, macOS and Linux.
 
-The first live Mistral dictation after an app start can still lose its first 0.2 to 0.7 s (3 runs: 672, 320, 220 ms). Its 16 kHz sound context is made at that moment and waits for the speakers. Later dictations use the same context again and lose nothing (2 runs after 45 s). Making the context when the app loads the key should fix it. Not built.
+The first live Mistral dictation after an app start lost its first 0.2 to 0.7 s (3 runs: 672, 320, 220 ms). Its 16 kHz sound context was made after the mic opened and waited for the speakers. Now the app makes it when it loads the key. Checked with the app's own recorder code, Chromium's made-up mic and a made-up Mistral socket: no real mic and no call to Mistral.
+
+- Sound that had not reached the socket after 3 s, on a PC at 96 to 100% (up to 50 ms of it is only the last unsent piece). Before: 5 runs, 150 to 980 ms, median 200. Now: 12 runs, 11 at 20 ms or less and one at 320 ms. That one came after the speakers had closed, as before every later dictation.
+- 40 s on a quiet PC: 510 ms lost before, 20 ms now, and in both nothing more after the start.
+- The early context opens the speakers without a sound for 30 s at each app start. Then Chromium closes them, and the context costs 2 to 3% of one of the 16 logical processors here. Before, that cost began with the first live dictation.
+- Tried and dropped: the same context without the speakers (`sinkId: { type: "none" }`). It then runs on a timer. With 4 busy programs on 4 processors it lost 630 ms during 40 s, a bit at a time, where the context with speakers stayed at 50 ms. It also let the speakers close after 30 s, so the stop beep had to open them again.
 
 ## Where the paste time goes (2026-12-24)
 
