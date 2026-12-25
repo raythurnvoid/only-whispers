@@ -65,6 +65,13 @@ The beep in the recording: 24 generated clips (12 sentences, 12 of one to three 
 - Parakeet: 0 of 98 words wrong under the beep, and the short clips gave the same text as without a beep.
 - A mic that starts 0.6 s late loses the first word or two: 27 of 98 words wrong in the sentences and 18 of 22 in the short clips (Kiita).
 
+A recording with only the start beep, no words (2026-12-25). Generated noise and beeps, no real room. After a break the beep now comes 0.5 to 1 s into the recording. Before, it started about when the mic opened, so a release that early left almost no recording.
+
+- Whole beep, 150 clips: Kiita wrote nothing. Parakeet wrote "Okay." or "Yeah." in 6, all 1.5 s long and all among the 51 where the app did not find the beep. With the beep muted: 0 of 99.
+- Beep cut by the release, 72 clips: the app never finds it. Kiita wrote "Okay." or "Oh." in 6, only with a very loud beep. Parakeet wrote a word in 33. Short words said before a cut beep stayed right on both (12 of 12 clips each at 2 levels).
+- Not built: also muting a lone first note at the very end. It found a beep cut after 60 ms or more in most clips without a strong echo, but none with one, and it changed nothing in 963 pieces of generated speech. The beep's known play time would be a better base.
+- Live Mistral gets the beep unmuted. Not tested.
+
 Not measured: Bluetooth, a USB headset, macOS and Linux.
 
 The first live Mistral dictation after an app start can still lose its first 0.2 to 0.7 s (3 runs: 672, 320, 220 ms). Its 16 kHz sound context is made at that moment and waits for the speakers. Later dictations use the same context again and lose nothing (2 runs after 45 s). Making the context when the app loads the key should fix it. Not built.
