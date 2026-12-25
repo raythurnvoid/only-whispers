@@ -99,15 +99,6 @@ function containEachOther(first, second) {
   return isPartOf(first, second) || isPartOf(second, first);
 }
 
-// The keys that both native listeners know. With another key, such as an arrow, they would watch
-// only its modifiers, or nothing.
-const LISTENER_KEY_PATTERN =
-  /(^|\+)([a-z0-9`\-=[\]\\;',./]|f([1-9]|1\d|2[0-4])|space|tab|esc|escape|pause|scrolllock|insert|home|end|pageup|pagedown)$/i;
-
-function isListenerKey(hotkey) {
-  return LISTENER_KEY_PATTERN.test(hotkey);
-}
-
 function isGlobeLikeHotkey(hotkey) {
   return hotkey === "GLOBE" || hotkey === "Fn";
 }
@@ -532,7 +523,7 @@ class HotkeyManager extends EventEmitter {
         if (!hotkey || isGlobeLikeHotkey(hotkey) || isMouseButtonHotkey(hotkey)) continue;
         const isNextKey = slot.plugin?.type === "next-target";
         const needsKeyEvents = isNextKey
-          ? isListenerKey(hotkey) && this.nativeListenerProbe?.().available !== false
+          ? this.nativeListenerProbe?.().available !== false
           : (slotName === "dictation" || isPluginSlot(slotName)) && activationMode === "push";
         if (needsKeyEvents || isModifierOnlyHotkey(hotkey) || isRightSideModifier(hotkey)) {
           keys.push(hotkey);

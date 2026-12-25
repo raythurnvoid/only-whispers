@@ -10,7 +10,7 @@ const INPUT_SYSFS_DIR = "/sys/class/input";
 const EV_KEY = 1n;
 const KEY_A = 30n;
 
-// is_keyboard_device() in linux-key-listener.c, read from sysfs, where the kernel
+// The KEY_A test of linux-key-listener.c, read from sysfs, where the kernel
 // prints the capability bitmaps its ioctl returns: hex words, most significant
 // first, so the bits wanted here sit in the last word (BigInt, since a 64-bit
 // word overflows a double). When sysfs cannot say, as in a sandbox without /sys,
