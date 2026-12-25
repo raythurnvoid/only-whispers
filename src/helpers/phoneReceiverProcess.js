@@ -7,6 +7,8 @@ const { pluginEnv } = require("./pluginHost");
 const FILE = path
   .join(__dirname, "phoneReceiver.js")
   .replace(/app\.asar([/\\])/, "app.asar.unpacked$1");
+// A busy PC can need long for the start.
+const START_MS = 60_000;
 const CLOSE_MS = 3000;
 
 // The same options as startReceiver() in phoneReceiver.js. onCrash: the process ended by itself.
@@ -78,10 +80,14 @@ async function startReceiverProcess({
     child.once("error", end);
   });
 
-  const { id, port } = await ask("start", options).catch((error) => {
-    child.kill();
-    throw error;
-  });
+  // The kill ends the wait: "exit" rejects every open question.
+  const startTimer = setTimeout(() => child.kill("SIGKILL"), START_MS);
+  const { id, port } = await ask("start", options)
+    .catch((error) => {
+      child.kill();
+      throw error;
+    })
+    .finally(() => clearTimeout(startTimer));
   ended.then(() => {
     if (!isClosing) onCrash();
   });
