@@ -5,7 +5,7 @@ const { createHash } = require("crypto");
 const { createInterface } = require("readline");
 const { downloadSpeechFile } = require("./speechModelDownload");
 const { nvidiaMemory } = require("./gpuMemory");
-const { RUNTIME_BYTES } = require("./localCleanup");
+const { END_MS, RUNTIME_BYTES } = require("./localCleanup");
 
 // Kiita, an English speech model that knows the user's Dictionary. Our own
 // program (resources/cuda-speech) runs it on Qwen's llama.cpp and CUDA files.
@@ -164,7 +164,14 @@ class CudaSpeech {
       },
     });
     this.child = child;
-    this.closed = new Promise((resolve) => child.once("close", resolve));
+    const pidFile = require("./sidecarPidFile");
+    pidFile.write("cuda-speech", child.pid);
+    this.closed = new Promise((resolve) => {
+      child.once("close", () => {
+        pidFile.clear("cuda-speech");
+        resolve();
+      });
+    });
     this.lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
     child.on("error", () => child.kill());
     child.stdin.on("error", () => child.kill());
@@ -254,10 +261,16 @@ class CudaSpeech {
 
   async stop() {
     const child = this.child;
+    const wasReady = this.ready;
     this.ready = false;
     this.child = null;
-    child?.kill();
+    // Without more input the program finishes its work and ends by itself. While it loads, it
+    // doesn't read its input.
+    if (wasReady) child.stdin.end();
+    else child?.kill();
+    const timer = wasReady && setTimeout(() => child.kill(), END_MS);
     await this.closed;
+    clearTimeout(timer);
   }
 
   // Also ends a start that has no program yet.

@@ -99,6 +99,10 @@ const MIN_FREE_MIB = 3072;
 // compile it on first use, which needs a driver for CUDA 12.4 or newer.
 const MIN_DRIVER = 551.61;
 const SIDECAR = "local-cleanup";
+// How long Qwen and Kiita may take to stop their work before the app kills them. A program that
+// is killed while the card works for it may cost all programs the card. The server looks only
+// once a second if a request has ended.
+const END_MS = 1500;
 // On other cards the first start compiles the CUDA code: about 2.5 to 5 minutes
 // on an RTX 4060 forced to do it (CUDA_FORCE_PTX_JIT). CUDA keeps the result in
 // %APPDATA%\NVIDIA\ComputeCache, so later starts take seconds.
@@ -556,19 +560,21 @@ class LocalCleanup {
     return "warn";
   }
 
-  scheduleRetry() {
+  // atOnce: this start comes now, and the normal waits follow if it fails.
+  scheduleRetry(atOnce = false) {
     const lowMemory = this.runtimeError && this.problem === "memory";
     const minutes = lowMemory
       ? MEMORY_RETRY_MINUTES
       : (RETRY_MINUTES[this.retries] ?? (this.runtimeError && RETRY_MINUTES.at(-1)));
     if (!minutes) return;
-    if (!lowMemory) this.retries++;
-    this.retryAt = Date.now() + minutes * 60000;
+    if (!lowMemory && !atOnce) this.retries++;
+    const wait = atOnce ? 0 : minutes * 60000;
+    this.retryAt = Date.now() + wait;
     this.retryTimer = setTimeout(() => {
       this.install({ automatic: true }).catch((cause) => {
         this.logger.warn("Local cleanup retry failed", { error: cause.message }, "local-cleanup");
       });
-    }, minutes * 60000);
+    }, wait);
     this.retryTimer.unref();
   }
 
@@ -931,7 +937,14 @@ class LocalCleanup {
     signal.throwIfAborted();
     const url = `http://127.0.0.1:${port}`;
     const key = randomUUID();
-    const connection = { url, key, device: device.name, slow: 0 };
+    const connection = { url, key, device: device.name, slow: 0, openRequests: 0 };
+    // The abort of `signal` ends our open requests first, and then this ends the program.
+    const end = new AbortController();
+    const stop = () => {
+      if (cpu || !connection.openRequests) end.abort();
+      else setTimeout(() => end.abort(), END_MS);
+    };
+    signal.addEventListener("abort", stop, { once: true });
     // Measured settings (FINDINGS.md): one slot keeps the system prompt cached,
     // thinking off, up to 4 CPU threads or 8 for graphics, plain decoding.
     const child = spawn(
@@ -966,7 +979,7 @@ class LocalCleanup {
         ...(cpu ? ["--slot-save-path", this.cacheDir] : []),
       ],
       // The key goes in the environment, so it is not on the command line.
-      { ...options, env: { ...env, LLAMA_API_KEY: key }, stdio: "ignore" }
+      { ...options, signal: end.signal, env: { ...env, LLAMA_API_KEY: key }, stdio: "ignore" }
     );
     const pidFile = require("./sidecarPidFile");
     pidFile.write(SIDECAR, child.pid);
@@ -983,11 +996,12 @@ class LocalCleanup {
       child.once("close", () => clearTimeout(timer));
     };
     if (this.runtime && process.platform !== "win32")
-      signal.addEventListener("abort", kill, { once: true });
+      end.signal.addEventListener("abort", kill, { once: true });
     this.closed = new Promise((resolve) => {
       child.once("close", (code) => {
         connection.closed = true;
-        signal.removeEventListener("abort", kill);
+        signal.removeEventListener("abort", stop);
+        end.signal.removeEventListener("abort", kill);
         pidFile.clear(SIDECAR);
         if (this.connection === connection) {
           this.connection = null;
@@ -998,7 +1012,7 @@ class LocalCleanup {
               "local-cleanup"
             );
             this.runtimeError = true;
-            this.scheduleRetry();
+            this.scheduleRetry(connection.checking);
           }
         }
         resolve();
@@ -1056,6 +1070,8 @@ class LocalCleanup {
     examples = [],
     json = false
   ) {
+    connection.openRequests++;
+    const done = () => connection.openRequests--;
     const response = await fetch(connection.url + "/v1/chat/completions", {
       method: "POST",
       redirect: "error",
@@ -1074,7 +1090,12 @@ class LocalCleanup {
         stream: false,
         ...(json && { response_format: CLEANUP_JSON }),
       }),
+    }).catch((error) => {
+      // The server can still work on a request that we ended.
+      setTimeout(done, END_MS).unref();
+      throw error;
     });
+    done();
     if (!response.ok) {
       await response.body?.cancel();
       // 400: this request does not fit (for example longer than the context).
@@ -1120,6 +1141,7 @@ class LocalCleanup {
     // A recording must not wait behind a check of a broken runner.
     if (check) {
       connection.checkAfterLoss = false;
+      connection.checking = true;
       connection.slow++;
     }
     this.primedPrompt = systemPrompt;
@@ -1130,7 +1152,10 @@ class LocalCleanup {
       if (this.connection === connection) this.primedPrompt = null;
       if (check) this.runnerFailed(connection, signal, error);
     } finally {
-      if (check) connection.slow--;
+      if (check) {
+        connection.checking = false;
+        connection.slow--;
+      }
     }
   }
 
@@ -1138,7 +1163,8 @@ class LocalCleanup {
     if (signal?.aborted || this.shuttingDown || error.runnerFailure === false) return;
     if (this.connection !== connection) return;
     this.runtimeError = true;
-    this.scheduleRetry();
+    // The card is back when this check finds the loss, so nobody waits a minute for Qwen.
+    this.scheduleRetry(connection.checking);
     void this.stop();
   }
 
@@ -1345,4 +1371,4 @@ class LocalCleanup {
   }
 }
 
-module.exports = { LocalCleanup, pickDevice, RUNTIME_BYTES, RUNTIME_HASHES };
+module.exports = { LocalCleanup, pickDevice, END_MS, RUNTIME_BYTES, RUNTIME_HASHES };

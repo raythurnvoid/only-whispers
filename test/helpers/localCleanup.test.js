@@ -1186,7 +1186,11 @@ async function slowRunner(t) {
   const warn = t.mock.fn();
   const runner = new LocalCleanup(setup(t), { info() {}, warn });
   closeOnStop = true;
-  t.after(() => runner.shutdown());
+  t.after(() => {
+    const ended = runner.shutdown();
+    if (runner.controller) t.mock.timers.tick(1500);
+    return ended;
+  });
   t.mock.method(runner, "isInstalled", async () => true);
   const install = t.mock.method(runner, "install");
   const calls = [];
@@ -1396,7 +1400,9 @@ for (const action of ["remove", "shutdown"]) {
         t.mock.timers.tick(4500);
         await slow;
       }
-      await runner[action]();
+      const ended = runner[action]();
+      t.mock.timers.tick(1500);
+      await ended;
       await settle();
       t.mock.timers.tick(3600000);
       await settle();
