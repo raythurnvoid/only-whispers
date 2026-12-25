@@ -15,7 +15,8 @@ const { ALPN, PAIR_ALPN, cleanName, startReceiver } = require("../../src/helpers
 const firstPacket = require("./harness/quicPacket");
 
 // Each test has its own ports: iroh frees a port only when JavaScript drops its objects.
-let port = 42300;
+// Below 32768: Linux gives the higher ones to any socket.
+let port = 22300;
 const HEADER = { v: 1, audio: "pcm_s16le", rate: 16000, channels: 1, language: "auto" };
 const SECOND = 32000;
 

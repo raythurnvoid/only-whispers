@@ -16,8 +16,8 @@ const waitFor = async (check) => {
   while (!check()) await wait(10);
 };
 
-// Never the real ports: the installed app can use them. And phoneReceiver.test.js has 42300 and up.
-const network = { ports: [42500, 42501, 42502, 42503], findPort: 42510 };
+// Never the real ports: the installed app can use them. And phoneReceiver.test.js has 22300 and up.
+const network = { ports: [22500, 22501, 22502, 22503], findPort: 22510 };
 
 // Not real encryption, but the key cannot be read in the file. Like Electron, it gives an empty
 // text for an empty one, without an error.

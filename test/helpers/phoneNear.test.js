@@ -19,7 +19,7 @@ const {
 } = require("../../src/helpers/phoneReceiver");
 
 // Pairing nearby, "pair-near" in CONTRACT.md of the phone repo. Never the real ports.
-let port = 42600;
+let port = 22600;
 const REFUSED = "closed by peer: not paired (code 403)";
 const EMPTY = Buffer.alloc(0);
 const newRandom = () => randomBytes(16).toString("hex");
