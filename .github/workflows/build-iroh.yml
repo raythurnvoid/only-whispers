@@ -69,3 +69,18 @@ jobs:
           name: ${{ matrix.file }}
           path: ${{ matrix.file }}
           if-no-files-found: error
+
+      - name: List the licenses
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cd iroh-ffi
+          rustup override set 1.100.1
+          node ../resources/iroh/list-licenses.js > ../phoneReceiver.RUST-LICENSES.txt
+
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Linux'
+        with:
+          name: phoneReceiver.RUST-LICENSES.txt
+          path: phoneReceiver.RUST-LICENSES.txt
+          if-no-files-found: error
