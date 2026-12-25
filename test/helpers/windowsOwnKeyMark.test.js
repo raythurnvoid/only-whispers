@@ -15,7 +15,7 @@ test("the key listener skips exactly the mark that the paste helper puts on its 
   assert.match(listener, /dwExtraInfo != OWN_KEY_MARK/);
 });
 
-test("a build takes only a paste helper that marks its keys", () => {
+test("a build takes only a paste helper that marks its keys and checks the window", () => {
   for (const file of [
     "resources/windows-fast-paste.c",
     "scripts/build-windows-fast-paste.js",
@@ -23,5 +23,6 @@ test("a build takes only a paste helper that marks its keys", () => {
   ]) {
     const source = fs.readFileSync(path.join(__dirname, "../..", file), "utf8");
     assert.match(source, /own-key-mark-v1/, file);
+    assert.match(source, /only-window-v1/, file);
   }
 });

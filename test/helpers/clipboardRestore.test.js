@@ -562,6 +562,55 @@ test("pasteWithFastPaste passes --restore-window <hwnd> when targetWindow is set
   assert.deepEqual(spawnCalls[0].args, ["--restore-window", "1A2B3C"]);
 });
 
+test("a Windows paste names the checked window to the paste program", async (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "win32" });
+  t.after(() => Object.defineProperty(process, "platform", platform));
+  const spawnCalls = [];
+  const TestClipboardManager = loadClipboardManager({ spawn: createSuccessfulSpawn(spawnCalls) });
+  const manager = new TestClipboardManager();
+  manager.resolveWindowsFastPasteBinary = () => "windows-fast-paste.exe";
+
+  await manager.pasteText("dictated text", { restoreClipboard: false, onlyWindow: "0000F00D" });
+
+  assert.deepEqual(spawnCalls, [
+    { command: "windows-fast-paste.exe", args: ["--only-window", "0000F00D"] },
+  ]);
+});
+
+for (const [output, processName] of [
+  ["OTHER_WINDOW slack.exe\r\n", "slack.exe"],
+  ["OTHER_WINDOW \r\n", null],
+]) {
+  test(`with ${processName ?? "no window"} in front nothing else pastes, and the text stays on the clipboard`, async (t) => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { value: "win32" });
+    t.after(() => Object.defineProperty(process, "platform", platform));
+    resetClipboard({ text: "copied before" });
+    const spawnCalls = [];
+    const TestClipboardManager = loadClipboardManager({
+      spawn: createSpawn(spawnCalls, [3], { stdout: [output] }),
+    });
+    const manager = new TestClipboardManager();
+    manager.resolveWindowsFastPasteBinary = () => "windows-fast-paste.exe";
+
+    const { restoreComplete, ...result } = await manager.pasteText("dictated text", {
+      restoreClipboard: false,
+      onlyWindow: "0000F00D",
+    });
+    await restoreComplete;
+
+    assert.equal(spawnCalls.length, 1);
+    assert.deepEqual(result, {
+      pasted: false,
+      clipboardCopied: true,
+      reason: "other-window",
+      processName,
+    });
+    assert.equal(fakeClipboard.text, "dictated text");
+  });
+}
+
 test("pasteWithFastPaste sends no args when nothing was captured", async () => {
   const spawnCalls = [];
   const TestClipboardManager = loadClipboardManager({

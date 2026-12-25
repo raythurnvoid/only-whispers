@@ -187,6 +187,48 @@ test("paste-text tells the renderer why a paste was held back", async () => {
   assert.deepEqual(result, { success: true, pasted: false, reason: "modifiers-held" });
 });
 
+for (const [what, options] of [
+  ["a dictation", { fitToField: true, recordingId: "made-up-id" }],
+  ["paste last", { fitToField: true }],
+]) {
+  test(`${what} goes only to the checked window, and another one gets a line in the log`, async (t) => {
+    t.after(() => {
+      target.selectionManager = null;
+    });
+    const windows = [];
+    target.windowManager = {};
+    target.selectionManager = {
+      isFocusWritable: async () => ({ writable: true, context: null, window: "0000F00D" }),
+    };
+    target.clipboardManager = {
+      pasteText: async (_text, { onlyWindow }) => {
+        windows.push(onlyWindow);
+        return {
+          pasted: false,
+          clipboardCopied: true,
+          reason: "other-window",
+          processName: "slack.exe",
+        };
+      },
+    };
+    warnings.length = 0;
+
+    const result = await handlers.get("paste-text")({ sender: { id: 1 } }, "private text", options);
+
+    assert.deepEqual(windows, ["0000F00D"]);
+    assert.deepEqual(result, {
+      success: true,
+      pasted: false,
+      clipboardCopied: true,
+      reason: "other-window",
+    });
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0][0], "Another window came to the front, paste skipped");
+    assert.equal(warnings[0][1].processName, "slack.exe");
+    assert.doesNotMatch(JSON.stringify(warnings), /private text/);
+  });
+}
+
 test("paste-text skips the paste when no text field has focus now", async (t) => {
   t.after(() => {
     target.selectionManager = null;

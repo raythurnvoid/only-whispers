@@ -25,7 +25,7 @@ const cSource = path.join(projectRoot, "resources", "windows-fast-paste.c");
 const outputDir = path.join(projectRoot, "resources", "bin");
 const outputBinary = path.join(outputDir, "windows-fast-paste.exe");
 // What the helper must say with --capabilities. An older one must not go into a build.
-const CAPABILITIES = ["selection-copy-v1", "own-key-mark-v1"];
+const CAPABILITIES = ["selection-copy-v1", "own-key-mark-v1", "only-window-v1"];
 
 function log(message) {
   console.log(`[windows-fast-paste] ${message}`);

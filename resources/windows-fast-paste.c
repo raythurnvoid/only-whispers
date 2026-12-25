@@ -17,6 +17,10 @@
  * was in, even when something stole the foreground during transcription. This
  * mirrors the macOS PID capture/activate path and the Linux --window path.
  *
+ * Window check: the app checks which window takes the paste, but the user can
+ * change it before the keys go out. With --only-window <hwnd> another window in
+ * front gets no key at all: we print OTHER_WINDOW <exe name> and return 3.
+ *
  * Compile with: cl /O2 windows-fast-paste.c /Fe:windows-fast-paste.exe user32.lib
  * Or with MinGW: gcc -O2 windows-fast-paste.c -o windows-fast-paste.exe -luser32
  */
@@ -258,11 +262,19 @@ static int SendCopyTerminal(void) {
     return (SendInput(6, inputs, sizeof(INPUT)) == 6) ? 0 : 1;
 }
 
+static int OtherWindow(HWND hwnd) {
+    char exeName[MAX_PATH] = {0};
+    if (hwnd) GetExeName(hwnd, exeName, sizeof(exeName));
+    printf("OTHER_WINDOW %s\n", exeName);
+    return 3;
+}
+
 int main(int argc, char* argv[]) {
     BOOL detectOnly = FALSE;
     BOOL copyMode = FALSE;
     BOOL capabilitiesOnly = FALSE;
     HWND restoreWindow = NULL;
+    HWND onlyWindow = NULL;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--detect-only") == 0) {
@@ -275,11 +287,13 @@ int main(int argc, char* argv[]) {
             /* Base 16: the handle comes back exactly as --detect-only printed
                it with "TARGET %p" (hex, with or without an 0x prefix). */
             restoreWindow = (HWND)(uintptr_t)strtoull(argv[++i], NULL, 16);
+        } else if (strcmp(argv[i], "--only-window") == 0 && i + 1 < argc) {
+            onlyWindow = (HWND)(uintptr_t)strtoull(argv[++i], NULL, 16);
         }
     }
 
     if (capabilitiesOnly) {
-        printf("paste-v1 selection-copy-v1 target-identity-v1 focus-restore-v1 own-key-mark-v1\n");
+        printf("paste-v1 selection-copy-v1 target-identity-v1 focus-restore-v1 own-key-mark-v1 only-window-v1\n");
         return 0;
     }
 
@@ -294,6 +308,7 @@ int main(int argc, char* argv[]) {
     }
 
     HWND hwnd = GetForegroundWindow();
+    if (onlyWindow && hwnd != onlyWindow) return OtherWindow(hwnd);
     if (!hwnd) {
         fprintf(stderr, "ERROR: No foreground window found\n");
         return 2;
@@ -332,6 +347,12 @@ int main(int argc, char* argv[]) {
     }
 
     Sleep(10);
+
+    /* Look again right before the first key. */
+    if (onlyWindow) {
+        HWND front = GetForegroundWindow();
+        if (front != onlyWindow) return OtherWindow(front);
+    }
 
     /* Release any modifier keys held by the user's hotkey so they don't
        contaminate the paste keystroke (e.g. Ctrl+Win held → Ctrl+Win+V). */

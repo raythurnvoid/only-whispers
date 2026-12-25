@@ -1160,9 +1160,21 @@ class IPCHandlers {
       try {
         pasteResult = await this.clipboardManager.pasteText(textToPaste, {
           ...options,
+          onlyWindow: focus.window,
           webContents: event.sender,
           silentAccessibilityCheck: true,
         });
+        if (pasteResult?.reason === "other-window") {
+          debugLogger.warn(
+            "Another window came to the front, paste skipped",
+            {
+              ...recording(options),
+              reason: "other-window",
+              processName: pasteResult.processName,
+            },
+            "clipboard"
+          );
+        }
         // The split of the renderer's "Paste timing".
         this._pasteSteps = {
           ...recording(options),

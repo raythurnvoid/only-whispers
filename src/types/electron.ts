@@ -480,7 +480,12 @@ declare global {
             success: true;
             pasted: boolean;
             clipboardCopied?: true;
-            reason?: "modifiers-held" | "wl-copy-missing" | "wl-copy-failed" | "no-text-field";
+            reason?:
+              | "modifiers-held"
+              | "wl-copy-missing"
+              | "wl-copy-failed"
+              | "no-text-field"
+              | "other-window";
           }
         | {
             success: false;

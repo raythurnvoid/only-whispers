@@ -25,7 +25,7 @@ const TAG_PREFIX = "windows-fast-paste-v";
 const ZIP_NAME = "windows-fast-paste-win32-x64.zip";
 const BINARY_NAME = "windows-fast-paste.exe";
 // The same list as in build-windows-fast-paste.js.
-const CAPABILITIES = ["selection-copy-v1", "own-key-mark-v1"];
+const CAPABILITIES = ["selection-copy-v1", "own-key-mark-v1", "only-window-v1"];
 
 const VERSION_OVERRIDE = process.env.WINDOWS_FAST_PASTE_VERSION || null;
 

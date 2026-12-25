@@ -1270,8 +1270,18 @@ test("Windows asks again when the field is in a window that is no longer in fron
   // The field program saw Slack, then the user went to another window.
   for (const [name, second, checkMs, expected] of [
     ["password", { field: false }, 100, { writable: false, answer: "not_editable", checks: 2 }],
-    ["notepad", { field: true }, 100, { writable: true, before: "notepad", checks: 2 }],
-    ["terminal", { field: false, isTerminal: true }, 100, { writable: true, checks: 1 }],
+    [
+      "notepad",
+      { field: true },
+      100,
+      { writable: true, window: "B2", before: "notepad", checks: 2 },
+    ],
+    [
+      "terminal",
+      { field: false, isTerminal: true },
+      100,
+      { writable: true, window: "B2", checks: 1 },
+    ],
     ["notepad", { field: true }, 5000, { writable: false, answer: "focus_changed", checks: 1 }],
   ]) {
     const { manager } = focusManager({});
@@ -1286,10 +1296,12 @@ test("Windows asks again when the field is in a window that is no longer in fron
         ? { verdict: "editable", context: { window, before, after: "" } }
         : { verdict: "not_editable", context: null };
     };
-    const { writable, context, check } = await manager.isFocusWritable({ withContext: true });
+    const { writable, context, check, window } = await manager.isFocusWritable({
+      withContext: true,
+    });
     assert.deepEqual(
-      { writable, before: context?.before, answer: check?.answer, checks },
-      { before: undefined, answer: undefined, ...expected },
+      { writable, window, before: context?.before, answer: check?.answer, checks },
+      { window: undefined, before: undefined, answer: undefined, ...expected },
       `${name}, ${checkMs} ms`
     );
   }
@@ -2021,6 +2033,7 @@ test("paste time keeps a context only for a non-terminal in the same window", as
   assert.deepEqual(await same.manager.isFocusWritable({ withContext: true }), {
     writable: true,
     context: fieldRead(),
+    window: "0000F00D",
   });
   assert.deepEqual(same.probes[0][2], {
     allowSelection: true,
@@ -2036,6 +2049,15 @@ test("paste time keeps a context only for a non-terminal in the same window", as
   assert.deepEqual(await terminal.manager.isFocusWritable({ withContext: true }), {
     writable: true,
     context: null,
+    window: "0000F00D",
+  });
+
+  // The window program gave no answer, but the field program did.
+  same.manager._probeTarget = async () => null;
+  assert.deepEqual(await same.manager.isFocusWritable({ withContext: true }), {
+    writable: true,
+    context: null,
+    window: "f00d",
   });
 });
 
