@@ -32,6 +32,7 @@
 // - only content words count as added ("a", "it" or "then" fix grammar);
 // - a pronoun counts as new only when the speaker never used it.
 
+import { levenshteinDistance } from "../config/agentDetection";
 import type { FieldContext } from "../types/electron";
 
 // "not" covers every n't contraction once contractions are expanded.
@@ -463,9 +464,8 @@ export function instructionsRejection(
     : "words_changed";
 }
 
-// Every word that was dropped, added, replaced or moved.
-function changedWords(before: string[], after: string[]): string[] {
-  // Longest common word sequence, from the end.
+// Longest common word sequence, from the end.
+function commonLengths(before: string[], after: string[]): number[][] {
   const length = Array.from({ length: before.length + 1 }, () =>
     new Array<number>(after.length + 1).fill(0)
   );
@@ -477,6 +477,12 @@ function changedWords(before: string[], after: string[]): string[] {
           : Math.max(length[i + 1][j], length[i][j + 1]);
     }
   }
+  return length;
+}
+
+// Every word that was dropped, added, replaced or moved.
+function changedWords(before: string[], after: string[]): string[] {
+  const length = commonLengths(before, after);
   const changed: string[] = [];
   let i = 0;
   let j = 0;
@@ -513,8 +519,64 @@ export function trimCopiedTail(transcript: string, output: string, after: string
   return /^[ \t]*[,:]/.test(after) ? kept.replace(/[,:]$/, "") : kept;
 }
 
-// A run of this many answer words found in the field but not in the transcript
-// was copied from the field.
+// How many of the last spoken words are the written ones in another spelling, at most
+// one letter apart: 1 for "jon" and "John", 2 for "type script" and "TypeScript".
+function respelledWords(spoken: string[], written: string): number {
+  if (written.length < 4) return 0;
+  const start = spoken.findIndex((_, i) => {
+    const heard = spoken.slice(i).join("");
+    return (
+      !/\d/.test(heard + written) &&
+      heard[0] === written[0] &&
+      Math.abs(heard.length - written.length) <= 1 &&
+      levenshteinDistance(heard, written) <= 1
+    );
+  });
+  return start < 0 ? 0 : spoken.length - start;
+}
+
+// Whether these dropped words are only fillers, or words that were just said.
+function mayDrop(spoken: string[], from: number, to: number): boolean {
+  const dropped = spoken
+    .slice(from, to)
+    .filter((word, i) => !FILLERS.has(word) && word !== spoken[from + i - 1]);
+  return dropped.join(" ") === spoken.slice(Math.max(0, from - dropped.length), from).join(" ");
+}
+
+// Gives each answer word the number of its stretch. The words of one stretch were
+// said in this order, and cleanup dropped nothing between them that it must keep.
+// A word that was not said is a stretch of its own.
+function spokenStretches(spoken: string[], answer: string[]): number[] {
+  const length = commonLengths(spoken, answer);
+  const stretches: number[] = [];
+  let stretch = 0;
+  let i = 0;
+  let j = 0;
+  for (;;) {
+    const from = i;
+    while (i < spoken.length && j < answer.length && spoken[i] !== answer[j]) {
+      if (length[i][j + 1] >= length[i + 1][j]) j++;
+      else i++;
+    }
+    const isEnd = i === spoken.length || j === answer.length;
+    if (isEnd) {
+      i = spoken.length;
+      j = answer.length;
+    }
+    const added = answer.slice(stretches.length, j);
+    const respelled = respelledWords(spoken.slice(from, i), added.join(""));
+    if (!mayDrop(spoken, from, i - respelled)) stretch++;
+    for (const _ of added) stretches.push(respelled ? stretch : ++stretch);
+    if (added.length && !respelled) stretch++;
+    if (isEnd) return stretches;
+    stretches.push(stretch);
+    i++;
+    j++;
+  }
+}
+
+// A run of this many answer words found in the field was copied from the field,
+// unless the user said it too.
 const COPIED_RUN = 6;
 
 /**
@@ -527,14 +589,21 @@ export function fieldContextRejection(
   output: string,
   context: FieldContext
 ): string | null {
+  const withDigits = (text: string) =>
+    expanded(words(spokenDigits(text.replace(NUMBER_FILLERS, ""))));
+  const spoken = withDigits(transcript);
+  const answer = withDigits(output);
+  const original = ` ${spoken.join(" ")} `;
+  const field = ` ${withDigits(`${context.before}\n${context.selected}\n${context.after}`).join(" ")} `;
+  let stretches: number[] | null = null;
+  for (let i = 0; i + COPIED_RUN <= answer.length; i++) {
+    const run = ` ${answer.slice(i, i + COPIED_RUN).join(" ")} `;
+    if (!field.includes(run) || original.includes(run)) continue;
+    stretches ??= spokenStretches(spoken, answer);
+    if (stretches[i] !== stretches[i + COPIED_RUN - 1]) return "copied_field";
+  }
   const originalWords = expanded(words(transcript));
   const outputWords = expanded(words(output));
-  const original = ` ${originalWords.join(" ")} `;
-  const field = ` ${expanded(words(`${context.before}\n${context.selected}\n${context.after}`)).join(" ")} `;
-  for (let i = 0; i + COPIED_RUN <= outputWords.length; i++) {
-    const run = ` ${outputWords.slice(i, i + COPIED_RUN).join(" ")} `;
-    if (field.includes(run) && !original.includes(run)) return "copied_field";
-  }
   // words() splits "123,000" in two, so a number written as digits is left out.
   const counted = outputWords.filter((word) => !/^\p{N}+$/u.test(word));
   if (counted.length && sharedWords(originalWords, counted) / counted.length < 0.5) {
