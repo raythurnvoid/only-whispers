@@ -1401,6 +1401,7 @@ Test on an RTX 2060 with 6 GB. It ran the app's own `localCleanup.js` with its o
 
 ## Known issues to fix later
 
+- Luna can lose a "not" that stands just before words from the field, and no check sees it. Made-up example, said: "do not send the quarterly report to john before lunch". Field and answer: "Send the quarterly report to John before lunch." The field check finds all the words of the answer in the speech, in the same order. Qwen has a check for this (`negation_changed`), Luna has none. Not measured: how often Luna does it, and how many good answers of Luna that check would refuse.
 - On a usage-limit (`subscription_sharing_usage_limit_exceeded`) or sign-in error, the socket fails and `chatgptPlan.ts` still tries HTTP, which fails the same way. That adds 1.3–2 s before the raw text is pasted. The user called this an exception, to handle later.
 
 ## Ideas the user rejected
