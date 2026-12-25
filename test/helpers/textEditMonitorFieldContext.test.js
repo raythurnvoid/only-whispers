@@ -76,6 +76,22 @@ test("UNKNOWN after the header is an unknown context", async () => {
   assert.deepEqual(result, { verdict: "editable", context: { status: "unknown" } });
 });
 
+test("a field whose text can't be read still gives its window", async () => {
+  const start = "EDITABLE\\nFIELD_CONTEXT 1\\nPID 42\\nWINDOW 000000000000F00D\\nSTEP pattern\\n";
+  for (const [name, script] of [
+    ["unknown", `process.stdout.write("${start}UNKNOWN\\n")`],
+    ["too slow", `process.stdout.write("${start}"); setInterval(() => {}, 1000);`],
+  ]) {
+    const { verdict, context } = await monitorRunning(script).isFocusedEditable(target, 9000, {
+      allowSelection: true,
+      fieldContext,
+      contextTimeoutMs: 1500,
+    });
+    assert.equal(verdict, "editable", name);
+    assert.deepEqual(context, { status: "unknown", window: 0xf00d }, name);
+  }
+});
+
 test("field diagnostics keep the last failed step and range facts without text", async () => {
   const details = {};
   await printing([

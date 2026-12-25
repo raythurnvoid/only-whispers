@@ -1222,6 +1222,79 @@ test("a focused terminal takes the paste although it is not a text field", async
   assert.equal(await manager.isFocusWritable(), true);
 });
 
+// The window program answers at once, the field program after fieldMs.
+for (const [name, fieldMs, windows, writable, windowChecks] of [
+  [
+    "a slow check that began in a terminal refuses the window that is in front now",
+    2000,
+    ["terminal", "browser"],
+    false,
+    2,
+  ],
+  ["a slow check in a terminal still pastes", 5000, ["terminal", "terminal"], true, 2],
+  [
+    "a slow check in a terminal does not paste when the window can't be read again",
+    2000,
+    ["terminal", null],
+    false,
+    2,
+  ],
+  [
+    "a normal check in a terminal asks for the window only once",
+    500,
+    ["terminal", "browser"],
+    true,
+    1,
+  ],
+]) {
+  test(name, async () => {
+    const { manager } = focusManager({});
+    let now = 1000;
+    let asked = 0;
+    manager.now = () => now;
+    manager._probeTarget = async () => {
+      const window = windows[asked++];
+      return window && { id: window, exeName: `${window}.exe`, isTerminal: window === "terminal" };
+    };
+    manager.textEditMonitor.isFocusedEditable = async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      now += fieldMs;
+      return "not_editable";
+    };
+    assert.equal(await manager.isFocusWritable(), writable);
+    assert.equal(asked, windowChecks);
+  });
+}
+
+test("Windows asks again when the field is in a window that is no longer in front", async () => {
+  // The field program saw Slack, then the user went to another window.
+  for (const [name, second, checkMs, expected] of [
+    ["password", { field: false }, 100, { writable: false, answer: "not_editable", checks: 2 }],
+    ["notepad", { field: true }, 100, { writable: true, before: "notepad", checks: 2 }],
+    ["terminal", { field: false, isTerminal: true }, 100, { writable: true, checks: 1 }],
+    ["notepad", { field: true }, 5000, { writable: false, answer: "focus_changed", checks: 1 }],
+  ]) {
+    const { manager } = focusManager({});
+    let now = 1000;
+    let checks = 0;
+    manager.now = () => now;
+    manager._probeTarget = async () => ({ id: "B2", exeName: `${name}.exe`, ...second });
+    manager.textEditMonitor.isFocusedEditable = async () => {
+      now += checkMs;
+      const [window, before, field] = checks++ ? [0xb2, name, second.field] : [0xa1, "slack", true];
+      return field
+        ? { verdict: "editable", context: { window, before, after: "" } }
+        : { verdict: "not_editable", context: null };
+    };
+    const { writable, context, check } = await manager.isFocusWritable({ withContext: true });
+    assert.deepEqual(
+      { writable, before: context?.before, answer: check?.answer, checks },
+      { before: undefined, answer: undefined, ...expected },
+      `${name}, ${checkMs} ms`
+    );
+  }
+});
+
 test("without the probe binary the paste goes ahead as before", async () => {
   const { manager, probes } = focusManager({ verdict: "not_editable", binary: null });
   assert.equal(await manager.isFocusWritable(), true);
@@ -1964,11 +2037,6 @@ test("paste time keeps a context only for a non-terminal in the same window", as
     writable: true,
     context: null,
   });
-
-  const moved = focusManager({
-    verdict: { verdict: "editable", context: fieldRead({ window: 0xbeef }) },
-  });
-  assert.equal((await moved.manager.isFocusWritable({ withContext: true })).context, null);
 });
 
 test("macOS and Linux check a terminal before reading at paste time", async () => {

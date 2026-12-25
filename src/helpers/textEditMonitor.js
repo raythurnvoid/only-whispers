@@ -406,6 +406,9 @@ class TextEditMonitor extends EventEmitter {
             details.endCompare = Number(bounds[2]);
           }
         }
+        // Without the text, the paste check still needs the window of the field.
+        const fieldWindow = buffered.match(/^WINDOW (\S+)\r?\n/m);
+        if (context?.status && fieldWindow) context.window = parseInt(fieldWindow[1], 16);
         clearTimeout(timer);
         clearTimeout(contextTimer);
         try {
