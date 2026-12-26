@@ -203,6 +203,26 @@ test("cancelling live speech replaces the input worker and keeps the GPU ready",
   assert.equal(reply.modelRevision, GPU_REVISION);
 });
 
+test("cancelling with Parakeet on the processor loads nothing before the next recording", async (t) => {
+  const model = new LocalSpeechModel(os.tmpdir());
+  t.mock.method(model, "installedModel", async () => ({ directory: model.directory }));
+  const started = Promise.withResolvers();
+  const worker = new EventEmitter();
+  worker.ref = worker.unref = worker.kill = () => {};
+  worker.channel = { ref() {}, unref() {} };
+  worker.send = () => started.resolve();
+  const get = t.mock.method(model, "getWorker", () => (model.worker = worker));
+  model.workerDirectory = model.directory;
+  model.workerUsesGpu = false;
+  const live = model.startRecording();
+  await started.promise;
+  live.cancel();
+  await model.queue;
+  await new Promise(setImmediate);
+  assert.equal(model.worker, null);
+  assert.equal(get.mock.callCount(), 1);
+});
+
 test("a GPU worker that dies in its CPU second try still returns the GPU text", async (t) => {
   const model = new LocalSpeechModel(os.tmpdir());
   t.mock.method(model, "installedModel", async () => ({

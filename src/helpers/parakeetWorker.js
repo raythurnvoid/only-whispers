@@ -9,6 +9,68 @@ const { removeRecordedDictationCues } = require("./recordedDictationCue");
 const isWorker = require.main === module;
 const directory = process.argv[2];
 let recognizer;
+
+// A start of FFmpeg can take seconds: on a busy PC, or after an app update, when Windows checks
+// the new file. So one is always started before a recording needs it, and waits for its sound.
+let waiting = null;
+let nextStart;
+let isStopping = false;
+const NEXT_FFMPEG_MS = 2000;
+
+function startFfmpeg(ffmpeg, input = "pipe:0") {
+  const child = spawn(
+    ffmpeg,
+    [
+      "-nostdin",
+      "-loglevel",
+      "error",
+      "-protocol_whitelist",
+      "file,pipe",
+      "-i",
+      input,
+      "-vn",
+      "-ac",
+      "1",
+      "-ar",
+      "16000",
+      "-f",
+      "f32le",
+      "pipe:1",
+    ],
+    { windowsHide: true, stdio: [input === "pipe:0" ? "pipe" : "ignore", "pipe", "ignore"] }
+  );
+  // FFmpeg may end before the next input write finishes. `closed` reports the failure.
+  child.stdin?.on("error", () => {});
+  child.closed = new Promise((resolve) => {
+    child.once("error", (error) => resolve(error.message));
+    child.once("close", (code) => {
+      child.closedEpochMs = Date.now();
+      resolve(code === 0 ? null : "FFmpeg could not read this recording.");
+    });
+  });
+  return child;
+}
+
+function keepFfmpegWaiting(ffmpeg) {
+  if (waiting) return;
+  try {
+    const child = (waiting = startFfmpeg(ffmpeg));
+    const drop = () => {
+      if (waiting === child) waiting = null;
+    };
+    child.once("exit", drop);
+    child.once("error", drop);
+    // It works only for some milliseconds, but the user waits for them.
+    if (process.platform === "win32") {
+      os.setPriority(child.pid, os.constants.priority.PRIORITY_ABOVE_NORMAL);
+    }
+  } catch {
+    // The next recording starts its own FFmpeg, and reports the problem if that fails too.
+  }
+}
+
+if (isWorker && process.argv[4]) keepFfmpegWaiting(process.argv[4]);
+
 function cpuConfig() {
   return {
     featConfig: { sampleRate: 16000, featureDim: 80 },
@@ -112,6 +174,14 @@ function readOwnWav(file) {
   return Buffer.from(samples.buffer);
 }
 
+// A whole recording from our own recorder (WebM). FFmpeg can read it from the pipe. Another file
+// may need jumps in the file. null for that.
+function readRecording(file) {
+  if (!file.endsWith(".audio")) return null;
+  const sound = fs.readFileSync(file);
+  return sound.subarray(0, 4).toString("hex") === "1a45dfa3" ? sound : null;
+}
+
 async function decodeWithGpu(samples, gpu, signal = AbortSignal.timeout(30000)) {
   const wav = newWav(samples.length * 2);
   for (let i = 0; i < samples.length; i++) {
@@ -212,47 +282,19 @@ function decode(pcm, isStart, isEnd, gpu, timing, isDraft = false) {
 let liveInput;
 let draft;
 
-async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
-  // On a busy PC FFmpeg needs up to 3 s to start, and a phone dictation would wait for it.
+async function transcribe(input, ffmpeg, live, gpu, timing = {}, fromFile = false) {
   const wav = live ? null : readOwnWav(input);
-  const child = wav
-    ? null
-    : spawn(
-        ffmpeg,
-        [
-          "-nostdin",
-          "-loglevel",
-          "error",
-          "-protocol_whitelist",
-          "file,pipe",
-          "-i",
-          live ? "pipe:0" : input,
-          "-vn",
-          "-ac",
-          "1",
-          "-ar",
-          "16000",
-          "-f",
-          "f32le",
-          "pipe:1",
-        ],
-        { windowsHide: true, stdio: [live ? "pipe" : "ignore", "pipe", "ignore"] }
-      );
-  if (live) {
-    liveInput = child.stdin;
-    // FFmpeg may reject the container before the next input write finishes.
-    // Its exit status below reports the failure to the recording.
-    liveInput.on("error", () => {});
+  const recording = live || wav || fromFile ? null : readRecording(input);
+  let child = null;
+  if (live || recording) {
+    timing.ffmpegWaited = !!waiting;
+    child = waiting ?? startFfmpeg(ffmpeg);
+    waiting = null;
+  } else if (!wav) {
+    child = startFfmpeg(ffmpeg, input);
   }
-  const closed =
-    child &&
-    new Promise((resolve) => {
-      child.once("error", (error) => resolve(error.message));
-      child.once("close", (code) => {
-        if (live && gpu?.cuda) timing.ffmpegClosedEpochMs = Date.now();
-        resolve(code === 0 ? null : "FFmpeg could not read this recording.");
-      });
-    });
+  if (live) liveInput = child.stdin;
+  if (recording) child.stdin.end(recording);
   const pcm = Buffer.alloc(30 * BYTES_PER_SECOND);
   let used = 0;
   const words = [];
@@ -350,7 +392,10 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
         }
       }
     }
-    const error = await closed;
+    const error = await child?.closed;
+    if (live && gpu?.cuda) timing.ffmpegClosedEpochMs = child.closedEpochMs;
+    // Once more with a new FFmpeg, from the start and without the pipe.
+    if (error && recording) return await transcribe(input, ffmpeg, live, gpu, timing, true);
     if (error) throw new Error(error);
     if (live && !liveInput.writableEnded) throw new Error("The live audio stream ended early.");
     let text = await finalWindow(pcm.subarray(0, used), true);
@@ -409,11 +454,22 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}) {
 module.exports = { transcribe, decodeWithGpu, pauseCut, newWav };
 
 if (isWorker) {
-  process.on("disconnect", () => process.exit());
+  process.on("disconnect", () => {
+    waiting?.kill();
+    process.exit();
+  });
   process.on(
     "message",
-    async ({ input, ffmpeg, live, chunk, finish, gpu, draftId, queuedEpochMs, cudaResult }) => {
-      if (cudaResult) return;
+    async ({ input, ffmpeg, live, chunk, finish, gpu, draftId, queuedEpochMs, ...more }) => {
+      if (more.cudaResult) return;
+      if (more.stopFfmpeg) {
+        isStopping = true;
+        clearTimeout(nextStart);
+        waiting?.kill();
+        await waiting?.closed;
+        process.send({ progress: true, ffmpegStopped: true });
+        return;
+      }
       if (draftId) {
         process.send({ draftId, draft: (await draft?.()) ?? null });
         return;
@@ -429,12 +485,15 @@ if (isWorker) {
         return;
       }
       const timing = queuedEpochMs == null ? undefined : { queuedEpochMs };
+      clearTimeout(nextStart);
       try {
         const result = await transcribe(input, ffmpeg, live, gpu, timing);
         process.send(timing ? { ...result, timing } : result);
       } catch (error) {
         process.send({ error: error.message, gpuFailure: error.gpuFailure, timing });
       }
+      // A slow start holds up this process, so not during a recording, and not right at the paste.
+      if (!isStopping) nextStart = setTimeout(() => keepFfmpegWaiting(ffmpeg), NEXT_FFMPEG_MS);
     }
   );
 }

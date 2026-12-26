@@ -359,7 +359,8 @@ class LocalSpeechModel {
     const libPath = process.platform === "darwin" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH";
     const gpuOnly =
       usesGpu && (directory === this.cuda?.directory || !!this.gpu?.english?.connection);
-    const args = usesGpu ? [directory, gpuOnly ? "--gpu-only" : "--gpu"] : [directory];
+    const mode = gpuOnly ? "--gpu-only" : usesGpu ? "--gpu" : "--cpu";
+    const args = [directory, mode, getFFmpegPath() ?? ""];
     const worker = fork(unpack(path.join(__dirname, "parakeetWorker.js")), args, {
       execArgv: [],
       serialization: "advanced",
@@ -382,6 +383,17 @@ class LocalSpeechModel {
     worker.gpuOnly = gpuOnly;
     this.worker = worker;
     return worker;
+  }
+
+  // Windows can't replace FFmpeg while one waits in the worker. A running job goes on.
+  async stopWaitingFfmpeg() {
+    const { worker } = this;
+    if (!worker?.connected) return;
+    await new Promise((resolve) => {
+      worker.on("message", (reply) => reply.ffmpegStopped && resolve());
+      worker.once("exit", resolve);
+      worker.send({ stopFfmpeg: true }, (error) => error && resolve());
+    });
   }
 
   preloadGpuWorker() {
@@ -761,6 +773,8 @@ class LocalSpeechModel {
           this.worker = null;
           worker.kill();
           if (usesGpu && !gpu.cuda && signal?.aborted) this.preloadGpuWorker();
+          // The next recording finds a worker with a waiting FFmpeg.
+          if (gpu?.cuda && signal?.aborted && this.cuda.ready) this.getWorker(directory, true);
         }
         reject(error);
       };
@@ -825,7 +839,7 @@ module.exports = {
   stopGpuSpeech: async () => {
     const local = getModel();
     local.cuda?.controller.abort();
-    await Promise.all([local.cuda?.close(), local.gpu?.shutdown()]);
+    await Promise.all([local.cuda?.close(), local.gpu?.shutdown(), local.stopWaitingFfmpeg()]);
   },
   stopEnglishGpuSpeech: () => getModel().gpu?.english.shutdown(),
   transcribeLocalAudio: (audio, options) => getModel().transcribe(audio, options),

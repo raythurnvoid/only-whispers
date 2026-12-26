@@ -283,7 +283,8 @@ test("the timing log splits a paste into check, helper and rest", async (t) => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   let writable = true;
   target.selectionManager = {
-    isFocusWritable: () => wait(30).then(() => ({ writable, context: null })),
+    isFocusWritable: () =>
+      wait(30).then(() => ({ writable, context: null, check: { targetMs: 9, fieldMs: 28 } })),
   };
   target.clipboardManager = { pasteText: () => wait(60) };
   const file = path.join(userData, "logs", "dictation-timing.jsonl");
@@ -301,6 +302,7 @@ test("the timing log splits a paste into check, helper and rest", async (t) => {
   const row = await paste(first);
   assert.ok(row.focusCheckMs >= 25 && row.pasteHelperMs >= 55, JSON.stringify(row));
   assert.equal(row.focusCheckMs + row.pasteHelperMs + row.pasteRestMs, row.pasteMs);
+  assert.deepEqual([row.focusWindowMs, row.focusFieldMs], [9, 28]);
 
   // Another recording's paste says nothing about this one.
   assert.equal("focusCheckMs" in (await paste(first, second)), false);
@@ -309,6 +311,7 @@ test("the timing log splits a paste into check, helper and rest", async (t) => {
   const refused = await paste(second);
   assert.equal(refused.pasteHelperMs, 0);
   assert.equal(refused.focusCheckMs + refused.pasteRestMs, refused.pasteMs);
+  assert.deepEqual([refused.focusWindowMs, refused.focusFieldMs], [9, 28]);
 });
 
 test("a text with a slow check stays before a newer text", async (t) => {
