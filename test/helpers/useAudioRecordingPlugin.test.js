@@ -305,7 +305,7 @@ const sentTo = (app) =>
     text,
   ]);
 
-test("a switch while speaking counts for this recording, and a later one does not", async (t) => {
+test("a press of Next while speaking counts for this recording, and a later one does not", async (t) => {
   const app = await mount(t);
   await app.act(() => app.events.prepare({ plugin: onTarget(A) }));
   assert.match(app.pillText(), /^T3 Code A$/);
@@ -313,17 +313,8 @@ test("a switch while speaking counts for this recording, and a later one does no
   await app.act(() => app.events.target(change(B, "2/3")));
   assert.match(app.pillText(), /^T3 Code 2\/3 B$/);
   assert.ok(app.pillHasWave(), "the app still listens");
-  // Such as a chat that was just added. The words go there, so the pill shows it at once.
-  await app.act(() => app.events.target(change(C, "3/3", false)));
-  assert.match(app.pillText(), /^T3 Code 3\/3 C$/);
-  await app.act(() => app.events.target(change(null, "0/0", false)));
-  assert.match(app.pillText(), /^T3 Code app\.mic\.nothingPicked$/);
-  await app.act(() => app.events.target(change(B, "2/3")));
   await app.act(() => t.mock.timers.tick(2000));
   assert.match(app.pillText(), /^T3 Code B$/);
-  // A new name for the chat, such as after its first text.
-  await app.act(() => app.events.target(change({ ...B, name: "Bee" }, "2/3", false)));
-  assert.match(app.pillText(), /^T3 Code Bee$/);
 
   // The press comes right after the release, before the recorder has stopped.
   await app.act(() => {
@@ -336,7 +327,53 @@ test("a switch while speaking counts for this recording, and a later one does no
   await app.act(() => t.mock.timers.tick(2000));
   assert.match(app.pillText(), /app\.mic\.isTranscribing/);
   await app.finish("Hello.");
-  assert.deepEqual(sentTo(app), [["Bee", "Hello."]]);
+  assert.deepEqual(sentTo(app), [["B", "Hello."]]);
+});
+
+test("a change in Settings while speaking is for the next recording", async (t) => {
+  const app = await mount(t);
+  const settingsPick = () => app.act(() => app.events.target(change(C, "3/3", false)));
+  await app.record(onTarget(A));
+  await settingsPick(); // Such as a chat that was added before the press and is ready now.
+  assert.match(app.pillText(), /^T3 Code A$/);
+  await app.act(() => app.events.target(change(null, "0/2", false))); // The picked chat is removed.
+  assert.match(app.pillText(), /^T3 Code A$/);
+  await app.act(() => app.events.target(change(null, "0/2"))); // Next has nothing to go on from.
+  await app.act(() => t.mock.timers.tick(2000));
+  assert.match(app.pillText(), /^T3 Code A$/);
+
+  await app.act(() => app.events.target(change(B, "2/3")));
+  await settingsPick();
+  assert.match(app.pillText(), /^T3 Code 2\/3 B$/, "the pill still names where the words go");
+  await app.stop();
+  await settingsPick();
+  assert.match(app.pillText(), /^T3 Code 2\/3 B$/);
+  await app.finish("Hello.");
+  assert.deepEqual(sentTo(app), [["B", "Hello."]]);
+});
+
+test("a recording without a target takes the first one that comes", async (t) => {
+  const app = await mount(t);
+  await app.record({ ...PLUGIN, target: undefined });
+  await app.act(() => app.events.target(change(A, "1/2", false)));
+  assert.match(app.pillText(), /^T3 Code A$/);
+  await app.act(() => app.events.target(change(B, "2/2", false)));
+  await app.stop();
+  await app.finish("Hello.");
+  assert.deepEqual(sentTo(app), [["A", "Hello."]]);
+});
+
+test("a press with a missing pick says where to pick, and nothing records", async (t) => {
+  const app = await mount(t);
+  await app.act(() => app.events.target({ ...change(null, "0/2"), onlyUserPicks: true }));
+  assert.match(app.pillText(), /^T3 Code app\.mic\.pickInSettings$/);
+  assert.ok(!app.pillHasWave());
+  // The user picks one in these 2 seconds.
+  await app.act(() => app.events.target(change(A, "1/2", false)));
+  assert.match(app.pillText(), /^T3 Code 1\/2 A$/);
+  await app.act(() => t.mock.timers.tick(2000));
+  assert.ok(!app.pillShows());
+  assert.deepEqual(app.manager.recordings, []);
 });
 
 test("with nothing picked, the pill says so and the text is not pasted", async (t) => {
@@ -409,7 +446,8 @@ test("a start that failed leaves no plugin for the next recording", async (t) =>
   await app.act(() => app.events.prepare({ plugin: onTarget(A) }));
   await app.act(() => app.events.start(onTarget(A)));
   await app.act(() => app.events.prepare({}));
-  await app.act(() => app.events.target(change(B, "2/3", false)));
+  await app.act(() => app.events.target(change(B, "2/3")));
+  await app.act(() => t.mock.timers.tick(2000));
   assert.doesNotMatch(app.pillText(), /T3 Code/);
 });
 
@@ -418,7 +456,8 @@ test("a cancelled recording leaves no plugin for the next recording", async (t) 
   await app.record(onTarget(A));
   await app.act(() => app.events.cancel());
   await app.act(() => app.events.prepare({}));
-  await app.act(() => app.events.target(change(B, "2/3", false)));
+  await app.act(() => app.events.target(change(B, "2/3")));
+  await app.act(() => t.mock.timers.tick(2000));
   assert.doesNotMatch(app.pillText(), /T3 Code/);
 });
 

@@ -90,6 +90,7 @@ class WindowManager {
     this._windowsStartKey = null;
     this._heldPush = null; // A key that went down while the text was processed.
     this._recordingSlot = null; // The plugin hotkey that started the recording.
+    this._recordingTarget = undefined; // Where the text of that recording goes.
     this.pluginManager = null; // Set by main.js.
     this._cachedActivationMode = "tap";
     this._panelStartPosition = "bottom-right";
@@ -752,7 +753,21 @@ class WindowManager {
 
   pressNextTarget(plugin) {
     if (!this._isOnboardingInputAllowed() || this.hotkeyManager.isInListeningMode()) return;
-    this.pluginManager.next(plugin);
+    const [, id] = plugin.slot.split(":");
+    const target = this._isPluginRecording(id) ? this._recordingTarget : undefined;
+    this.pluginManager.next(plugin, target);
+  }
+
+  _isPluginRecording(id) {
+    const isRecording = this.isDictationActive() && !this.isDictationProcessing();
+    return isRecording && this._recordingSlot?.split(":")[1] === id;
+  }
+
+  // Some plugins need a target that the user picked in Settings. Without it, their key starts
+  // nothing and touches no other dictation. It still ends a recording that it started before.
+  _isPickMissing(plugin) {
+    if (!plugin || this._isPluginRecording(plugin.slot.split(":")[1])) return false;
+    return this.pluginManager.askForPick(plugin);
   }
 
   // The pill shows where the words go. A press shows it for a moment, also with no recording.
@@ -761,14 +776,23 @@ class WindowManager {
     if (this.controlPanelWindow && !this.controlPanelWindow.isDestroyed()) {
       this.controlPanelWindow.webContents.send("plugin-target", change);
     }
+    // Before a Hold is confirmed, the pill window does not know the recording yet.
+    if (change.pressed && change.target && this._recordingSlot?.split(":")[1] === change.id) {
+      this._recordingTarget = change.target;
+    }
     if (!this.mainWindow || this.mainWindow.isDestroyed()) return;
     if (change.pressed) this.showDictationPanel({ reposition: !this.isDictationActive() });
     this.mainWindow.webContents.send("plugin-target", change);
   }
 
-  // A recording starts with the target of this moment.
+  // A recording has the target of its press. After that, only a press of Next changes it.
   _withTarget(plugin) {
-    return plugin && { ...plugin, target: this.pluginManager.getTarget(plugin) };
+    if (!plugin) return plugin;
+    const isPressed = plugin.slot === this._recordingSlot;
+    return {
+      ...plugin,
+      target: isPressed ? this._recordingTarget : this.pluginManager.getTarget(plugin),
+    };
   }
 
   // For a plugin, hotkey can also be one key that our key listener reports: Fn, a right-side
@@ -778,7 +802,7 @@ class WindowManager {
     if (this.macCompoundPushState?.active || this.isDictationProcessing()) {
       return;
     }
-    if (this.isOtherHotkeyRecording(plugin)) return;
+    if (this._isPickMissing(plugin) || this.isOtherHotkeyRecording(plugin)) return;
 
     const requiredModifiers = this.getMacRequiredModifiers(hotkey);
     if (requiredModifiers.size === 0) {
@@ -941,6 +965,7 @@ class WindowManager {
     const isSamePress = last?.key === key && last.fromDesktop !== fromDesktop;
     if (isSamePress && Date.now() - last.at < SAME_PRESS_MS) return;
     this._lastPush = { key, fromDesktop, at: Date.now() };
+    if (this._isPickMissing(plugin)) return;
     const state = this.winPushState;
     // Too early to record. If the key is still held when the text is ready, it starts then.
     if (this.isDictationProcessing()) this._heldPush = { key, plugin };
@@ -1135,6 +1160,7 @@ class WindowManager {
       });
       return;
     }
+    if (this._isPickMissing(plugin)) return;
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
       const hotkeyAt = Date.now();
       const isStarting = !this._isDictatingToggle;
@@ -1312,6 +1338,7 @@ class WindowManager {
       if (this._dictationLifecycleState === DICTATION_LIFECYCLE.IDLE) {
         this._windowsStartKey = key;
         this._recordingSlot = plugin?.slot ?? null;
+        this._recordingTarget = plugin && this.pluginManager.getTarget(plugin);
       }
       if (plugin) this.pluginManager.warm(plugin);
       this.mainWindow.webContents.send("prepare-dictation", {

@@ -143,8 +143,8 @@ export default function (app) {
   }
 
   // Saves the list and gives it to the app, for the pill, the "Next chat" hotkey and the page.
-  // With null, the picked chat stays, and the app picks no other one when it is gone. So words go
-  // only to a chat that the user picked.
+  // With null, the picked chat stays, and the app picks no other one when it is gone. Without a
+  // picked chat, the app starts no recording. So words go only to a chat that the user picked.
   function save() {
     write();
     app.setTargets(data.chats, null);

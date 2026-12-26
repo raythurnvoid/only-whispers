@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const SHOWN_MS = 2000;
 
@@ -6,11 +6,17 @@ const SHOWN_MS = 2000;
 // other state. over keeps the look while the pill fades out, when nothing else comes after it.
 export function usePluginSwitch({ isListening, isWorking }) {
   const [change, setChange] = useState(null);
+  const isBusyRef = useRef(false);
+  useEffect(() => {
+    isBusyRef.current = isListening || isWorking;
+  });
 
   useEffect(() => {
     let timer;
     const unsubscribe = window.electronAPI?.onPluginTarget?.((next) => {
       // Without a press, such as for a chat that was just added, it only keeps a shown target true.
+      // A recording keeps its target, so then nothing changes.
+      if (!next.pressed && isBusyRef.current) return;
       if (!next.pressed) {
         setChange((shown) =>
           shown?.id === next.id ? next.target && { ...shown, ...next } : shown

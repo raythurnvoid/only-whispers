@@ -92,7 +92,8 @@ export interface RecordingPlugin {
   target: PluginTarget | null;
 }
 
-// The chosen target of a plugin changed. place is "2/3".
+// The chosen target of a plugin changed. place is "2/3". onlyUserPicks: without a target, no
+// recording starts.
 export interface PluginTargetChange {
   id: string;
   name: string;
@@ -100,6 +101,7 @@ export interface PluginTargetChange {
   targets: PluginTarget[];
   place: string;
   pressed: boolean;
+  onlyUserPicks: boolean;
 }
 
 export interface PairedPhone {

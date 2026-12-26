@@ -396,18 +396,27 @@ function makePluginManager(t, { mode, platform = "win32", nativeShortcut = false
   manager.windowsKeyManager = { listeners: new Map(platform === "win32" ? [["F20"]] : []) };
   manager.linuxKeyManager = { listeners: new Map(platform === "linux" ? [["F20"]] : []) };
   const switches = [];
+  // What the app has about the plugin now. isMissing: it needs a pick, and nothing is picked.
+  const picked = { target: TARGET, isMissing: false, asked: 0 };
   manager.pluginManager = {
     warm: (plugin) => warmed.push(plugin),
-    next: (plugin) => switches.push(plugin),
-    getTarget: () => TARGET,
+    next: (plugin, from) => {
+      switches.push(plugin);
+      picked.from = from;
+    },
+    getTarget: () => picked.target,
+    askForPick: () => {
+      if (picked.isMissing) picked.asked++;
+      return picked.isMissing;
+    },
   };
   // What the pill window reports back once it records.
   const record = () => manager.setDictationLifecycleState("recording");
   const starts = () => sent.filter(({ channel }) => /^(start|toggle)-/.test(channel));
-  return { ...harness, warmed, switches, record, starts };
+  return { ...harness, warmed, switches, picked, record, starts };
 }
 
-for (const [name, options, press] of [
+const PRESSES = [
   ["Tap", { mode: "tap" }, (manager) => manager.createPluginHotkeyCallback(TALK)("F22")],
   [
     "Tap with a modifier-only key",
@@ -430,10 +439,13 @@ for (const [name, options, press] of [
     { mode: "push", platform: "linux", nativeShortcut: true },
     (manager) => manager.createPluginHotkeyCallback(TALK)(undefined, "down"),
   ],
-]) {
+];
+
+for (const [name, options, press] of PRESSES) {
   test(`the plugin and its target go with the recording: ${name}`, (t) => {
-    const { manager, sent, warmed, starts } = makePluginManager(t, options);
+    const { manager, sent, warmed, picked, starts } = makePluginManager(t, options);
     press(manager);
+    picked.target = { id: "b", name: "Late" }; // A slow add in Settings is ready now.
     t.mock.timers.tick(200);
     assert.deepEqual(sent[0].payload.plugin, { ...TALK, target: TARGET });
     assert.deepEqual(
@@ -441,6 +453,65 @@ for (const [name, options, press] of [
       [{ ...TALK, target: TARGET }]
     );
     assert.deepEqual(warmed, [TALK], "the plugin loads while the user speaks");
+  });
+
+  test(`with no pick, a plugin key starts nothing and says so: ${name}`, (t) => {
+    const { manager, sent, warmed, picked } = makePluginManager(t, options);
+    const touched = [];
+    manager.showDictationPanel = () => touched.push("pill");
+    manager.textEditMonitor = { captureTargetPid: () => touched.push("target") };
+    picked.isMissing = true;
+    for (let i = 1; i <= 2; i++) {
+      press(manager);
+      t.mock.timers.tick(1000);
+      assert.deepEqual([sent, warmed, touched, picked.asked], [[], [], [], i]);
+    }
+
+    picked.isMissing = false;
+    press(manager);
+    t.mock.timers.tick(200);
+    assert.equal(sent[0].channel, "prepare-dictation", "the next press after the pick starts");
+  });
+}
+
+for (const [name, mode, press] of [
+  ["Tap", "tap", (manager) => manager.sendToggleDictation("F22", TALK)],
+  ["double tap", "push", (manager) => manager.startWindowsPushToTalk("F22", TALK)],
+]) {
+  const start = (t, plugin) => {
+    const all = makePluginManager(t, { mode });
+    const { manager, channels, record } = all;
+    if (mode === "tap") manager.sendToggleDictation("F21", plugin);
+    else {
+      const tap = () => {
+        manager.startWindowsPushToTalk("F21", plugin);
+        t.mock.timers.tick(100);
+        manager.handleWindowsPushKeyUp("F21");
+      };
+      tap();
+      record();
+      tap();
+      assert.equal(manager.winPushState.locked, true);
+    }
+    record();
+    all.picked.isMissing = true;
+    const before = channels().length;
+    return { ...all, since: () => channels().slice(before) };
+  };
+
+  test(`with no pick, a plugin key does not end a normal dictation: ${name}`, (t) => {
+    const { manager, picked, since } = start(t);
+    press(manager);
+    t.mock.timers.tick(1000);
+    assert.deepEqual([since(), picked.asked], [[], 1]);
+    assert.equal(manager.isDictating(), true);
+  });
+
+  test(`a plugin key ends its recording when the picked chat was removed: ${name}`, (t) => {
+    const { manager, picked, since } = start(t, TALK);
+    press(manager);
+    assert.match(since().at(-1), /^(toggle|stop)-dictation$/);
+    assert.equal(picked.asked, 0);
   });
 }
 
@@ -1125,6 +1196,32 @@ test("the plugin's page in Settings gets a new target too, also without the pill
   assert.deepEqual(got, [["plugin-target", change]]);
 });
 
+test("the Next key goes on from the target of the recording that runs", (t) => {
+  const { manager, picked, starts, record } = makePluginManager(t, { mode: "push" });
+  const [LATE, OTHER] = [
+    { id: "c2", name: "Late" },
+    { id: "c3", name: "Other" },
+  ];
+  manager.startWindowsPushToTalk("F22", TALK);
+  // In the 60 ms before the start.
+  manager.sendPluginTarget({ id: "another", pressed: true, target: LATE });
+  manager.sendPluginTarget({ id: "t3code", pressed: true, target: null });
+  manager.sendPluginTarget({ id: "t3code", pressed: false, target: LATE });
+  manager.sendPluginTarget({ id: "t3code", pressed: true, target: OTHER });
+  picked.target = LATE;
+  t.mock.timers.tick(60);
+  assert.deepEqual(starts()[0].payload.target, OTHER);
+  record();
+  manager.pressNextTarget(NEXT);
+  assert.deepEqual(picked.from, OTHER);
+  for (const state of ["processing", "idle"]) {
+    if (state === "processing") delete manager.isDictationProcessing;
+    manager.setDictationLifecycleState(state);
+    manager.pressNextTarget(NEXT);
+    assert.equal(picked.from, undefined, `${state}: from the choice for the next recording`);
+  }
+});
+
 test("a press shows the pill window, and a new name of the target does not", (t) => {
   const { manager, sent, record } = makePluginManager(t, { mode: "tap" });
   const shows = [];
@@ -1225,6 +1322,15 @@ test("Hold: a plugin key held while the text is processed keeps its plugin", (t)
   assert.deepEqual(sent[0].payload.plugin, { ...TALK, target: TARGET });
   assert.deepEqual(starts()[0].payload, { ...TALK, target: TARGET });
   assert.equal(manager._recordingSlot, TALK.slot);
+});
+
+test("Hold: with no pick, a plugin key held while the text is processed starts nothing", (t) => {
+  const { keys, channels, picked, ready } = makeProcessing(t);
+  picked.isMissing = true;
+  keys.emit("key-down", "F22");
+  assert.equal(picked.asked, 1, "the pill says it at the press");
+  ready();
+  assert.deepEqual([channels(), picked.asked], [[], 1]);
 });
 
 test("a key held while the text is processed starts nothing in Tap or without its listener", (t) => {

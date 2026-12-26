@@ -33,19 +33,26 @@ describe("the picked chat of the T3 Code plugin", { concurrency: 4 }, () => {
     });
   }
 
-  it("a press of Next chat picks, and says when there is no chat", async (t) => {
+  it("a press of Next chat goes on from the picked chat, and picks none without one", async (t) => {
     const chats = inFile({ chats: [LOGIN, LOGS] });
-    const { page, pressNext, chosen, shown } = await setup(t, chats);
+    const { page, pick, pressNext, chosen, shown } = await setup(t, chats);
     const pill = () => [shown.at(-1).pressed, shown.at(-1).place, shown.at(-1).target?.name];
+    const saysToPick = () => {
+      pressNext();
+      assert.equal(chosen(), undefined);
+      const { pressed, target, onlyUserPicks } = shown.at(-1);
+      assert.deepEqual([pressed, target, onlyUserPicks], [true, null, true]);
+    };
+    saysToPick();
+    pick("Login");
     pressNext();
-    assert.deepEqual(pill(), [true, "1/2", "Login"], "the first one");
-    pressNext();
-    assert.equal(chosen(), "Logs");
+    assert.deepEqual(pill(), [true, "2/2", "Logs"]);
     pressNext();
     assert.equal(chosen(), "Login", "the first one comes after the last one");
-    for (const { id } of [LOGIN, LOGS]) await page({ type: "remove", id });
-    pressNext();
-    assert.deepEqual([shown.at(-1).pressed, shown.at(-1).target], [true, null]);
+    await page({ type: "remove", id: LOGIN.id });
+    saysToPick();
+    await page({ type: "remove", id: LOGS.id });
+    saysToPick();
   });
 
   // The page is gone then. It never gets the answer.

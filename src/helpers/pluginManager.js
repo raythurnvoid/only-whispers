@@ -211,7 +211,8 @@ class PluginManager {
     this.lastRun = 0;
     this.lastPick = 0;
     // Per plugin: hotkeys (id to key), hash of the files while it is on, changed, the targets
-    // with the id of the chosen one, and written: the hash of the files that the app wrote.
+    // with the id of the chosen one, onlyUserPicks: the plugin gave null as the choice, and
+    // written: the hash of the files that the app wrote.
     this.state = new Map();
     try {
       const saved = JSON.parse(fs.readFileSync(this.stateFile, "utf8"));
@@ -365,6 +366,11 @@ class PluginManager {
       if (!saved.hash) continue;
       // The app's plugin could not be written. It stays on for the next start.
       if ((saved.written || id === OLD_APP_PLUGIN_ID) && !fs.existsSync(this._folder(id))) continue;
+      // Up to 0.1.79 the list of the app's plugin had a "New chat", which could be the choice. So
+      // no recording starts before the new version gives its list, in a moment. The choice stays.
+      if (saved.hash === saved.written && !saved.onlyUserPicks) {
+        Object.assign(saved, { targets: [], onlyUserPicks: true });
+      }
       try {
         this.hosts.set(id, this._createHost(id, this._readManifest(id), saved.hash));
       } catch {
@@ -582,7 +588,7 @@ class PluginManager {
     const saved = this._entry(id);
     const targets = list.map((target) => ({ id: target.id, name: shorten(target.name, 80) }));
     const isThere = (wanted) => targets.some((target) => target.id === wanted);
-    const onlyUserPicks = chosen === null;
+    const onlyUserPicks = chosen === null || undefined;
     chosen ??= saved.chosen;
     if (!isThere(chosen)) {
       // The chosen one is gone, so the one at its place is next. With null, nothing is chosen.
@@ -591,18 +597,29 @@ class PluginManager {
         ? undefined
         : targets[Math.min(Math.max(place, 0), targets.length - 1)]?.id;
     }
-    Object.assign(saved, { targets, chosen });
+    Object.assign(saved, { targets, chosen, onlyUserPicks });
     this._save();
     this._showTarget(id);
   }
 
-  // A press of a "next-target" hotkey. After the last one comes the first one.
-  next({ slot }) {
+  // True when only the user picks and nothing is picked. No recording starts then, and the pill
+  // says where to pick.
+  askForPick({ slot }) {
+    const id = slot.split(":")[1];
+    if (!this.state.get(id).onlyUserPicks || this.getTarget({ slot })) return false;
+    void this._start(id); // When its last start failed, it can still give a list with the choice.
+    this._showTarget(id, { pressed: true });
+    return true;
+  }
+
+  // A press of a "next-target" hotkey: one on from the target of the recording that runs, or from
+  // the chosen one. After the last one comes the first one.
+  next({ slot }, recordingTarget) {
     const [, id] = slot.split(":");
     const { targets, chosen } = this.state.get(id);
-    if (!targets) return;
+    if (!targets || this.askForPick({ slot })) return;
     if (!targets.length) return this._showTarget(id, { pressed: true });
-    const index = targets.findIndex((target) => target.id === chosen);
+    const index = targets.findIndex((target) => target.id === (recordingTarget?.id ?? chosen));
     this.choose(id, targets[(index + 1) % targets.length].id, { pressed: true });
   }
 
@@ -648,7 +665,7 @@ class PluginManager {
   _showTarget(id, { pressed = false } = {}) {
     const host = this.hosts.get(id);
     if (!host) return; // It loads for the first time, so no recording waits for it.
-    const { targets, chosen } = this.state.get(id);
+    const { targets, chosen, onlyUserPicks } = this.state.get(id);
     const index = targets.findIndex((target) => target.id === chosen);
     this.windowManager.sendPluginTarget({
       id,
@@ -657,6 +674,7 @@ class PluginManager {
       targets,
       place: `${index + 1}/${targets.length}`,
       pressed,
+      onlyUserPicks: Boolean(onlyUserPicks),
     });
   }
 

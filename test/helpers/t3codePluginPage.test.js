@@ -77,8 +77,10 @@ async function openPage(t, { chats = [], files = {}, modes = {} } = {}) {
   };
 }
 
-const EMPTY = /^No chat yet\. Click the field to pick one .*, or paste the link /;
-const NOT_PICKED = "No chat is picked. Click the one that gets your words.";
+const EMPTY =
+  /^No chat yet, so the hotkey records nothing\. Click the field to pick one .*, or paste the link /;
+const NOT_PICKED =
+  "No chat is picked, so the hotkey records nothing. Click the chat that gets your words.";
 const LOGIN = otherChat("mcp:a", { title: "Fix the login page" });
 const LOGS = otherChat("mcp:b", { title: "Read the server logs", model: "gpt-6.1-mini" });
 const LOGIN_ROW = "Fix the login page | codex · gpt-6.1 · full access";

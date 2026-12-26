@@ -99,8 +99,8 @@ export const useAudioRecording = (toast, options = {}) => {
   const reportedLifecycleRef = useRef(null);
   // By recording ID, so a normal dictation can never go to a plugin.
   const recordingPluginsRef = useRef(new Map());
-  // The plugin of the recording that runs, until the first request to stop. Until then, a new
-  // target counts for this recording.
+  // The plugin of the recording that runs, until the first request to stop. Until then, a press
+  // of the plugin's Next key counts for this recording.
   const openPluginRef = useRef(null);
   const {
     onToggle,
@@ -1012,9 +1012,12 @@ export const useAudioRecording = (toast, options = {}) => {
       reportLifecycle("preparing", options?.inputKind);
     });
 
-    const disposePluginTarget = window.electronAPI.onPluginTarget?.(({ id, target }) => {
+    const disposePluginTarget = window.electronAPI.onPluginTarget?.(({ id, target, pressed }) => {
       const plugin = openPluginRef.current;
       if (plugin?.slot.split(":")[1] !== id) return;
+      // Any other change, such as a click in Settings, is for the next recording. Only a
+      // recording that has no target yet takes the first one that comes.
+      if (!target || (plugin.target && !pressed)) return;
       plugin.target = target;
       setRecordingPlugin({ ...plugin });
     });

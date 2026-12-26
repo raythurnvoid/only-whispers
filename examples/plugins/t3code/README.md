@@ -4,14 +4,17 @@ Say something with your agent hotkey. The text goes to the chat in T3 Code that 
 
 ## Set up
 
+You do this once, before you speak. Without a picked chat, your hotkey records nothing, and the pill says "Pick one in Settings".
+
 1. Settings > Plugins > T3 Code > Turn on.
-2. Add a chat. Click the field to see your chats in "No project". For a chat in another project, paste its link ("Copy link" in the menu of the chat): T3 Code gives this plugin no list of your projects.
+2. Add a chat. This also picks it. Click the field to see your chats in "No project". For a chat in another project, paste its link ("Copy link" in the menu of the chat): T3 Code gives this plugin no list of your projects.
 3. Pick a hotkey for "Talk to the agent" and one for "Next chat". For Next chat, take a key that you use for nothing else: on Windows and Linux, it also works while Shift, Ctrl, Alt or Win is held down. On macOS with Hold on, take a mouse button or a right-side modifier (such as Right Option): another key can do nothing while you hold your hotkey, and while you hold Fn it can cancel the recording.
 
 ## Use it
 
-- The pill names the chat that gets your words. Press Next chat to go to another one, also while you speak. The words go to the chat that the pill shows when you stop speaking.
-- Only you pick the chat: with a click, with Next chat, or when you add one. After you take the picked chat off the list, the pill says "Nothing picked", and your words go to no chat until you pick one.
+- The recording starts at once, and the pill names the chat that gets your words. A change in Settings while you speak counts for the next recording.
+- With more than one chat, Next chat goes to the next one on your list. While you speak, it also moves this recording. The words go to the chat that the pill shows when you stop speaking.
+- Only you pick the chat. After you take the picked chat off the list, click another one in Settings. Next chat cannot do this.
 - When the picked chat was deleted or archived in T3 Code, your words go to no other chat. A message says so, and where to find your words.
 - The plugin makes no chats. Make a new one in T3 Code, then add it here.
 - Archived chats and the chats of helper agents cannot be added.

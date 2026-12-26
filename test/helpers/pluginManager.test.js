@@ -228,6 +228,7 @@ describe("the plugin manager", { concurrency: 4 }, () => {
         targets: targets("abc"),
         place: "2/3",
         pressed: true,
+        onlyUserPicks: false,
       },
     ]);
     assert.deepEqual(await say("hello"), { text: "b: hello" });
@@ -288,16 +289,60 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     const chosen = () => manager.getTarget(plugin(world));
     const set = (ids, id = null) =>
       manager.send(plugin(world), JSON.stringify([targets(ids), id])).then(chosen);
+    // Without a pick, a key records nothing, and it says where to pick.
+    const asks = () => {
+      const before = world.shown.length;
+      const isAsking = manager.askForPick(plugin(world));
+      const said = world.shown.slice(before);
+      assert.equal(said.length, isAsking ? 1 : 0);
+      if (isAsking) {
+        const { target, pressed, onlyUserPicks } = said[0];
+        assert.deepEqual([target, pressed, onlyUserPicks], [null, true, true]);
+      }
+      return isAsking;
+    };
+    assert.equal(asks(), false, "it never gave a list");
     assert.equal(await set("ab"), null, "nothing was picked yet");
+    assert.equal(asks(), true);
     manager.next(plugin(world));
-    assert.equal(chosen().id, "a", "a press picks the first one");
+    assert.equal(chosen(), null, "a press of Next does not make the first pick");
+    assert.deepEqual([world.shown.at(-1).pressed, world.shown.at(-1).target], [true, null]);
+    manager.choose("t3code", "a");
+    assert.equal(asks(), false);
     assert.equal((await set("xab")).id, "a");
     assert.equal((await set("xab", "b")).id, "b");
-    assert.equal(await set("xa"), null, "it is gone");
+    assert.equal(asks(), false, "this list has a choice of the plugin");
+    await set("xab");
+    manager.next(plugin(world), { id: "a", name: "A" });
+    assert.equal(chosen().id, "b", "Next goes on from the target of the recording");
+    manager.next(plugin(world));
+    assert.equal(chosen().id, "x", "after the last one comes the first one");
+    assert.equal(await set("ab"), null, "it is gone");
     assert.equal(world.shown.at(-1).target, null);
     assert.equal(await set("xab"), null, "it is back, but the user did not pick it again");
     assert.equal(await set("x"), null, "also with one");
     assert.equal(await set(""), null);
+    assert.equal(asks(), true);
+  });
+
+  test("a plugin whose start failed gives its list after a press that asks for a pick", async (t) => {
+    const { folder, world, manager, create } = setup(t, { code: TARGETS_CODE });
+    const first = path.join(folder, "data", "first");
+    const setFirst = (text) => fs.writeFileSync(first, text);
+    fs.mkdirSync(path.dirname(first));
+    setFirst(JSON.stringify([targets("ab"), null]));
+    await manager.turnOn("t3code");
+    await manager.setHotkey("t3code", "talk", "F22");
+    await manager.stopAll();
+
+    setFirst("broken");
+    const next = create();
+    await next.restore();
+    assert.equal(next.askForPick(plugin(world)), true, "before it has loaded");
+    await until(() => next.hosts.get("t3code").error);
+    setFirst(JSON.stringify([targets("ab"), "b"]));
+    assert.equal(next.askForPick(plugin(world)), true);
+    await until(() => next.getTarget(plugin(world))?.id === "b");
   });
 
   for (const api of [1, 2]) {
@@ -967,6 +1012,39 @@ describe("the app's own plugin", { concurrency: 4 }, () => {
       if (!on) return;
       await start();
       assert.deepEqual(await say("after"), { text: "Got it, new" });
+    });
+  }
+
+  // Up to 0.1.79 the list ended with "New chat" (n), and the app could pick it.
+  for (const [chosen, kept] of [
+    ["n", undefined],
+    ["b", "b"],
+  ]) {
+    test(`after an update from a list with New chat, the choice ${chosen} waits for the new list`, async (t) => {
+      const { ship, folder, world, start, stop, turnOn, manager } = setupApp(t);
+      const first = path.join(folder, "data", "first");
+      const picked = () => manager().getTarget(plugin(world))?.id;
+      const slowly = "await new Promise((resolve) => setTimeout(resolve, 1000));";
+      ship("plugin.mjs", TARGETS_CODE);
+      await start();
+      fs.mkdirSync(path.dirname(first));
+      fs.writeFileSync(first, JSON.stringify([targets("abn"), chosen]));
+      await turnOn();
+      assert.equal(picked(), chosen);
+      await stop();
+
+      ship("plugin.mjs", slowly + TARGETS_CODE);
+      fs.writeFileSync(first, JSON.stringify([targets("ab"), null]));
+      await start();
+      assert.equal(manager().askForPick(plugin(world)), true, "before it has loaded");
+      await manager().hosts.get("t3code").start();
+      assert.equal(picked(), kept);
+      await stop();
+
+      ship("plugin.mjs", `${slowly}${TARGETS_CODE}// The next update.`);
+      await start();
+      assert.equal(manager().askForPick(plugin(world)), !kept, "at once, since the list is new");
+      assert.equal(picked(), kept);
     });
   }
 

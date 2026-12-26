@@ -461,7 +461,7 @@ export default function App() {
           model: pluginSwitch.name,
           activity: pluginSwitch.target
             ? `${pluginSwitch.place} ${pluginSwitch.target.name}`
-            : t("app.mic.nothingPicked"),
+            : t(pluginSwitch.onlyUserPicks ? "app.mic.pickInSettings" : "app.mic.nothingPicked"),
         }
       : dictationPhase === "processing" && pluginDelivery
         ? {
