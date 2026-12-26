@@ -712,7 +712,6 @@
     }
   },
   "plugins": {
-    "description": "O texto que você diz com o atalho de um plugin vai para o plugin e não é colado.",
     "openFolder": "Abrir a pasta de plugins",
     "turnOn": "Ativar",
     "turnOff": "Desativar",

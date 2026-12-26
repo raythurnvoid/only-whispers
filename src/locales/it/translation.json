@@ -712,7 +712,6 @@
     }
   },
   "plugins": {
-    "description": "Il testo che dici con la scorciatoia di un plugin va al plugin e non viene incollato.",
     "openFolder": "Apri la cartella dei plugin",
     "turnOn": "Attiva",
     "turnOff": "Disattiva",

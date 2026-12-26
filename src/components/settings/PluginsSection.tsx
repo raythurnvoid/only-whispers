@@ -83,12 +83,9 @@ export default function PluginsSection() {
     <section>
       {/* No button at the right: the X of the window is there. */}
       <div className="mb-3">
-        <h3 className="text-xs font-semibold text-foreground tracking-tight">
+        <h3 className="mb-2 text-xs font-semibold text-foreground tracking-tight">
           {t("settingsModal.sections.plugins.label")}
         </h3>
-        <p className="mt-0.5 mb-2 text-xs text-muted-foreground/80 leading-relaxed">
-          {t("plugins.description")}
-        </p>
         <Button
           variant="outline"
           size="sm"

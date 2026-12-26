@@ -989,7 +989,7 @@ describe("the app's own plugin", { concurrency: 4 }, () => {
     await manager.restore();
     const [row, ...others] = await manager.list();
     assert.deepEqual([row.id, row.name, row.on, others], ["t3code", "T3 Code", false, []]);
-    assert.ok(row.description);
+    assert.equal(row.description, "");
     assert.equal(row.problem, null);
     const folder = path.join(userData, "plugins", "t3code");
     assert.deepEqual(fs.readdirSync(folder).sort(), fs.readdirSync(SHIPPED).sort());

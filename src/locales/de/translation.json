@@ -712,7 +712,6 @@
     }
   },
   "plugins": {
-    "description": "Der Text, den du mit dem Hotkey eines Plugins sprichst, geht an das Plugin und wird nicht eingefügt.",
     "openFolder": "Plugin-Ordner öffnen",
     "turnOn": "Einschalten",
     "turnOff": "Ausschalten",

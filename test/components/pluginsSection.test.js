@@ -98,6 +98,7 @@ test("Settings lists the plugins, turns them on and off and sets their hotkeys",
 
   await t.test("the button opens the plugins folder", async () => {
     await open();
+    assert.doesNotMatch(container.textContent, /plugins\.description/);
     await click("plugins.openFolder");
     assert.equal(api.openPluginsFolder.mock.callCount(), 1);
   });

@@ -712,7 +712,6 @@
     }
   },
   "plugins": {
-    "description": "El texto que dices con el atajo de un complemento va al complemento y no se pega.",
     "openFolder": "Abrir la carpeta de complementos",
     "turnOn": "Activar",
     "turnOff": "Desactivar",

@@ -712,7 +712,6 @@
     }
   },
   "plugins": {
-    "description": "Le texte que vous dictez avec le raccourci d'une extension va à l'extension et n'est pas collé.",
     "openFolder": "Ouvrir le dossier des extensions",
     "turnOn": "Activer",
     "turnOff": "Désactiver",

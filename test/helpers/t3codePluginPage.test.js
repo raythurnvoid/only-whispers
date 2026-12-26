@@ -55,7 +55,7 @@ async function openPage(t, { chats = [], files = {}, modes = {} } = {}) {
   const window = {};
   vm.runInNewContext(script, { document, window, setTimeout, plugin: plugin.bridge });
 
-  const { chats: list, state, field, found, note, problem, again } = Object.fromEntries(elements);
+  const { chats: list, field, found, note, problem, again } = Object.fromEntries(elements);
   const texts = (element) => element.children.map((child) => child.textContent);
   const type = (text) => {
     field.value = text;
@@ -67,7 +67,6 @@ async function openPage(t, { chats = [], files = {}, modes = {} } = {}) {
   return {
     ...plugin,
     ...{ window, field, found, note, problem, again, texts, type, press, row },
-    state: () => state.textContent,
     focused: () => document.activeElement,
     marked: () => found.children.find(({ ariaSelected }) => ariaSelected === "true").textContent,
     rows: () => texts(list),
@@ -77,10 +76,6 @@ async function openPage(t, { chats = [], files = {}, modes = {} } = {}) {
   };
 }
 
-const EMPTY =
-  /^No chat yet, so the hotkey records nothing\. Click the field to pick one .*, or paste the link /;
-const NOT_PICKED =
-  "No chat is picked, so the hotkey records nothing. Click the chat that gets your words.";
 const LOGIN = otherChat("mcp:a", { title: "Fix the login page" });
 const LOGS = otherChat("mcp:b", { title: "Read the server logs", model: "gpt-6.1-mini" });
 const LOGIN_ROW = "Fix the login page | codex · gpt-6.1 · full access";
@@ -90,7 +85,9 @@ const LOGS_ROW = "Read the server logs | codex · gpt-6.1-mini · full access";
 describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
   it("shows the chats, picks one and takes one off the list", async (t) => {
     const page = await openPage(t, { chats: [LOGIN, LOGS] });
-    assert.match(page.state(), EMPTY, "at once, without T3 Code");
+    assert.doesNotMatch(HTML.split("<input")[0], /<p\b/);
+    assert.match(HTML, /aria-label="Select a chat or paste a link"/);
+    assert.match(HTML, /placeholder="Select a chat or paste a link…"/);
     assert.deepEqual(page.rows(), []);
     await page.pageSettled();
     page.type("LOG");
@@ -113,7 +110,6 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     await page.pageSettled();
     assert.equal(page.note.textContent, "");
     assert.equal(page.chosenRow(), `${LOGS_ROW} | ×`);
-    assert.equal(page.state(), "");
     page.type("login");
     page.press("Enter");
     await page.pageSettled();
@@ -136,7 +132,7 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     assert.deepEqual(page.messages(), { [LOGIN.title]: [], [LOGS.title]: [] }, "both still there");
   });
 
-  it("picks no other chat when the picked one goes, and says what to do", async (t) => {
+  it("picks no other chat when the picked one goes", async (t) => {
     const page = await openPage(t, { chats: [LOGIN, LOGS] });
     for (const name of ["login", "logs"]) {
       page.type(name);
@@ -148,15 +144,13 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     page.focused().onclick();
     await page.pageSettled();
     assert.deepEqual([page.rows(), page.chosenRow()], [[`${LOGIN_ROW} | ×`], undefined]);
-    assert.equal(page.state(), NOT_PICKED);
     assert.ok(page.focused() === page.field, "the keyboard has a place");
     assert.match(await page.say("one"), /^error: No chat is picked/);
     page.row("Fix").children[0].onclick();
     assert.equal(page.chosenRow(), `${LOGIN_ROW} | ×`);
-    assert.equal(page.state(), "");
     page.row("Fix").children[1].onclick();
     await page.pageSettled();
-    assert.match(page.state(), EMPTY);
+    assert.deepEqual(page.rows(), []);
     assert.deepEqual(page.messages(), { [LOGIN.title]: [], [LOGS.title]: [] });
   });
 
@@ -210,7 +204,7 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
       await until(() => page.rows().length === 1);
     });
     assert.deepEqual(page.rows(), [`${LOGS_ROW} | ×`], "it was taken off the list after it");
-    assert.equal(page.state(), NOT_PICKED);
+    assert.equal(page.chosenRow(), undefined);
     await page.pageSettled();
   });
 

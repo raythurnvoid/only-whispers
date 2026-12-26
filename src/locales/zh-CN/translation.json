@@ -712,7 +712,6 @@
     }
   },
   "plugins": {
-    "description": "使用插件快捷键说出的文本会发送给插件，不会被粘贴。",
     "openFolder": "打开插件文件夹",
     "turnOn": "开启",
     "turnOff": "关闭",

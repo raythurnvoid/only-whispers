@@ -712,7 +712,6 @@
     }
   },
   "plugins": {
-    "description": "使用外掛程式快捷鍵說出的文字會傳送給外掛程式，不會貼上。",
     "openFolder": "開啟外掛程式資料夾",
     "turnOn": "開啟",
     "turnOff": "關閉",
