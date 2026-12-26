@@ -1121,8 +1121,11 @@ class IPCHandlers {
         ? await this.selectionManager.isFocusWritable({ withContext })
         : true;
       const focusCheckMs = Date.now() - focusCheckStart;
+      // Its two programs run side by side.
+      const { targetMs: focusWindowMs, fieldMs: focusFieldMs } = focus.check ?? {};
+      const focusTimes = { focusCheckMs, focusWindowMs, focusFieldMs };
       if (withContext ? !focus.writable : !focus) {
-        this._pasteSteps = { ...recording(options), focusCheckMs, pasteHelperMs: 0 };
+        this._pasteSteps = { ...recording(options), ...focusTimes, pasteHelperMs: 0 };
         debugLogger.warn(
           "No text field in focus, paste skipped",
           {
@@ -1178,7 +1181,7 @@ class IPCHandlers {
         // The split of the renderer's "Paste timing".
         this._pasteSteps = {
           ...recording(options),
-          focusCheckMs,
+          ...focusTimes,
           pasteHelperMs: Date.now() - pasteStart,
         };
         debugLogger.info("Paste steps timing", this._pasteSteps, "performance");

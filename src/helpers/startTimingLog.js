@@ -100,14 +100,14 @@ const statuses = {
 
 const speechFields = `
   speech speechModel speechRevision status queuedEpochMs queueMs gpuState gpuMs gpuCalls gpuStartEpochMs lastGpuStartEpochMs lastGpuMs
-  lastAudioMs ffmpegClosedMs sentToKiitaMs
+  lastAudioMs ffmpegWaited ffmpegClosedMs sentToKiitaMs
   gpuFailed draftMs draftCalls cpuState cpuLoadMs cpuLoadEndEpochMs cpuStartEpochMs cpuMs cpuCalls
   retryReason retryCount retryResult v2Ms
 `
   .trim()
   .split(/\s+/);
 const deliveryFields = `
-  delivery rawMs pasteMs focusCheckMs pasteHelperMs pasteRestMs clipboardMs pasted clipboardWritten stopEpochMs stopToDeliveryMs
+  delivery rawMs pasteMs focusCheckMs focusWindowMs focusFieldMs pasteHelperMs pasteRestMs clipboardMs pasted clipboardWritten stopEpochMs stopToDeliveryMs
 `
   .trim()
   .split(/\s+/);

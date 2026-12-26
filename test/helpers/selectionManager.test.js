@@ -2045,10 +2045,12 @@ test("record start without a target or a text field reads nothing", async () => 
 
 test("paste time keeps a context only for a non-terminal in the same window", async () => {
   const same = focusManager({ verdict: { verdict: "editable", context: fieldRead() } });
+  const check = { targetMs: 0, fieldMs: 0 };
   assert.deepEqual(await same.manager.isFocusWritable({ withContext: true }), {
     writable: true,
     context: fieldRead(),
     window: "0000F00D",
+    check,
   });
   assert.deepEqual(same.probes[0][2], {
     allowSelection: true,
@@ -2065,6 +2067,7 @@ test("paste time keeps a context only for a non-terminal in the same window", as
     writable: true,
     context: null,
     window: "0000F00D",
+    check,
   });
 
   // The window program gave no answer, but the field program did.
@@ -2073,6 +2076,7 @@ test("paste time keeps a context only for a non-terminal in the same window", as
     writable: true,
     context: null,
     window: "f00d",
+    check,
   });
 });
 

@@ -8,6 +8,9 @@ const { EventEmitter, once } = require("node:events");
 const { PassThrough } = require("node:stream");
 const { runInNewContext } = require("node:vm");
 
+// The next waiting FFmpeg has its own tests (waitingFfmpeg.test.js).
+const noTimers = { setTimeout() {}, clearTimeout() {} };
+
 test("the live worker decodes a full segment before release and keeps the batch cut points", async () => {
   const worker = new EventEmitter();
   const decoded = [];
@@ -63,6 +66,7 @@ test("the live worker decodes a full segment before release and keeps the batch 
     module: workerModule,
     process: worker,
     performance: { now: () => now },
+    ...noTimers,
     Buffer,
   });
 
@@ -132,6 +136,7 @@ test("drafts decode only a copy of the tail and never change either quiet cut", 
     process: worker,
     performance: { now: () => now },
     Date: { now: () => now + 1000 },
+    ...noTimers,
     require: Object.assign((name) => modules[name], { main: mod }),
     Buffer,
     FormData,
@@ -381,6 +386,7 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
       module: mod,
       process: worker,
       performance: { now: () => state.now },
+      ...noTimers,
       require: Object.assign((name) => modules[name], { main: mod }),
       Buffer,
       FormData,

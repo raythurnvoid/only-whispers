@@ -5,6 +5,8 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { CudaSpeech, MODEL, REVISION } = require("../../src/helpers/cudaSpeech");
+const { spawnSync } = require("node:child_process");
+const { getFFmpegPath } = require("../../src/helpers/ffmpegUtils");
 const { LocalSpeechModel } = require("../../src/helpers/localModel");
 
 async function setup(t) {
@@ -402,6 +404,75 @@ test("a cancel leaves Kiita running", async (t) => {
   assert.equal(stop.mock.callCount(), 0);
   assert.equal(model.cuda.ready, true, "the next recording needs no new start");
   assert.equal(model.cuda.problem, undefined);
+});
+
+test("a new worker that can't start after a cancel does not hold up the next recording", async (t) => {
+  const model = await setup(t);
+  model.cuda.selected = "kiita";
+  model.cuda.ready = true;
+  const started = Promise.withResolvers();
+  fakeWorker(t, model, started.resolve);
+  model.workerDirectory = model.cuda.directory;
+  model.workerUsesGpu = true;
+  const live = model.startRecording(true);
+  await started.promise;
+  model.getWorker.mock.mockImplementation(() => {
+    throw new Error("spawn UNKNOWN");
+  });
+  live.cancel();
+  await model.queue;
+  await new Promise(setImmediate);
+  assert.equal(model.getWorker.mock.callCount(), 2);
+});
+
+test("the next FFmpeg waits in the worker, also after a cancel, but not after the stop for an update", async (t) => {
+  const model = await setup(t);
+  model.cuda.selected = "kiita";
+  model.cuda.ready = true;
+  t.mock.method(model.cuda, "decode", async () => "Text.");
+  t.after(() => model.worker?.kill());
+  const made = spawnSync(
+    getFFmpegPath(),
+    "-v error -f lavfi -i sine=duration=1 -c:a libopus -f webm pipe:1".split(" ")
+  );
+  assert.equal(made.status, 0, String(made.stderr));
+  const ffmpegWaited = async (audio) => {
+    const recordingId = crypto.randomUUID();
+    assert.equal((await model.transcribe(audio, { recordingId })).text, "Text.");
+    const file = path.join(model.userDataPath, "logs", "dictation-timing.jsonl");
+    for (;;) {
+      const rows = await fs.readFile(file, "utf8").catch(() => "");
+      const row = rows.split("\n").find((line) => line.includes(recordingId));
+      if (row) return JSON.parse(row).ffmpegWaited;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  };
+  const cancelInWorker = async (worker) => {
+    const before = worker.listenerCount("message");
+    const live = model.startRecording(true);
+    while (worker.listenerCount("message") === before) await new Promise(setImmediate);
+    live.cancel();
+    await model.queue;
+    await new Promise(setImmediate);
+  };
+  const first = model.getWorker(model.cuda.directory, true);
+  assert.equal(await ffmpegWaited(made.stdout), true);
+
+  await cancelInWorker(first);
+  const second = model.worker;
+  assert.ok(second && second !== first, "a new worker runs before the next recording");
+  assert.equal(await ffmpegWaited(made.stdout), true);
+
+  await model.stopWaitingFfmpeg();
+  assert.equal(await ffmpegWaited(made.stdout), false, "a recording still works");
+  // Kiita stops at the same time (stopGpuSpeech). Then a cancel starts nothing.
+  model.cuda.ready = false;
+  t.mock.method(model, "waitForCuda", async () => {});
+  const start = t.mock.method(model, "startCuda", async () => {});
+  await cancelInWorker(second);
+  assert.equal(start.mock.callCount(), 0);
+  assert.ok(model.worker === null);
+  await model.stopWaitingFfmpeg();
 });
 
 // A running program: `line` is its next answer, undefined when it has ended.

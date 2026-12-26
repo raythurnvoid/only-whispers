@@ -1420,6 +1420,25 @@ Test on an RTX 2060 with 6 GB. It ran the app's own `localCleanup.js` with its o
 - **A very short dictation can wait behind the small request**, since the server does one request at a time. By the times above that is about 0.15 s on a free card and 0.4 s on a busy one. The wait counts in the 4.5 s limit.
 - **Not every slow call has this cause.** Of 8 calls over 4.5 s on that laptop, 3 were long texts at the normal 52 to 60 tokens/s. One wrote only 9 tokens/s on a busy card.
 
+## FFmpeg's start (2026-12-26)
+
+Laptop with an RTX 4060, installed app 0.1.78. The speech worker started a new FFmpeg for each recording. In the timing log three dictations waited 3.2, 5.1 and 7.7 s for the end of their sound. In all three FFmpeg got its start less than 0.5 s before the stop. With at least 1.5 s before the stop (75 recordings), the wait was never over 0.45 s.
+
+- **The first start of a new FFmpeg file is slow**, since Windows checks it: 3.0 to 5.8 s in the first rounds, and about 1.0 to 1.3 s in the last ones (table, with the 0.4 s of the recording). The second start takes 0.06 to 0.43 s. The 3.2 s one was the first dictation after an app update. The 7.7 s one, a minute later, is not explained.
+- **Fix in 0.1.79: one FFmpeg always waits.** It holds 28 MB and uses no processor time. The next one starts 2 s after a text, since a slow start holds up the worker. 23 of 186 recordings began sooner than that and start their own, as before.
+
+| The app's own worker, stop to the whole sound at Kiita (median / p90 / max) | 0.1.78 | With a waiting FFmpeg |
+| --- | --- | --- |
+| Processor at 69 %, 0.2 s recording, 18 each | 12 / 19 / 21 ms | 11 / 12 / 14 ms |
+| Processor at 100 %, no time before the stop, 14 each | 89 / 137 / 141 ms | 25 / 28 / 42 ms |
+| First start of a new FFmpeg file, 0.4 s recording, 8 s after the worker's start, 3 each | 570, 863, 939 ms | 23, 26, 32 ms |
+
+- **Higher priority helps the waiting one.** FFmpeg alone at 100 % processor: 55 / 94 / 216 ms with normal priority, 41 / 60 / 83 ms above normal.
+- **Whole recordings through the pipe give the same samples:** 120 of 120 saved recordings, one new MediaRecorder sound, and seven other kinds of WebM and Matroska.
+- **It locks `ffmpeg.exe`.** Without the stop before an update the file could never be replaced (12 of 12). With it, the file was free at once in 53 of 54 tries, and after 0.5 s in one. 42 of them came right after a cancel. After a kill of the app it was free in 11 to 14 ms.
+- **Small programs:** the first start of a new paste helper or text monitor takes 40 to 156 ms, against 3 to 6 ms for a known file. That does not explain focus checks of 3 s. In the log 3 of 14 first field reads after an update took over 2 s, against 5 of 174 others. Not built: starting them once at launch. Since 0.1.79 the timing log splits the focus check into its two programs.
+- **Not explained:** in 12 recordings, 8 of them the first after an update, the job reached the worker 0.3 to 2.6 s late.
+
 ## Known issues to fix later
 
 - Luna can lose a "not" that stands just before words from the field, and no check sees it. Made-up example, said: "do not send the quarterly report to john before lunch". Field and answer: "Send the quarterly report to John before lunch." The field check finds all the words of the answer in the speech, in the same order. Qwen has a check for this (`negation_changed`), Luna has none. Not measured: how often Luna does it, and how many good answers of Luna that check would refuse.

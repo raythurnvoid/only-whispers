@@ -199,7 +199,7 @@ class SelectionManager {
   // field at all (a dormant Chromium tree, an app without AT-SPI).
   // With withContext it resolves { writable, context }: the text around the
   // cursor (or null), read in the same probe and kept in the main process.
-  // A Windows refusal also has `check`: the answer and the times, for the log.
+  // On Windows it also has `check` for the log: the times, and the answer of a refusal.
   // A Windows yes also has `window`: the only window that may get the paste.
   async isFocusWritable({ withContext = false } = {}) {
     const result = await this._focusWritable(withContext);
@@ -265,6 +265,7 @@ class SelectionManager {
         writable: true,
         context: withContext && sameWindow && "before" in probe.context ? probe.context : null,
         window: target?.id ?? probe.context?.window?.toString(16),
+        check,
       };
     }
     // A dormant Chromium tree answers only after its retry ladder, a stuck
