@@ -349,13 +349,7 @@ class GnomeShortcutManager {
       pluginShortcuts
     );
     this.heldPlugins = new Set(registered ? plugins.map(({ slotName }) => slotName) : []);
-    if (!registered) {
-      await this.registerKeybinding(tapShortcut, "dictation", resolved);
-      for (const plugin of plugins) {
-        const shortcut = GnomeShortcutManager.convertToGnomeFormat(plugin.hotkey);
-        await this.registerKeybinding(shortcut, plugin.slotName);
-      }
-    }
+    if (!registered) await this.registerKeybinding(tapShortcut, "dictation", resolved);
     return registered;
   }
 

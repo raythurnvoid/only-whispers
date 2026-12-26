@@ -78,6 +78,7 @@ function setup(t, { code = CODE, manifest = MANIFEST } = {}) {
     whileReadingNormalKey: () => {},
     whileAsking: () => {},
     registerMs: 0,
+    askMs: 0, // GNOME has the key and asks the user about Hold.
     isLinuxDesktop: false, // GNOME, KDE or Hyprland.
     isHeldByDesktop: false,
   };
@@ -93,6 +94,7 @@ function setup(t, { code = CODE, manifest = MANIFEST } = {}) {
           world.slots.delete(slot); // KDE does this before it asks.
           if (key === "F21") return { success: false, error: "taken" };
           world.slots.set(slot, { key, plugin });
+          if (world.askMs) await new Promise((r) => setTimeout(r, world.askMs));
           return { success: true };
         },
         unregisterSlot: (slot) => void world.slots.delete(slot),
@@ -674,6 +676,17 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     await next.restore();
     assert.deepEqual([...world.slots.keys()], ["plugin:t3code:one"], "no hotkey after it");
     await until(() => !world.slots.size);
+  });
+
+  test("Turn off finds the first key of a plugin while GNOME asks about it", async (t) => {
+    const { world, manager } = setup(t);
+    await manager.turnOn("t3code");
+    world.askMs = 800; // Longer than the wait before the hotkeys of a plugin go.
+    const picking = manager.setHotkey("t3code", "talk", "F22");
+    assert.equal(world.slots.size, 1);
+    manager.turnOff("t3code");
+    assert.deepEqual(await picking, { success: true });
+    assert.equal(world.slots.size, 0);
   });
 
   test("a changed plugin does not stop the start of the next one", async (t) => {

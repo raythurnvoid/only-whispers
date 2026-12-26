@@ -210,6 +210,26 @@ function setupGnome({ mode = "push", ask = () => true } = {}) {
       ...options,
     });
   world.start = () => manager.registerGnomeDictationHotkey("F8", manager.hotkeyCallback);
+  // GNOME's next question stays open until `answer`. It says yes to the ones after it.
+  world.question = () => {
+    const question = {};
+    question.asked = new Promise((seen) => {
+      world.ask = () =>
+        new Promise((resolve) => {
+          world.ask = () => true;
+          question.answer = resolve;
+          seen();
+        });
+    });
+    return question;
+  };
+  // A changed key of a plugin goes to GNOME in the background.
+  world.settled = async () => {
+    for (let i = 0; i < 3; i++) {
+      await manager.gnomeQueue;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
   world.isHeld = () => manager.isPluginKeyHeldByDesktop(TALK.slot);
   return world;
 }
@@ -243,7 +263,7 @@ test("GNOME reports the release of a plugin's key like the one of the normal key
   assert.equal(world.calls.length, calls, "nothing to ask");
 
   world.manager.unregisterSlot(TALK.slot);
-  await world.manager.gnomeQueue;
+  await world.settled();
   assert.deepEqual([...world.held.keys()], ["F8"]);
   assert.equal(world.isHeld(), false);
 });
@@ -278,9 +298,38 @@ test("GNOME moves the plugin's key when the user switches between Hold and Tap",
     assert.equal(world.isHeld(), false);
   }
 
+  world.ask = (all) => all.length === 1;
+  assert.equal(await world.manager.setActivationMode("push"), true);
+  assert.deepEqual([...world.held.keys()], ["F8"], "a no to the plugin's key only");
+  assert.deepEqual([...world.pressed], [inTap[1]]);
+  await world.manager.setActivationMode("tap");
+
   world.ask = () => false;
   assert.equal(await world.manager.setActivationMode("push"), false);
-  assert.deepEqual([...world.pressed], inTap, "a no keeps both keys as they were");
+  assert.deepEqual([...world.pressed].sort(), inTap, "a no to both keeps them as they were");
+});
+
+test("GNOME: a change while the switch to Hold or Tap waits for the user", async () => {
+  const world = setupGnome({ mode: "tap" });
+  await world.start();
+  let question = world.question();
+  const toHold = world.manager.setActivationMode("push");
+  await question.asked;
+  const adding = world.addTalk("Control+Alt+N");
+  question.answer(true);
+  assert.deepEqual([await toHold, (await adding).success], [true, true]);
+  assert.deepEqual([...world.held.keys()], ["F8", "CTRL+ALT+n"], "the new key holds too");
+
+  question = world.question();
+  const changing = world.addTalk("Control+Alt+M");
+  await question.asked;
+  const toTap = world.manager.setActivationMode("tap");
+  world.manager.unregisterSlot(TALK.slot);
+  question.answer(true);
+  await Promise.all([changing, toTap]);
+  await world.settled();
+  assert.deepEqual([...world.held], [], "Hold does not come back");
+  assert.deepEqual([...world.pressed], [["dictation", "F8"]]);
 });
 
 test("a no to the plugin's key in GNOME keeps Hold for the normal key", async () => {
@@ -305,28 +354,60 @@ test("a no to the plugin's key in GNOME keeps Hold for the normal key", async ()
 test("GNOME gets one call at a time while it waits for the user", async () => {
   const world = setupGnome();
   await world.start();
-  let answer;
-  const asked = new Promise((seen) => {
-    world.ask = () =>
-      new Promise((resolve) => {
-        answer = resolve;
-        seen();
-      });
-  });
+  const question = world.question();
   const adding = world.addTalk("Control+Alt+N");
-  await asked;
-  assert.equal(world.calls.length, 2);
-  world.manager.unregisterSlot(TALK.slot); // Turn off, while the question is open.
+  await question.asked;
   const start = world.start();
   await new Promise((resolve) => setTimeout(resolve, 400));
   assert.equal(world.calls.length, 2);
-
-  world.ask = () => true;
-  answer(true);
+  question.answer(true);
   await Promise.all([adding, start]);
-  await world.manager.gnomeQueue;
-  assert.deepEqual([...world.held.keys()], ["F8"]);
-  assert.equal(world.isHeld(), false);
+  assert.deepEqual([...world.held.keys()], ["F8", "CTRL+ALT+n"]);
+});
+
+for (const answer of [true, false]) {
+  const name = `a key that changed while GNOME asked about it, answer ${answer}`;
+  test(name, async () => {
+    const world = setupGnome();
+    await world.start();
+    let question = world.question();
+    const adding = world.addTalk("Control+Alt+N");
+    await question.asked;
+    world.manager.unregisterSlot(TALK.slot); // Turn off.
+    question.answer(answer);
+    await adding;
+    await world.settled();
+    assert.deepEqual([...world.held.keys()], ["F8"]);
+    assert.deepEqual([...world.pressed], [], "GNOME lets go of it");
+
+    question = world.question();
+    const first = world.addTalk("Control+Alt+N");
+    await question.asked;
+    const second = world.addTalk("Control+Alt+M");
+    question.answer(answer);
+    await Promise.all([first, second]);
+    assert.deepEqual([...world.held.keys()], ["F8", "CTRL+ALT+m"], "only the new key");
+    assert.deepEqual([...world.pressed], []);
+  });
+}
+
+test("a no to the key of a second plugin in GNOME keeps Hold for the first one", async () => {
+  const world = setupGnome({ ask: (all) => !all.some(({ trigger }) => trigger === "CTRL+ALT+m") });
+  const other = { ...TALK, slot: "plugin:other:talk" };
+  const addOther = (key) =>
+    world.manager.registerSlot(other.slot, key, () => {}, { atomic: true, plugin: other });
+  await world.start();
+  await world.addTalk("Control+Alt+N");
+  await addOther("Control+Alt+M");
+  assert.deepEqual([...world.held.keys()], ["F8", "CTRL+ALT+n"]);
+  assert.deepEqual([...world.pressed], [[other.slot, "<Control><Alt>m"]]);
+
+  // The same for a new key of a plugin whose old key holds.
+  await addOther("Control+Alt+J");
+  assert.deepEqual([...world.held.keys()], ["F8", "CTRL+ALT+n", "CTRL+ALT+j"]);
+  await world.addTalk("Control+Alt+M");
+  assert.deepEqual([...world.held.keys()], ["F8", "CTRL+ALT+j"]);
+  assert.deepEqual([...world.pressed], [[TALK.slot, "<Control><Alt>m"]]);
 });
 
 test("the key listener hears that GNOME holds the plugin's key", async () => {

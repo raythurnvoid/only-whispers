@@ -556,15 +556,19 @@ class PluginManager {
       if (removed === false) return { success: false };
       saved.hotkeys.delete(hotkeyId);
     } else {
+      // GNOME can wait for the user here, and Turn off must find the new key then.
+      const old = saved.hotkeys.get(hotkeyId);
+      saved.hotkeys.set(hotkeyId, key);
       const result = await this._registerHotkey(id, hotkeyId, key);
       if (!result?.success) {
-        // KDE removes the old hotkey before it refuses the new one.
-        const old = saved.hotkeys.get(hotkeyId);
-        if (old) await this._registerHotkey(id, hotkeyId, old);
+        if (old) {
+          saved.hotkeys.set(hotkeyId, old);
+          // KDE removes the old hotkey before it refuses the new one.
+          await this._registerHotkey(id, hotkeyId, old);
+        } else saved.hotkeys.delete(hotkeyId);
         this.onHotkeysChanged();
         return { success: false, message: result?.error };
       }
-      saved.hotkeys.set(hotkeyId, key);
     }
     this._save();
     this.onHotkeysChanged();
