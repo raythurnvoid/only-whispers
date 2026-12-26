@@ -5,7 +5,10 @@ const path = require("node:path");
 const os = require("node:os");
 const { createHash } = require("node:crypto");
 const { EventEmitter } = require("node:events");
-const { LocalSpeechModel } = require("../../src/helpers/localModel");
+const { installElectronStub, setUserDataDir } = require("./harness/electronStub.js");
+
+installElectronStub();
+const { LocalSpeechModel, stopGpuSpeech } = require("../../src/helpers/localModel");
 const { GpuSpeech, GPU_REVISION, V2_REVISION } = require("../../src/helpers/gpuSpeech");
 const { writeDictationTiming } = require("../../src/helpers/startTimingLog");
 
@@ -221,6 +224,41 @@ test("cancelling with Parakeet on the processor loads nothing before the next re
   await new Promise(setImmediate);
   assert.equal(model.worker, null);
   assert.equal(get.mock.callCount(), 1);
+});
+
+test("the stop at quit and before an update ends the waiting FFmpeg, also one in a dead worker", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "speech-stop-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  setUserDataDir(dir);
+  const worker = Object.assign(new EventEmitter(), { connected: true, send: t.mock.fn() });
+  const stopWaiting = LocalSpeechModel.prototype.stopWaitingFfmpeg;
+  t.mock.method(LocalSpeechModel.prototype, "stopWaitingFfmpeg", function () {
+    this.worker = worker;
+    return stopWaiting.call(this);
+  });
+  let stopped = false;
+  const stop = async () => {
+    stopped = false;
+    await stopGpuSpeech();
+    stopped = true;
+  };
+  for (const end of [
+    () => worker.emit("message", { progress: true, ffmpegStopped: true }),
+    () => worker.emit("exit"),
+    () => worker.send.mock.calls.at(-1).arguments[1](new Error("The channel is closed.")),
+  ]) {
+    const done = stop();
+    await new Promise(setImmediate);
+    assert.deepEqual(worker.send.mock.calls.at(-1).arguments[0], { stopFfmpeg: true });
+    worker.emit("message", { progress: true });
+    await new Promise(setImmediate);
+    assert.equal(stopped, false);
+    end();
+    await done;
+  }
+  worker.connected = false;
+  await stopGpuSpeech();
+  assert.equal(worker.send.mock.callCount(), 3);
 });
 
 test("a GPU worker that dies in its CPU second try still returns the GPU text", async (t) => {
