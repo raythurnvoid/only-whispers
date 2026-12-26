@@ -275,6 +275,19 @@ test("GNOME that refuses Hold gives the same key as press to start, press to sto
   assert.deepEqual(writes, [], "the saved Hold is tried at the next launch");
 });
 
+test("Tap picked while GNOME asks about the saved key gives that key as Tap", async () => {
+  const f = fixture("GNOME");
+  let sayYes;
+  f.gnome.registerPushToTalk = () => new Promise((resolve) => (sayYes = () => resolve(true)));
+  await startWithSavedHold(f, "push");
+  const picked = f.cache.setActivationModeCache("tap");
+  sayYes();
+  assert.equal(await picked, true);
+  assert.deepEqual(f.registrations, [{ hotkey: "Scroll_Lock", push: false }]);
+  assert.equal(f.manager.currentHotkey, "Scrolllock");
+  assert.equal(f.manager.activationMode, "tap");
+});
+
 for (const event of ["error", "permission-denied"]) {
   test(`Hold becomes Tap when our Linux key listener gives "${event}", if it needs it`, async () => {
     for (const isNeeded of [true, false]) {

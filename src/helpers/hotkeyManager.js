@@ -1238,6 +1238,8 @@ class HotkeyManager extends EventEmitter {
             if (this.activationMode === "push") await this.pluginKeysReady;
             const hotkey = await this.getSavedDictationHotkey();
             this.nativeRegistrationPending = false;
+            // The user can pick Tap in Settings while GNOME asks about this key.
+            this.currentHotkey = hotkey;
             let result = await this.registerGnomeDictationHotkey(hotkey, callback);
             if (result === false && this.activationMode === "push") {
               // GNOME or the user refused Hold. As press to start, press to stop the key works.
@@ -1246,7 +1248,6 @@ class HotkeyManager extends EventEmitter {
               this.emit("hold-lost");
             }
             if (result === true) {
-              this.currentHotkey = hotkey;
               this.notifyActiveHotkey(hotkey);
               debugLogger.log(`[HotkeyManager] GNOME hotkey "${hotkey}" registered successfully`);
             } else {
