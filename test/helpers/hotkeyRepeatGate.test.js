@@ -31,6 +31,14 @@ test("on KDE a press 700 ms after the last one looks like a repeat, but only onc
   assert.deepEqual([isPress(true), isPress(true), isPress(true)], [true, false, true]);
 });
 
+test("a jump of the computer's clock does not make a repeat a press", (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const isPress = createHotkeyRepeatGate();
+  assert.equal(isPress(), true);
+  t.mock.timers.tick(5000);
+  assert.equal(isPress(), false);
+});
+
 test("a deliberate second press after the window counts", () => {
   const isPress = gateAt([0, 700, 1300]);
   assert.deepEqual([isPress(), isPress(), isPress()], [true, true, true]);
