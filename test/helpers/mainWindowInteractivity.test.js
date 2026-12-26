@@ -167,6 +167,9 @@ test("macOS lets clicks past a standalone warning and returns to hover after dis
   cursor = { x: 400, y: 270 };
   await manager.setMainWindowInputRegion(card);
   assert.deepEqual(win.calls.at(-1), INTERACTIVE);
+  manager.setMainWindowInteractivity(false); // The user releases push-to-talk above the X.
+  await manager.setMainWindowInputRegion(card);
+  assert.deepEqual(win.calls.at(-1), INTERACTIVE, "the X still works without moving the mouse");
   await manager.setMainWindowInputRegion(null);
   manager.setMainWindowInteractivity(false);
   assert.deepEqual(win.calls.at(-1), { ignore: true, options: { forward: true } });

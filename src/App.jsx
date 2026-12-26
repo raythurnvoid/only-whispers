@@ -287,7 +287,7 @@ export default function App() {
     !isProcessing &&
     !isDelivering &&
     !isSwitching;
-  const micWarningOnly = hideMicPill && toastCount === 1;
+  const platform = window.electronAPI?.getPlatform?.();
 
   const { panelReturnResizeActive } = useMainWindowSizeOwner({
     requestMainWindowSize,
@@ -303,13 +303,13 @@ export default function App() {
   });
 
   useEffect(() => {
-    if (micWarningOnly) return;
+    if (hideMicPill) return;
     if (toastCount > 0 || anyPanelMounted) {
       setWindowInteractivity(true);
     } else if (!isHovered) {
       setWindowInteractivity(false);
     }
-  }, [isHovered, toastCount, micWarningOnly, anyPanelMounted, setWindowInteractivity]);
+  }, [isHovered, toastCount, hideMicPill, anyPanelMounted, setWindowInteractivity]);
 
   useEffect(() => {
     const unsubscribe = window.electronAPI?.onDictationPushLocked?.(setPushLocked);
@@ -584,15 +584,13 @@ export default function App() {
 
   useLinuxPillInteractivity({
     pillRef: pillPresenceRef,
-    micWarningOnly,
-    captureWindow:
-      anyPanelMounted ||
-      (!micWarningOnly && toastCount > 0 && window.electronAPI?.getPlatform?.() !== "win32"),
+    hideMicPill,
+    captureWindow: anyPanelMounted || (!hideMicPill && toastCount > 0 && platform !== "win32"),
     pillInteractive: pillIsInteractive && !pillVisuallySuppressed,
   });
 
   return (
-    <div className="dictation-window" data-mic-warning={hideMicPill || undefined}>
+    <div className="dictation-window" data-mic-warning={hideMicPill ? platform : undefined}>
       {/* The panel footer can hide this pill, but never unmounts it. */}
       <div
         className={`voice-pill-position voice-pill-position-${voicePillDock} fixed z-50 ${

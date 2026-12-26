@@ -169,6 +169,21 @@ test("the mic warning centers on the work area and leaves the dragged pill where
   assert.deepEqual(window.bounds, dragged, "dismissal restores the original position");
 });
 
+test("closing the warning first reports the real size of the remaining notice", async () => {
+  plasmaAnswered = true;
+  const display = { ...DISPLAYS[1], workArea: PLASMA_WORK_AREAS[35] };
+  const initial = WindowPositionUtil.getMainWindowPosition(display, null, "center");
+  const { manager, window } = makeManager(initial);
+  manager._panelStartPosition = "center";
+  manager._prepareRendererForMainWindowResize = async () => {};
+  await manager.resizeMainWindow("MIC_WARNING_STACK");
+  const result = await manager.resizeMainWindow("WITH_TOAST");
+  assert.equal(result.changed, false);
+  assert.deepEqual(result.bounds, window.bounds, "the renderer waits for the actual bounds");
+  await manager.resizeMainWindow("BASE");
+  assert.deepEqual(window.bounds, initial);
+});
+
 test("a mic warning follows a display change and the pill keeps its preferred side", async () => {
   plasmaAnswered = true;
   const { manager, window } = makeManager(WindowPositionUtil.getMainWindowPosition(DISPLAYS[0]));

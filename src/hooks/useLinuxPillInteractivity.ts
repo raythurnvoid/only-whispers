@@ -4,7 +4,7 @@ interface LinuxPillInteractivityOptions {
   pillRef: RefObject<HTMLElement | null>;
   captureWindow: boolean;
   pillInteractive: boolean;
-  micWarningOnly: boolean;
+  hideMicPill: boolean;
 }
 
 // Native input shaping leaves hover delivery to the compositor, including
@@ -15,14 +15,14 @@ export function useLinuxPillInteractivity({
   pillRef,
   captureWindow,
   pillInteractive,
-  micWarningOnly,
+  hideMicPill,
 }: LinuxPillInteractivityOptions): void {
   const nativeVisibleRef = useRef(true);
   useLayoutEffect(() => {
     const api = window.electronAPI;
     const platform = api?.getPlatform?.();
     if (platform !== "linux" && platform !== "win32") {
-      if (platform !== "darwin" || !micWarningOnly) return;
+      if (platform !== "darwin" || !hideMicPill) return;
       // Outside a warning macOS uses hover and does not listen for show events.
       nativeVisibleRef.current = true;
     }
@@ -57,14 +57,15 @@ export function useLinuxPillInteractivity({
       if (disposed || pending || !nativeVisibleRef.current || document.hidden) return;
       pending = true;
       try {
-        // Linux shapes one rectangle. The standalone warning takes the pill's place.
-        const target =
-          micWarningOnly && platform !== "win32"
-            ? document.querySelector("[data-toast-input-region]")
-            : pillInteractive && pillRef.current;
-        const rect = target ? target.getBoundingClientRect() : null;
+        let target: Element | null = pillInteractive ? pillRef.current : null;
+        if (platform === "linux" && hideMicPill) {
+          // Linux shapes one rectangle. The cards touch and their parent fits the stack.
+          const cards = document.querySelectorAll("[data-toast-input-region]");
+          target = cards.length > 1 ? cards[0].parentElement : cards[0];
+        }
+        const rect = target?.getBoundingClientRect();
         const toastRects =
-          platform === "win32"
+          platform !== "linux"
             ? Array.from(document.querySelectorAll("[data-toast-input-region]"), (card) => {
                 const { x, y, width, height } = card.getBoundingClientRect();
                 return { x, y, width, height };
@@ -109,5 +110,5 @@ export function useLinuxPillInteractivity({
       // The native writer orders this after any pending narrow-region update.
       void api.setMainWindowInputRegion(null).catch(() => {});
     };
-  }, [captureWindow, pillInteractive, pillRef, micWarningOnly]);
+  }, [captureWindow, pillInteractive, pillRef, hideMicPill]);
 }

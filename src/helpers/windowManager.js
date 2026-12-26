@@ -299,6 +299,8 @@ class WindowManager {
       return;
     }
 
+    // On macOS, releasing the hotkey can change capture between two identical samples.
+    this._mainWindowCapture = undefined;
     if (process.platform === "linux") {
       // Native capture is the fallback when the input-region helper is unavailable.
       this.mainWindow.setIgnoreMouseEvents(!shouldCapture);
@@ -333,7 +335,7 @@ class WindowManager {
     const win = this.mainWindow;
     if (!win || win.isDestroyed()) return false;
     if (process.platform === "win32" || process.platform === "darwin") {
-      // On Windows and for a standalone mic warning on macOS, check the cursor
+      // On Windows and for mic warnings on macOS, check the cursor
       // against the pill and toast cards. The rest of the window
       // lets them through. No { forward: true }: that adds a system-wide mouse
       // hook, and the samples already cover hover.
@@ -351,7 +353,6 @@ class WindowManager {
         this._mainWindowCapture = capture;
         win.setIgnoreMouseEvents(!capture);
       }
-      if (process.platform === "darwin" && !region) this._mainWindowCapture = undefined;
       return win.isVisible() && !win.isMinimized();
     }
     if (process.platform !== "linux") return false;
@@ -615,12 +616,12 @@ class WindowManager {
       actualBounds.width === newBounds.width &&
       actualBounds.height === newBounds.height
     ) {
-      this._lastResizeBounds = { ...currentBounds };
+      this._lastResizeBounds = { ...actualBounds };
       if (sizeKey === "BASE") {
         this._activeHorizontalDirection = null;
         this._notifyMainWindowHorizontalDirection();
       }
-      return { success: true, bounds: currentBounds, changed: false };
+      return { success: true, bounds: actualBounds, changed: false };
     }
 
     await this._prepareRendererForMainWindowResize(newBounds, position);

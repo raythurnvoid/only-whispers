@@ -494,7 +494,14 @@ a:hover {
 .dictation-window[data-mic-warning] ~ .toast-viewport {
   inset-inline: 0.75rem;
   bottom: 0.75rem;
+  max-width: 18.75rem;
+  margin-inline: auto;
   align-items: center;
+}
+
+/* The Linux input shape follows a single rectangle around the cards. */
+.dictation-window[data-mic-warning="linux"] ~ .toast-viewport {
+  gap: 0;
 }
 
 /* Toast: an opaque card in the window's theme. Under Palazzo, pz-panel adds
