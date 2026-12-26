@@ -596,6 +596,21 @@ export function fieldContextRejection(
   const original = ` ${spoken.join(" ")} `;
   const field = ` ${withDigits(`${context.before}\n${context.selected}\n${context.after}`).join(" ")} `;
   let stretches: number[] | null = null;
+  // At a new line, cleanup can prepend the whole previous line as a sentence.
+  // Check shorter matches only at this boundary, and keep a spoken repeat.
+  if (context.before.endsWith("\n")) {
+    const line = withDigits(context.before.trimEnd().split("\n").pop());
+    if (
+      line.length >= 2 &&
+      line.length < COPIED_RUN &&
+      answer.length > line.length &&
+      line.every((word, i) => answer[i] === word) &&
+      !original.includes(` ${line.join(" ")} `)
+    ) {
+      stretches = spokenStretches(spoken, answer);
+      if (stretches[0] !== stretches[line.length - 1]) return "copied_field";
+    }
+  }
   for (let i = 0; i + COPIED_RUN <= answer.length; i++) {
     const run = ` ${answer.slice(i, i + COPIED_RUN).join(" ")} `;
     if (!field.includes(run) || original.includes(run)) continue;

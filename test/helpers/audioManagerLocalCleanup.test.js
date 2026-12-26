@@ -1793,6 +1793,58 @@ test("local cleanup routing", async (t) => {
     );
   });
 
+  await t.test("batch cleanup must not prepend the previous draft line", async () => {
+    const { normalizeFieldContext } = await vite.ssrLoadModule("/helpers/fieldContext.js");
+    for (const [line, local] of [
+      ["3 24 is too late", "clean"],
+      ["Project update", "repeat"],
+      ["3 24 is too late", "unavailable"],
+    ]) {
+      const field = normalizeFieldContext(
+        { ...FIELD, before: `${line}\r\n`, after: "\n", atEnd: false },
+        { isEnglishWord: () => true }
+      );
+      const copy = `${line}. ${tidy(LONG)}`;
+      const manager = await dictate({
+        prepareOnly: true,
+        field,
+        lunaText: copy,
+        ready: local !== "unavailable",
+        local:
+          local === "repeat"
+            ? () => JSON.stringify({ position: "new_sentence", text: copy })
+            : local,
+      });
+      for (const text of growing(LONG)) {
+        manager._localLive = { text };
+        manager._rollCleanupPrefill();
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      manager._prefillAtRelease(performance.now());
+      delete manager.processWithOpenAIAPI;
+      window.electronAPI.proxyMistralTranscription = async () => ({
+        text: LONG,
+        source: "parakeet",
+      });
+      const delivered = [];
+      manager.onTranscriptionComplete = (result) => delivered.push(result);
+      manager.isProcessing = true;
+      await manager.processAudio(new Blob(["audio"]));
+
+      assert.ok(count("chatgptSocketPrefill") >= 2);
+      assert.ok(finalText().includes(`<before_cursor>${line}\n</before_cursor>`));
+      assert.ok(finalText().includes(`<transcript>\n${LONG}\n</transcript>`));
+      assert.deepEqual(
+        delivered.map((result) => result.text),
+        [local === "clean" ? tidy(LONG) : LONG]
+      );
+      assert.equal(delivered[0].cleanupApplied, local === "clean");
+      assert.equal(argsOf("logCleanupOutcome")[0][0].backstop, "copied_field");
+      assert.equal(count("chatgptSocketResponse"), 1);
+      assert.equal(count("localCleanupRequest"), local === "unavailable" ? 0 : 1);
+    }
+  });
+
   await t.test("without a field context the requests are the same as before", async () => {
     for (const field of [undefined, { status: "other_language" }, { status: "terminal" }]) {
       const run = await dictate({

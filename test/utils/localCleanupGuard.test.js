@@ -327,6 +327,34 @@ test("an answer that copies six field words in a row is rejected", () => {
   );
 });
 
+test("a whole previous line added before the spoken words is a copy", () => {
+  const transcript = "please book the room for tomorrow morning";
+  const output = "Please book the room for tomorrow morning.";
+  const context = { ...field, before: "Earlier notes\n3 24 is too late\n", after: "\n" };
+  const answer = `3 24 is too late. ${output}`;
+  assert.equal(fieldContextRejection(transcript, answer, context), "copied_field");
+  assert.equal(fieldContextRejection(transcript, output, context), null);
+  for (const spoken of [
+    "3 24 is too late",
+    "three twenty four is too late",
+    "3:24 is um too late",
+  ]) {
+    assert.equal(fieldContextRejection(`${spoken} ${transcript}`, answer, context), null, spoken);
+  }
+  const thanks = { ...context, before: "Thank you\n\n" };
+  assert.equal(fieldContextRejection(transcript, `Thank you! ${output}`, thanks), "copied_field");
+  assert.equal(fieldContextRejection("thank you thank you", "Thank you! Thank you!", thanks), null);
+  assert.equal(
+    fieldContextRejection(
+      "please call jon to confirm our meeting tomorrow",
+      "Please call John to confirm our meeting tomorrow.",
+      { ...context, before: "Please call John\n" }
+    ),
+    null,
+    "a spoken repeat may correct the last name on the line"
+  );
+});
+
 test("a field sentence that the user says again is not a copy", () => {
   const sentence = "Please send the quarterly report to John before lunch on Friday.";
   const chairs = "We need 25 chairs for the big room.";
