@@ -668,6 +668,26 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     assert.equal((await manager.list())[0].on, false);
   });
 
+  test("quit while a start checks the files keeps the plugin on for the next start", async (t) => {
+    const { userData, folder, world, manager, create } = setup(t);
+    const saved = () => fs.readFileSync(path.join(userData, "plugins.json"), "utf8");
+    const main = path.join(folder, "plugin.mjs");
+    await manager.turnOn("t3code");
+    await manager.stopAll();
+    const before = saved();
+    const next = create();
+    await next.restore();
+    const loading = next.hosts.get("t3code").start();
+    void next.stopAll();
+    fs.renameSync(main, `${main}.away`); // It cannot be read, for longer than the check waits.
+    await assert.rejects(loading);
+    assert.deepEqual([saved(), world.changed], [before, []]);
+    fs.renameSync(`${main}.away`, main);
+    const last = create();
+    await last.restore();
+    assert.equal((await last.list())[0].on, true);
+  });
+
   test("Turn on right after Turn off waits for the end of the old process", async (t) => {
     const { folder, manager } = setup(t, {
       code: `
@@ -1039,36 +1059,52 @@ describe("the app's own plugin", { concurrency: 4 }, () => {
     });
   }
 
-  // Up to 0.1.79 the list ended with "New chat" (n), and the app could pick it.
-  for (const [chosen, kept] of [
-    ["n", undefined],
-    ["b", "b"],
+  // Up to 0.1.79 the list ended with "New chat" (n), and the app could pick it. T3 Code never
+  // made the chat c.
+  const oldChats = [
+    { id: "a", chat: "mcp:a" },
+    { id: "b", chat: "mcp:b" },
+    { id: "c", starting: "C", at: 0 },
+  ];
+  const oldFile = JSON.stringify({ chats: oldChats, next: "n" });
+  for (const [what, chosen, atOnce, kept, file = oldFile] of [
+    ["a chat is picked", "b", "b", "b"],
+    ["New chat is picked", "n"],
+    ["a chat that was never made is picked", "c"],
+    ["the picked chat is not in chats.json", "d"],
+    ["there is only New chat", "n", undefined, undefined, '{"chats":[],"next":"n"}'],
+    ["chats.json is broken", "b", undefined, "b", '{"chats":'],
+    ["chats.json is gone", "b", undefined, "b", null],
   ]) {
-    test(`after an update from a list with New chat, the choice ${chosen} waits for the new list`, async (t) => {
+    test(`the first press after an update from 0.1.79 when ${what}`, async (t) => {
       const { ship, folder, world, start, stop, turnOn, manager } = setupApp(t);
-      const first = path.join(folder, "data", "first");
-      const picked = () => manager().getTarget(plugin(world))?.id;
+      const inData = (name, text) => fs.writeFileSync(path.join(folder, "data", name), text);
+      const press = () => {
+        const target = manager().getTarget(plugin(world));
+        assert.equal(manager().askForPick(plugin(world)), !target);
+        return target?.id;
+      };
       const slowly = "await new Promise((resolve) => setTimeout(resolve, 1000));";
       ship("plugin.mjs", TARGETS_CODE);
       await start();
-      fs.mkdirSync(path.dirname(first));
-      fs.writeFileSync(first, JSON.stringify([targets("abn"), chosen]));
+      fs.mkdirSync(path.join(folder, "data"));
+      inData("first", JSON.stringify([targets("abcdn"), chosen]));
+      if (file) inData("chats.json", file);
       await turnOn();
-      assert.equal(picked(), chosen);
+      assert.equal(press(), chosen);
       await stop();
 
       ship("plugin.mjs", slowly + TARGETS_CODE);
-      fs.writeFileSync(first, JSON.stringify([targets("ab"), null]));
+      inData("first", JSON.stringify([targets("ab"), null]));
       await start();
-      assert.equal(manager().askForPick(plugin(world)), true, "before it has loaded");
+      assert.equal(press(), atOnce, "before it has loaded");
       await manager().hosts.get("t3code").start();
-      assert.equal(picked(), kept);
+      assert.equal(press(), kept, "with the list of the new version");
       await stop();
 
       ship("plugin.mjs", `${slowly}${TARGETS_CODE}// The next update.`);
       await start();
-      assert.equal(manager().askForPick(plugin(world)), !kept, "at once, since the list is new");
-      assert.equal(picked(), kept);
+      assert.equal(press(), kept, "at once, since the list is new");
     });
   }
 

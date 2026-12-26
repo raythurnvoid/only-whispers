@@ -182,6 +182,17 @@ async function cleanUp(folder) {
   }
 }
 
+// Up to 0.1.79 the list of the app's plugin also had "New chat", and chats that T3 Code never made.
+// Gives only the targets that are a chat in T3 Code, as the new version does.
+function keepRealChats(dataDir, targets) {
+  try {
+    const { chats } = JSON.parse(fs.readFileSync(path.join(dataDir, "chats.json"), "utf8"));
+    return targets.filter((target) => chats.some(({ id, chat }) => chat && id === target.id));
+  } catch {
+    return []; // No recording starts before the new version gives its list, in a moment.
+  }
+}
+
 // Plugins are folders with code in userData/plugins. The user turns each one on.
 class PluginManager {
   constructor(
@@ -285,7 +296,8 @@ class PluginManager {
         const now = await read()
           .catch(() => new Promise((r) => setTimeout(r, READ_RETRY_MS)).then(read))
           .catch(() => null);
-        if (now === hash) return;
+        // After a quit, the next start checks the files again.
+        if (now === hash || host.off) return;
         if (this.hosts.get(id) === host) this._turnOffChanged(id);
         throw new Error(i18nMain.t("plugins.errors.filesChanged"));
       },
@@ -366,10 +378,10 @@ class PluginManager {
       if (!saved.hash) continue;
       // The app's plugin could not be written. It stays on for the next start.
       if ((saved.written || id === OLD_APP_PLUGIN_ID) && !fs.existsSync(this._folder(id))) continue;
-      // Up to 0.1.79 the list of the app's plugin had a "New chat", which could be the choice. So
-      // no recording starts before the new version gives its list, in a moment. The choice stays.
+      // The first start after 0.1.79. The choice stays, and it counts at once if it is a real chat.
       if (saved.hash === saved.written && !saved.onlyUserPicks) {
-        Object.assign(saved, { targets: [], onlyUserPicks: true });
+        saved.targets = keepRealChats(path.join(this._folder(id), "data"), saved.targets);
+        saved.onlyUserPicks = true;
       }
       try {
         this.hosts.set(id, this._createHost(id, this._readManifest(id), saved.hash));
