@@ -12,7 +12,8 @@ const report = (error) => {
   return String(error?.message ?? error);
 };
 
-// The places where a text can go, in the order of the switch key. chosen picks one of them.
+// The places where a text can go, in the order of the switch key. chosen picks one of them, and
+// null leaves it to the user when the picked one is gone.
 function setTargets(targets, chosen) {
   const good =
     Array.isArray(targets) &&
@@ -20,7 +21,7 @@ function setTargets(targets, chosen) {
       ({ id, name } = {}) => id && typeof id === "string" && typeof name === "string" && name.trim()
     ) &&
     new Set(targets.map(({ id }) => id)).size === targets.length &&
-    (chosen === undefined || targets.some(({ id }) => id === chosen));
+    (chosen === undefined || chosen === null || targets.some(({ id }) => id === chosen));
   if (!good) {
     throw new Error(
       "setTargets needs a list of { id, name }, with each id once, and a chosen id of the list."

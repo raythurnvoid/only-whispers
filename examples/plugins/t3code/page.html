@@ -39,8 +39,7 @@
     min-height: 1.5em;
   }
   .line,
-  p,
-  label {
+  p {
     color: var(--color-muted-foreground);
     font-size: 14px;
   }
@@ -58,6 +57,9 @@
   p {
     margin: 6px 0 0;
   }
+  #state {
+    color: var(--color-foreground);
+  }
   #problem {
     color: var(--color-destructive);
   }
@@ -70,22 +72,11 @@
     padding: 4px 10px;
     cursor: pointer;
   }
-  label {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 4px 12px;
-    margin-top: 10px;
-  }
-  select {
-    max-width: 100%;
-    padding: 4px 8px;
-  }
 </style>
 
 <main lang="en">
   <div id="chats"></div>
+  <p id="state" role="status"></p>
   <input
     id="field"
     role="combobox"
@@ -99,27 +90,23 @@
   <p id="note" role="status"></p>
   <p id="problem" role="alert"></p>
   <button id="again" hidden>Try again</button>
-  <label
-    >New chats use
-    <select id="account"></select
-  ></label>
 </main>
 
 <script>
-  const [chatList, field, foundList, note, problem, again, accountList] = [
+  const [chatList, state, field, foundList, note, problem, again] = [
     "chats",
+    "state",
     "field",
     "found",
     "note",
     "problem",
     "again",
-    "account",
   ].map((id) => document.getElementById(id));
 
-  let targets = []; // The chats in the order of the "Next chat" key. The last one is New chat.
+  let targets; // The chats in the order of the "Next chat" key.
   let chosen;
-  let known = { chats: [] }; // What the plugin says: { account, chats }.
-  let t3; // The chats and accounts in T3 Code, as of the last look: { accounts, found }.
+  let known = { chats: [] }; // What the plugin says about these chats.
+  let t3; // The chats in T3 Code, as of the last look: { found }.
   let looking = false; // T3 Code has not answered yet.
   let lookProblem = ""; // Why the last look failed.
   let callProblem = ""; // Why the last click on something else failed.
@@ -148,42 +135,41 @@
     return false;
   }
 
-  const account = ({ provider, model }) => `${provider} · ${model}`;
-
   function lineOf({ provider, model, access }) {
     return [provider, model, access?.replaceAll("-", " ")].filter(Boolean).join(" · ");
   }
 
   function drawChats() {
-    if (isDrawn("chats", [targets, chosen, known.chats])) return;
+    if (!targets || isDrawn("chats", [targets, chosen, known.chats])) return;
     const focused = document.activeElement?.id;
     chatList.replaceChildren(
-      ...targets.map(({ id, name }, index) => {
-        const isNewChat = index === targets.length - 1;
+      ...targets.map(({ id, name }) => {
         const chat = known.chats.find((entry) => entry.id === id);
-        let line = lineOf(chat ?? {});
-        if (chat && !chat.chat) line = "No answer from T3 Code yet";
-        if (isNewChat) line = "Always here. Starts with your next words";
         const pick = make(
           "button",
           { id: `pick-${id}`, className: "pick", onclick: () => plugin.choose(id) },
-          ...describe(name, line)
+          ...describe(name, lineOf(chat ?? {}))
         );
         pick.ariaPressed = String(id === chosen);
-        const row = make("div", { className: id === chosen ? "chat chosen" : "chat" }, pick);
-        if (!isNewChat) {
-          const title = `Take "${name}" off this list`;
-          const remove = make("button", { id: `remove-${id}`, title, textContent: "×" });
-          remove.ariaLabel = title;
-          remove.onclick = () => ask({ type: "remove", id });
-          row.append(remove);
-        }
-        return row;
+        const title = `Take "${name}" off this list`;
+        const remove = make("button", { id: `remove-${id}`, title, textContent: "×" });
+        remove.ariaLabel = title;
+        remove.onclick = () => ask({ type: "remove", id });
+        return make("div", { className: id === chosen ? "chat chosen" : "chat" }, pick, remove);
       })
     );
+    state.textContent = "";
+    if (!targets.some(({ id }) => id === chosen))
+      state.textContent = targets.length
+        ? "No chat is picked. Click the one that gets your words."
+        : 'No chat yet. Click the field to pick one from "No project", or paste the link of any chat ("Copy link" in its menu in T3 Code).';
     // The buttons are new, so a user of the keyboard would lose the place.
     if (/^(pick|remove)-/.test(focused))
-      (document.getElementById(focused) ?? document.getElementById(`pick-${chosen}`))?.focus();
+      (
+        document.getElementById(focused) ??
+        document.getElementById(`pick-${chosen}`) ??
+        field
+      ).focus();
   }
 
   // The chats in T3 Code that have the typed words. A long text without spaces is a link.
@@ -217,27 +203,11 @@
         : 'Not found in "No project". For a chat in another project, paste its link.';
   }
 
-  function drawAccounts() {
-    const accounts = [...(t3?.accounts ?? [])];
-    const now = known.account && account(known.account);
-    if (now && !accounts.some((entry) => account(entry) === now)) accounts.unshift(known.account);
-    const options = accounts.map((entry) => make("option", { textContent: account(entry) }));
-    const hint = looking && !accounts.length ? "Looking in T3 Code…" : "Pick an account";
-    if (!now) options.unshift(make("option", { textContent: hint, value: "" }));
-    accountList.replaceChildren(...options);
-    accountList.value = now ?? "";
-    accountList.onchange = () => {
-      const picked = accounts.find((entry) => account(entry) === accountList.value);
-      if (picked) ask({ type: "account", ...picked });
-    };
-  }
-
   function draw() {
     problem.textContent = callProblem || lookProblem;
     again.hidden = !lookProblem;
     again.textContent = looking ? "Looking…" : "Try again";
     drawChats();
-    drawAccounts();
     drawFound();
   }
 
@@ -252,7 +222,7 @@
     draw();
   }
 
-  // Asks T3 Code for its chats and accounts.
+  // Asks T3 Code for its chats.
   async function look() {
     callProblem = "";
     if (looking) return draw();
@@ -264,8 +234,7 @@
       known = t3 = answer;
       // A new chat can be above it now.
       marked = matches().findIndex((entry) => entry.chat === chat);
-      const isEmpty = !answer.account && !answer.accounts.length;
-      lookProblem = isEmpty ? 'Make one "No project" chat in T3 Code first.' : "";
+      lookProblem = "";
     } catch (error) {
       lookProblem = error.message;
     }
@@ -318,7 +287,7 @@
   plugin.onTargets((now) => {
     ({ targets, chosen } = now);
     drawChats();
-    ask({}); // For the account of a new chat.
+    ask({}); // For the second line of a new row.
   });
   look();
 </script>

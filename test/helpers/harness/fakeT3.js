@@ -7,56 +7,38 @@
 //   never    does nothing, and fails after 6 s
 //   lost     does it, then fails
 //   late     does it, and answers after 6 s
-//   renamed  does it, but "threadId" has another name in the answer
 const fs = require("node:fs");
 const sharedJson = require("./sharedJson");
 
 const [file, , ...args] = process.argv.slice(2);
 const [command, target] = args;
-const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-const project = flag("--project");
-const text = command === "send" || command === "start" ? fs.readFileSync(0, "utf8") : "";
+const project = args[args.indexOf("--project") + 1];
+const text = command === "send" ? fs.readFileSync(0, "utf8") : "";
 const world = sharedJson.read(file);
 const save = () => sharedJson.write(file, world);
 const mode = world.modes[command] ?? world.modes.all ?? "ok";
 world.calls.push(command);
 save();
 
-const answer = ({ threadId, title, projectId, providerInstanceId, model, runtimeMode }) => ({
+const answer = ({ threadId, title, providerInstanceId, model, runtimeMode }) => ({
   threadId,
   title,
-  projectId,
   providerInstanceId,
   model,
   runtimeMode,
 });
 const chat = world.chats.find(({ threadId, deleted }) => threadId === target && !deleted);
+// The errors have the words of the real ones.
 const run = {
-  start() {
-    // As the real one when "No project" has no default model.
-    if (!flag("--model")) throw new Error("Pass modelSelection: the project has no default model.");
-    const threadId = `mcp:${world.chats.length + 1}`;
-    // The newest one first, as in the real list.
-    world.chats.unshift({
-      threadId,
-      title: flag("--title"),
-      projectId: "p",
-      providerInstanceId: flag("--provider"),
-      model: flag("--model"),
-      runtimeMode: "full-access",
-      messages: [text],
-    });
-    return { threadId, projectId: "p", runId: "r" };
-  },
   send() {
     if (!chat) throw new Error("The thread was not found.");
-    if (chat.archived) throw new Error("The thread is archived and cannot receive messages.");
+    if (chat.archived) throw new Error(`Thread ${target} is archived and cannot receive messages.`);
     if (chat.question) throw new Error("The thread is waiting on a question.");
     chat.messages.push(text);
     return { delivery: chat.delivery ?? "started" };
   },
   show() {
-    if (!chat) throw new Error("The thread is no longer available.");
+    if (!chat) throw new Error(`Thread ${target} is no longer available.`);
     const pendingRequestCount = chat.question || chat.asks ? 1 : 0;
     const thread = { ...answer(chat), archived: Boolean(chat.archived), pendingRequestCount };
     return { thread, messages: [] };
@@ -90,7 +72,6 @@ if (mode === "closed") {
   } catch (cause) {
     error = cause.message;
   }
-  if (mode === "renamed") out = out.replaceAll('"threadId"', '"id"');
   if (mode === "lost") error = "Could not reach the T3 Code server.";
   setTimeout(finish, mode === "late" ? 6000 : 0, error, out);
 }

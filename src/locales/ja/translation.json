@@ -956,6 +956,7 @@
       "isTranscribing": "が文字起こし中",
       "isSending": "が送信中",
       "isDone": "が完了",
+      "nothingPicked": "未選択",
       "recording": "録音中...",
       "processing": "処理中...",
       "clickToSpeak": "クリックして話す",

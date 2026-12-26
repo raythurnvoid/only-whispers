@@ -448,7 +448,9 @@ export default function App() {
           phase: dictationPhase === "listening" ? "listening" : "done",
           provider: "dictation",
           model: pluginSwitch.name,
-          activity: `${pluginSwitch.place} ${pluginSwitch.target.name}`,
+          activity: pluginSwitch.target
+            ? `${pluginSwitch.place} ${pluginSwitch.target.name}`
+            : t("app.mic.nothingPicked"),
         }
       : dictationPhase === "processing" && pluginDelivery
         ? {
@@ -462,7 +464,10 @@ export default function App() {
               phase: "listening",
               provider: "dictation",
               model: recordingPlugin.name,
-              activity: recordingPlugin.target?.name ?? t("app.mic.isListening"),
+              activity:
+                recordingPlugin.target === null
+                  ? t("app.mic.nothingPicked")
+                  : (recordingPlugin.target?.name ?? t("app.mic.isListening")),
             }
           : null;
   const dictationStatus = !dictationPhase

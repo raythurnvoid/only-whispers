@@ -958,6 +958,7 @@
       "isTranscribing": "расшифровывает",
       "isSending": "отправляет",
       "isDone": "готово",
+      "nothingPicked": "Ничего не выбрано",
       "recording": "Запись...",
       "processing": "Обработка...",
       "clickToSpeak": "Нажмите для записи",

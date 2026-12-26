@@ -956,6 +956,7 @@
       "isTranscribing": "正在转录",
       "isSending": "正在发送",
       "isDone": "已完成",
+      "nothingPicked": "未选择",
       "recording": "录音中...",
       "processing": "处理中...",
       "clickToSpeak": "点击开始说话",

@@ -6,7 +6,7 @@ const { i18nMain } = require("./i18nMain");
 const PluginHost = require("./pluginHost");
 const { shorten } = PluginHost;
 
-const PLUGIN_API = 2;
+const PLUGIN_API = 3;
 const MANIFEST = "only-whispers-plugin.json";
 const HOTKEY_TYPES = ["dictation", "next-target"];
 const isId = (value) => typeof value === "string" && /^[a-z0-9-]{1,50}$/.test(value);
@@ -571,11 +571,14 @@ class PluginManager {
     const saved = this._entry(id);
     const targets = list.map((target) => ({ id: target.id, name: shorten(target.name, 80) }));
     const isThere = (wanted) => targets.some((target) => target.id === wanted);
-    if (chosen === undefined) chosen = saved.chosen;
+    const onlyUserPicks = chosen === null;
+    chosen ??= saved.chosen;
     if (!isThere(chosen)) {
-      // The chosen one is gone, so the one at its place is next.
+      // The chosen one is gone, so the one at its place is next. With null, nothing is chosen.
       const place = (saved.targets ?? []).findIndex((target) => target.id === chosen);
-      chosen = targets[Math.min(Math.max(place, 0), targets.length - 1)]?.id;
+      chosen = onlyUserPicks
+        ? undefined
+        : targets[Math.min(Math.max(place, 0), targets.length - 1)]?.id;
     }
     Object.assign(saved, { targets, chosen });
     this._save();
@@ -585,9 +588,11 @@ class PluginManager {
   // A press of a "next-target" hotkey. After the last one comes the first one.
   next({ slot }) {
     const [, id] = slot.split(":");
-    const { targets = [], chosen } = this.state.get(id);
+    const { targets, chosen } = this.state.get(id);
+    if (!targets) return;
+    if (!targets.length) return this._showTarget(id, { pressed: true });
     const index = targets.findIndex((target) => target.id === chosen);
-    this.choose(id, targets[(index + 1) % targets.length]?.id, { pressed: true });
+    this.choose(id, targets[(index + 1) % targets.length].id, { pressed: true });
   }
 
   choose(id, chosen, options) {
@@ -612,10 +617,10 @@ class PluginManager {
     return this.hosts.get(id)?.page(message) ?? null;
   }
 
-  // Where a text of this plugin goes now, or null.
+  // Where a text of this plugin goes now. Null when nothing is chosen, undefined without a list.
   getTarget({ slot }) {
-    const { targets = [], chosen } = this.state.get(slot.split(":")[1]);
-    return targets.find((target) => target.id === chosen) ?? null;
+    const { targets, chosen } = this.state.get(slot.split(":")[1]);
+    return targets && (targets.find((target) => target.id === chosen) ?? null);
   }
 
   _showTarget(id, { pressed = false } = {}) {

@@ -956,6 +956,7 @@
       "isTranscribing": "transcrit",
       "isSending": "envoie",
       "isDone": "a terminé",
+      "nothingPicked": "Rien de sélectionné",
       "recording": "Enregistrement...",
       "processing": "Traitement...",
       "clickToSpeak": "Cliquez pour parler",

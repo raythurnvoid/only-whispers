@@ -956,6 +956,7 @@
       "isTranscribing": "is transcribing",
       "isSending": "is sending",
       "isDone": "is done",
+      "nothingPicked": "Nothing picked",
       "recording": "Recording...",
       "processing": "Processing...",
       "clickToSpeak": "Click to speak",

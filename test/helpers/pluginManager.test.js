@@ -237,6 +237,7 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     await manager.setHotkey("t3code", "talk", "F22");
     manager.next(plugin(world));
     assert.deepEqual(world.shown, [], "a plugin without targets");
+    assert.equal(manager.getTarget(plugin(world)), undefined);
     const set = async (ids, ...chosen) => {
       await manager.send(plugin(world), JSON.stringify([targets(ids), ...chosen]));
       const { target, place, pressed } = world.shown.at(-1);
@@ -250,12 +251,34 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     assert.equal(await set("xabd"), "D 4/4", "it is gone");
     assert.equal(await set("xa"), "A 2/2", "it was the last one");
     assert.equal(await set(""), null);
+    manager.next(plugin(world));
+    const { target, pressed } = world.shown.at(-1);
+    assert.deepEqual([target, pressed], [null, true], "a press shows that there is none");
     assert.equal(await set("ab"), "A 1/2");
     await manager.send(
       plugin(world),
       JSON.stringify([[{ id: "a", name: ` a\n${"b".repeat(99)}` }]])
     );
     assert.equal(world.shown.at(-1).target.name, `a ${"b".repeat(78)}`, "one line of 80");
+  });
+
+  test("with null, a new list keeps the choice and never picks another one", async (t) => {
+    const { world, manager } = setup(t, { code: TARGETS_CODE });
+    await manager.turnOn("t3code");
+    await manager.setHotkey("t3code", "talk", "F22");
+    const chosen = () => manager.getTarget(plugin(world));
+    const set = (ids, id = null) =>
+      manager.send(plugin(world), JSON.stringify([targets(ids), id])).then(chosen);
+    assert.equal(await set("ab"), null, "nothing was picked yet");
+    manager.next(plugin(world));
+    assert.equal(chosen().id, "a", "a press picks the first one");
+    assert.equal((await set("xab")).id, "a");
+    assert.equal((await set("xab", "b")).id, "b");
+    assert.equal(await set("xa"), null, "it is gone");
+    assert.equal(world.shown.at(-1).target, null);
+    assert.equal(await set("xab"), null, "it is back, but the user did not pick it again");
+    assert.equal(await set("x"), null, "also with one");
+    assert.equal(await set(""), null);
   });
 
   test("the page gets its file and targets, picks a target and calls the plugin", async (t) => {
@@ -725,7 +748,7 @@ describe("the plugin manager", { concurrency: 4 }, () => {
       assert.match(detail, reason, JSON.stringify(change));
       await assert.rejects(manager.turnOn("t3code"));
     }
-    write("only-whispers-plugin.json", JSON.stringify({ api: 3, main: ["new"] }));
+    write("only-whispers-plugin.json", JSON.stringify({ api: 4, main: ["new"] }));
     assert.equal((await problem()).code, "newer");
     write("only-whispers-plugin.json", "{");
     assert.equal((await problem()).code, "manifest");

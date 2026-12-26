@@ -317,7 +317,7 @@ test("a switch while speaking counts for this recording, and a later one does no
   await app.act(() => app.events.target(change(C, "3/3", false)));
   assert.match(app.pillText(), /^T3 Code 3\/3 C$/);
   await app.act(() => app.events.target(change(null, "0/0", false)));
-  assert.match(app.pillText(), /^T3 Code app\.mic\.isListening$/);
+  assert.match(app.pillText(), /^T3 Code app\.mic\.nothingPicked$/);
   await app.act(() => app.events.target(change(B, "2/3")));
   await app.act(() => t.mock.timers.tick(2000));
   assert.match(app.pillText(), /^T3 Code B$/);
@@ -337,6 +337,33 @@ test("a switch while speaking counts for this recording, and a later one does no
   assert.match(app.pillText(), /app\.mic\.isTranscribing/);
   await app.finish("Hello.");
   assert.deepEqual(sentTo(app), [["Bee", "Hello."]]);
+});
+
+test("with nothing picked, the pill says so and the text is not pasted", async (t) => {
+  const app = await mount(t);
+  await app.act(() => app.events.target(change(null, "0/0")));
+  assert.ok(app.pillShows(), "a press of the switch key");
+  assert.match(app.pillText(), /^T3 Code app\.mic\.nothingPicked$/);
+  await app.act(() => t.mock.timers.tick(2000));
+  assert.ok(!app.pillShows());
+
+  await app.act(() => app.events.prepare({ plugin: onTarget(null) }));
+  assert.match(app.pillText(), /^T3 Code app\.mic\.nothingPicked$/);
+  await app.act(() => app.events.start(onTarget(null)));
+  await app.stop();
+  const sent = [];
+  app.api.sendToPlugin = async (plugin, text) => {
+    sent.push([plugin.target, text]);
+    return { code: "error", message: "Pick a chat first." };
+  };
+  await app.finish("Hello.");
+  assert.deepEqual(sent, [[null, "Hello."]]);
+  assert.ok(!app.steps.includes("paste Hello."));
+  assert.equal(app.clipboard.text, "Hello.");
+  assert.deepEqual(
+    app.toasts.map(({ description }) => description),
+    ["Pick a chat first. plugins.delivery.inClipboard"]
+  );
 });
 
 test("a recording that ends by itself keeps the target of that moment", async (t) => {
@@ -571,6 +598,7 @@ test("a problem says where the text is", async (t) => {
       assert.deepEqual(app.toasts, [
         { title: "T3 Code", description: problem.says, duration: 8000 },
       ]);
+      assert.ok(!app.steps.some((step) => step.startsWith("paste")), "it is not pasted instead");
       assert.ok(app.steps.includes("show pill"), "the message needs the window");
       assert.ok(!app.pillShows(), "the pill ends when the message shows");
       assert.equal(app.clipboard.text, problem.clipboard ?? "Hello.\nYou.");

@@ -35,8 +35,9 @@ class FakeElement {
   }
 }
 
-// Runs the script of the real page.html with the real plugin and a fake T3 Code.
-async function openPage(t, { chats = [], files, modes = {} } = {}) {
+// Runs the script of the real page.html with the real plugin and a fake T3 Code. The plugin has an
+// empty list at first.
+async function openPage(t, { chats = [], files = {}, modes = {} } = {}) {
   const plugin = await setupT3Plugin(t, files);
   plugin.world((world) => Object.assign(world, { chats, modes }));
   const ids = [...HTML.matchAll(/ id="([\w-]+)"/g)].map((match) => match[1]);
@@ -54,7 +55,7 @@ async function openPage(t, { chats = [], files, modes = {} } = {}) {
   const window = {};
   vm.runInNewContext(script, { document, window, setTimeout, plugin: plugin.bridge });
 
-  const { chats: list, field, found, note, problem, again, account } = Object.fromEntries(elements);
+  const { chats: list, state, field, found, note, problem, again } = Object.fromEntries(elements);
   const texts = (element) => element.children.map((child) => child.textContent);
   const type = (text) => {
     field.value = text;
@@ -65,36 +66,36 @@ async function openPage(t, { chats = [], files, modes = {} } = {}) {
     list.children.find(({ children }) => children[0].textContent.startsWith(name));
   return {
     ...plugin,
-    ...{ window, field, found, note, problem, again, account, texts, type, press, row },
+    ...{ window, field, found, note, problem, again, texts, type, press, row },
+    state: () => state.textContent,
     focused: () => document.activeElement,
     marked: () => found.children.find(({ ariaSelected }) => ariaSelected === "true").textContent,
     rows: () => texts(list),
-    chosenRow: () => list.children.find(({ className }) => className === "chat chosen").textContent,
+    chosenRow: () =>
+      list.children.find(({ className }) => className === "chat chosen")?.textContent,
     options: () => texts(found),
   };
 }
 
-const NEW_CHAT = "New chat | Always here. Starts with your next words";
+const EMPTY = /^No chat yet\. Click the field to pick one .*, or paste the link /;
+const NOT_PICKED = "No chat is picked. Click the one that gets your words.";
 const LOGIN = otherChat("mcp:a", { title: "Fix the login page" });
 const LOGS = otherChat("mcp:b", { title: "Read the server logs", model: "gpt-6.1-mini" });
+const LOGIN_ROW = "Fix the login page | codex · gpt-6.1 · full access";
 const LOGS_ROW = "Read the server logs | codex · gpt-6.1-mini · full access";
 
 // Four at a time, as in the other tests of this plugin.
 describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
   it("shows the chats, picks one and takes one off the list", async (t) => {
     const page = await openPage(t, { chats: [LOGIN, LOGS] });
-    assert.deepEqual(page.rows(), [NEW_CHAT], "at once, without T3 Code");
-    const newChat = page.row("New chat");
+    assert.match(page.state(), EMPTY, "at once, without T3 Code");
+    assert.deepEqual(page.rows(), []);
     await page.pageSettled();
     page.type("LOG");
     const option = page.found.children[0];
     await page.pageSettled();
-    assert.ok(page.row("New chat") === newChat, "a click on it is not lost");
     assert.ok(page.found.children[0] === option, "a click on it is not lost");
-    assert.deepEqual(page.options(), [
-      "Fix the login page | codex · gpt-6.1 · full access",
-      LOGS_ROW,
-    ]);
+    assert.deepEqual(page.options(), [LOGIN_ROW, LOGS_ROW]);
     assert.equal(
       page.found.children[0].children[0].dir,
       "auto",
@@ -110,19 +111,51 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     await page.pageSettled();
     assert.equal(page.note.textContent, "");
     assert.equal(page.chosenRow(), `${LOGS_ROW} | ×`);
+    assert.equal(page.state(), "");
+    page.type("login");
+    page.press("Enter");
+    await page.pageSettled();
+    assert.equal(page.chosenRow(), `${LOGIN_ROW} | ×`);
 
-    page.row("Read").children[1].focus();
-    page.row("New chat").children[0].onclick();
-    assert.equal(page.chosen(), "New chat");
-    assert.equal(page.chosenRow(), NEW_CHAT);
-    assert.equal(page.row("New chat").children.length, 1, "New chat has no ×");
-    assert.equal(page.focused(), page.row("Read").children[1], "the keyboard keeps its place");
+    const login = page.row("Fix");
+    page.type("");
+    await page.pageSettled();
+    assert.ok(page.row("Fix") === login, "a click on it is not lost");
+    page.press("Escape");
+    page.row("Fix").children[1].focus();
+    page.row("Read").children[0].onclick();
+    assert.equal(page.chosen(), "Read the server logs");
+    assert.equal(page.chosenRow(), `${LOGS_ROW} | ×`);
+    assert.ok(page.focused() === page.row("Fix").children[1], "the keyboard keeps its place");
     page.focused().onclick();
     await page.pageSettled();
-    assert.equal(page.rows().length, 1);
-    assert.equal(page.focused(), page.row("New chat").children[0]);
-    assert.deepEqual(page.names(), ["New chat"]);
-    assert.equal(page.chatCount(), 2, "nothing changed in T3 Code");
+    assert.deepEqual(page.rows(), [`${LOGS_ROW} | ×`]);
+    assert.ok(page.focused() === page.row("Read").children[0]);
+    assert.deepEqual(page.messages(), { [LOGIN.title]: [], [LOGS.title]: [] }, "both still there");
+  });
+
+  it("picks no other chat when the picked one goes, and says what to do", async (t) => {
+    const page = await openPage(t, { chats: [LOGIN, LOGS] });
+    for (const name of ["login", "logs"]) {
+      page.type(name);
+      await page.pageSettled();
+      page.press("Enter");
+      await page.pageSettled();
+    }
+    page.row("Read").children[1].focus();
+    page.focused().onclick();
+    await page.pageSettled();
+    assert.deepEqual([page.rows(), page.chosenRow()], [[`${LOGIN_ROW} | ×`], undefined]);
+    assert.equal(page.state(), NOT_PICKED);
+    assert.ok(page.focused() === page.field, "the keyboard has a place");
+    assert.match(await page.say("one"), /^error: No chat is picked/);
+    page.row("Fix").children[0].onclick();
+    assert.equal(page.chosenRow(), `${LOGIN_ROW} | ×`);
+    assert.equal(page.state(), "");
+    page.row("Fix").children[1].onclick();
+    await page.pageSettled();
+    assert.match(page.state(), EMPTY);
+    assert.deepEqual(page.messages(), { [LOGIN.title]: [], [LOGS.title]: [] });
   });
 
   it("adds with the keys, and a chat of another project by its link", async (t) => {
@@ -175,35 +208,19 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     assert.equal(page.options().length, 1, "the text is still there");
   });
 
-  it("asks for an account and never picks one", async (t) => {
-    const page = await openPage(t, { chats: [LOGIN, LOGS], files: {} });
-    assert.deepEqual(page.texts(page.account), ["Looking in T3 Code…"]);
-    await page.pageSettled();
-    assert.deepEqual(page.texts(page.account), [
-      "Pick an account",
-      "codex · gpt-6.1",
-      "codex · gpt-6.1-mini",
-    ]);
-    assert.equal(page.account.value, "");
-    page.account.value = "codex · gpt-6.1-mini";
-    page.account.onchange();
-    await until(() => page.texts(page.account).length === 2);
-    assert.equal(page.account.value, "codex · gpt-6.1-mini");
-    const { account } = JSON.parse(fs.readFileSync(page.file, "utf8"));
-    assert.deepEqual(account, { provider: "codex", model: "gpt-6.1-mini" });
-  });
-
   it("says what to do when T3 Code has no chat, is closed or refuses a link", async (t) => {
-    const page = await openPage(t, { files: {}, modes: { all: "unknown" } });
+    const files = { "chats.json": '{"chats":[{"id":"a","name":"Shop","chat":"mcp:s"}]}' };
+    const page = await openPage(t, { files, modes: { all: "unknown" } });
     await page.pageSettled();
-    assert.equal(page.problem.textContent, 'Make one "No project" chat in T3 Code first.');
-    assert.equal(page.again.hidden, false);
-    page.world((world) => (world.modes = {}));
-    page.again.onclick();
+    page.field.onclick();
     await page.pageSettled();
-    assert.equal(page.problem.textContent, 'Make one "No project" chat in T3 Code first.');
+    assert.match(page.note.textContent, /^Not found in "No project"\. .* paste its link\.$/);
+    assert.deepEqual([page.problem.textContent, page.again.hidden], ["", true]);
+    page.press("Escape");
 
     page.world((world) => (world.modes = { all: "closed" }));
+    page.field.onclick();
+    await page.pageSettled();
     let closesList = true;
     page.again.onmousedown({ preventDefault: () => (closesList = false) });
     assert.equal(closesList, false, "the button would move away from the mouse");
@@ -212,8 +229,8 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     await page.pageSettled();
     assert.equal(page.problem.textContent, "T3 Code is not running. Open it and try again.");
     assert.deepEqual([page.again.textContent, page.again.hidden], ["Try again", false]);
-    assert.deepEqual(page.rows(), [NEW_CHAT], "the list stays");
-    page.row("New chat").children[0].onclick();
+    assert.deepEqual(page.rows(), ["Shop |  | ×"], "the list stays");
+    page.row("Shop").children[0].onclick();
     page.type(LINK);
     await page.pageSettled();
     page.press("Enter");
@@ -224,26 +241,25 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     page.type("log");
     await page.pageSettled();
     assert.deepEqual(page.options(), [LOGS_ROW]);
-    assert.equal(page.texts(page.account).length, 2, "now it knows an account");
     assert.deepEqual([page.problem.textContent, page.again.hidden], ["", true]);
 
     page.type("https://example.com/not-a-chat");
     page.press("Enter");
     await page.pageSettled();
-    page.row("New chat").children[0].onclick();
+    page.row("Shop").children[0].onclick();
     await page.pageSettled();
     assert.equal(page.problem.textContent, "This chat cannot be added.");
     assert.equal(page.again.hidden, true, "the same link would not help");
+    assert.equal(page.chosen(), "Shop");
   });
 
-  it("shows the account of a chat that a dictation makes", async (t) => {
-    const page = await openPage(t);
+  it("has nothing to start a chat or to set an account or a model", async (t) => {
+    const page = await openPage(t, { chats: [LOGIN] });
     await page.pageSettled();
-    await page.say("Buy milk", { start: "closed" });
-    await page.pageSettled();
-    assert.equal(page.rows()[0], "Buy milk | No answer from T3 Code yet | ×");
-    await page.say("Buy milk");
-    await page.pageSettled();
-    assert.equal(page.rows()[0], "Buy milk | claudeAgent · test-model | ×");
+    assert.deepEqual(page.rows(), [], "no New chat");
+    assert.ok(!/<select|account/i.test(HTML));
+    const answer = await page.page({ type: "account", provider: "codex", model: "gpt-6.1" });
+    assert.deepEqual(answer, { chats: [] });
+    assert.deepEqual(JSON.parse(fs.readFileSync(page.file, "utf8")), { chats: [] });
   });
 });
