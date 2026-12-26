@@ -1,7 +1,7 @@
 // Stands in for the "t3 thread" command: node fakeT3.js <world.json> thread <command> ...
 // world.json is { modes, chats, calls }. The answers have the fields of the real ones that the
 // plugin uses. For a chat, delivery, archived, deleted, question (waits on a fixed choice), asks
-// (waits on an answer) and held (show answers when the test takes it away) set the scene.
+// (waits on an answer) and held (each show after this number of calls waits) set the scene.
 // A mode belongs to a command, or to all of them:
 //   closed   does nothing and fails
 //   unknown  the same, as when there was never a "No project" chat
@@ -18,7 +18,7 @@ const text = command === "send" ? fs.readFileSync(0, "utf8") : "";
 const world = sharedJson.read(file);
 const save = () => sharedJson.write(file, world);
 const mode = world.modes[command] ?? world.modes.all ?? "ok";
-world.calls.push(command);
+const number = world.calls.push(command);
 save();
 
 const answer = ({ threadId, title, providerInstanceId, model, runtimeMode }) => ({
@@ -76,7 +76,7 @@ if (mode === "closed") {
   if (mode === "lost") error = "Could not reach the T3 Code server.";
   const isHeld = () =>
     command === "show" &&
-    sharedJson.read(file).chats.some(({ threadId, held }) => held && threadId === target);
+    sharedJson.read(file).chats.some(({ threadId, held }) => held < number && threadId === target);
   const end = () => (isHeld() ? setTimeout(end, 50) : finish(error, out));
   setTimeout(end, mode === "late" ? 6000 : 0);
 }

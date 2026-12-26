@@ -71,6 +71,30 @@ describe("the picked chat of the T3 Code plugin", { concurrency: 4 }, () => {
     assert.deepEqual(messages(), { Login: ["one"], Logs: [], Shop: [] });
   });
 
+  it("a chat that is taken off the list does not come back with a second add", async (t) => {
+    const { add, holdChat, page, target, world, names } = await setup(t);
+    world(({ chats }) => chats.push(otherChat("mcp:Logs", { title: "Logs" })));
+    const answer = holdChat("mcp:Logs");
+    const addNow = async () => {
+      const before = world().calls.length;
+      const added = add("mcp:Logs");
+      await until(() => world().calls.includes("show", before));
+      return { added };
+    };
+    const first = await addNow();
+    const calls = world().calls.length;
+    const second = await addNow();
+    answer(calls);
+    await first.added;
+    assert.deepEqual(names(), ["Login", "Logs"]);
+    await page({ type: "remove", id: target().id });
+    answer();
+    await second.added;
+    assert.deepEqual(names(), ["Login"]);
+    await add("mcp:Logs");
+    assert.deepEqual(names(), ["Login", "Logs"], "the user can add it again");
+  });
+
   for (const list of [
     [LOGIN, LOGS],
     [LOGIN, LOGS, { id: "c", name: "Shop", chat: "mcp:c" }],

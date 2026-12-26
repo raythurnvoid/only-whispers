@@ -151,18 +151,20 @@ export default function (app) {
   }
   save();
 
+  // The chats that the user took off the list. An add of one of them can still wait for T3 Code.
+  const removed = new Set();
+
   async function addChat(value) {
     const id = readChatId(value);
-    const find = () => data.chats.find(({ chat }) => chat === id);
-    const old = find();
+    removed.delete(id);
     const shown = id ? await t3(["show", id, "--messages", "0"]) : {};
     if (shown.late) throw new Error("T3 Code did not answer in time. Try again.");
     // T3 Code says this about a chat that it does not have.
     if (shown.message && !/no longer available/.test(shown.message)) throw new Error(shown.message);
     const thread = shown.data?.thread;
     if (!isChat(thread) || thread.archived) throw new Error("This chat cannot be added.");
-    let entry = find();
-    if (old && !entry) return; // The user took it off the list since.
+    if (removed.has(id)) return; // The user took it off the list since.
+    let entry = data.chats.find(({ chat }) => chat === id);
     if (!entry) {
       entry = { id: randomUUID(), chat: id, needsNote: true };
       data.chats.push(entry);
@@ -221,6 +223,7 @@ export default function (app) {
       if (type === "search") more = await search();
       if (type === "add") more = { pick: await addChat(chat) };
       if (type === "remove") {
+        removed.add(data.chats.find((entry) => entry.id === id)?.chat);
         data.chats = data.chats.filter((entry) => entry.id !== id);
         save();
       }

@@ -128,12 +128,13 @@ async function setupT3Plugin(t, files, saved) {
     return error ? `error: ${error}` : result;
   };
   const add = (chat) => page({ type: "add", chat });
-  // T3 Code answers about this chat only after the call of the function that this gives.
+  // T3 Code answers about this chat only after the call of the function that this gives. With a
+  // number, it answers only the calls up to that one.
   const holdChat = (threadId) => {
     const setHeld = (held) =>
       world(({ chats }) => (chats.find((chat) => chat.threadId === threadId).held = held));
-    setHeld(true);
-    return () => setHeld(false);
+    setHeld(0);
+    return setHeld;
   };
 
   return {
