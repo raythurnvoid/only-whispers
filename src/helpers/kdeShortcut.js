@@ -185,7 +185,8 @@ class KDEShortcutManager {
     if (this.componentProxy) return true;
 
     try {
-      const componentPath = `/component/${COMPONENT_NAME}`;
+      // As KDE writes it. D-Bus closes the connection for a path with a "-".
+      const componentPath = `/component/${COMPONENT_NAME.replaceAll("-", "_")}`;
       const iface = await new Promise((resolve, reject) => {
         this.bus
           .getService("org.kde.kglobalaccel")

@@ -51,7 +51,8 @@ test("KDE release events use the same friendly-name fallback as press events", a
   manager.bus = {
     getService() {
       return {
-        getInterface(_path, _interface, callback) {
+        getInterface(path, _interface, callback) {
+          assert.equal(path, "/component/only_whispers", "the path that KDE uses");
           callback(null, component);
         },
       };
