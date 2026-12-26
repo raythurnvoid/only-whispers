@@ -57,11 +57,7 @@ const controlPanelTitleBarOverlay = () => ({
   height: 40,
 });
 const { centeredBounds, clampedBounds } = require("./onboardingWindowBounds");
-const {
-  HOTKEY_REPEAT_WINDOW_MS,
-  TOGGLE_REPEAT_WINDOW_MS,
-  createHotkeyRepeatGate,
-} = require("./hotkeyRepeatGate");
+const { createHotkeyRepeatGate } = require("./hotkeyRepeatGate");
 
 class WindowManager {
   constructor() {
@@ -667,7 +663,7 @@ class WindowManager {
   }
 
   createHotkeyCallback() {
-    const isPress = createHotkeyRepeatGate(TOGGLE_REPEAT_WINDOW_MS);
+    const isPress = createHotkeyRepeatGate();
 
     // globalShortcut registrations pass the hotkey that fired; native shortcuts
     // use down/up phases and resolve their primary hotkey from the active slot.
@@ -711,7 +707,7 @@ class WindowManager {
         return;
       }
 
-      if (!isPress()) return;
+      if (!isPress(this.hotkeyManager.isUsingKDE())) return;
       this.sendToggleDictation();
     };
   }
@@ -719,10 +715,7 @@ class WindowManager {
   // `plugin` goes with the recording, so its text goes to the plugin and is not pasted.
   // GNOME, KDE and Hyprland call it with a phase when they also tell us the release.
   createPluginHotkeyCallback(plugin) {
-    // The Next key is often pressed again quickly.
-    const isPress = createHotkeyRepeatGate(
-      plugin.type === "next-target" ? HOTKEY_REPEAT_WINDOW_MS : TOGGLE_REPEAT_WINDOW_MS
-    );
+    const isPress = createHotkeyRepeatGate();
     return (hotkey, phase) => {
       if (this.hotkeyManager.isInListeningMode()) return;
       if (phase && this.getActivationMode() === "push" && plugin.type === "dictation") {
@@ -753,7 +746,7 @@ class WindowManager {
           this.hotkeyManager.isPluginKeyHeldByDesktop(plugin.slot);
         if (process.platform !== "darwin" && isListenerKey) return;
       }
-      if (isPress()) this.sendToggleDictation(hotkey, plugin);
+      if (isPress(this.hotkeyManager.isUsingKDE())) this.sendToggleDictation(hotkey, plugin);
     };
   }
 

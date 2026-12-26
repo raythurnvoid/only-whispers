@@ -376,8 +376,9 @@ const TALK = {
 const NEXT = { ...TALK, slot: "plugin:t3code:next", title: "Next chat", type: "next-target" };
 const TARGET = { id: "c1", name: "Release notes" };
 
-function makePluginManager(t, { mode, platform = "win32", nativeShortcut = false }) {
+function makePluginManager(t, { mode, platform = "win32", nativeShortcut = false, isKDE = false }) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  t.mock.method(performance, "now", () => Date.now());
   const original = Object.getOwnPropertyDescriptor(process, "platform");
   Object.defineProperty(process, "platform", { ...original, value: platform });
   t.after(() => Object.defineProperty(process, "platform", original));
@@ -387,6 +388,7 @@ function makePluginManager(t, { mode, platform = "win32", nativeShortcut = false
   manager._cachedActivationMode = mode;
   Object.assign(manager.hotkeyManager, {
     isUsingNativeShortcut: () => nativeShortcut,
+    isUsingKDE: () => isKDE,
     getSlotHotkey: () => "F22",
     supportsPushToTalk: (key) => key !== "Control+Alt",
     isPluginKeyHeldByDesktop: () => false,
@@ -632,8 +634,9 @@ const MAC_EVENTS = {
 // listener give for it. `desktop` is for GNOME, KDE and Hyprland: who reports the key there, in
 // this order. "desktop" gives the press and the release, "press only" just the press. With "press
 // only" and "listener" it is an old KDE that holds through our key listener.
-function makeKey(t, { platform, mode, key, plugin, desktop }) {
-  const harness = makePluginManager(t, { mode, platform, nativeShortcut: Boolean(desktop) });
+function makeKey(t, { platform, mode, key, plugin, desktop, isKDE }) {
+  const nativeShortcut = Boolean(desktop);
+  const harness = makePluginManager(t, { mode, platform, nativeShortcut, isKDE });
   const { manager, channels } = harness;
   manager.hotkeyManager.isPluginKeyHeldByDesktop = () => desktop.includes("listener");
   manager.hotkeyManager.getCurrentHotkey = () => (plugin ? other : key);
@@ -865,6 +868,43 @@ for (const [name, plugin] of [
         ["toggle-dictation"]
       );
       checkStarts(starts);
+    });
+  }
+
+  // `quick` is how many of four presses count, one every 700 ms. On KDE a press 700 ms after the
+  // last one looks like the first repeat of a held key.
+  for (const [place, desktop, isKDE, firstRepeatMs, quick] of [
+    ["KDE", ["desktop"], true, 699, 2],
+    ["an old KDE", ["press only"], true, 699, 2],
+    ["X11", undefined, false, 500, 4],
+  ]) {
+    test(`${name} on ${place}, tap: a held key is one press, a press every 900 ms counts`, (t) => {
+      const options = { platform: "linux", mode: "tap", key: "F22", plugin, desktop, isKDE };
+      const { press, down, up, during, shortcut } = makeKey(t, options);
+      const toggles = (gesture) => during(gesture).filter((sent) => sent === "toggle-dictation");
+      const held = toggles(() => {
+        const start = Date.now();
+        down();
+        t.mock.timers.tick(firstRepeatMs - (Date.now() - start));
+        for (let i = 0; i < 20; i++) {
+          if (desktop?.[0] === "desktop") shortcut(undefined, "down");
+          else shortcut(desktop ? undefined : "F22");
+          t.mock.timers.tick(40);
+        }
+        up();
+        t.mock.timers.tick(1000);
+      });
+      assert.equal(held.length, 1, "a held key");
+      const pressEvery = (ms) => () => {
+        for (let i = 0; i < 4; i++) {
+          const start = Date.now();
+          press(100, 0);
+          t.mock.timers.tick(ms - (Date.now() - start));
+        }
+      };
+      assert.equal(toggles(pressEvery(900)).length, 4, "a press every 900 ms");
+      t.mock.timers.tick(1000);
+      assert.equal(toggles(pressEvery(700)).length, quick, "a press every 700 ms");
     });
   }
 

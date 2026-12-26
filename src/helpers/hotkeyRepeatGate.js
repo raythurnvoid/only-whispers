@@ -3,18 +3,20 @@
 // the window of the previous fire are repeats and renew the window, so one
 // hold is one press however long it lasts.
 const HOTKEY_REPEAT_WINDOW_MS = 600;
-// For a key that starts and stops. X11 repeats first after 600–660ms, and later on a busy PC.
-const isX11 = process.platform === "linux" && process.env.XDG_SESSION_TYPE !== "wayland";
-const TOGGLE_REPEAT_WINDOW_MS = isX11 ? 1000 : HOTKEY_REPEAT_WINDOW_MS;
+// On KDE the first repeat comes after 600–700ms, the next ones every 40ms. KDE's release does not
+// help here: on X11 a wrong one can come 60ms after the press.
+const KDE_FIRST_REPEAT_WINDOW_MS = 800;
 
-function createHotkeyRepeatGate(windowMs = HOTKEY_REPEAT_WINDOW_MS, now = Date.now) {
+function createHotkeyRepeatGate(now = () => performance.now()) {
   let lastFireAt = -Infinity;
-  return () => {
+  let windowMs = HOTKEY_REPEAT_WINDOW_MS;
+  return (isKDE = false) => {
     const firedAt = now();
     const isRepeat = firedAt - lastFireAt < windowMs;
     lastFireAt = firedAt;
+    windowMs = isKDE && !isRepeat ? KDE_FIRST_REPEAT_WINDOW_MS : HOTKEY_REPEAT_WINDOW_MS;
     return !isRepeat;
   };
 }
 
-module.exports = { HOTKEY_REPEAT_WINDOW_MS, TOGGLE_REPEAT_WINDOW_MS, createHotkeyRepeatGate };
+module.exports = { createHotkeyRepeatGate };

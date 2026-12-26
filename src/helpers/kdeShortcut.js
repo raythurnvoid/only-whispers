@@ -231,7 +231,9 @@ class KDEShortcutManager {
       iface.on("globalShortcutPressed", (componentUnique, shortcutUnique, timestamp) => {
         debugLogger.log("[KDEShortcut] Shortcut pressed", { componentUnique, shortcutUnique });
         // On X11 the last repeat of a held key can come 1 or 2 ms after its release.
-        if (released?.shortcutUnique === shortcutUnique && Date.now() - released.at < 30) return;
+        if (released?.shortcutUnique === shortcutUnique && performance.now() - released.at < 30) {
+          return;
+        }
         // KGlobalAccel signal sends the actionUnique value as shortcutUnique.
         // Direct callback lookup by slotName should match. Fallback maps
         // actionFriendly names for compatibility.
@@ -249,7 +251,7 @@ class KDEShortcutManager {
       });
       iface.on("globalShortcutReleased", (componentUnique, shortcutUnique) => {
         debugLogger.log("[KDEShortcut] Shortcut released", { componentUnique, shortcutUnique });
-        released = { shortcutUnique, at: Date.now() };
+        released = { shortcutUnique, at: performance.now() };
         const slotName = this.callbacks.has(shortcutUnique)
           ? shortcutUnique
           : this._findSlotByFriendlyName(shortcutUnique);

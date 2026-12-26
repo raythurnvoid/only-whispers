@@ -91,7 +91,8 @@ test("modifier-only KDE shortcuts are rejected for push-to-talk on Wayland", asy
 
 // Measured with KDE 6.6.4 on X11 on a busy PC.
 test("KDE: a key repeat right after the release is not a new press", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"] });
+  let time = 0;
+  t.mock.method(performance, "now", () => time);
   const component = new EventEmitter();
   const manager = new KDEShortcutManager();
   manager.bus = {
@@ -107,10 +108,10 @@ test("KDE: a key repeat right after the release is not a new press", async (t) =
   const send = (event, slot) => component.emit(`globalShortcut${event}`, "only-whispers", slot);
   send("Pressed", "dictation");
   send("Released", "dictation");
-  t.mock.timers.tick(2);
+  time += 2;
   send("Pressed", "dictation");
   send("Pressed", "plugin:t3code:talk"); // another key is a real press
-  t.mock.timers.tick(50);
+  time += 50;
   send("Pressed", "dictation"); // the second press of a fast double tap
   assert.deepEqual(phases, [
     "dictation down",
