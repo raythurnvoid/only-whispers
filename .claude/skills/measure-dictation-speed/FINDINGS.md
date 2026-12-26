@@ -1435,7 +1435,7 @@ Laptop with an RTX 4060, installed app 0.1.78. The speech worker started a new F
 
 - **Higher priority helps the waiting one.** FFmpeg alone at 100 % processor: 55 / 94 / 216 ms with normal priority, 41 / 60 / 83 ms above normal.
 - **Whole recordings through the pipe give the same samples:** 120 of 120 saved recordings, one new MediaRecorder sound, and seven other kinds of WebM and Matroska.
-- **It locks `ffmpeg.exe`.** Without the stop before an update the file could never be replaced (12 of 12). With it, the file was free at once in 47 of 48 tries, 36 of them right after a cancel, and after 0.5 s in one. After a kill of the app it was free in 11 to 14 ms.
+- **It locks `ffmpeg.exe`.** Without the stop before an update the file could never be replaced (12 of 12). With it, the file was free at once in 53 of 54 tries, and after 0.5 s in one. 42 of them came right after a cancel. After a kill of the app it was free in 11 to 14 ms.
 - **Small programs:** the first start of a new paste helper or text monitor takes 40 to 156 ms, against 3 to 6 ms for a known file. That does not explain focus checks of 3 s. In the log 3 of 14 first field reads after an update took over 2 s, against 5 of 174 others. Not built: starting them once at launch. Since 0.1.79 the timing log splits the focus check into its two programs.
 - **Not explained:** in 12 recordings, 8 of them the first after an update, the job reached the worker 0.3 to 2.6 s late.
 
