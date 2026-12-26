@@ -101,7 +101,6 @@ function startWorker({ program = ffmpeg, spawn = childProcess.spawn } = {}) {
     },
   };
 }
-const closed = (child) => child.exitCode ?? child.signalCode ?? once(child, "close");
 
 let expected;
 test("a recording takes the FFmpeg that already waits, and the next one starts after its text", async (t) => {
@@ -215,13 +214,15 @@ test("before an update no FFmpeg waits, also after a recording that still runs",
   assert.equal(children.length, 2, "no new one waits");
 });
 
-test("the waiting FFmpeg ends with the worker", async () => {
+test("the waiting FFmpeg ends with the worker", async (t) => {
   const { worker, children } = startWorker();
+  t.after(() => children[0].kill());
   const exit = once(worker, "exit");
+  const closed = once(children[0], "close");
   worker.emit("disconnect");
   await exit;
-  await closed(children[0]);
   assert.equal(children[0].killed, true);
+  await closed;
 });
 
 test("an FFmpeg that can't start does not end the worker", async () => {
