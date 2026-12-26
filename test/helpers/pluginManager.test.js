@@ -141,7 +141,7 @@ const plugin = (world) => world.slots.get(SLOT).plugin;
 
 // Four at a time: each case has its own folder and processes.
 describe("the plugin manager", { concurrency: 4 }, () => {
-  test("Turn on asks first, then the hotkey sends text, also after a restart", async (t) => {
+  test("Turn on asks first for a user plugin, then the hotkey works across restarts", async (t) => {
     const { folder, world, manager, create, got } = setup(t);
     const off = { on: false, hotkeys: [], page: false, problem: null };
     assert.deepEqual(await manager.list(), [
@@ -149,7 +149,7 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     ]);
     world.answer = false;
     await manager.turnOn("t3code");
-    assert.deepEqual(world.asked, [{ name: "T3 Code", folder, fromApp: false }]);
+    assert.deepEqual(world.asked, [{ name: "T3 Code", folder }]);
     assert.equal((await manager.list())[0].on, false);
     assert.ok(!fs.existsSync(path.join(folder, "data")), "nothing ran before the yes");
 
@@ -813,11 +813,11 @@ describe("the app's own plugin", { concurrency: 4 }, () => {
     assert.deepEqual(fs.readdirSync(folder).sort(), fs.readdirSync(SHIPPED).sort());
   });
 
-  test("runs from its folder and has its data there", async (t) => {
-    const { app, folder, world, start, turnOn, say, got } = setupApp(t);
+  test("turns on without a confirmation and keeps its data in its folder", async (t) => {
+    const { app, world, start, turnOn, say, got } = setupApp(t);
     await start();
     await turnOn();
-    assert.deepEqual(world.asked, [{ name: "T3 Code", folder, fromApp: true }]);
+    assert.deepEqual(world.asked, []);
     assert.deepEqual(await say("hello"), { text: "Got it" });
     assert.deepEqual(got(), ["talk hello"]);
     assert.deepEqual(fs.readdirSync(app).sort(), ["only-whispers-plugin.json", "plugin.mjs"]);
@@ -858,7 +858,7 @@ describe("the app's own plugin", { concurrency: 4 }, () => {
       assert.deepEqual(got(), ["talk before"]);
       assert.equal(fs.readFileSync(path.join(folder, ".git", "HEAD"), "utf8"), "x");
       assert.deepEqual(all.inPlugins(), ["t3code"], "nothing is left next to it");
-      assert.deepEqual([world.asked.length, world.changed], [1, []]);
+      assert.deepEqual([world.asked, world.changed], [[], []]);
       if (!on) return;
       await start();
       assert.deepEqual(await say("after"), { text: "Got it, new" });
@@ -896,7 +896,7 @@ describe("the app's own plugin", { concurrency: 4 }, () => {
   }
 
   test("changed code runs only after its own yes, and that stays after an update", async (t) => {
-    const { ship, write, world, start, stop, list, turnOn, say, got } = setupApp(t);
+    const { ship, folder, write, world, start, stop, list, turnOn, say, got } = setupApp(t);
     await start();
     await turnOn();
     await stop();
@@ -908,8 +908,13 @@ describe("the app's own plugin", { concurrency: 4 }, () => {
     assert.deepEqual(await list(), [["t3code", false, "changed"]]);
     assert.deepEqual(got(), []);
 
+    world.answer = false;
     await turnOn();
-    assert.deepEqual(world.asked.at(-1).fromApp, false);
+    assert.deepEqual(world.asked, [{ name: "T3 Code", folder }]);
+    assert.deepEqual(await list(), [["t3code", false, "changed"]], "Cancel keeps it off");
+    world.answer = true;
+    await turnOn();
+    assert.equal(world.asked.length, 2);
     await stop();
     ship("plugin.mjs", NEW_CODE + "// 2");
     assert.deepEqual(await start(), [["t3code", true, undefined]]);
@@ -928,7 +933,7 @@ describe("the app's own plugin", { concurrency: 4 }, () => {
     ];
     assert.deepEqual(await start(), both(false), "the app's one has another name");
     await turnOn();
-    assert.equal(world.asked[0].fromApp, false);
+    assert.deepEqual(world.asked, [{ name: "T3 Code", folder }]);
     await stop();
     ship("plugin.mjs", NEW_CODE);
     assert.deepEqual(await start(), both(true));
@@ -950,7 +955,7 @@ describe("the app's own plugin", { concurrency: 4 }, () => {
       breakState(path.join(userData, "plugins.json"));
       assert.deepEqual(await start(), [["t3code", false, undefined]]);
       await turnOn();
-      assert.equal(world.asked[1].fromApp, true);
+      assert.deepEqual(world.asked, []);
       await stop();
       ship("plugin.mjs", NEW_CODE);
       assert.deepEqual(await start(), [["t3code", true, undefined]], "an update still works");
@@ -1047,7 +1052,7 @@ describe("the app's own plugin", { concurrency: 4 }, () => {
       ["t3code", true, undefined],
     ]);
     await turnOn("my-plugin", "F23");
-    assert.deepEqual(world.asked[1], { name: "Mine", folder: copy, fromApp: false });
+    assert.deepEqual(world.asked, [{ name: "Mine", folder: copy }]);
     await stop();
 
     ship("plugin.mjs", NEW_CODE);
@@ -1060,16 +1065,18 @@ describe("the app's own plugin", { concurrency: 4 }, () => {
     assert.deepEqual(await say("three"), { text: "Got it, new" });
     assert.deepEqual(got(), ["talk one", "talk three"]);
     assert.equal(fs.readFileSync(path.join(copy, "data", "got"), "utf8"), "talk two\n");
-    assert.deepEqual([world.asked.length, world.changed], [2, []]);
+    assert.deepEqual([world.asked.length, world.changed], [1, []]);
   });
 
   test("a copy with the old name of the app's plugin keeps its hotkeys", async (t) => {
     const all = setupApp(t);
-    const { userData, folder, start, stop, turnOn } = all;
+    const { userData, folder, world, start, stop, turnOn } = all;
+    const copyFolder = path.join(userData, "plugins", "app-t3code");
     await start();
-    fs.cpSync(folder, path.join(userData, "plugins", "app-t3code"), { recursive: true });
+    fs.cpSync(folder, copyFolder, { recursive: true });
     await turnOn();
     await turnOn("app-t3code", "F23");
+    assert.deepEqual(world.asked, [{ name: "T3 Code", folder: copyFolder }], "only the copy asks");
     await stop();
     await removeFolder(folder);
     assert.deepEqual(await start(), [

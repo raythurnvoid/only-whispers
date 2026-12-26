@@ -211,6 +211,6 @@ The app calls these places targets.
 
 ## Safety
 
-A plugin is not in a sandbox. It runs with the user's account: it can read and change files, use the internet and the microphone, and start programs. The app says so before each Turn on. So only turn on a plugin when you trust its author, and tell the users of your plugin what it does with their text. The page of a plugin cannot load files or websites, but this is no protection: the plugin's own code has full internet access.
+A plugin is not in a sandbox. It runs with the user's account: it can read and change files, use the internet and the microphone, and start programs. The app says so before each Turn on, but not for its own T3 Code plugin while the files are the original ones. So only turn on a plugin when you trust its author, and tell the users of your plugin what it does with their text. The page of a plugin cannot load files or websites, but this is no protection: the plugin's own code has full internet access.
 
 A plugin gets only the text said with its own hotkeys. The app does not give it other dictations, the history, the user's word list or the settings.

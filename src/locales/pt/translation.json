@@ -732,7 +732,6 @@
     "dialog": {
       "title": "Ativar \"{{name}}\"?",
       "rights": "Este plugin é um código que o Only Whispers não verificou. Ele roda com a sua conta. Ele pode usar a internet e o microfone, e ler e alterar seus arquivos e logins salvos. Ative-o apenas se você confia na pessoa que o escreveu.",
-      "fromApp": "Este plugin vem com o Only Whispers. Ele roda com a sua conta e pode usar a internet e os seus arquivos.",
       "text": "Ele recebe o texto que você diz com os atalhos dele. Ele roda enquanto o Only Whispers está aberto.",
       "folder": "Pasta: {{folder}}"
     },

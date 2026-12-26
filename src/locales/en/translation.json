@@ -732,7 +732,6 @@
     "dialog": {
       "title": "Turn on \"{{name}}\"?",
       "rights": "This plugin is code that Only Whispers has not checked. It runs with your account. It can use the internet and the microphone, and read and change your files and saved sign-ins. Only turn it on if you trust the person who wrote it.",
-      "fromApp": "This plugin comes with Only Whispers. It runs with your account and can use the internet and your files.",
       "text": "It gets the text you say with its own hotkeys. It runs while Only Whispers is open.",
       "folder": "Folder: {{folder}}"
     },

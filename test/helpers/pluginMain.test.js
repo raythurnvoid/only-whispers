@@ -35,7 +35,7 @@ function pluginOptions(globals) {
   return options;
 }
 
-test("only the Turn on button turns a plugin on", async () => {
+test("only the Turn on button confirms a user plugin", async () => {
   let press;
   let shown;
   const confirm = runMain(
@@ -55,18 +55,14 @@ test("only the Turn on button turns a plugin on", async () => {
   );
   const answer = (choice) => {
     press = choice;
-    return confirm({ name: "Test", folder: "folder", fromApp });
+    return confirm({ name: "Test", folder: "folder" });
   };
-  let fromApp = false;
   assert.equal(await answer(({ buttons }) => buttons.indexOf("plugins.turnOn")), true);
   assert.equal(await answer(({ buttons }) => buttons.indexOf("common.cancel")), false);
   assert.equal(await answer(({ cancelId }) => cancelId), false, "Esc or the X");
   assert.equal(await answer(({ defaultId }) => defaultId), false, "Enter");
   assert.match(shown, /dialog\.rights/);
-  fromApp = true;
-  await answer(() => 0);
-  assert.doesNotMatch(shown, /dialog\.(rights|folder)/);
-  assert.match(shown, /dialog\.fromApp/);
+  assert.match(shown, /dialog\.folder/);
 });
 
 test("a plugin change does not cut a normal dictation, and quit ends the plugins", () => {

@@ -475,7 +475,8 @@ class PluginManager {
     return row;
   }
 
-  // Asks the user, then loads the plugin. It is on only when it could load.
+  // Asks the user, but not about the files that the app wrote. Then it loads the plugin, which is
+  // on only when it could load.
   async turnOn(id) {
     if (this.hosts.has(id) || this.turningOn.has(id)) return;
     this.turningOn.set(id, null);
@@ -485,7 +486,7 @@ class PluginManager {
       // Before the question, so the yes is for these files.
       const hash = await hashFolder(folder, manifest);
       const fromApp = hash === this.state.get(id)?.written;
-      if (!(await this.confirmTurnOn({ name: manifest.name, folder, fromApp }))) return;
+      if (!fromApp && !(await this.confirmTurnOn({ name: manifest.name, folder }))) return;
       const host = this._createHost(id, manifest, hash);
       this.turningOn.set(id, host);
       this.failed.delete(id);
