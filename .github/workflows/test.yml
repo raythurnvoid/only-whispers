@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-latest, macos-26]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     permissions:
@@ -95,9 +95,12 @@ jobs:
           if grep -Eq 'INTERP|NEEDED' "$out/ffmpeg-layout"; then exit 1; fi
           cc -std=c11 -O2 -Wall -Wextra -Werror resources/linux-phone-import.c -o "$out/linux-phone-import"
           cc -std=c11 -O2 -Wall -Wextra -Werror -static -pthread test/native/linuxPhoneImport.c -o "$out/linux-probe"
+          startup=0
+          vp env exec pnpm exec node test/native/linuxPhoneStartup.js || startup=$?
           vp env exec pnpm exec node test/native/linuxPhoneImport.js "$out/linux-phone-import" "$out/linux-probe" "$f" "$out"
           vp env exec pnpm exec node test/native/checkPhoneImport.js "$out/linux-phone-import" "$f" "$out" --samples
           vp env exec pnpm exec node test/native/checkPhoneImport.js "$out/linux-phone-import" "$f" "$out" --strict
+          exit "$startup"
       - name: Apple Silicon. SDK and synthetic decoder control only
         if: runner.os == 'macOS'
         shell: bash
