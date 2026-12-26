@@ -1422,7 +1422,7 @@ Test on an RTX 2060 with 6 GB. It ran the app's own `localCleanup.js` with its o
 
 ## FFmpeg's start (2026-12-26)
 
-Laptop with an RTX 4060, installed app 0.1.78. The speech worker started a new FFmpeg for each recording. In the timing log three dictations waited 3.2, 5.1 and 7.7 s for the end of their sound. In all three FFmpeg got its start less than 0.5 s before the stop. With at least 1.5 s before the stop (75 recordings), the wait was never over 0.45 s.
+Laptop with an RTX 2060, installed app 0.1.78. The speech worker started a new FFmpeg for each recording. In the timing log three dictations waited 3.2, 5.1 and 7.7 s for the end of their sound. In all three FFmpeg got its start less than 0.5 s before the stop. With at least 1.5 s before the stop (75 recordings), the wait was never over 0.45 s.
 
 - **The first start of a new FFmpeg file is slow**, since Windows checks it: 3.0 to 5.8 s in the first rounds, and about 1.0 to 1.3 s in the last ones (table, with the 0.4 s of the recording). The second start takes 0.06 to 0.43 s. The 3.2 s one was the first dictation after an app update. The 7.7 s one, a minute later, is not explained.
 - **Fix in 0.1.79: one FFmpeg always waits.** It holds 28 MB and uses no processor time. The next one starts 2 s after a text, since a slow start holds up the worker. 23 of 186 recordings began sooner than that and start their own, as before.
