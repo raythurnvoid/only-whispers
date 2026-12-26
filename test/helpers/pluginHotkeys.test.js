@@ -182,7 +182,10 @@ function setupGnome({ mode = "push", ask = () => true } = {}) {
   };
   gnome.globalShortcutsPortal = {
     isAvailable: () => true,
-    unregisterKeybinding: async () => world.held.clear(),
+    unregisterKeybinding: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5)); // GNOME needs some ms too.
+      world.held.clear();
+    },
     registerKeybinding: async (trigger, callback, plugins) => {
       const all = [{ id: normalSlot, trigger, callback }, ...plugins];
       world.held.clear();
@@ -225,7 +228,7 @@ function setupGnome({ mode = "push", ask = () => true } = {}) {
   };
   // A changed key of a plugin goes to GNOME in the background.
   world.settled = async () => {
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 6; i++) {
       await manager.gnomeQueue;
       await new Promise((resolve) => setImmediate(resolve));
     }
@@ -320,16 +323,27 @@ test("GNOME: a change while the switch to Hold or Tap waits for the user", async
   assert.deepEqual([await toHold, (await adding).success], [true, true]);
   assert.deepEqual([...world.held.keys()], ["F8", "CTRL+ALT+n"], "the new key holds too");
 
-  question = world.question();
-  const changing = world.addTalk("Control+Alt+M");
-  await question.asked;
-  const toTap = world.manager.setActivationMode("tap");
-  world.manager.unregisterSlot(TALK.slot);
-  question.answer(true);
-  await Promise.all([changing, toTap]);
-  await world.settled();
-  assert.deepEqual([...world.held], [], "Hold does not come back");
-  assert.deepEqual([...world.pressed], [["dictation", "F8"]]);
+  const toTap = () => world.manager.setActivationMode("tap");
+  const turnOff = () => world.manager.unregisterSlot(TALK.slot);
+  for (const steps of [
+    [toTap, turnOff],
+    [turnOff, toTap],
+  ]) {
+    await world.manager.setActivationMode("push");
+    question = world.question();
+    const changing = world.addTalk("Control+Alt+M");
+    await question.asked;
+    const done = [];
+    for (const step of steps) {
+      done.push(step());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    question.answer(true);
+    await Promise.all([changing, ...done]);
+    await world.settled();
+    assert.deepEqual([...world.held], [], "Hold does not come back");
+    assert.deepEqual([...world.pressed], [["dictation", "F8"]]);
+  }
 });
 
 test("a no to the plugin's key in GNOME keeps Hold for the normal key", async () => {
@@ -394,8 +408,10 @@ for (const answer of [true, false]) {
 test("a no to the key of a second plugin in GNOME keeps Hold for the first one", async () => {
   const world = setupGnome({ ask: (all) => !all.some(({ trigger }) => trigger === "CTRL+ALT+m") });
   const other = { ...TALK, slot: "plugin:other:talk" };
-  const addOther = (key) =>
-    world.manager.registerSlot(other.slot, key, () => {}, { atomic: true, plugin: other });
+  const addOther = async (key) => {
+    await world.manager.gnomeManager.unregisterPushToTalk(); // The open hotkey field does this.
+    await world.manager.registerSlot(other.slot, key, () => {}, { atomic: true, plugin: other });
+  };
   await world.start();
   await world.addTalk("Control+Alt+N");
   await addOther("Control+Alt+M");

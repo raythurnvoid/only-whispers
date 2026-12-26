@@ -689,6 +689,21 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     assert.equal(world.slots.size, 0);
   });
 
+  test("a refused key does not stay in the file when something else is saved", async (t) => {
+    const { userData, world, manager } = setup(t, {
+      manifest: { ...MANIFEST, hotkeys: [...MANIFEST.hotkeys, NEXT] },
+    });
+    await manager.turnOn("t3code");
+    await manager.setHotkey("t3code", "talk", "F22");
+    world.registerMs = 50;
+    const refused = manager.setHotkey("t3code", "talk", "F21");
+    world.registerMs = 0;
+    await manager.setHotkey("t3code", "next", "F23");
+    assert.equal((await refused).success, false);
+    const saved = JSON.parse(fs.readFileSync(path.join(userData, "plugins.json"), "utf8"));
+    assert.deepEqual(saved.t3code.hotkeys, { talk: "F22", next: "F23" });
+  });
+
   test("a changed plugin does not stop the start of the next one", async (t) => {
     const hotkeys = ["one", "two"].map((id) => ({ id, title: id, type: "dictation" }));
     const { folder, write, world, manager, create } = setup(t, {

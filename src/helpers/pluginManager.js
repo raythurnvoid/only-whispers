@@ -566,6 +566,7 @@ class PluginManager {
           // KDE removes the old hotkey before it refuses the new one.
           await this._registerHotkey(id, hotkeyId, old);
         } else saved.hotkeys.delete(hotkeyId);
+        this._save();
         this.onHotkeysChanged();
         return { success: false, message: result?.error };
       }

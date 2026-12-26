@@ -348,7 +348,6 @@ class HotkeyManager extends EventEmitter {
         `[HotkeyManager] GNOME slot "${slotName}" set to "${hotkey}" (GNOME format: "${gnomeHotkey}")`
       );
       if (options?.plugin) slot.holdRefused = false;
-      this.gnomeManager.heldPlugins.delete(slotName); // That was the old key.
       if (this._canPluginKeyHold(slotName, hotkey) && !slot.holdRefused) {
         await this._bindGnomeHoldKeys();
       }
@@ -1107,13 +1106,17 @@ class HotkeyManager extends EventEmitter {
           description: `${slot.plugin.name}: ${slot.plugin.title}`,
           callback: (...args) => slot.callback(...args),
         }));
-      const old = new Set(gnome.heldPlugins);
       const result = await gnome.registerPushToTalk(hotkey, callback, plugins);
       this.emit("plugin-hotkeys-changed"); // The key listener watches the keys that hold too.
+      if (result === true) {
+        for (const plugin of plugins) this.slots.get(plugin.slotName).allowedKey = plugin.hotkey;
+      }
       if (result !== false || !plugins.length) return result;
       // The user said no to the new keys of plugins, or GNOME can't take them. They are press to
       // start and stop then, and the other keys still hold.
-      const added = plugins.filter(({ slotName }) => !old.has(slotName));
+      const added = plugins.filter(
+        (plugin) => this.slots.get(plugin.slotName).allowedKey !== plugin.hotkey
+      );
       for (const { slotName, hotkey: refused } of added.length ? added : plugins) {
         const slot = this.slots.get(slotName);
         if (slot.hotkeys[0] === refused) slot.holdRefused = true;
@@ -1132,9 +1135,13 @@ class HotkeyManager extends EventEmitter {
 
   // Gives the Hold keys to GNOME again after the key of a plugin changed.
   async _bindGnomeHoldKeys() {
-    // A start or a new mode can wait for the user's answer. Its key and mode are set right after.
-    await this.gnomeQueue.catch(() => {});
-    await new Promise((resolve) => setImmediate(resolve));
+    // Another call can wait for the user's answer. Its key and mode are set right after it.
+    let queue;
+    do {
+      queue = this.gnomeQueue;
+      await queue.catch(() => {});
+      await new Promise((resolve) => setImmediate(resolve));
+    } while (queue !== this.gnomeQueue);
     if (this.activationMode !== "push" || this.nativeRegistrationPending) return;
     await this.registerGnomeDictationHotkey(this.currentHotkey, this.hotkeyCallback);
   }

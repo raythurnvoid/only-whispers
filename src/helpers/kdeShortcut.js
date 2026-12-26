@@ -195,6 +195,7 @@ class KDEShortcutManager {
             resolve(ifc);
           });
       });
+      if (this.componentProxy) return true; // Another key was faster.
 
       iface.on("globalShortcutPressed", (componentUnique, shortcutUnique, timestamp) => {
         debugLogger.log("[KDEShortcut] Shortcut pressed", { componentUnique, shortcutUnique });
