@@ -173,14 +173,14 @@ export default function (app) {
 
 The app calls these places targets.
 
-- **`app.setTargets(targets, chosen)`** gives the app the whole list, in the order of the hotkey. Each target has an `id`, a text of your own, and a `name` for the pill (cut after 80 characters). It throws when one of them is empty or two targets have the same `id`, so check what the user types first. Call it again after each change.
+- **`app.setTargets(targets, chosen)`** gives the app the whole list, in the order of the hotkey. Each target has an `id`, a text of your own, and a `name` for the pill (cut after 80 characters). It throws when one of them is empty or two targets have the same `id`, so check what the user types first. Call it again after each change. With an empty list, the pill shows `Nothing picked`.
 - **`chosen`** is the `id` to go to now. Leave it out and the app keeps the picked one. If that one is gone, the app goes to the one that is now at its place in the list.
 - **`null` as `chosen`** (`api` 3) also keeps the picked one, but the app never picks another one by itself. When the picked one is gone, or nothing was picked yet, the pill shows `Nothing picked` until the user picks one. Use it when a text must never go to a wrong place. `onDictation` then gets no `target`, so throw an error that says how to pick one. On your page, `chosen` is then `undefined`.
 - **The app keeps the list** and the picked target, also when it is closed. Switching works while your plugin is busy, and no code of yours runs.
 - **`onDictation`** gets `target`, the `id` that was picked when the user stopped speaking. The user can switch until then. The target can be gone from your list when the text arrives, so check it when that matters.
 - **The hotkey** has the type `"next-target"`. After the last target comes the first one. The user picks its key too.
 - On Windows and Linux, the "next" key also works while Shift, Ctrl, Alt or Win is held down.
-- On macOS, the "next" key can do nothing while another hotkey with more than one key is held down.
+- On macOS with Hold on, the best "next" key is a mouse button or a right-side modifier (such as Right Option). Another key can do nothing while the user holds a hotkey, and while Fn is held it can cancel the recording.
 
 ### A page in Settings
 

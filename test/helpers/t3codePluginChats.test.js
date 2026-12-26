@@ -108,15 +108,17 @@ describe("the chats of the T3 Code plugin", { concurrency: 4 }, () => {
   });
 
   it("adds a chat of another project by its link, and warns its agent once", async (t) => {
-    const { say, page, world, names, chosen, messages } = await setup(t);
+    const { say, page, add, world, names, chosen, messages } = await setup(t);
     world(({ chats }) => chats.push(otherChat("thread:x", { title: "Shop", projectId: "q" })));
-    const { chats } = await page({ type: "add", chat: LINK });
+    const { chats, added } = await page({ type: "add", chat: LINK });
     assert.deepEqual(names(), ["Login", "Shop"]);
-    assert.equal(chosen(), "Shop", "the user wants to speak there now");
+    assert.equal(chosen(), "Login", "the page picks it, when the user picked nothing after it");
     assert.equal(chats[1].model, "gpt-6.1");
-    await page({ type: "add", chat: "mcp:login" });
+    assert.equal(added, chats[1].id);
+    await add("mcp:login");
     assert.deepEqual([names().length, chosen()], [2, "Login"], "a second time only picks it");
-    await page({ type: "add", chat: "thread:x" });
+    await add("thread:x");
+    assert.deepEqual([names().length, chosen()], [2, "Shop"]);
 
     // The note would be a wrong answer to a question.
     world((now) => Object.assign(now.chats[1], { asks: true, delivery: "answered" }));
@@ -132,10 +134,10 @@ describe("the chats of the T3 Code plugin", { concurrency: 4 }, () => {
   });
 
   it("sends while its file cannot be saved, and saves it later", async (t) => {
-    const { say, page, world, file, messages } = await setup(t);
+    const { say, add, world, file, messages } = await setup(t);
     world(({ chats }) => chats.push(otherChat("thread:x", { title: "Shop", projectId: "q" })));
     fs.mkdirSync(`${file}.new`); // It cannot write there.
-    await page({ type: "add", chat: LINK });
+    await add(LINK);
     assert.equal(await say("one"), "Sent", "its first text, so the list changes");
     assert.equal(messages().Shop.length, 1);
     const saved = () => JSON.parse(fs.readFileSync(file, "utf8")).chats;

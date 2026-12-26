@@ -53,7 +53,17 @@ async function openPage(t, { chats = [], files = {}, modes = {} } = {}) {
   const buttons = () => elements.get("chats").children.flatMap(({ children }) => children);
   const [, script] = HTML.match(/<script>([\s\S]*)<\/script>/);
   const window = {};
-  vm.runInNewContext(script, { document, window, setTimeout, plugin: plugin.bridge });
+  let held; // The next chat that is added waits for this.
+  const bridge = {
+    ...plugin.bridge,
+    call(message) {
+      if (!held || message.type !== "add") return plugin.bridge.call(message);
+      const wait = held;
+      held = undefined;
+      return wait.then(() => plugin.bridge.call(message));
+    },
+  };
+  vm.runInNewContext(script, { document, window, setTimeout, plugin: bridge });
 
   const { chats: list, state, field, found, note, problem, again } = Object.fromEntries(elements);
   const texts = (element) => element.children.map((child) => child.textContent);
@@ -67,6 +77,12 @@ async function openPage(t, { chats = [], files = {}, modes = {} } = {}) {
   return {
     ...plugin,
     ...{ window, field, found, note, problem, again, texts, type, press, row },
+    // Gives the function that lets it go on.
+    holdNextAdd() {
+      let go;
+      held = new Promise((resolve) => (go = resolve));
+      return go;
+    },
     state: () => state.textContent,
     focused: () => document.activeElement,
     marked: () => found.children.find(({ ariaSelected }) => ariaSelected === "true").textContent,
@@ -158,6 +174,48 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     assert.deepEqual(page.messages(), { [LOGIN.title]: [], [LOGS.title]: [] });
   });
 
+  it("keeps the last pick of the user when T3 Code is slow with a chat", async (t) => {
+    const shop = otherChat("mcp:c", { title: "Shop" });
+    const page = await openPage(t, { chats: [LOGIN, LOGS, shop] });
+    const add = async (name) => {
+      page.type(name);
+      await page.pageSettled();
+      page.press("Enter");
+    };
+    const isAdded = () => until(() => page.note.textContent !== "Adding the chat…");
+    // T3 Code has this chat only after the user did something else.
+    const addSlowly = async (name, meanwhile) => {
+      const answer = page.holdNextAdd();
+      await add(name);
+      await meanwhile();
+      answer();
+      await isAdded();
+    };
+    await add("login");
+    await isAdded();
+
+    await addSlowly("logs", () => page.row("Fix").children[0].onclick()); // It is picked already.
+    assert.equal(page.rows().length, 2, "the chat is on the list");
+    assert.equal(page.chosen(), LOGIN.title, "a click after it counts");
+
+    await addSlowly("shop", page.pressNext);
+    assert.equal(page.rows().length, 3);
+    assert.equal(page.chosen(), LOGS.title, "a press of Next chat after it counts");
+
+    await addSlowly("shop", async () => {
+      await add("login");
+      await until(() => page.chosen() === LOGIN.title);
+    });
+    assert.equal(page.chosen(), LOGIN.title, "a chat that was added after it counts");
+
+    await addSlowly("shop", async () => {
+      page.row("Fix").children[1].onclick();
+      await until(() => !page.chosen());
+    });
+    assert.equal(page.chosen(), "Shop", "taking a chat off the list is no pick");
+    await page.pageSettled();
+  });
+
   it("adds with the keys, and a chat of another project by its link", async (t) => {
     const other = otherChat("thread:x", { title: "Shop", projectId: "q" });
     const page = await openPage(t, { chats: [LOGIN, LOGS, other] });
@@ -206,6 +264,7 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     await until(() => !page.options().length);
     page.field.onclick();
     assert.equal(page.options().length, 1, "the text is still there");
+    await page.pageSettled();
   });
 
   it("says what to do when T3 Code has no chat, is closed or refuses a link", async (t) => {

@@ -111,6 +111,7 @@
   let lookProblem = ""; // Why the last look failed.
   let callProblem = ""; // Why the last click on something else failed.
   let adding = 0; // The chats that T3 Code looks up for the user.
+  let picks = 0; // How often the user picked a chat. T3 Code can be slow, and the last pick counts.
   let open = false; // The list under the field.
   let marked = 0; // The chat in that list that Enter adds.
   let drawn = {}; // What the two lists show now.
@@ -147,9 +148,13 @@
         const chat = known.chats.find((entry) => entry.id === id);
         const pick = make(
           "button",
-          { id: `pick-${id}`, className: "pick", onclick: () => plugin.choose(id) },
+          { id: `pick-${id}`, className: "pick" },
           ...describe(name, lineOf(chat ?? {}))
         );
+        pick.onclick = () => {
+          picks++;
+          plugin.choose(id);
+        };
         pick.ariaPressed = String(id === chosen);
         const title = `Take "${name}" off this list`;
         const remove = make("button", { id: `remove-${id}`, title, textContent: "×" });
@@ -213,13 +218,15 @@
 
   // Without a type, the plugin only says what it knows. That needs no T3 Code.
   async function ask(message) {
+    let answer;
     if (message.type) callProblem = "";
     try {
-      known = await plugin.call(message);
+      known = answer = await plugin.call(message);
     } catch (error) {
       callProblem = error.message;
     }
     draw();
+    return answer;
   }
 
   // Asks T3 Code for its chats.
@@ -243,10 +250,12 @@
   }
 
   async function add({ chat }) {
+    const pick = ++picks;
     field.value = "";
     adding++;
     show(false);
-    await ask({ type: "add", chat });
+    const answer = await ask({ type: "add", chat });
+    if (answer && pick === picks) plugin.choose(answer.added);
     adding--;
     drawFound();
   }
@@ -285,6 +294,7 @@
   foundList.onmousedown = again.onmousedown = (event) => event.preventDefault();
 
   plugin.onTargets((now) => {
+    if (now.chosen && now.chosen !== chosen) picks++; // Also with the "Next chat" key.
     ({ targets, chosen } = now);
     drawChats();
     ask({}); // For the second line of a new row.

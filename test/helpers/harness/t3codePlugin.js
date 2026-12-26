@@ -127,12 +127,19 @@ async function setupT3Plugin(t, files, saved) {
     const { result, error } = await manager.callPage(ID, message);
     return error ? `error: ${error}` : result;
   };
+  // As the page does it: the plugin adds the chat, then the page picks it.
+  const add = async (chat) => {
+    const answer = await page({ type: "add", chat });
+    if (answer.added) choose(answer.added);
+    return answer;
+  };
 
   return {
     home,
     world,
     restart,
     page,
+    add,
     dataDir,
     shown,
     target,

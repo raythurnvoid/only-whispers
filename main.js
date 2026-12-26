@@ -619,9 +619,10 @@ async function startApp() {
       if (hotkeyManager.isInListeningMode()) return;
       const plugin = hotkeyManager.findPluginByHotkey(key);
       if (plugin?.type === "next-target") windowManager.pressNextTarget(plugin);
-      else if (plugin && windowManager.getActivationMode() === "push")
+      else if (plugin && windowManager.getActivationMode() === "push") {
+        if (Date.now() - windowManager.macPushEndedAt < POST_STOP_COOLDOWN_MS) return;
         windowManager.startMacCompoundPushToTalk(key, plugin);
-      else if (plugin) windowManager.sendToggleDictation(key, plugin);
+      } else if (plugin) windowManager.sendToggleDictation(key, plugin);
     };
 
     globeKeyManager.on("globe-down", async () => {

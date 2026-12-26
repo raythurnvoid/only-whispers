@@ -6,7 +6,7 @@ Say something with your agent hotkey. The text goes to the chat in T3 Code that 
 
 1. Settings > Plugins > T3 Code > Turn on.
 2. Add a chat. Click the field to see your chats in "No project". For a chat in another project, paste its link ("Copy link" in the menu of the chat): T3 Code gives this plugin no list of your projects.
-3. Pick a hotkey for "Talk to the agent" and one for "Next chat". For Next chat, take a key that you use for nothing else: on Windows and Linux, it also works while Shift, Ctrl, Alt or Win is held down.
+3. Pick a hotkey for "Talk to the agent" and one for "Next chat". For Next chat, take a key that you use for nothing else: on Windows and Linux, it also works while Shift, Ctrl, Alt or Win is held down. On macOS with Hold on, take a mouse button or a right-side modifier (such as Right Option): another key can do nothing while you hold your hotkey, and while you hold Fn it can cancel the recording.
 
 ## Use it
 

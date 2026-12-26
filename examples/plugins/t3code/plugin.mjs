@@ -143,11 +143,11 @@ export default function (app) {
   }
 
   // Saves the list and gives it to the app, for the pill, the "Next chat" hotkey and the page.
-  // pick is the id of the chat to go to now. With null, the picked one stays, and the app picks no
-  // other one when it is gone. So words go only to a chat that the user picked.
-  function save(pick = null) {
+  // With null, the picked chat stays, and the app picks no other one when it is gone. So words go
+  // only to a chat that the user picked.
+  function save() {
     write();
-    app.setTargets(data.chats, pick);
+    app.setTargets(data.chats, null);
   }
   save();
 
@@ -165,7 +165,8 @@ export default function (app) {
       data.chats.push(entry);
     }
     Object.assign(entry, details(thread));
-    save(entry.id);
+    save();
+    return entry.id;
   }
 
   // Gives the chats that the page can offer, and takes over new titles from T3 Code.
@@ -214,7 +215,7 @@ export default function (app) {
     async onPage({ type, chat, id }) {
       let more;
       if (type === "search") more = await search();
-      if (type === "add") await addChat(chat);
+      if (type === "add") more = { added: await addChat(chat) }; // The page picks it.
       if (type === "remove") {
         data.chats = data.chats.filter((entry) => entry.id !== id);
         save();

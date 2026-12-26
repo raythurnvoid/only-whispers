@@ -742,7 +742,13 @@ for (const [name, plugin] of [
         tap,
         "a second tap locks nothing"
       );
-      assert.equal(starts().length, 1);
+      press(1000, 100);
+      assert.deepEqual(
+        during(() => press(1000, 1000)),
+        key === "Command+J" ? HELD : [],
+        "a press right after a release"
+      );
+      assert.equal(starts().length, key === "Command+J" ? 3 : 2);
       checkStarts(starts);
     });
   }
@@ -800,6 +806,23 @@ test("macOS: a plugin key does nothing while Settings waits for a hotkey", (t) =
     assert.deepEqual(channels(), []);
     t.mock.timers.reset();
   }
+});
+
+test("macOS: Next chat on a key of our listener works while a plugin key is held", (t) => {
+  const { manager, switches, channels } = makePluginManager(t, {
+    mode: "push",
+    platform: "darwin",
+  });
+  const keys = runMacListener(manager, { dictation: "F19", plugin: "GLOBE", next: "MouseButton4" });
+  t.mock.timers.tick(1000);
+  keys.emit("globe-down");
+  t.mock.timers.tick(1000);
+  keys.emit("mouse-button-down", "MouseButton4");
+  keys.emit("mouse-button-up", "MouseButton4");
+  assert.equal(switches.length, 1);
+  assert.deepEqual(channels(), ["prepare-dictation", "start-dictation"]);
+  keys.emit("globe-up");
+  assert.equal(channels().at(-1), "stop-dictation");
 });
 
 for (const [key, event] of Object.entries(MAC_EVENTS)) {

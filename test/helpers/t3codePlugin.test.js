@@ -21,9 +21,9 @@ describe("the T3 Code plugin", { concurrency: 4 }, () => {
   });
 
   it("warns the agent of a new chat once, and sends each text as it is", async (t) => {
-    const { say, page, world, messages } = await setup(t, {});
+    const { say, add, world, messages } = await setup(t, {});
     world(({ chats }) => chats.push(otherChat("mcp:a", { title: "A" })));
-    await page({ type: "add", chat: "mcp:a" });
+    await add("mcp:a");
     const text = 'Say "a & b" %PATH% $HOME `x`\nÜber 日本語 🎉';
     await say(text);
     await say(text);
@@ -43,9 +43,9 @@ describe("the T3 Code plugin", { concurrency: 4 }, () => {
 
   for (const state of ["archived", "deleted"]) {
     it(`sends nowhere else when the picked chat is ${state}`, async (t) => {
-      const { say, page, world, names, chosen, restart, messages } = await setup(t);
+      const { say, page, add, world, names, chosen, restart, messages } = await setup(t);
       world(({ chats }) => chats.push(otherChat("mcp:b", { title: "Logs" })));
-      await page({ type: "add", chat: "mcp:b" });
+      await add("mcp:b");
       world(({ chats }) => (chats[1][state] = true));
       assert.equal(await say("one"), GONE);
       await page({ type: "search" });
@@ -53,7 +53,7 @@ describe("the T3 Code plugin", { concurrency: 4 }, () => {
       assert.equal(await say("two"), GONE);
       assert.deepEqual(messages(), { Login: [], Logs: [] });
       assert.deepEqual([names(), chosen()], [["Login", "Logs"], "Logs"], "the user decides");
-      assert.equal(await page({ type: "add", chat: "mcp:b" }), "error: This chat cannot be added.");
+      assert.equal(await add("mcp:b"), "error: This chat cannot be added.");
     });
   }
 

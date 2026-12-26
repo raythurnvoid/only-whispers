@@ -84,6 +84,7 @@ class WindowManager {
     this.isQuitting = false;
     this.loadErrorShown = false;
     this.macCompoundPushState = null;
+    this.macPushEndedAt = 0;
     this.winPushState = null;
     this._windowsStartKey = null;
     this._heldPush = null; // A key that went down while the text was processed.
@@ -786,6 +787,7 @@ class WindowManager {
 
     const wasRecording = this.macCompoundPushState.isRecording;
     this.macCompoundPushState = null;
+    this.macPushEndedAt = Date.now();
 
     if (wasRecording && cancel) {
       this.sendCancelDictation();
