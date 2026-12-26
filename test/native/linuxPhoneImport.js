@@ -24,6 +24,64 @@ async function main() {
   let connections = 0;
   server.on("connection", () => connections++);
 
+  // Match the static decoder's argv, empty environment and read-only stderr.
+  const args = [
+    "-hide_banner -nostdin -nostats -loglevel quiet -threads 1 -filter_threads 1",
+    "-xerror -abort_on empty_output -protocol_whitelist fd -format_whitelist",
+    "aac,ac3,aiff,amr,amrnb,amrwb,ape,asf,au,avi,caf,flac,matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,mp3,mpeg,mpegts,ogg,wav,wv",
+    "-i fd: -map 0:a:0 -vn -sn -dn -map_metadata -1 -map_metadata:s:a -1",
+    "-map_chapters -1 -threads 1 -ac 1 -ar 16000 -c:a pcm_s16be -f s16be pipe:1",
+  ].join(" ").split(" ");
+
+  function decode(direct, stats) {
+    const fd = fs.openSync(input, "r");
+    try {
+      const file = direct ? ffmpeg : helper;
+      const params = direct ? args : [ffmpeg];
+      const options = {
+        cwd, env: {}, stdio: [fd, "pipe", direct ? fd : "pipe"],
+        timeout: 5000, killSignal: "SIGKILL", maxBuffer: 64 * 1024,
+      };
+      if (!stats) return spawnSync(file, params, { ...options, argv0: "ffmpeg" });
+      const flags = ["-qq", "-f", "-c", "-Z", "-U", "errors,name", "--kill-on-exit", "-o", stats];
+      if (direct) flags.push("--argv0=ffmpeg");
+      return spawnSync("/usr/bin/strace", [...flags, file, ...params], options);
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
+  function failedCalls(direct, pcm) {
+    const fifo = path.join(cwd, "counts");
+    const made = spawnSync("/usr/bin/mkfifo", ["-m", "600", fifo], {
+      env: {}, cwd, stdio: "ignore", timeout: 5000,
+    });
+    if (made.status !== 0) return null;
+    let fd;
+    try {
+      fd = fs.openSync(fifo, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+      const child = decode(direct, fifo);
+      if (child.error) return null;
+      if (direct ? child.status !== 0 || !child.stdout.equals(pcm) : child.signal !== "SIGSEGV") {
+        return null;
+      }
+      const table = fs.readFileSync(fd, "ascii");
+      if (!/^[ \t]*errors[ \t]+syscall$/m.test(table)) return null;
+      if (/^[ \t]+total$/m.test(table) && !/^[ \t]*\d+/m.test(table)) return "none";
+      const counts = [];
+      let sum = 0;
+      for (const [, number, name] of table.matchAll(/^[ \t]*(\d+)[ \t]+([a-z][a-z0-9_]*)$/gm)) {
+        if (name === "total") return sum === Number(number) ? counts.join(" ") : null;
+        sum += Number(number);
+        counts.push(name + "=" + number);
+      }
+      return null;
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd);
+      fs.unlinkSync(fifo);
+    }
+  }
+
   function run(binary, args, stdin = "r", output = "pipe") {
     const fd = stdin === "pipe" ? "pipe" : fs.openSync(input, stdin);
     const extra = fs.openSync(other, "r");
@@ -121,13 +179,45 @@ async function main() {
     const pcm = Buffer.alloc(3200);
     for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16BE(i - 1600, i);
     fs.writeFileSync(input, Buffer.concat([header, pcm]));
-    const decoded = run(helper, [ffmpeg]);
-    assert.equal(decoded.status, 0, "static FFmpeg decoded AU");
-    assert.ok(decoded.stdout.equals(pcm), "mono 16 kHz signed big-endian samples match");
+    let matched = false;
+    try {
+      const result = decode(true);
+      matched = !result.error && result.status === 0 && result.stdout.equals(pcm);
+      console.log("Direct AU", result.signal || result.status, "all 3200 bytes matched", matched);
+    } catch {
+      console.log("Direct AU failed to start");
+    }
+    try {
+      const decoded = run(helper, [ffmpeg]);
+      assert.equal(decoded.status, 0, "static FFmpeg decoded AU");
+      assert.ok(decoded.stdout.equals(pcm), "mono 16 kHz signed big-endian samples match");
+    } catch (error) {
+      // Only count failed calls for this exact crash. Always return the original failure.
+      if (matched && error.actual === "SIGSEGV") {
+        try {
+          if (!fs.existsSync("/usr/bin/strace")) {
+            console.log("Counts inconclusive. No installed strace.");
+          } else {
+            const direct = failedCalls(true, pcm);
+            const protectedCounts = direct && failedCalls(false, pcm);
+            if (protectedCounts) {
+              console.log("Failed calls direct", direct);
+              console.log("Failed calls protected including launcher", protectedCounts);
+            } else {
+              console.log("Counts inconclusive. No matching pair of summaries.");
+            }
+          }
+        } catch {
+          console.log("Counts inconclusive. Diagnostic unavailable.");
+        }
+      }
+      throw error;
+    }
     fs.writeFileSync(input, "invalid media");
     const invalid = run(helper, [ffmpeg]);
     assert.notEqual(invalid.status, 0);
     assert.equal(invalid.stdout.length, 0);
+    assert.ok(matched, "direct FFmpeg must decode every sample");
     console.log("Linux phone import checks passed");
   } finally {
     if (server.listening) server.close();

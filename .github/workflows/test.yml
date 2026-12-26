@@ -86,7 +86,10 @@ jobs:
           out=$(realpath "$RUNNER_TEMP")
           f=$(realpath node_modules/ffmpeg-static/ffmpeg)
           test -x "$f"
-          sha256sum "$f" | cut -d' ' -f1
+          digest=$(sha256sum "$f" | cut -d' ' -f1)
+          echo "$digest"
+          test "$digest" = "e7e7fb30477f717e6f55f9180a70386c62677ef8a4d4d1a5d948f4098aa3eb99"
+          ulimit -c 0
           readelf -h "$f" | grep -q 'X86-64'
           readelf -l -d "$f" > "$out/ffmpeg-layout"
           if grep -Eq 'INTERP|NEEDED' "$out/ffmpeg-layout"; then exit 1; fi
@@ -103,7 +106,7 @@ jobs:
           test "$(uname -m)" = arm64 && test "$(id -u)" != 0 || exit 1
           f=node_modules/ffmpeg-static/ffmpeg
           test -x "$f"
-          xcrun lipo -verify_arch arm64 "$f"
+          xcrun lipo "$f" -verify_arch arm64
           shasum -a 256 "$f" | cut -d' ' -f1
           xcrun clang -fsyntax-only -arch arm64 -fobjc-arc -fblocks test/native/mac-fixture.m
           xcrun clang -fsyntax-only -arch arm64 -fobjc-arc -fblocks -DSERVICE test/native/mac-fixture.m
