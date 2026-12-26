@@ -55,28 +55,30 @@ static bool decode(xpc_object_t request, int input, int output) {
     return started && waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
-int main(void) {
-    xpc_main(^(xpc_connection_t peer) {
-        if (xpc_connection_set_peer_team_identity_requirement(peer, HOST_ID)) {
-            xpc_connection_cancel(peer);
-            return;
+static void handlePeer(xpc_connection_t peer) {
+    if (xpc_connection_set_peer_team_identity_requirement(peer, HOST_ID)) {
+        xpc_connection_cancel(peer);
+        return;
+    }
+    xpc_connection_set_event_handler(peer, ^(xpc_object_t event) {
+        if (xpc_get_type(event) != XPC_TYPE_DICTIONARY) return;
+        @autoreleasepool {
+            xpc_object_t response = xpc_dictionary_create_reply(event);
+            if (!response) return;
+            int in = xpc_dictionary_dup_fd(event, "in");
+            int out = xpc_dictionary_dup_fd(event, "out");
+            bool ok = decode(event, in, out);
+            if (in >= 0) close(in);
+            if (out >= 0) close(out);
+            xpc_dictionary_set_bool(response, "ok", ok);
+            xpc_connection_send_message(peer, response);
         }
-        xpc_connection_set_event_handler(peer, ^(xpc_object_t event) {
-            if (xpc_get_type(event) != XPC_TYPE_DICTIONARY) return;
-            @autoreleasepool {
-                xpc_object_t response = xpc_dictionary_create_reply(event);
-                if (!response) return;
-                int in = xpc_dictionary_dup_fd(event, "in");
-                int out = xpc_dictionary_dup_fd(event, "out");
-                bool ok = decode(event, in, out);
-                if (in >= 0) close(in);
-                if (out >= 0) close(out);
-                xpc_dictionary_set_bool(response, "ok", ok);
-                xpc_connection_send_message(peer, response);
-            }
-        });
-        xpc_connection_resume(peer);
     });
+    xpc_connection_resume(peer);
+}
+
+int main(void) {
+    xpc_main(handlePeer);
 }
 #else
 int main(int argc, char **argv) {
