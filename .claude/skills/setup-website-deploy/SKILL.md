@@ -1,13 +1,13 @@
 ---
 name: setup-website-deploy
-description: Set up or repair the automatic Cloudflare deploy of the website (website/ → only-whispers.bonobo-senate.com). Use when the "Deploy website" GitHub Action fails with an authentication error, when the Cloudflare API token must be rotated (it expires every 7 days), or on a new Cloudflare account or a new computer.
+description: Set up or repair the automatic Cloudflare deploy of the website (website/ → only-whispers.bonobo-senate.com). Use when the "Deploy website" GitHub Action fails with an authentication error, when the Cloudflare API token must be rotated (it expires after 1 month), or on a new Cloudflare account or a new computer.
 ---
 
 # Set up the website deploy
 
 The website in `website/` is a Cloudflare Worker with static assets (`website/wrangler.jsonc`). The GitHub Action `.github/workflows/deploy-website.yml` deploys it on every push to `main` that changes `website/`. It reads two values from the GitHub repo settings, named in the `env` of its Deploy step:
 
-- a secret with a Cloudflare API token. **The token expires every 7 days**, so this skill is mostly for rotating it.
+- a secret with a Cloudflare API token. **The token expires after 1 month**, so this skill is mostly for rotating it.
 - a variable with the Cloudflare account id.
 
 ## Rules
@@ -29,6 +29,8 @@ gh run list --repo raythurnvoid/only-whispers --workflow deploy-website.yml --li
 
 `Authentication error [code: 10000]` or `Invalid API Token` in the last failed run means the token expired or was deleted: do steps 3 to 5. A missing variable means step 2 too.
 
+When the token is expired, the deploy by hand still works: `vp env exec pnpm dlx wrangler@4.152.0 deploy` from `website/` in a clean checkout of `main`.
+
 ## 2. Account id (only if the variable is missing or the account changed)
 
 From `website/`, check that wrangler is logged in (`wrangler login` opens the browser if it is not), then print only the 32-character id and save it as the workflow's variable:
@@ -48,7 +50,7 @@ Use Playwriter in the user's browser, where they are logged in to Cloudflare. Op
    - **Token name:** a short name that says what it is for, such as `website deploy` (the first `input`).
    - **Account Resources:** Include → the user's account.
    - **Zone Resources:** Include → Specific zone → the website's zone (the domain in `website/wrangler.jsonc`).
-   - **Token expiration:** 7 days.
+   - **Token expiration:** 1 month from today.
    - Leave the permissions and IP filtering as the template sets them.
 4. Click **Continue to summary**, check the summary, and bring the tab to the front.
 
