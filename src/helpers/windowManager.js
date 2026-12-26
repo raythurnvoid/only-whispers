@@ -738,7 +738,8 @@ class WindowManager {
       }
       if (this.getActivationMode() === "push") {
         if (process.platform === "darwin" && hotkey.includes("+")) {
-          this.startMacCompoundPushToTalk(hotkey, plugin);
+          // macOS calls this again and again while the key is held.
+          this.startMacCompoundPushToTalk(hotkey, plugin, { isRepeat: !isPress() });
           return;
         }
         // The native key listener handles this press, also on an old KDE that reports no release.
@@ -765,9 +766,9 @@ class WindowManager {
 
   // Some plugins need a target that the user picked in Settings. Without it, their key starts
   // nothing and touches no other dictation. It still ends a recording that it started before.
-  _isPickMissing(plugin) {
+  _isPickMissing(plugin, isRepeat) {
     if (!plugin || this._isPluginRecording(plugin.slot.split(":")[1])) return false;
-    return this.pluginManager.askForPick(plugin);
+    return this.pluginManager.askForPick(plugin, isRepeat);
   }
 
   // The pill shows where the words go. A press shows it for a moment, also with no recording.
@@ -797,12 +798,12 @@ class WindowManager {
 
   // For a plugin, hotkey can also be one key that our key listener reports: Fn, a right-side
   // modifier or a mouse button.
-  startMacCompoundPushToTalk(hotkey, plugin) {
+  startMacCompoundPushToTalk(hotkey, plugin, { isRepeat = false } = {}) {
     if (!this._isOnboardingInputAllowed()) return;
     if (this.macCompoundPushState?.active || this.isDictationProcessing()) {
       return;
     }
-    if (this._isPickMissing(plugin) || this.isOtherHotkeyRecording(plugin)) return;
+    if (this._isPickMissing(plugin, isRepeat) || this.isOtherHotkeyRecording(plugin)) return;
 
     const requiredModifiers = this.getMacRequiredModifiers(hotkey);
     if (requiredModifiers.size === 0) {

@@ -474,6 +474,31 @@ for (const [name, options, press] of PRESSES) {
   });
 }
 
+test("with no pick, a key that macOS repeats while it is held is one press", (t) => {
+  const { manager, sent, picked } = makePluginManager(t, { mode: "push", platform: "darwin" });
+  const press = manager.createPluginHotkeyCallback(TALK);
+  const repeats = [];
+  const { askForPick } = manager.pluginManager;
+  manager.pluginManager.askForPick = (plugin, isRepeat) => {
+    repeats.push(isRepeat);
+    return askForPick(plugin);
+  };
+  picked.isMissing = true;
+  for (const wait of [300, 50, 50, 1000]) {
+    press("Command+J");
+    t.mock.timers.tick(wait);
+  }
+  press("Command+J");
+  assert.deepEqual(repeats, [false, true, true, true, false]);
+  assert.deepEqual(sent, []);
+
+  // With a pick, a second press starts at once, however fast it comes.
+  picked.isMissing = false;
+  t.mock.timers.tick(100);
+  press("Command+J");
+  assert.equal(sent[0].channel, "prepare-dictation");
+});
+
 for (const [name, mode, press] of [
   ["Tap", "tap", (manager) => manager.sendToggleDictation("F22", TALK)],
   ["double tap", "push", (manager) => manager.startWindowsPushToTalk("F22", TALK)],
@@ -1203,11 +1228,11 @@ test("the Next key goes on from the target of the recording that runs", (t) => {
     { id: "c3", name: "Other" },
   ];
   manager.startWindowsPushToTalk("F22", TALK);
-  // In the 60 ms before the start.
+  // In the 60 ms before the start. Only the first one is a press of its Next key.
+  manager.sendPluginTarget({ id: "t3code", pressed: true, target: OTHER });
   manager.sendPluginTarget({ id: "another", pressed: true, target: LATE });
   manager.sendPluginTarget({ id: "t3code", pressed: true, target: null });
   manager.sendPluginTarget({ id: "t3code", pressed: false, target: LATE });
-  manager.sendPluginTarget({ id: "t3code", pressed: true, target: OTHER });
   picked.target = LATE;
   t.mock.timers.tick(60);
   assert.deepEqual(starts()[0].payload.target, OTHER);

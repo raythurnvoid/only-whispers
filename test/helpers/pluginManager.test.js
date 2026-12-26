@@ -304,6 +304,9 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     assert.equal(asks(), false, "it never gave a list");
     assert.equal(await set("ab"), null, "nothing was picked yet");
     assert.equal(asks(), true);
+    const shown = world.shown.length;
+    assert.equal(manager.askForPick(plugin(world), true), true);
+    assert.equal(world.shown.length, shown, "a key that macOS repeats shows the hint once");
     manager.next(plugin(world));
     assert.equal(chosen(), null, "a press of Next does not make the first pick");
     assert.deepEqual([world.shown.at(-1).pressed, world.shown.at(-1).target], [true, null]);
@@ -323,6 +326,27 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     assert.equal(await set("x"), null, "also with one");
     assert.equal(await set(""), null);
     assert.equal(asks(), true);
+  });
+
+  test("new code of a plugin that gives no list any more records without a pick", async (t) => {
+    const { folder, write, world, manager, create } = setup(t, { code: TARGETS_CODE });
+    fs.mkdirSync(path.join(folder, "data"));
+    fs.writeFileSync(path.join(folder, "data", "first"), "[[], null]");
+    await manager.turnOn("t3code");
+    await manager.setHotkey("t3code", "talk", "F22");
+    write("plugin.mjs", `${TARGETS_CODE}// An edit that keeps the list.`);
+    await manager.list(); // Settings finds the change and turns it off.
+    await manager.turnOn("t3code");
+    assert.equal(manager.askForPick(plugin(world)), true, "it still gives a list");
+
+    write("plugin.mjs", CODE);
+    await manager.list();
+    await manager.turnOn("t3code");
+    assert.equal(manager.askForPick(plugin(world)), false, "there is nothing to pick");
+    await manager.stopAll();
+    const next = create();
+    await next.restore();
+    assert.equal(next.askForPick(plugin(world)), false, "also after a restart of the app");
   });
 
   test("a plugin whose start failed gives its list after a press that asks for a pick", async (t) => {

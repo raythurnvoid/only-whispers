@@ -18,9 +18,8 @@ export function usePluginSwitch({ isListening, isWorking }) {
       // A recording keeps its target, so then nothing changes.
       if (!next.pressed && isBusyRef.current) return;
       if (!next.pressed) {
-        setChange((shown) =>
-          shown?.id === next.id ? next.target && { ...shown, ...next } : shown
-        );
+        const hasText = next.target || next.onlyUserPicks;
+        setChange((shown) => (shown?.id === next.id ? hasText && { ...shown, ...next } : shown));
         return;
       }
       clearTimeout(timer);

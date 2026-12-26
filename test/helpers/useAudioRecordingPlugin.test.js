@@ -368,6 +368,11 @@ test("a press with a missing pick says where to pick, and nothing records", asyn
   await app.act(() => app.events.target({ ...change(null, "0/2"), onlyUserPicks: true }));
   assert.match(app.pillText(), /^T3 Code app\.mic\.pickInSettings$/);
   assert.ok(!app.pillHasWave());
+  // The plugin was still loading and gives its list now.
+  const list = { ...change(null, "0/2", false), onlyUserPicks: true };
+  await app.act(() => app.events.target(list));
+  assert.ok(app.pillShows(), "the hint stays");
+  assert.match(app.pillText(), /^T3 Code app\.mic\.pickInSettings$/);
   // The user picks one in these 2 seconds.
   await app.act(() => app.events.target(change(A, "1/2", false)));
   assert.match(app.pillText(), /^T3 Code 1\/2 A$/);

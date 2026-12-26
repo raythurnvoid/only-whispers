@@ -502,6 +502,7 @@ class PluginManager {
       const host = this._createHost(id, manifest, hash);
       this.turningOn.set(id, host);
       this.failed.delete(id);
+      const oldTargets = this.state.get(id)?.targets;
       try {
         await host.start();
       } catch (error) {
@@ -511,7 +512,10 @@ class PluginManager {
         return;
       }
       this.hosts.set(id, host);
-      Object.assign(this._entry(id), { hash, changed: undefined });
+      const saved = this._entry(id);
+      Object.assign(saved, { hash, changed: undefined });
+      // Changed code can give no list any more, and then there is nothing to pick.
+      if (saved.targets === oldTargets) saved.onlyUserPicks = undefined;
       this._save();
       await this._registerHotkeys(id);
     } finally {
@@ -603,10 +607,11 @@ class PluginManager {
   }
 
   // True when only the user picks and nothing is picked. No recording starts then, and the pill
-  // says where to pick.
-  askForPick({ slot }) {
+  // says where to pick, once per press.
+  askForPick({ slot }, isRepeat) {
     const id = slot.split(":")[1];
     if (!this.state.get(id).onlyUserPicks || this.getTarget({ slot })) return false;
+    if (isRepeat) return true;
     void this._start(id); // When its last start failed, it can still give a list with the choice.
     this._showTarget(id, { pressed: true });
     return true;
