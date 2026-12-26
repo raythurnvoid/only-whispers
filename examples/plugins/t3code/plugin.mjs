@@ -153,13 +153,16 @@ export default function (app) {
 
   async function addChat(value) {
     const id = readChatId(value);
+    const find = () => data.chats.find(({ chat }) => chat === id);
+    const old = find();
     const shown = id ? await t3(["show", id, "--messages", "0"]) : {};
     if (shown.late) throw new Error("T3 Code did not answer in time. Try again.");
     // T3 Code says this about a chat that it does not have.
     if (shown.message && !/no longer available/.test(shown.message)) throw new Error(shown.message);
     const thread = shown.data?.thread;
     if (!isChat(thread) || thread.archived) throw new Error("This chat cannot be added.");
-    let entry = data.chats.find(({ chat }) => chat === id);
+    let entry = find();
+    if (old && !entry) return; // The user took it off the list since.
     if (!entry) {
       entry = { id: randomUUID(), chat: id, needsNote: true };
       data.chats.push(entry);
@@ -211,11 +214,12 @@ export default function (app) {
       throw new Error(sent.message);
     },
 
-    // The page asks. Each answer has the list, for the page to show.
+    // The page asks. Each answer has the list, for the page to show. With pick, the app picks that
+    // chat, but not when the user picked another one since.
     async onPage({ type, chat, id }) {
       let more;
       if (type === "search") more = await search();
-      if (type === "add") more = { added: await addChat(chat) }; // The page picks it.
+      if (type === "add") more = { pick: await addChat(chat) };
       if (type === "remove") {
         data.chats = data.chats.filter((entry) => entry.id !== id);
         save();

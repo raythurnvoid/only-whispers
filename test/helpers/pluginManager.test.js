@@ -48,7 +48,7 @@ const PAGE_CODE = `
     return {
       onPage(message) {
         if (message === "bad") throw new Error("Not this one.");
-        return { got: message };
+        return message.pick ? message : { got: message };
       },
     };
   };
@@ -303,6 +303,16 @@ describe("the plugin manager", { concurrency: 4 }, () => {
 
     assert.deepEqual(await manager.callPage("t3code", { n: 1 }), { result: { got: { n: 1 } } });
     assert.deepEqual(await manager.callPage("t3code", "bad"), { error: "Not this one." });
+
+    const chosen = async () => (await manager.getPage("t3code")).chosen;
+    assert.deepEqual(await manager.callPage("t3code", { pick: "a" }), { result: { pick: "a" } });
+    assert.equal(await chosen(), "a", "the answer picks a target");
+    await manager.callPage("t3code", { pick: "gone" });
+    assert.equal(await chosen(), "a", "only one of the list");
+    const answer = manager.callPage("t3code", { pick: "a" });
+    manager.choose("t3code", "b");
+    await answer;
+    assert.equal(await chosen(), "b", "the user picked after the call");
   });
 
   test("a changed page turns the plugin off, also in the data folder", async (t) => {

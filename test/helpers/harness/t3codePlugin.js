@@ -127,11 +127,13 @@ async function setupT3Plugin(t, files, saved) {
     const { result, error } = await manager.callPage(ID, message);
     return error ? `error: ${error}` : result;
   };
-  // As the page does it: the plugin adds the chat, then the page picks it.
-  const add = async (chat) => {
-    const answer = await page({ type: "add", chat });
-    if (answer.added) choose(answer.added);
-    return answer;
+  const add = (chat) => page({ type: "add", chat });
+  // T3 Code answers about this chat only after the call of the function that this gives.
+  const holdChat = (threadId) => {
+    const setHeld = (held) =>
+      world(({ chats }) => (chats.find((chat) => chat.threadId === threadId).held = held));
+    setHeld(true);
+    return () => setHeld(false);
   };
 
   return {
@@ -140,6 +142,7 @@ async function setupT3Plugin(t, files, saved) {
     restart,
     page,
     add,
+    holdChat,
     dataDir,
     shown,
     target,

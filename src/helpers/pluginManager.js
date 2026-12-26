@@ -208,6 +208,7 @@ class PluginManager {
     this.failed = new Map(); // Why the last Turn on did not work.
     this.turningOn = new Map(); // The host while it loads.
     this.lastRun = 0;
+    this.lastPick = 0;
     // Per plugin: hotkeys (id to key), hash of the files while it is on, changed, the targets
     // with the id of the chosen one, and written: the hash of the files that the app wrote.
     this.state = new Map();
@@ -289,6 +290,7 @@ class PluginManager {
     });
     host.manifest = manifest;
     host.run = ++this.lastRun;
+    host.pick = 0; // The number of the last pick.
     return host;
   }
 
@@ -595,12 +597,15 @@ class PluginManager {
     this.choose(id, targets[(index + 1) % targets.length].id, { pressed: true });
   }
 
-  choose(id, chosen, options) {
+  // The picks have numbers, since the last one of the user counts and not the last one to arrive.
+  choose(id, chosen, { pick = ++this.lastPick, pressed } = {}) {
     const saved = this.state.get(id);
-    if (!this.hosts.has(id) || !saved.targets?.some((target) => target.id === chosen)) return;
+    const host = this.hosts.get(id);
+    if (!host || pick < host.pick || !saved.targets?.some(({ id }) => id === chosen)) return;
+    host.pick = pick;
     saved.chosen = chosen;
     this._save();
-    this._showTarget(id, options);
+    this._showTarget(id, { pressed });
   }
 
   // The plugin's page, and the targets that it shows first. Null when there is none.
@@ -612,9 +617,13 @@ class PluginManager {
     return { html, targets, chosen };
   }
 
-  // A message from the plugin's page. See PluginHost.page for the answer.
+  // A message from the plugin's page. See PluginHost.page for the answer. It can pick a target for
+  // the user, who can have closed Settings or picked another one since.
   async callPage(id, message) {
-    return this.hosts.get(id)?.page(message) ?? null;
+    const pick = ++this.lastPick;
+    const answer = await this.hosts.get(id)?.page(message);
+    if (answer?.result?.pick) this.choose(id, answer.result.pick, { pick });
+    return answer ?? null;
   }
 
   // Where a text of this plugin goes now. Null when nothing is chosen, undefined without a list.

@@ -56,7 +56,7 @@ To get the original back:
 
 | Field     | Rule                                                                                                            |
 | --------- | --------------------------------------------------------------------------------------------------------------- |
-| `api`     | The plugin API you need: `1`, `2` for [places or a page](#more-than-one-place), `3` for [`null`](#targets)      |
+| `api`     | The API you need: `1`, `2` for [places or a page](#more-than-one-place), `3` for [`null`](#targets) or `pick`   |
 | `name`    | 1 to 30 characters on one line. Settings, the pill and messages show it                                         |
 | `main`    | Your JavaScript file, inside the plugin folder. Use an ES module that ends in `.mjs`                            |
 | `hotkeys` | A list. Each hotkey has an `id`, a `title` for Settings (cut after 60 characters), and the `type` `"dictation"` |
@@ -191,6 +191,7 @@ The app calls these places targets.
 - **`plugin.onTargets(listener)`** calls your function with `{ targets, chosen }` now and at each change.
 - **`plugin.choose(id)`** picks a target.
 - **`plugin.call(message)`** runs `onPage(message)` in your plugin and gives its answer. When `onPage` throws, the call throws an error with the same text (cut after 200 characters). Messages and answers can have what JSON can have. After 30 seconds without an answer the call throws too, but your plugin keeps running.
+- **`pick` in the answer of `onPage`** (`api` 3) picks the target with this `id`, for example `{ pick: "shopping" }` for a list that the user just added. It counts from the moment of the call. So when the user picks another target before your answer, that one stays. It also works when the user closes Settings before your answer.
 - `onPage` runs at once, also while `onDictation` runs. This is different from dictations, which come one at a time.
 - **Keep everything in the plugin.** The page starts again each time the user opens Settings, or changes the theme or the language. It has no storage of its own.
 - **The page is as high as its content.** Do not use a height in `vh`: it grows with the page, without an end.

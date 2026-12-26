@@ -48,6 +48,29 @@ describe("the picked chat of the T3 Code plugin", { concurrency: 4 }, () => {
     assert.deepEqual([shown.at(-1).pressed, shown.at(-1).target], [true, null]);
   });
 
+  // The page is gone then. It never gets the answer.
+  it("picks a new chat also when Settings closes before T3 Code answers", async (t) => {
+    const { add, holdChat, pressNext, world, chosen, names, messages, say } = await setup(t);
+    for (const title of ["Logs", "Shop"])
+      world(({ chats }) => chats.push(otherChat(`mcp:${title}`, { title })));
+    const addAfter = async (title, meanwhile) => {
+      const before = world().calls.length;
+      const answer = holdChat(`mcp:${title}`);
+      const added = add(`mcp:${title}`);
+      await until(() => world().calls.includes("show", before));
+      meanwhile();
+      answer();
+      await added;
+    };
+    await addAfter("Logs", () => assert.equal(chosen(), "Login"));
+    assert.equal(chosen(), "Logs");
+    await addAfter("Shop", pressNext);
+    assert.deepEqual(names(), ["Login", "Logs", "Shop"]);
+    assert.equal(chosen(), "Login", "a press of Next chat after it counts");
+    await say("one");
+    assert.deepEqual(messages(), { Login: ["one"], Logs: [], Shop: [] });
+  });
+
   for (const list of [
     [LOGIN, LOGS],
     [LOGIN, LOGS, { id: "c", name: "Shop", chat: "mcp:c" }],
@@ -110,11 +133,9 @@ describe("the chats of the T3 Code plugin", { concurrency: 4 }, () => {
   it("adds a chat of another project by its link, and warns its agent once", async (t) => {
     const { say, page, add, world, names, chosen, messages } = await setup(t);
     world(({ chats }) => chats.push(otherChat("thread:x", { title: "Shop", projectId: "q" })));
-    const { chats, added } = await page({ type: "add", chat: LINK });
-    assert.deepEqual(names(), ["Login", "Shop"]);
-    assert.equal(chosen(), "Login", "the page picks it, when the user picked nothing after it");
+    const { chats } = await page({ type: "add", chat: LINK });
+    assert.deepEqual([names(), chosen()], [["Login", "Shop"], "Shop"]);
     assert.equal(chats[1].model, "gpt-6.1");
-    assert.equal(added, chats[1].id);
     await add("mcp:login");
     assert.deepEqual([names().length, chosen()], [2, "Login"], "a second time only picks it");
     await add("thread:x");

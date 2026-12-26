@@ -53,17 +53,7 @@ async function openPage(t, { chats = [], files = {}, modes = {} } = {}) {
   const buttons = () => elements.get("chats").children.flatMap(({ children }) => children);
   const [, script] = HTML.match(/<script>([\s\S]*)<\/script>/);
   const window = {};
-  let held; // The next chat that is added waits for this.
-  const bridge = {
-    ...plugin.bridge,
-    call(message) {
-      if (!held || message.type !== "add") return plugin.bridge.call(message);
-      const wait = held;
-      held = undefined;
-      return wait.then(() => plugin.bridge.call(message));
-    },
-  };
-  vm.runInNewContext(script, { document, window, setTimeout, plugin: bridge });
+  vm.runInNewContext(script, { document, window, setTimeout, plugin: plugin.bridge });
 
   const { chats: list, state, field, found, note, problem, again } = Object.fromEntries(elements);
   const texts = (element) => element.children.map((child) => child.textContent);
@@ -77,12 +67,6 @@ async function openPage(t, { chats = [], files = {}, modes = {} } = {}) {
   return {
     ...plugin,
     ...{ window, field, found, note, problem, again, texts, type, press, row },
-    // Gives the function that lets it go on.
-    holdNextAdd() {
-      let go;
-      held = new Promise((resolve) => (go = resolve));
-      return go;
-    },
     state: () => state.textContent,
     focused: () => document.activeElement,
     marked: () => found.children.find(({ ariaSelected }) => ariaSelected === "true").textContent,
@@ -183,10 +167,12 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
       page.press("Enter");
     };
     const isAdded = () => until(() => page.note.textContent !== "Adding the chat…");
-    // T3 Code has this chat only after the user did something else.
-    const addSlowly = async (name, meanwhile) => {
-      const answer = page.holdNextAdd();
+    // T3 Code answers about this chat only after the user did something else.
+    const addSlowly = async (name, chat, meanwhile) => {
+      const answer = page.holdChat(chat.threadId);
+      const before = page.world().calls.length;
       await add(name);
+      await until(() => page.world().calls.includes("show", before));
       await meanwhile();
       answer();
       await isAdded();
@@ -194,25 +180,35 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     await add("login");
     await isAdded();
 
-    await addSlowly("logs", () => page.row("Fix").children[0].onclick()); // It is picked already.
+    await addSlowly("logs", LOGS, page.pressNext);
     assert.equal(page.rows().length, 2, "the chat is on the list");
-    assert.equal(page.chosen(), LOGIN.title, "a click after it counts");
+    assert.equal(page.chosen(), LOGIN.title, "a press of Next chat counts, also with one chat");
 
-    await addSlowly("shop", page.pressNext);
+    await addSlowly("logs", LOGS, () => page.row("Fix").children[0].onclick());
+    assert.equal(page.chosen(), LOGIN.title, "a click after it counts, also on the picked one");
+
+    await addSlowly("shop", shop, page.pressNext);
     assert.equal(page.rows().length, 3);
     assert.equal(page.chosen(), LOGS.title, "a press of Next chat after it counts");
 
-    await addSlowly("shop", async () => {
+    await addSlowly("shop", shop, async () => {
       await add("login");
       await until(() => page.chosen() === LOGIN.title);
     });
     assert.equal(page.chosen(), LOGIN.title, "a chat that was added after it counts");
 
-    await addSlowly("shop", async () => {
+    await addSlowly("shop", shop, async () => {
       page.row("Fix").children[1].onclick();
       await until(() => !page.chosen());
     });
-    assert.equal(page.chosen(), "Shop", "taking a chat off the list is no pick");
+    assert.equal(page.chosen(), "Shop", "taking another chat off the list is no pick");
+
+    await addSlowly("shop", shop, async () => {
+      page.row("Shop").children[1].onclick();
+      await until(() => page.rows().length === 1);
+    });
+    assert.deepEqual(page.rows(), [`${LOGS_ROW} | ×`], "it was taken off the list after it");
+    assert.equal(page.state(), NOT_PICKED);
     await page.pageSettled();
   });
 
