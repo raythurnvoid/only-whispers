@@ -71,6 +71,51 @@ describe("the picked chat of the T3 Code plugin", { concurrency: 4 }, () => {
     assert.deepEqual(messages(), { Login: ["one"], Logs: [], Shop: [] });
   });
 
+  // The user adds Shop, and T3 Code answers only after the step in the middle.
+  const slowAdd = async (t, meanwhile) => {
+    const plugin = await setup(t, inFile({ chats: [LOGIN, LOGS] }));
+    plugin.world(inT3);
+    plugin.world(({ chats }) => chats.push(otherChat("mcp:c", { title: "Shop" })));
+    plugin.pick("Login");
+    const answer = plugin.holdChat("mcp:c");
+    const added = plugin.add("mcp:c");
+    await until(() => plugin.world().calls.includes("show"));
+    await meanwhile(plugin);
+    answer();
+    await added;
+    return plugin;
+  };
+
+  it("a slow add is the choice after the picked chat is taken off the list", async (t) => {
+    const { names, chosen, page, target, say, messages } = await slowAdd(t, async (plugin) => {
+      await plugin.page({ type: "remove", id: "a" });
+      assert.equal(plugin.target(), null, "not the next one of the list");
+      assert.equal(await plugin.say("one"), NOT_PICKED);
+    });
+    assert.deepEqual([names(), chosen()], [["Logs", "Shop"], "Shop"]);
+    await page({ type: "remove", id: target().id });
+    assert.equal(target(), null);
+    assert.equal(await say("two"), NOT_PICKED);
+    assert.deepEqual(messages(), { Login: [], Logs: [], Shop: [] });
+  });
+
+  it("a click and then × leave nothing picked, also after a slow add", async (t) => {
+    const { names, target, say, messages } = await slowAdd(t, async ({ pick, page }) => {
+      pick("Logs");
+      await page({ type: "remove", id: "b" });
+    });
+    assert.deepEqual([names(), target()], [["Login", "Shop"], null]);
+    assert.equal(await say("one"), NOT_PICKED);
+    assert.deepEqual(messages(), { Login: [], Logs: [], Shop: [] });
+  });
+
+  it("Turn off ends a slow add, and the picked chat stays after Turn on", async (t) => {
+    const { names, chosen, say, messages } = await slowAdd(t, (plugin) => plugin.turnOffAndOn());
+    assert.deepEqual([names(), chosen()], [["Login", "Logs"], "Login"]);
+    assert.equal(await say("one"), "Sent");
+    assert.deepEqual(messages(), { Login: ["one"], Logs: [], Shop: [] });
+  });
+
   it("a chat that is taken off the list does not come back with a second add", async (t) => {
     const { add, holdChat, page, target, world, names } = await setup(t);
     world(({ chats }) => chats.push(otherChat("mcp:Logs", { title: "Logs" })));

@@ -300,8 +300,23 @@ describe("the plugin manager", { concurrency: 4 }, () => {
     assert.equal(await set(""), null);
   });
 
+  for (const api of [1, 2]) {
+    test(`with api ${api}, a "pick" in an answer is only data for the page`, async (t) => {
+      const manifest = { ...MANIFEST, api, page: "page.html" };
+      const { write, world, manager } = setup(t, { code: PAGE_CODE, manifest });
+      write("page.html", "");
+      await manager.turnOn("t3code");
+      assert.equal((await manager.getPage("t3code")).chosen, "a");
+      assert.deepEqual(await manager.callPage("t3code", { pick: "b" }), { result: { pick: "b" } });
+      assert.equal((await manager.getPage("t3code")).chosen, "a", "the choice stays");
+      assert.deepEqual(world.shown, [], "the pill shows no change");
+      manager.choose("t3code", "b");
+      assert.equal((await manager.getPage("t3code")).chosen, "b", "a click still counts");
+    });
+  }
+
   test("the page gets its file and targets, picks a target and calls the plugin", async (t) => {
-    const manifest = { ...MANIFEST, page: "page.html" };
+    const manifest = { ...MANIFEST, api: 3, page: "page.html" };
     const { write, world, manager } = setup(t, { code: PAGE_CODE, manifest });
     write("page.html", "<p>Hi</p>");
     assert.equal((await manager.list())[0].page, false, "it shows only while the plugin is on");

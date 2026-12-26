@@ -84,6 +84,7 @@ async function setupT3Plugin(t, files, saved) {
     manager = new PluginManager(home, {
       hotkeyManager: { getSavedDictationHotkey: async () => "Control+Super" },
       windowManager: {
+        isDictationActive: () => false,
         sendPluginTarget(change) {
           shown.push(change);
           // As in PluginPage.tsx.
@@ -141,6 +142,10 @@ async function setupT3Plugin(t, files, saved) {
     home,
     world,
     restart,
+    turnOffAndOn() {
+      manager.turnOff(ID);
+      return manager.turnOn(ID);
+    },
     page,
     add,
     holdChat,

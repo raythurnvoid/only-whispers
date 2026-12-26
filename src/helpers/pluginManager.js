@@ -81,6 +81,7 @@ function readManifest(folder) {
     throw manifestError(i18nMain.t("plugins.errors.hotkeys"));
   }
   return {
+    api,
     name: name.trim(),
     description: shorten(description, 80),
     main: mainFile,
@@ -626,11 +627,15 @@ class PluginManager {
   }
 
   // A message from the plugin's page. See PluginHost.page for the answer. It can pick a target for
-  // the user, who can have closed Settings or picked another one since.
+  // the user, who can have closed Settings or picked another one since. Before api 3, a "pick" was
+  // only data for the page.
   async callPage(id, message) {
+    const host = this.hosts.get(id);
     const pick = ++this.lastPick;
-    const answer = await this.hosts.get(id)?.page(message);
-    if (answer?.result?.pick) this.choose(id, answer.result.pick, { pick });
+    const answer = await host?.page(message);
+    if (host?.manifest.api >= 3 && answer?.result?.pick) {
+      this.choose(id, answer.result.pick, { pick });
+    }
     return answer ?? null;
   }
 
