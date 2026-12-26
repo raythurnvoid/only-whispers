@@ -37,25 +37,49 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 6
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          version: 12
-          run_install: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version-file: .nvmrc
+      - name: Prepare an empty directory outside the checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -z "$(ls -A "$GITHUB_WORKSPACE")"
+          mkdir "$RUNNER_TEMP/empty-vp"
       - uses: voidzero-dev/setup-vp@68f39c78aaf39be468cabd2afb09c162574c84af # v1.21.2
         with:
-          node-manager: false
+          version: 1.12.0
+          package-manager: false
+          working-directory: ${{ runner.temp }}/empty-vp
           run-install: false
           cache: false
+          cache-save: false
+      - name: Check setup before downloading any project files
+        shell: bash
+        working-directory: ${{ runner.temp }}/empty-vp
+        run: |
+          set -euo pipefail
+          test "$PWD" = "$RUNNER_TEMP/empty-vp"
+          test -z "$(ls -A)"
+          test -z "$(ls -A "$GITHUB_WORKSPACE")"
+          test "$(vp env exec --node 24.22.3 node --version)" = v24.22.3
+          test -z "$(ls -A)"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: app
+          persist-credentials: false
+          fetch-depth: 7
       - name: Check one signed Linux build on the synthetic AU sample
         shell: bash
-        run: bash test/native/linuxAuExperiment.sh
+        working-directory: app
+        run: bash "$GITHUB_WORKSPACE/app/test/native/linuxAuExperiment.sh"
+      - name: Check the package boundary after the experiment
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          packages=$(find "$GITHUB_WORKSPACE" "$RUNNER_TEMP/empty-vp" -name node_modules -print -quit)
+          test -z "$packages"
+          test -z "$(ls -A "$RUNNER_TEMP/empty-vp")"
+          git -C "$GITHUB_WORKSPACE/app" diff --quiet HEAD --
 
   test:
     if: github.ref != 'refs/heads/ci/phone-import-review'

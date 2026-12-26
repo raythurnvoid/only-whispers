@@ -7,16 +7,36 @@ export LC_ALL=C
 test "$(uname -m)" = x86_64
 test "$(id -u)" != 0
 test "$(cat .nvmrc)" = 24
-node_version=$(vp env exec pnpm exec node --version)
-[[ $node_version == v24.* ]]
-echo "AU Node $node_version"
 repo=$PWD
 root=$(mktemp -d "$(realpath "$RUNNER_TEMP")/au.XXXXXXXX")
 [[ $root =~ ^/[a-zA-Z0-9_./-]+$ && $root != "$repo"/* ]]
+empty="$root/empty"
+mkdir "$empty"
+check_packages() {
+  local packages writes
+  packages=$(find "$repo" "$root" -name node_modules -print -quit) || return 1
+  writes=$(find "$empty" -mindepth 1 -print -quit) || return 1
+  [[ -z "$packages$writes" ]] || return 1
+  git -C "$repo" diff --quiet HEAD -- || return 1
+  echo 'AU no app dependencies, empty working directory and clean tracked checkout'
+}
+trap 'result=$?; check_packages || exit 1; exit "$result"' EXIT
+check_packages
+unset NODE_PATH NODE_OPTIONS
+vp=$(command -v vp)
+[[ $vp == /* ]]
+cd "$empty"
+node_version=$("$vp" env exec --node 24.22.3 node --version)
+test "$node_version" = v24.22.3
+echo "AU Node $node_version"
+check_packages
+cd "$repo"
 export TMPDIR="$root" GNUPGHOME="$root/keys"
 mkdir -p "$GNUPGHOME" "$root/lab/test/native" "$root/checks"
 harness="$root/lab/test/native/linuxPhoneImport.js"
 # Use the original suite without the later diagnostic fallback.
+test "$(git rev-parse HEAD^)" = 854d161e5acbea5e24178fc48ee40ffb47223836
+test "$(git rev-parse HEAD~6)" = b3b0e65dd6682f5d08ee5d5baaba1471902b3f0e
 git show b3b0e65dd6682f5d08ee5d5baaba1471902b3f0e:test/native/linuxPhoneImport.js > "$harness"
 launcher=resources/linux-phone-import.c
 probe=test/native/linuxPhoneImport.c
@@ -121,9 +141,10 @@ grep -Eq 'Machine: +Advanced Micro Devices X86-64$' "$root/layout"
 if grep -Eq 'INTERP|NEEDED' "$root/layout"; then exit 1; fi
 echo "AU ELF64 AMD64 no INTERP or NEEDED, $(awk '/Type:/{print $2}' "$root/layout"), $(grep -c '^  LOAD ' "$root/layout") LOAD segments"
 
-cd "$repo"
+cd "$empty"
+check_packages
 failed=0
-vp env exec pnpm exec node - "$root" "$ffmpeg" <<'JS' || failed=1
+cat > "$root/direct.cjs" <<'JS'
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const [root, ffmpeg] = process.argv.slice(2);
@@ -136,33 +157,49 @@ const args = [
   "-i fd: -map 0:a:0 -vn -sn -dn -map_metadata -1 -map_metadata:s:a -1",
   "-map_chapters -1 -threads 1 -ac 1 -ar 16000 -c:a pcm_s16be -f s16be pipe:1",
 ].join(" ").split(" ");
-function check(label, direct, pcm) {
+function measure(label, direct, pcm, reference) {
   const fd = fs.openSync(input, "r");
+  const suite = !direct && !!pcm;
+  const extra = suite ? fs.openSync(cwd + "/other", "r") : null;
   try {
-    const file = direct ? ffmpeg : root + "/startup";
+    const file = direct ? ffmpeg : root + (suite ? "/launcher" : "/startup");
     const params = direct ? (pcm ? args : ["-version"]) : [ffmpeg];
     const r = spawnSync(file, params, {
-      argv0: direct ? "ffmpeg" : file, cwd, env: {}, stdio: [fd, "pipe", direct ? fd : "pipe"],
+      argv0: direct ? "ffmpeg" : file, cwd,
+      env: suite ? { FIXTURE_ONLY: "must not reach decoder" } : {},
+      stdio: suite ? [fd, "pipe", "pipe", extra] : [fd, "pipe", direct ? fd : "pipe"],
       timeout: 5000, killSignal: "SIGKILL", maxBuffer: 64 * 1024,
     });
-    const pass = !r.error && !r.signal && r.status === 0 && !r.stderr?.length &&
-      (pcm ? r.stdout.equals(pcm) : r.stdout.length > 0);
-    console.log("AU", label, "exit", r.status, "signal", r.signal, "bytes", r.stdout?.length, "pass", pass);
+    const output = r.stdout;
+    const clean = !r.error && !r.signal && r.status === 0 && !r.stderr?.length && !!output?.length;
+    const expected = pcm || reference;
+    const equal = !!expected && !!output && output.equals(expected);
+    const version = !pcm && !!output?.toString("latin1").startsWith("ffmpeg version 8.1.4 ") &&
+      output.at(-1) === 10;
+    const pass = clean && (pcm ? equal : version && (direct || equal));
+    console.log("AU", label, "exit", r.status, "signal", r.signal, "error", !!r.error,
+      "bytes", output?.length ?? -1, "stderr", r.stderr?.length ?? 0, "equal", direct && !pcm ? "reference" : equal, "pass", pass);
     if (!pass) process.exitCode = 1;
+    return pass ? output : null;
   } finally {
     fs.closeSync(fd);
+    if (extra !== null) fs.closeSync(extra);
   }
 }
 fs.writeFileSync(input, "", { flag: "wx" });
-check("direct version", true);
-check("protected version", false);
+const reference = measure("direct version", true);
+measure("protected version", false, null, reference);
 const header = Buffer.from("2e736e6400000018ffffffff0000000300003e8000000001", "hex");
 const pcm = Buffer.alloc(3200);
 for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16BE(i - 1600, i);
 fs.writeFileSync(input, Buffer.concat([header, pcm]));
-check("direct sample", true, pcm);
+measure("direct sample", true, pcm);
+fs.writeFileSync(cwd + "/other", "A", { flag: "wx" });
+measure("protected sample", false, pcm);
 JS
-if vp env exec pnpm exec node "$harness" "$root/launcher" "$root/probe" "$ffmpeg" "$root/checks" > "$root/check.log" 2>&1 &&
+"$vp" env exec --node 24.22.3 node "$root/direct.cjs" "$root" "$ffmpeg" || failed=1
+check_packages
+if "$vp" env exec --node 24.22.3 node "$harness" "$root/launcher" "$root/probe" "$ffmpeg" "$root/checks" > "$root/check.log" 2>&1 &&
    grep -Fxq 'Linux phone import checks passed' "$root/check.log"; then
   echo 'AU original probes, refusals, cancellation, protected 3200 bytes and invalid input passed'
 else
