@@ -129,6 +129,27 @@ test("a desktop-native backend answers for Hold even when the probe fails", asyn
   });
 });
 
+test("a KDE that reports no release holds only through our key listener", async () => {
+  await withPlatform("linux", () => {
+    const manager = new HotkeyManager();
+    manager.isInitialized = true;
+    manager.useKDE = true;
+    manager.kdeManager = { isPressOnly: true };
+    const plugin = "plugin:t3code:talk";
+    manager.slots.set(plugin, { hotkeys: ["F9"], plugin: { type: "dictation" } });
+
+    manager.nativeListenerProbe = denyProbe("input_access_denied");
+    assert.equal(manager.supportsPushToTalk("F8"), false);
+    assert.match(manager.getPushToTalkUnavailableReason("F8"), /usermod/);
+    assert.equal(manager.isPluginKeyHeldByDesktop(plugin), false);
+
+    manager.nativeListenerProbe = () => ({ available: true });
+    assert.equal(manager.supportsPushToTalk("F8"), true);
+    assert.equal(manager.supportsPushToTalk("Control+Super"), false);
+    assert.equal(manager.isPluginKeyHeldByDesktop(plugin), true);
+  });
+});
+
 test("switching to Hold without input access is refused and keeps Tap", async () => {
   const manager = new HotkeyManager();
   const failures = [];

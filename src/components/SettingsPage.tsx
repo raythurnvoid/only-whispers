@@ -280,10 +280,9 @@ export default function SettingsPage({ activeSection = "general" }: SettingsPage
         variant: "destructive",
         duration: 15000,
       });
-      setActivationMode("tap");
     });
     return () => cleanup?.();
-  }, [toast, t, setActivationMode]);
+  }, [toast, t]);
 
   const renderSectionContent = () => {
     switch (activeSection) {

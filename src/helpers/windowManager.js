@@ -57,7 +57,11 @@ const controlPanelTitleBarOverlay = () => ({
   height: 40,
 });
 const { centeredBounds, clampedBounds } = require("./onboardingWindowBounds");
-const { createHotkeyRepeatGate } = require("./hotkeyRepeatGate");
+const {
+  HOTKEY_REPEAT_WINDOW_MS,
+  TOGGLE_REPEAT_WINDOW_MS,
+  createHotkeyRepeatGate,
+} = require("./hotkeyRepeatGate");
 
 class WindowManager {
   constructor() {
@@ -663,7 +667,7 @@ class WindowManager {
   }
 
   createHotkeyCallback() {
-    const isPress = createHotkeyRepeatGate();
+    const isPress = createHotkeyRepeatGate(TOGGLE_REPEAT_WINDOW_MS);
 
     // globalShortcut registrations pass the hotkey that fired; native shortcuts
     // use down/up phases and resolve their primary hotkey from the active slot.
@@ -715,7 +719,10 @@ class WindowManager {
   // `plugin` goes with the recording, so its text goes to the plugin and is not pasted.
   // GNOME, KDE and Hyprland call it with a phase when they also tell us the release.
   createPluginHotkeyCallback(plugin) {
-    const isPress = createHotkeyRepeatGate();
+    // The Next key is often pressed again quickly.
+    const isPress = createHotkeyRepeatGate(
+      plugin.type === "next-target" ? HOTKEY_REPEAT_WINDOW_MS : TOGGLE_REPEAT_WINDOW_MS
+    );
     return (hotkey, phase) => {
       if (this.hotkeyManager.isInListeningMode()) return;
       if (phase && this.getActivationMode() === "push" && plugin.type === "dictation") {
@@ -740,8 +747,11 @@ class WindowManager {
           this.startMacCompoundPushToTalk(hotkey, plugin);
           return;
         }
-        // The native key listener handles this press.
-        if (process.platform !== "darwin" && !this.hotkeyManager.isUsingNativeShortcut()) return;
+        // The native key listener handles this press, also on an old KDE that reports no release.
+        const isListenerKey =
+          !this.hotkeyManager.isUsingNativeShortcut() ||
+          this.hotkeyManager.isPluginKeyHeldByDesktop(plugin.slot);
+        if (process.platform !== "darwin" && isListenerKey) return;
       }
       if (isPress()) this.sendToggleDictation(hotkey, plugin);
     };

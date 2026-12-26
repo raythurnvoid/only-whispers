@@ -109,11 +109,14 @@ const QT_KEYS = {
 };
 
 const COMPONENT_NAME = "only-whispers";
+// As KDE writes it. D-Bus closes the connection for a path with a "-".
+const COMPONENT_PATH = `/component/${COMPONENT_NAME.replaceAll("-", "_")}`;
 
 class KDEShortcutManager {
   constructor() {
     this.bus = null;
     this.kglobalaccel = null;
+    this.isPressOnly = false;
     this.componentProxy = null;
     this.callbacks = new Map();
     this.registeredSlots = new Set();
@@ -171,7 +174,10 @@ class KDEShortcutManager {
           });
       });
 
-      debugLogger.log("[KDEShortcut] Connected to KGlobalAccel D-Bus");
+      this.isPressOnly = !(await this._reportsRelease());
+      debugLogger.log("[KDEShortcut] Connected to KGlobalAccel D-Bus", {
+        isPressOnly: this.isPressOnly,
+      });
       return true;
     } catch (err) {
       debugLogger.log("[KDEShortcut] Failed to connect:", err.message);
@@ -181,16 +187,40 @@ class KDEShortcutManager {
     }
   }
 
+  // KDE Frameworks before 5.94 has no signal for the release of a key. KDE lists the signals
+  // of a component, and ours exists only after a doRegister.
+  async _reportsRelease() {
+    try {
+      const actionId = [COMPONENT_NAME, "dictation", "only-whispers", "only-whispers dictation"];
+      await new Promise((resolve, reject) => {
+        this.kglobalaccel.doRegister(actionId, (err) => (err ? reject(err) : resolve()));
+      });
+      const xml = await new Promise((resolve, reject) => {
+        this.bus.invoke(
+          {
+            destination: "org.kde.kglobalaccel",
+            path: COMPONENT_PATH,
+            interface: "org.freedesktop.DBus.Introspectable",
+            member: "Introspect",
+          },
+          (err, result) => (err ? reject(err) : resolve(result))
+        );
+      });
+      return xml.includes("globalShortcutReleased");
+    } catch (err) {
+      debugLogger.log("[KDEShortcut] Could not read the signals of KGlobalAccel:", err.message);
+      return false;
+    }
+  }
+
   async _listenForComponent() {
     if (this.componentProxy) return true;
 
     try {
-      // As KDE writes it. D-Bus closes the connection for a path with a "-".
-      const componentPath = `/component/${COMPONENT_NAME.replaceAll("-", "_")}`;
       const iface = await new Promise((resolve, reject) => {
         this.bus
           .getService("org.kde.kglobalaccel")
-          .getInterface(componentPath, "org.kde.kglobalaccel.Component", (err, ifc) => {
+          .getInterface(COMPONENT_PATH, "org.kde.kglobalaccel.Component", (err, ifc) => {
             if (err) return reject(err);
             resolve(ifc);
           });
@@ -205,7 +235,8 @@ class KDEShortcutManager {
         const callback =
           this.callbacks.get(shortcutUnique) || this._findCallbackByFriendlyName(shortcutUnique);
         if (callback) {
-          callback(undefined, "down");
+          // Without a release, our key listener holds the key and this is only a press.
+          callback(undefined, this.isPressOnly ? undefined : "down");
         } else {
           debugLogger.log("[KDEShortcut] No callback found for", {
             shortcutUnique,
@@ -224,7 +255,7 @@ class KDEShortcutManager {
       });
 
       this.componentProxy = iface;
-      debugLogger.log("[KDEShortcut] Listening for globalShortcutPressed on", componentPath);
+      debugLogger.log("[KDEShortcut] Listening for globalShortcutPressed on", COMPONENT_PATH);
       return true;
     } catch (err) {
       debugLogger.log("[KDEShortcut] Failed to listen on component:", err.message);

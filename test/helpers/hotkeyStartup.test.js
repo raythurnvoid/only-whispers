@@ -216,6 +216,88 @@ test(noPortal, async () => {
   assert.equal(f.manager.useGnome, true, "the GNOME binding was kept");
 });
 
+// main.js's handlers for a Hold that stops working later, against the given window manager.
+function lostHoldHandlers(windowManager, keyListener) {
+  const main = fs.readFileSync(path.join(__dirname, "../../main.js"), "utf8");
+  const from = (start, end) => {
+    const at = main.indexOf(start);
+    assert.notEqual(at, -1, start);
+    return main.slice(at, main.indexOf(end, at));
+  };
+  const sent = [];
+  const send = (...args) => sent.push(args);
+  const code =
+    from("async function useTapThisSession() {", "// A desktop backend that cannot register") +
+    from('nativeKeyManager.on("error"', 'nativeKeyManager.on("unavailable"') +
+    from('nativeKeyManager.on("permission-denied"', "\n    }\n") +
+    from('hotkeyManager.on("hold-lost"', "\n");
+  vm.runInNewContext(code, {
+    windowManager,
+    hotkeyManager: windowManager.hotkeyManager,
+    nativeKeyManager: keyListener,
+    isWindows: false,
+    debugLogger: { warn() {} },
+    BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents: { send } }] },
+  });
+  return sent;
+}
+
+function lostHoldWindowManager(f) {
+  const calls = [];
+  return {
+    calls,
+    getActivationMode: () => f.cache._cachedActivationMode,
+    hotkeyManager: f.manager,
+    setActivationModeCache: (next) => f.cache.setActivationModeCache(next),
+    resetWindowsPushState: () => calls.push("end the held press"),
+    reconcileNativeKeyListeners: () => calls.push("set the listener again"),
+  };
+}
+const TAP_SHOWN = ["setting-updated", { key: "activationMode", value: "tap" }];
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+test("GNOME that refuses Hold gives the same key as press to start, press to stop", async () => {
+  const f = fixture("GNOME");
+  f.gnome.registerPushToTalk = async (hotkey) => !f.registrations.push({ hotkey, push: true });
+  const windowManager = lostHoldWindowManager(f);
+  const sent = lostHoldHandlers(windowManager, new (require("node:events"))());
+  const { writes } = await startWithSavedHold(f, "push");
+  for (let i = 0; i < 5; i++) await tick();
+  assert.deepEqual(f.registrations, [
+    { hotkey: "Scrolllock", push: true },
+    { hotkey: "Scroll_Lock", push: false },
+  ]);
+  assert.equal(f.manager.currentHotkey, "Scrolllock");
+  assert.equal(f.manager.useGnome, true);
+  assert.equal(f.cache._cachedActivationMode, "tap");
+  assert.deepEqual(plain(sent), [TAP_SHOWN]);
+  assert.deepEqual(windowManager.calls, ["end the held press", "set the listener again"]);
+  assert.deepEqual(writes, [], "the saved Hold is tried at the next launch");
+});
+
+for (const event of ["error", "permission-denied"]) {
+  test(`Hold becomes Tap when our Linux key listener gives "${event}", if it needs it`, async () => {
+    for (const isNeeded of [true, false]) {
+      const f = fixture(isNeeded ? "none" : "KDE");
+      f.manager.isInitialized = true;
+      f.manager.useKDE = !isNeeded;
+      f.manager.currentHotkey = "F8";
+      await f.cache.setActivationModeCache("push");
+      const windowManager = lostHoldWindowManager(f);
+      const keyListener = new (require("node:events"))();
+      const sent = lostHoldHandlers(windowManager, keyListener);
+      for (let i = 0; i < 2; i++) {
+        keyListener.emit(event, new Error("stopped"));
+        for (let j = 0; j < 5; j++) await tick();
+      }
+      assert.equal(f.cache._cachedActivationMode, isNeeded ? "tap" : "push");
+      const changes = plain(sent).filter(([channel]) => channel === "setting-updated");
+      assert.deepEqual(changes, isNeeded ? [TAP_SHOWN] : []);
+      assert.equal(windowManager.calls.length, isNeeded ? 2 : 0, "once, so there is no loop");
+    }
+  });
+}
+
 // The registration delay can elapse while main.js still reads the saved hotkey.
 for (const backend of ["GNOME", "Hyprland"]) {
   test(`${backend} drops Hold when its registration starts during the check`, async () => {

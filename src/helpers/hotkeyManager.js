@@ -574,12 +574,14 @@ class HotkeyManager extends EventEmitter {
     return process.platform === "win32" && this.nativeListenerProbe?.().available === false;
   }
 
-  // GNOME, KDE and Hyprland deliver press and release themselves, so Linux
-  // depends on the bundled evdev listener only once initializeHotkey has settled
-  // on none of them. Startup restores the saved activation mode before that, so
-  // until then nothing may be refused on the listener's account.
+  // GNOME, KDE and Hyprland deliver press and release themselves (an old KDE only
+  // the press), so Linux depends on the bundled evdev listener only once
+  // initializeHotkey has settled on none of them. Startup restores the saved
+  // activation mode before that, so until then nothing may be refused on the
+  // listener's account.
   reliesOnLinuxKeyListener() {
-    return process.platform === "linux" && this.isInitialized && !this.isUsingNativeShortcut();
+    if (process.platform !== "linux" || !this.isInitialized) return false;
+    return !this.isUsingNativeShortcut() || Boolean(this.kdeManager?.isPressOnly);
   }
 
   // Windows always holds through its listener. It waits for initialization too,
@@ -713,13 +715,14 @@ class HotkeyManager extends EventEmitter {
     return this.slots.get(slotName)?.plugin?.type === "dictation" && !isModifierOnlyHotkey(hotkey);
   }
 
-  // Whether GNOME, KDE or Hyprland also report the release of this plugin's key now.
+  // Whether GNOME, KDE or Hyprland also report the release of this plugin's key now. For an old
+  // KDE our key listener does it.
   isPluginKeyHeldByDesktop(slotName) {
     const hotkey = this.getSlotHotkey(slotName);
     if (!hotkey || !this._canPluginKeyHold(slotName, hotkey)) return false;
     if (this.useGnome) return this.gnomeManager.heldPlugins.has(slotName);
     if (this.useHyprland) return Boolean(this.hyprlandManager.bindingPtt[slotName]);
-    return this.useKDE;
+    return this.useKDE && !this._pushToTalkListenerBlockReason();
   }
 
   // Which mouse buttons the macOS listener must swallow for these slots, and
@@ -1235,7 +1238,13 @@ class HotkeyManager extends EventEmitter {
             if (this.activationMode === "push") await this.pluginKeysReady;
             const hotkey = await this.getSavedDictationHotkey();
             this.nativeRegistrationPending = false;
-            const result = await this.registerGnomeDictationHotkey(hotkey, callback);
+            let result = await this.registerGnomeDictationHotkey(hotkey, callback);
+            if (result === false && this.activationMode === "push") {
+              // GNOME or the user refused Hold. As press to start, press to stop the key works.
+              this.activationMode = "tap";
+              result = await this.registerGnomeDictationHotkey(hotkey, callback);
+              this.emit("hold-lost");
+            }
             if (result === true) {
               this.currentHotkey = hotkey;
               this.notifyActiveHotkey(hotkey);

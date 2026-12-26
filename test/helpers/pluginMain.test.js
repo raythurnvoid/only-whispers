@@ -132,6 +132,7 @@ test("the key listener is set again when GNOME took the plugin's key", () => {
   runMain('hotkeyManager.on("plugin-hotkeys-changed", () =>', 'ipcMain.on("hotkey-changed"', "", {
     hotkeyManager,
     windowManager: { reconcileNativeKeyListeners: () => count++ },
+    dropLostHold() {},
   });
   hotkeyManager.emit("plugin-hotkeys-changed");
   assert.equal(count, 1);

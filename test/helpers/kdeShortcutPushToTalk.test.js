@@ -2,7 +2,52 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 
+let sessionBus;
+require.cache[require.resolve("@homebridge/dbus-native")] = {
+  exports: { messageType: { methodCall: 1 }, sessionBus: () => sessionBus },
+};
 const KDEShortcutManager = require("../../src/helpers/kdeShortcut");
+
+// The signals that KDE lists for a component. Frameworks 5.94 added the release.
+const PRESSED = '<signal name="globalShortcutPressed"/>';
+for (const [name, xml, isPressOnly] of [
+  ["with the release signal", `${PRESSED}<signal name="globalShortcutReleased"/>`, false],
+  ["without the release signal", PRESSED, true],
+  ["that gives no list", new Error("no such object"), true],
+]) {
+  test(`KDE ${name}: ${isPressOnly ? "only the press counts" : "press and release"}`, async () => {
+    const component = new EventEmitter();
+    let isComponentThere = false;
+    const kglobalaccel = {
+      doRegister(_actionId, callback) {
+        isComponentThere = true;
+        callback(null);
+      },
+    };
+    sessionBus = {
+      connection: new EventEmitter(),
+      getService: () => ({
+        getInterface: (path, _interface, callback) =>
+          callback(null, path === "/kglobalaccel" ? kglobalaccel : component),
+      }),
+      invoke({ path, member }, callback) {
+        assert.deepEqual([path, member], ["/component/only_whispers", "Introspect"]);
+        assert.ok(isComponentThere, "KDE makes our component at the first doRegister");
+        if (xml instanceof Error) callback(xml);
+        else callback(null, xml);
+      },
+    };
+    const manager = new KDEShortcutManager();
+    assert.equal(await manager.init(), true);
+    assert.equal(manager.isPressOnly, isPressOnly);
+
+    const phases = [];
+    manager.callbacks.set("dictation", (_hotkey, phase) => phases.push(phase));
+    await manager._listenForComponent();
+    component.emit("globalShortcutPressed", "only-whispers", "dictation");
+    assert.deepEqual(phases, [isPressOnly ? undefined : "down"]);
+  });
+}
 
 test("modifier-only KDE shortcuts are rejected for push-to-talk on Wayland", async () => {
   const previousSessionType = process.env.XDG_SESSION_TYPE;

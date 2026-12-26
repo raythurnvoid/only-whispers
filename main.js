@@ -428,19 +428,34 @@ async function dropUnsupportedStartupHold() {
   const hotkey = manager.isUsingNativeShortcut()
     ? await manager.getSavedDictationHotkey()
     : manager.getCurrentHotkey();
-  if (!manager.supportsPushToTalk(hotkey)) {
-    const changed = await windowManager.setActivationModeCache("tap");
-    if (changed) {
-      for (const browserWindow of BrowserWindow.getAllWindows()) {
-        if (!browserWindow.isDestroyed()) {
-          browserWindow.webContents.send("setting-updated", {
-            key: "activationMode",
-            value: "tap",
-          });
-        }
+  if (!manager.supportsPushToTalk(hotkey)) await useTapThisSession();
+}
+
+async function useTapThisSession() {
+  const changed = await windowManager.setActivationModeCache("tap");
+  if (changed) {
+    for (const browserWindow of BrowserWindow.getAllWindows()) {
+      if (!browserWindow.isDestroyed()) {
+        browserWindow.webContents.send("setting-updated", {
+          key: "activationMode",
+          value: "tap",
+        });
       }
     }
   }
+}
+
+// GNOME refused Hold, or the Linux key listener that Hold needs stopped.
+function dropLostHold() {
+  if (windowManager.getActivationMode() !== "push") return;
+  useTapThisSession()
+    .then(() => {
+      windowManager.resetWindowsPushState();
+      windowManager.reconcileNativeKeyListeners();
+    })
+    .catch((err) => {
+      debugLogger.warn("Failed to change Hold to Tap", { error: err.message }, "hotkey");
+    });
 }
 
 // A desktop backend that cannot register falls back to globalShortcut after the
@@ -1037,6 +1052,7 @@ async function startApp() {
           message: error.message,
         });
       }
+      if (hotkeyManager.reliesOnLinuxKeyListener()) dropLostHold();
     });
 
     nativeKeyManager.on("unavailable", () => {
@@ -1063,8 +1079,9 @@ async function startApp() {
         // GNOME, KDE and Hyprland run this listener only as a spare release
         // source in Hold; their own shortcut still presses and releases.
         if (!hotkeyManager.reliesOnLinuxKeyListener()) return;
-        // Settings owns the recovery (toast, Hold disabled, back to Tap) and it
-        // renders in the control panel, not the pill this event used to reach.
+        dropLostHold();
+        // Settings owns the toast and the setup box, and it renders in the
+        // control panel, not the pill this event used to reach.
         for (const browserWindow of BrowserWindow.getAllWindows()) {
           if (!browserWindow.isDestroyed()) {
             browserWindow.webContents.send("linux-ptt-permission-denied");
@@ -1076,6 +1093,7 @@ async function startApp() {
     const STARTUP_DELAY_MS = 3000;
     setTimeout(() => windowManager.reconcileNativeKeyListeners(), STARTUP_DELAY_MS);
     hotkeyManager.on("plugin-hotkeys-changed", () => windowManager.reconcileNativeKeyListeners());
+    hotkeyManager.on("hold-lost", dropLostHold);
 
     ipcMain.on("hotkey-changed", () => {
       windowManager.resetWindowsPushState();

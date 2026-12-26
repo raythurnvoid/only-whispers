@@ -10,10 +10,19 @@ test("a new user sees the registered hotkey and Hold", async (t) => {
   let root = null;
   t.after(() => root && React.act(async () => root.unmount()));
   // Every main-process call answers nothing, like a fresh profile. Listeners return an unsubscribe.
-  const electronAPI = new Proxy(
-    {},
-    { get: (_, name) => (/^on[A-Z]/.test(name) ? () => () => {} : async () => undefined) }
-  );
+  let denyKeyboardAccess;
+  const savedModes = [];
+  const answers = {
+    onLinuxPttPermissionDenied: (callback) => {
+      denyKeyboardAccess = callback;
+      return () => {};
+    },
+    notifyActivationModeChanged: (mode) => savedModes.push(mode),
+  };
+  const electronAPI = new Proxy(answers, {
+    get: (_, name) =>
+      answers[name] ?? (/^on[A-Z]/.test(name) ? () => () => {} : async () => undefined),
+  });
   installBrowserGlobals(t, { window: { electronAPI, location: { search: "?panel=true" } } });
   const vite = await createRendererServer(t, {
     cachePrefix: "only-whispers-settings-hotkey-default-",
@@ -56,4 +65,8 @@ test("a new user sees the registered hotkey and Hold", async (t) => {
     (b) => b.textContent.trim() === "common.hold"
   );
   assert.equal(hold.getAttribute("aria-pressed"), "true");
+
+  // Linux without access to the keyboard: main uses Tap until the next start. Hold stays saved.
+  await React.act(async () => denyKeyboardAccess());
+  assert.deepEqual(savedModes, [], "Settings does not save Tap");
 });

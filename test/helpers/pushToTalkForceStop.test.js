@@ -389,6 +389,7 @@ function makePluginManager(t, { mode, platform = "win32", nativeShortcut = false
     isUsingNativeShortcut: () => nativeShortcut,
     getSlotHotkey: () => "F22",
     supportsPushToTalk: (key) => key !== "Control+Alt",
+    isPluginKeyHeldByDesktop: () => false,
   });
   manager.windowsKeyManager = { listeners: new Map(platform === "win32" ? [["F20"]] : []) };
   manager.linuxKeyManager = { listeners: new Map(platform === "linux" ? [["F20"]] : []) };
@@ -629,10 +630,12 @@ const MAC_EVENTS = {
 
 // One key with the pill window behind it. The events are the ones that globalShortcut and our key
 // listener give for it. `desktop` is for GNOME, KDE and Hyprland: who reports the key there, in
-// this order. "desktop" gives the press and the release, "press only" just the press.
+// this order. "desktop" gives the press and the release, "press only" just the press. With "press
+// only" and "listener" it is an old KDE that holds through our key listener.
 function makeKey(t, { platform, mode, key, plugin, desktop }) {
   const harness = makePluginManager(t, { mode, platform, nativeShortcut: Boolean(desktop) });
   const { manager, channels } = harness;
+  manager.hotkeyManager.isPluginKeyHeldByDesktop = () => desktop.includes("listener");
   manager.hotkeyManager.getCurrentHotkey = () => (plugin ? other : key);
   manager.hotkeyManager.getSlotHotkey = () => key;
   const isMac = platform === "darwin";
@@ -688,7 +691,7 @@ function makeKey(t, { platform, mode, key, plugin, desktop }) {
     gesture();
     return channels().slice(before);
   };
-  return { ...harness, keys, press, down, up, during };
+  return { ...harness, keys, press, down, up, during, shortcut };
 }
 
 test("GNOME, KDE and Hyprland: our key listener watches only the keys that hold", (t) => {
@@ -737,6 +740,8 @@ for (const [name, plugin] of [
     ["linux", "F22", ["desktop"]],
     ["linux", "F22", ["listener", "desktop"]],
     ["linux", "F22", ["desktop", "listener"]],
+    ["linux", "F22", ["listener", "press only"]],
+    ["linux", "F22", ["press only", "listener"]],
   ]) {
     const place = desktop ? `GNOME, KDE and Hyprland (${desktop.join(", ")})` : platform;
     test(`${name} ${key} on ${place}: hold, short tap and double tap with Hold on`, (t) => {
@@ -769,6 +774,31 @@ for (const [name, plugin] of [
       checkStarts(starts);
     });
   }
+
+  // An old KDE sends the press again and again while the key is down, and the last one can come
+  // after our listener saw the release.
+  test(`${name} on an old KDE: a repeated press starts nothing after the release`, (t) => {
+    const options = {
+      platform: "linux",
+      mode: "push",
+      key: "F22",
+      plugin,
+      desktop: ["press only", "listener"],
+    };
+    const { down, up, during, shortcut } = makeKey(t, options);
+    const sent = during(() => {
+      down();
+      t.mock.timers.tick(661);
+      for (let i = 0; i < 20; i++) {
+        shortcut();
+        t.mock.timers.tick(40);
+      }
+      up();
+      shortcut();
+      t.mock.timers.tick(2000);
+    });
+    assert.deepEqual(sent, HELD);
+  });
 
   for (const key of ["Command+J", ...Object.keys(MAC_EVENTS)]) {
     test(`${name} ${key} on macOS: hold and short tap with Hold on, and no double tap`, (t) => {
