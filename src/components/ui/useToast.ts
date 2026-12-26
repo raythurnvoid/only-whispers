@@ -20,6 +20,8 @@ export interface ToastActionConfig {
 
 export interface ToastProps {
   id?: string;
+  /** Remove a fading toast with this key when the next one appears. */
+  replaceKey?: string;
   title?: string;
   description?: string;
   secondaryDescription?: string;

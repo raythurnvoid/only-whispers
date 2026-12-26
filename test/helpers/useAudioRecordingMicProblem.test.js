@@ -2,11 +2,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const React = require("react");
 const { createRoot } = require("react-dom/client");
-const {
-  createRendererServer,
-  installBrowserGlobals,
-  installHookDom,
-} = require("../lib/rendererTestHarness");
+const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
+const { installInteractiveDom } = require("../lib/interactiveDom");
 
 const FAKE_AUDIO_MANAGER_SOURCE = `
 export default class FakeAudioManager {
@@ -36,6 +33,7 @@ async function mount(t, platform = "win32") {
   const opened = [];
   installBrowserGlobals(t, {
     window: {
+      location: { search: "" },
       electronAPI: {
         getPlatform: () => platform,
         onToggleDictation: () => () => {},
@@ -47,7 +45,7 @@ async function mount(t, platform = "win32") {
       },
     },
   });
-  const container = installHookDom(t);
+  const container = installInteractiveDom(t);
   let cues = 0;
   // As in the app, the check comes a moment after the call.
   globalThis.window.playStartCue = async (_timing, wasCancelled) => {
@@ -67,31 +65,31 @@ async function mount(t, platform = "win32") {
     },
   });
   const { useAudioRecording } = await vite.ssrLoadModule("/hooks/useAudioRecording.js");
-  // The notices on the screen, and all that were ever there.
-  const shown = new Map();
-  const all = [];
-  const toast = (props) => {
-    const id = `notice-${all.push(props)}`;
-    shown.set(id, props);
-    return id;
-  };
-  const dismissToast = (id) => {
-    assert.ok(id, "without an id, dismiss takes away the newest notice of anyone");
-    shown.delete(id);
-  };
+  const { ToastProvider } = await vite.ssrLoadModule("/components/ui/Toast.tsx");
+  const { useToast } = await vite.ssrLoadModule("/components/ui/useToast.ts");
+  let context;
   function Harness() {
-    useAudioRecording(toast, { dismissToast });
+    context = useToast();
+    useAudioRecording(context.toast, { dismissToast: context.dismiss });
     return null;
   }
   root = createRoot(container);
-  await React.act(async () => root.render(React.createElement(Harness)));
+  await React.act(async () =>
+    root.render(React.createElement(ToastProvider, null, React.createElement(Harness)))
+  );
   const manager = globalThis.__micProblemManager;
   return {
     manager,
     events,
     opened,
-    all,
-    titles: () => [...shown.values()].map(({ title }) => title),
+    container,
+    toast: context.toast,
+    // Count fading cards too. They have lost their input region but are still visible.
+    titles: () =>
+      container
+        .querySelectorAll("div")
+        .map((el) => el.textContent)
+        .filter((text) => text === muted.title || text === silent.title),
     report: (problem) =>
       React.act(async () => {
         manager.micProblem = problem;
@@ -105,44 +103,76 @@ const { muted, silent, openSettings } = require("../../src/locales/en/translatio
   .audioRecording.micProblem;
 
 test("a mic without sound shows one neutral notice with a way to the sound settings", async (t) => {
-  const { all, opened, titles, report } = await mount(t);
+  const { container, opened, titles, report } = await mount(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   await report(null);
-  assert.deepEqual(all, []);
+  assert.deepEqual(titles(), []);
   await report("muted");
-  const { actions, ...notice } = all[0];
-  // No "destructive" variant: a red message from the pill window goes only to Logs.
-  assert.deepEqual(notice, {
-    ...muted,
-    duration: 10000,
-  });
-  assert.deepEqual(
-    actions.map(({ label }) => label),
-    [openSettings]
-  );
-  await actions[0].onClick();
-  assert.deepEqual(opened, ["sound"]);
-
+  assert.deepEqual(titles(), [muted.title]);
+  assert.ok(container.textContent.includes(muted.description));
+  assert.equal(container.querySelector("button").textContent, openSettings);
   await report("silent");
   assert.deepEqual(titles(), [silent.title], "two notices never stack");
-  await report(null);
+  const buttons = container.querySelectorAll("button");
+  assert.deepEqual(
+    buttons.map((button) => button.textContent),
+    [openSettings, "Close"]
+  );
+  await React.act(async () => buttons[0].dispatchEvent({ type: "click", bubbles: true }));
+  assert.deepEqual(opened, ["sound"]);
+  await React.act(async () => t.mock.timers.tick(200));
   assert.deepEqual(titles(), []);
 });
 
-test("Linux has no link to the sound settings, so the notice has no button", async (t) => {
-  const { all, report } = await mount(t, "linux");
+test("a new mic notice replaces even a fading one and gets its own ten seconds", async (t) => {
+  const { container, toast, titles, report } = await mount(t);
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const tick = (ms) => React.act(async () => t.mock.timers.tick(ms));
+
   await report("muted");
-  assert.equal(all[0].title, muted.title);
-  assert.equal("actions" in all[0], false);
+  await tick(9800);
+  await React.act(async () => toast({ title: "Other notice", duration: 0 }));
+  for (const [problem, title] of [
+    ["muted", muted.title],
+    ["silent", silent.title],
+  ]) {
+    await React.act(async () => toast({ title: "Short notice", duration: 50 }));
+    await report(null);
+    await tick(100);
+    assert.deepEqual(titles(), [muted.title], "the old notice is still fading");
+    await report(problem);
+    assert.deepEqual(titles(), [title], "only one mic notice during the fade");
+    assert.ok(container.textContent.includes("Short notice"), "another notice can finish fading");
+    await tick(200);
+    assert.deepEqual(titles(), [title], "the old removal leaves the new notice alone");
+    assert.ok(!container.textContent.includes("Short notice"));
+  }
+
+  await tick(9999 - 200);
+  assert.equal(container.querySelectorAll("[data-toast-input-region]").length, 2);
+  await tick(1);
+  assert.equal(container.querySelectorAll("[data-toast-input-region]").length, 1);
+  assert.deepEqual(titles(), [silent.title], "the notice fades at ten seconds");
+  await tick(200);
+  assert.deepEqual(titles(), []);
+  assert.ok(container.textContent.includes("Other notice"));
+});
+
+test("Linux has no link to the sound settings, so the notice has no button", async (t) => {
+  const { container, titles, report } = await mount(t, "linux");
+  await report("muted");
+  assert.deepEqual(titles(), [muted.title]);
+  assert.equal(container.querySelectorAll("button").length, 1, "only Close");
 });
 
 test("a recording without words asks whether the mic gave any sound", async (t) => {
   const { manager, titles } = await mount(t);
   manager.reportSilentMic = () => manager.onMicProblem("silent");
   await React.act(async () => manager.onTranscriptionComplete({ success: true, text: "" }));
-  assert.deepEqual(titles().slice(-1), [silent.title]);
+  assert.deepEqual(titles(), [silent.title]);
   await React.act(async () => manager.onMicProblem(null));
   await React.act(async () => manager.onNoAudio());
-  assert.deepEqual(titles().slice(-1), [silent.title]);
+  assert.deepEqual(titles(), [silent.title]);
 });
 
 test("a muted mic gets no start cue, and a mic that works does", async (t) => {

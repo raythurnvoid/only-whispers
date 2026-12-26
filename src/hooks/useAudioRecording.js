@@ -541,6 +541,7 @@ export const useAudioRecording = (toast, options = {}) => {
         micNoticeRef.current =
           problem &&
           toast({
+            replaceKey: "micProblem",
             title: t(`hooks.audioRecording.micProblem.${problem}.title`),
             description: t(`hooks.audioRecording.micProblem.${problem}.description`),
             duration: MIC_NOTICE_MS,

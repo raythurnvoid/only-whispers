@@ -134,8 +134,14 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         createdAt: Date.now(),
       };
 
-      setToasts((prev) => [...prev, newToast]);
-      toastsRef.current = [...toastsRef.current, newToast];
+      const append = (prev: ToastState[]) => {
+        const keep = props.replaceKey
+          ? prev.filter((t) => !t.isExiting || t.replaceKey !== props.replaceKey)
+          : prev;
+        return [...keep, newToast];
+      };
+      setToasts(append);
+      toastsRef.current = append(toastsRef.current);
 
       if (duration > 0) {
         const timer = setTimeout(() => {
