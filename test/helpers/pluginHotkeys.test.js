@@ -159,10 +159,16 @@ test("GNOME and Hyprland get the key of a plugin through their own shortcuts", a
   assert.deepEqual(keys, [["Control+Alt+N", TALK.slot], [TALK.slot]]);
 });
 
+// macOS has other rules for the keys that can hold.
+const platform = Object.getOwnPropertyDescriptor(process, "platform");
+const setLinux = () => Object.defineProperty(process, "platform", { ...platform, value: "linux" });
+test.afterEach(() => Object.defineProperty(process, "platform", platform));
+
 // The real GNOME manager. Only the two places that GNOME keeps keys in are fake: `held` (the
 // portal: press and release) and `pressed` (gsettings: press only). Like GNOME, each call to the
 // portal replaces all its keys, and `ask` is the user's answer.
 function setupGnome({ mode = "push", ask = () => true } = {}) {
+  setLinux();
   const { manager, add } = setup("F8");
   const gnome = new GnomeShortcutManager();
   const world = { manager, add, ask, calls: [], held: new Map(), pressed: new Map(), phases: [] };
@@ -436,6 +442,7 @@ test("the key listener hears that GNOME holds the plugin's key", async () => {
 });
 
 test("Hyprland binds the release of a plugin's key in Hold only", async () => {
+  setLinux();
   const { manager, add } = setup("F8");
   const keys = [];
   manager.useHyprland = true;
