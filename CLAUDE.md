@@ -462,7 +462,7 @@ The app can open OS-level settings for microphone permissions, sound input selec
 
 **Microphone without sound** (`_setMicProblem` in `audioManager.js`, `onMicProblem` in `useAudioRecording.js`):
 
-- Two notices above the pill, both with a button to the sound settings (not on Linux). They are neutral, since red ones go only to Logs. "We didn't catch that" stays in Logs only
+- Both microphone notices replace the idle pill at the bottom center of the active work area. The X sits inside the top right. Recording controls stay available during a recording. The sound settings button is available on Windows and macOS. These notices are neutral, since red ones go only to Logs. "We didn't catch that" stays in Logs only
 - "Your microphone is muted": on Windows as soon as the mic is open, on macOS and Linux after the first check (600 ms). Also when the user mutes the mic while speaking. The words before the mute are kept. The app tries the picked mic twice and then the system default, only once per press (about 2 s). The start beep is dropped, but with open speakers the first one can come before the app knows about the mute
 - "No sound from your microphone": 3 s of only zeros from the start, at the end of a recording without words after 1.5 s of zeros, or at once when every mic is dead. The noise of a quiet room is not zero. Known limit: a headset that cuts all noise can show it until the user speaks
 - One notice at a time. It goes away after 10 s, at the first sound or with the next press

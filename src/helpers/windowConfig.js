@@ -107,6 +107,7 @@ function fitAssistantContentWindowToWorkArea(requestedSurfaceHeight, workArea) {
 // src/helpers/voicePillPresentation.js — the renderer-side half of this
 // contract, and the only place they are defined.
 const PILL_WINDOW_SIZE = { width: 288, height: 120 };
+const TOAST_WINDOW_SIZE = { width: 400, height: 500 };
 
 const WINDOW_SIZES = {
   // BASE and RECORDING are deliberately the same box. Resizing a transparent
@@ -117,7 +118,9 @@ const WINDOW_SIZES = {
   // resize a no-op.
   BASE: PILL_WINDOW_SIZE,
   RECORDING: PILL_WINDOW_SIZE,
-  WITH_TOAST: { width: 400, height: 500 },
+  MIC_WARNING: { width: 336, height: 176 },
+  MIC_WARNING_STACK: TOAST_WINDOW_SIZE,
+  WITH_TOAST: TOAST_WINDOW_SIZE,
   ASSISTANT: ASSISTANT_WINDOW_SIZE,
 };
 

@@ -49,6 +49,14 @@ test("a toast outranks the listening pill so both fit", async () => {
   );
 });
 
+test("a standalone mic warning gets its own window size unless a panel owns the window", async () => {
+  const { resolveMainWindowSizeKey } = await load();
+  const warning = { toastCount: 1, hideMicPill: true, compactPill: false };
+  assert.equal(resolveMainWindowSizeKey(warning), "MIC_WARNING");
+  assert.equal(resolveMainWindowSizeKey({ ...warning, toastCount: 2 }), "MIC_WARNING_STACK");
+  assert.equal(resolveMainWindowSizeKey({ ...warning, panelOpen: true }), "ASSISTANT");
+});
+
 test("the assistant panel wins over everything", async () => {
   const { resolveMainWindowSizeKey } = await load();
   assert.equal(

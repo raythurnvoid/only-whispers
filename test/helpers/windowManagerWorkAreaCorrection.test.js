@@ -103,7 +103,7 @@ Module._load = function loadWithStubs(request, parent, isMain) {
   return originalLoad.call(this, request, parent, isMain);
 };
 const WindowManager = require("../../src/helpers/windowManager");
-const { WindowPositionUtil } = require("../../src/helpers/windowConfig");
+const { WINDOW_SIZES, WindowPositionUtil } = require("../../src/helpers/windowConfig");
 Module._load = originalLoad;
 
 function makeManager(bounds) {
@@ -145,6 +145,51 @@ test("showing the pill on another monitor anchors it above that monitor's panel"
 
   assert.deepEqual(window.bounds, anchoredOn(PLASMA_WORK_AREAS[35]));
   assert.equal(refreshes, 1, "each show asks Plasma again");
+});
+
+test("the mic warning centers on the work area and leaves the dragged pill where it was", async () => {
+  plasmaAnswered = true;
+  const area = PLASMA_WORK_AREAS[35];
+  const dragged = { x: 2160, y: 460, ...WINDOW_SIZES.BASE };
+  const { manager, window } = makeManager(dragged);
+  manager._prepareRendererForMainWindowResize = async () => {};
+  await manager.resizeMainWindow("MIC_WARNING");
+  const { x, y, width, height } = window.bounds;
+  assert.equal(x + width / 2, area.x + area.width / 2, "center the warning on the usable display");
+  assert.equal(y + height, area.y + area.height - 4);
+  assert.ok(height < WINDOW_SIZES.WITH_TOAST.height);
+  await manager.resizeMainWindow("MIC_WARNING_STACK");
+  assert.equal(window.bounds.x + window.bounds.width / 2, area.x + area.width / 2);
+  assert.equal(window.bounds.height, WINDOW_SIZES.WITH_TOAST.height);
+  await manager.resizeMainWindow("MIC_WARNING");
+  await manager.resizeMainWindow("RECORDING");
+  assert.deepEqual(window.bounds, dragged, "the next recording uses the old position");
+  await manager.resizeMainWindow("MIC_WARNING");
+  await manager.resizeMainWindow("BASE");
+  assert.deepEqual(window.bounds, dragged, "dismissal restores the original position");
+});
+
+test("a mic warning follows a display change and the pill keeps its preferred side", async () => {
+  plasmaAnswered = true;
+  const { manager, window } = makeManager(WindowPositionUtil.getMainWindowPosition(DISPLAYS[0]));
+  manager._prepareRendererForMainWindowResize = async () => {};
+  await manager.resizeMainWindow("MIC_WARNING");
+  cursor = { x: 3000, y: 600 };
+  await manager._repositionToActiveDisplay();
+  const display = { ...DISPLAYS[1], workArea: PLASMA_WORK_AREAS[35] };
+  const centered = WindowPositionUtil.getMainWindowPosition(
+    display,
+    WINDOW_SIZES.MIC_WARNING,
+    "center"
+  );
+  assert.deepEqual(window.bounds, centered);
+  manager.setPanelStartPosition("bottom-left");
+  assert.deepEqual(window.bounds, centered, "changing the pill anchor leaves the warning centered");
+  await manager.resizeMainWindow("BASE");
+  assert.deepEqual(
+    window.bounds,
+    WindowPositionUtil.getMainWindowPosition(display, null, "bottom-left")
+  );
 });
 
 test("creating the pill starts watching Plasma, and a change re-anchors it", async () => {

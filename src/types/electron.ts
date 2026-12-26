@@ -754,7 +754,10 @@ declare global {
       setMainWindowInteractivity: (interactive: boolean) => Promise<void>;
       setMainWindowInputRegion: (region: MainWindowInputRegion | null) => Promise<boolean>;
       onMainWindowVisibilityChanged: (callback: (visible: boolean) => void) => () => void;
-      resizeMainWindow: (sizeKey: "BASE" | "RECORDING" | "WITH_TOAST" | "ASSISTANT") => Promise<{
+      resizeMainWindow: (
+        sizeKey:
+          "BASE" | "RECORDING" | "MIC_WARNING" | "MIC_WARNING_STACK" | "WITH_TOAST" | "ASSISTANT"
+      ) => Promise<{
         success: boolean;
         bounds?: Electron.Rectangle;
         message?: string;

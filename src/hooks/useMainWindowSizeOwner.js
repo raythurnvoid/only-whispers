@@ -15,6 +15,7 @@ const PANEL_RETURN_FADE_MS = 180;
 export function useMainWindowSizeOwner({
   requestMainWindowSize,
   toastCount,
+  hideMicPill,
   isCompactPill,
   assistantOpen,
   assistantMounted,
@@ -66,6 +67,7 @@ export function useMainWindowSizeOwner({
     const target = resolveMainWindowSizeKey({
       panelOpen: false,
       toastCount,
+      hideMicPill,
       compactPill: isCompactPill,
     });
     const prev = lastSizeKeyRef.current;
@@ -100,7 +102,8 @@ export function useMainWindowSizeOwner({
       })();
       return undefined;
     }
-    if (!prev || SIZE_RANK[target] >= SIZE_RANK[prev]) {
+    // The warning already faded. Restore the pill's own anchor before it can reappear.
+    if (!prev || prev === "MIC_WARNING" || SIZE_RANK[target] >= SIZE_RANK[prev]) {
       void requestMainWindowSize(target);
       return undefined;
     }
@@ -114,6 +117,7 @@ export function useMainWindowSizeOwner({
     liveTranscriptMounted,
     liveTranscriptOpenRef,
     toastCount,
+    hideMicPill,
     isCompactPill,
     requestMainWindowSize,
   ]);

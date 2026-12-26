@@ -54,7 +54,7 @@ const UNMOUNTED_RESIZE = {
 export default function App() {
   const [isHovered, setIsHovered] = useState(false);
   const pillPresenceRef = useRef(null);
-  const { toast, dismiss, toastCount } = useToast();
+  const { toast, dismiss, toastCount, hasMicWarning } = useToast();
   const { t } = useTranslation();
   const { hotkey } = useHotkey();
 
@@ -278,10 +278,21 @@ export default function App() {
   // recording edges never call setBounds — resizing the transparent window
   // always kicks a compositor frame. This flag still feeds the size ladder.
   const windowFitsCompactPill = voicePillIsRecording || voiceActivity.compactPill;
+  const anyPanelMounted = assistant.mounted || liveTranscript.mounted;
+  // A muted mic still retries during preparation. Keep real recording and processing controls.
+  const hideMicPill =
+    hasMicWarning &&
+    !anyPanelMounted &&
+    !isRecording &&
+    !isProcessing &&
+    !isDelivering &&
+    !isSwitching;
+  const micWarningOnly = hideMicPill && toastCount === 1;
 
   const { panelReturnResizeActive } = useMainWindowSizeOwner({
     requestMainWindowSize,
     toastCount,
+    hideMicPill,
     isCompactPill: windowFitsCompactPill,
     assistantOpen: assistant.open,
     assistantMounted: assistant.mounted,
@@ -292,12 +303,13 @@ export default function App() {
   });
 
   useEffect(() => {
-    if (toastCount > 0 || assistant.mounted || liveTranscript.mounted) {
+    if (micWarningOnly) return;
+    if (toastCount > 0 || anyPanelMounted) {
       setWindowInteractivity(true);
     } else if (!isHovered) {
       setWindowInteractivity(false);
     }
-  }, [isHovered, toastCount, assistant.mounted, liveTranscript.mounted, setWindowInteractivity]);
+  }, [isHovered, toastCount, micWarningOnly, anyPanelMounted, setWindowInteractivity]);
 
   useEffect(() => {
     const unsubscribe = window.electronAPI?.onDictationPushLocked?.(setPushLocked);
@@ -416,7 +428,6 @@ export default function App() {
         ? "transcribing"
         : "idle";
   const anyPanelOpen = assistant.open || liveTranscript.open;
-  const anyPanelMounted = assistant.mounted || liveTranscript.mounted;
   const activeDictationPhase =
     anyPanelMounted || isAssistantVoice
       ? null
@@ -562,6 +573,7 @@ export default function App() {
   // only owner left once beginClose hides the companion.
   // An idle auto-hide pill is about to hide, so it fades out first.
   const pillVisuallySuppressed =
+    hideMicPill ||
     autoHideIdle ||
     resolvePillVisualSuppression({
       assistantActionsSuppressed: assistantActionsSuppressPill,
@@ -572,13 +584,15 @@ export default function App() {
 
   useLinuxPillInteractivity({
     pillRef: pillPresenceRef,
+    micWarningOnly,
     captureWindow:
-      anyPanelMounted || (toastCount > 0 && window.electronAPI?.getPlatform?.() !== "win32"),
+      anyPanelMounted ||
+      (!micWarningOnly && toastCount > 0 && window.electronAPI?.getPlatform?.() !== "win32"),
     pillInteractive: pillIsInteractive && !pillVisuallySuppressed,
   });
 
   return (
-    <div className="dictation-window">
+    <div className="dictation-window" data-mic-warning={hideMicPill || undefined}>
       {/* The panel footer can hide this pill, but never unmounts it. */}
       <div
         className={`voice-pill-position voice-pill-position-${voicePillDock} fixed z-50 ${
@@ -590,6 +604,7 @@ export default function App() {
           "--voice-pill-travel-duration": `${voicePillTravelDuration}ms`,
         }}
         data-assistant-actions-suppressed={assistantActionsSuppressPill || undefined}
+        hidden={hideMicPill}
         aria-hidden={pillVisuallySuppressed || undefined}
       >
         <div

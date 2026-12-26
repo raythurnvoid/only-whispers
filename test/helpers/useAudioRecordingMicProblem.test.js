@@ -85,6 +85,7 @@ async function mount(t, platform = "win32") {
     opened,
     container,
     toast,
+    hasMicWarning: () => context.hasMicWarning,
     // Count fading cards too. They have lost their input region but are still visible.
     titles: () =>
       container
@@ -131,11 +132,12 @@ test("a mic without sound shows one neutral notice with a way to the sound setti
 });
 
 test("a new mic notice replaces even a fading one and gets its own ten seconds", async (t) => {
-  const { container, toast, titles, report } = await mount(t);
+  const { container, toast, titles, report, hasMicWarning } = await mount(t);
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const tick = (ms) => React.act(async () => t.mock.timers.tick(ms));
 
   await report("muted");
+  assert.equal(hasMicWarning(), true, "the muted warning replaces the idle mic");
   await tick(9800);
   await React.act(async () => toast({ title: "Other notice", duration: 0 }));
   for (const [problem, title] of [
@@ -159,8 +161,10 @@ test("a new mic notice replaces even a fading one and gets its own ten seconds",
   await tick(1);
   assert.equal(container.querySelectorAll("[data-toast-input-region]").length, 1);
   assert.deepEqual(titles(), [silent.title], "the notice fades at ten seconds");
+  assert.equal(hasMicWarning(), true, "keep the idle mic hidden while the silent warning fades");
   await tick(200);
   assert.deepEqual(titles(), []);
+  assert.equal(hasMicWarning(), false, "an unrelated notice does not hide the pill");
 
   await report("muted");
   await report(null);

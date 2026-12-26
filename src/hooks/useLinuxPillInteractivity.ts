@@ -4,6 +4,7 @@ interface LinuxPillInteractivityOptions {
   pillRef: RefObject<HTMLElement | null>;
   captureWindow: boolean;
   pillInteractive: boolean;
+  micWarningOnly: boolean;
 }
 
 // Native input shaping leaves hover delivery to the compositor, including
@@ -14,12 +15,17 @@ export function useLinuxPillInteractivity({
   pillRef,
   captureWindow,
   pillInteractive,
+  micWarningOnly,
 }: LinuxPillInteractivityOptions): void {
   const nativeVisibleRef = useRef(true);
   useLayoutEffect(() => {
     const api = window.electronAPI;
     const platform = api?.getPlatform?.();
-    if (platform !== "linux" && platform !== "win32") return;
+    if (platform !== "linux" && platform !== "win32") {
+      if (platform !== "darwin" || !micWarningOnly) return;
+      // Outside a warning macOS uses hover and does not listen for show events.
+      nativeVisibleRef.current = true;
+    }
     let disposed = false;
     let generation = 0;
     let pending = false;
@@ -51,7 +57,12 @@ export function useLinuxPillInteractivity({
       if (disposed || pending || !nativeVisibleRef.current || document.hidden) return;
       pending = true;
       try {
-        const rect = pillInteractive ? pillRef.current?.getBoundingClientRect() : null;
+        // Linux shapes one rectangle. The standalone warning takes the pill's place.
+        const target =
+          micWarningOnly && platform !== "win32"
+            ? document.querySelector("[data-toast-input-region]")
+            : pillInteractive && pillRef.current;
+        const rect = target ? target.getBoundingClientRect() : null;
         const toastRects =
           platform === "win32"
             ? Array.from(document.querySelectorAll("[data-toast-input-region]"), (card) => {
@@ -98,5 +109,5 @@ export function useLinuxPillInteractivity({
       // The native writer orders this after any pending narrow-region update.
       void api.setMainWindowInputRegion(null).catch(() => {});
     };
-  }, [captureWindow, pillInteractive, pillRef]);
+  }, [captureWindow, pillInteractive, pillRef, micWarningOnly]);
 }

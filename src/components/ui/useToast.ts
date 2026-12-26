@@ -41,6 +41,7 @@ export interface ToastContextType {
   toast: (props: Omit<ToastProps, "id">) => string;
   dismiss: (id?: string) => void;
   toastCount: number;
+  hasMicWarning: boolean;
 }
 
 export const ToastContext = React.createContext<ToastContextType | undefined>(undefined);

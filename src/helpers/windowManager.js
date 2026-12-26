@@ -331,8 +331,9 @@ class WindowManager {
 
   async setMainWindowInputRegion(region) {
     const win = this.mainWindow;
-    if (process.platform === "win32" && win && !win.isDestroyed()) {
-      // Windows has no input shaping, so each renderer sample checks the cursor
+    if (!win || win.isDestroyed()) return false;
+    if (process.platform === "win32" || process.platform === "darwin") {
+      // On Windows and for a standalone mic warning on macOS, check the cursor
       // against the pill and toast cards. The rest of the window
       // lets them through. No { forward: true }: that adds a system-wide mouse
       // hook, and the samples already cover hover.
@@ -346,13 +347,14 @@ class WindowManager {
           (rect) =>
             x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
         );
-      if (capture !== this._windowsMainWindowCapture) {
-        this._windowsMainWindowCapture = capture;
+      if (capture !== this._mainWindowCapture) {
+        this._mainWindowCapture = capture;
         win.setIgnoreMouseEvents(!capture);
       }
+      if (process.platform === "darwin" && !region) this._mainWindowCapture = undefined;
       return win.isVisible() && !win.isMinimized();
     }
-    if (process.platform !== "linux" || !win || win.isDestroyed()) return false;
+    if (process.platform !== "linux") return false;
     try {
       await this._mainWindowInputRegion().set(region);
       return !win.isDestroyed() && win.isVisible() && !win.isMinimized();
@@ -452,6 +454,29 @@ class WindowManager {
     }
   }
 
+  // Only the warning is centered. Keep the pill's own bounds, including a manual move.
+  _micWarningBounds(display) {
+    const area = display.workArea || display.bounds;
+    const { width, height } = this._micWarning.size;
+    return WindowPositionUtil.getMainWindowPosition(
+      display,
+      { width: Math.min(width, area.width), height: Math.min(height, area.height) },
+      "center"
+    );
+  }
+
+  _mainWindowStartBounds(display, size) {
+    if (this._micWarning) {
+      this._micWarning.returnBounds = WindowPositionUtil.getMainWindowPosition(
+        display,
+        null,
+        this._panelStartPosition
+      );
+      return this._micWarningBounds(display);
+    }
+    return WindowPositionUtil.getMainWindowPosition(display, size, this._panelStartPosition);
+  }
+
   async _performMainWindowResize(sizeKey, request) {
     // The queue can drain after the window is gone (quit, recreate); the
     // caller's guard ran before enqueueing.
@@ -461,8 +486,17 @@ class WindowManager {
     // Bounds, display and the work-area fit are all sampled inside the queue:
     // a queued cross-display move would otherwise leave a fit computed at
     // enqueue time describing the display the window is about to leave.
-    const currentBounds = this.mainWindow.getBounds();
-    const display = this._getMainWindowDisplayFor(currentBounds);
+    const actualBounds = this.mainWindow.getBounds();
+    const display = this._getMainWindowDisplayFor(actualBounds);
+    const currentBounds = this._micWarning?.returnBounds ?? actualBounds;
+    if (sizeKey === "MIC_WARNING" || sizeKey === "MIC_WARNING_STACK") {
+      this._micWarning = { returnBounds: currentBounds, size: WINDOW_SIZES[sizeKey] };
+      const bounds = this._micWarningBounds(display);
+      this._clearRendererResizeMask();
+      this.mainWindow.setBounds(bounds);
+      return { success: true, bounds, changed: true };
+    }
+    this._micWarning = null;
     const newSize = this._resolveMainWindowSize(
       sizeKey,
       display.workArea || display.bounds,
@@ -502,10 +536,10 @@ class WindowManager {
           : `bottom-${this._activeHorizontalDirection || this.getMainWindowHorizontalDirection()}`;
       this._baseBoundsBeforeResize = null;
       if (
-        restored.x === currentBounds.x &&
-        restored.y === currentBounds.y &&
-        restored.width === currentBounds.width &&
-        restored.height === currentBounds.height
+        restored.x === actualBounds.x &&
+        restored.y === actualBounds.y &&
+        restored.width === actualBounds.width &&
+        restored.height === actualBounds.height
       ) {
         // Nothing moved (BASE and the grown size share bounds) — skip the mask
         // handshake and setBounds so the restore cannot perturb the renderer.
@@ -576,10 +610,10 @@ class WindowManager {
     // footprint in adjacent ticks. Avoid asking the OS compositor to rebuild
     // an unchanged transparent window surface.
     if (
-      currentBounds.x === newBounds.x &&
-      currentBounds.y === newBounds.y &&
-      currentBounds.width === newBounds.width &&
-      currentBounds.height === newBounds.height
+      actualBounds.x === newBounds.x &&
+      actualBounds.y === newBounds.y &&
+      actualBounds.width === newBounds.width &&
+      actualBounds.height === newBounds.height
     ) {
       this._lastResizeBounds = { ...currentBounds };
       if (sizeKey === "BASE") {
@@ -1357,7 +1391,7 @@ class WindowManager {
     if (!this.mainWindow || this.mainWindow.isDestroyed()) {
       return this._panelStartPosition === "bottom-left" ? "left" : "right";
     }
-    const bounds = this.mainWindow.getBounds();
+    const bounds = this._micWarning?.returnBounds ?? this.mainWindow.getBounds();
     const display = this._getMainWindowDisplayFor(bounds);
     return resolveHorizontalWindowDirection(bounds, display, this._panelStartPosition);
   }
@@ -1378,11 +1412,7 @@ class WindowManager {
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
       const currentBounds = this.mainWindow.getBounds();
       const display = this._getMainWindowDisplayFor(currentBounds);
-      const newPos = WindowPositionUtil.getMainWindowPosition(
-        display,
-        { width: currentBounds.width, height: currentBounds.height },
-        this._panelStartPosition
-      );
+      const newPos = this._mainWindowStartBounds(display, currentBounds);
       this._clearRendererResizeMask();
       this.mainWindow.setBounds(newPos);
       this._notifyMainWindowHorizontalDirection();
@@ -1700,11 +1730,7 @@ class WindowManager {
       return { applied: false, reason: "same-display" };
     }
 
-    const newPos = WindowPositionUtil.getMainWindowPosition(
-      activeDisplay,
-      { width: currentBounds.width, height: currentBounds.height },
-      this._panelStartPosition
-    );
+    const newPos = this._mainWindowStartBounds(activeDisplay, currentBounds);
     debugLogger.debug(
       "[WindowManager] Moving dictation panel to the active display",
       { from: currentBounds, to: newPos, displayId: activeDisplay.id },
@@ -1732,11 +1758,8 @@ class WindowManager {
     return this._enqueueMainWindowMutation(() => {
       if (!this.mainWindow || this.mainWindow.isDestroyed()) return;
       const currentBounds = this.mainWindow.getBounds();
-      const newPos = WindowPositionUtil.getMainWindowPosition(
-        this._getMainWindowDisplayFor(currentBounds),
-        { width: currentBounds.width, height: currentBounds.height },
-        this._panelStartPosition
-      );
+      const display = this._getMainWindowDisplayFor(currentBounds);
+      const newPos = this._mainWindowStartBounds(display, currentBounds);
       if (newPos.x === currentBounds.x && newPos.y === currentBounds.y) return;
       debugLogger.debug(
         "[WindowManager] Re-anchoring dictation panel to the corrected work area",
@@ -2165,22 +2188,19 @@ class WindowManager {
       return;
     }
 
-    if (process.platform === "linux" || process.platform === "win32") {
-      const win = this.mainWindow;
-      // backgroundThrottling:false keeps document.visibilityState visible even
-      // after hide(). Native visibility owns the input-region updates.
-      for (const event of ["show", "hide", "minimize", "restore"]) {
-        win.on(event, () => {
-          win.webContents.send(
-            "main-window-visibility-changed",
-            win.isVisible() && !win.isMinimized()
-          );
-        });
-      }
+    const win = this.mainWindow;
+    // backgroundThrottling:false keeps document.visibilityState visible even
+    // after hide(). Native visibility owns the input-region updates.
+    for (const event of ["show", "hide", "minimize", "restore"]) {
+      win.on(event, () => {
+        win.webContents.send(
+          "main-window-visibility-changed",
+          win.isVisible() && !win.isMinimized()
+        );
+      });
     }
 
     if (process.platform === "linux") {
-      const win = this.mainWindow;
       // A click never focuses the pill, so returning to an open assistant
       // panel from another app has to take focus again. isFocused() follows X
       // focus, so this misses a compositor that hands the keyboard to a native

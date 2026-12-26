@@ -149,6 +149,31 @@ test("Linux reports visibility and restores capture only after a failed shape wr
   }
 });
 
+test("macOS lets clicks past a standalone warning and returns to hover after dismissal", async (t) => {
+  const original = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
+  t.after(() => Object.defineProperty(process, "platform", original));
+  const win = {
+    ...fakeWindow(),
+    isVisible: () => true,
+    isMinimized: () => false,
+    getContentBounds: () => ({ x: 100, y: 200 }),
+  };
+  const manager = Object.assign(Object.create(WindowManager.prototype), { mainWindow: win });
+  const card = { x: 18, y: 56, width: 300, height: 108 };
+  cursor = { x: 110, y: 210 };
+  await manager.setMainWindowInputRegion(card);
+  assert.equal(win.calls.at(-1)?.ignore, true, "the warning margin lets clicks through");
+  cursor = { x: 400, y: 270 };
+  await manager.setMainWindowInputRegion(card);
+  assert.deepEqual(win.calls.at(-1), INTERACTIVE);
+  await manager.setMainWindowInputRegion(null);
+  manager.setMainWindowInteractivity(false);
+  assert.deepEqual(win.calls.at(-1), { ignore: true, options: { forward: true } });
+  await manager.setMainWindowInputRegion(card);
+  assert.deepEqual(win.calls.at(-1), INTERACTIVE, "the next warning takes clicks");
+});
+
 test("Windows lets clicks through everywhere but the pill", async () => {
   const original = Object.getOwnPropertyDescriptor(process, "platform");
   Object.defineProperty(process, "platform", { value: "win32", configurable: true });

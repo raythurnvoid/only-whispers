@@ -208,6 +208,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         toast,
         dismiss,
         toastCount: toasts.length,
+        hasMicWarning: toasts.some((toast) => toast.replaceKey === "micProblem"),
       }}
     >
       {children}
@@ -234,7 +235,7 @@ const ToastViewport: React.FC<{
   return (
     <div
       className={cn(
-        "fixed z-[100] flex flex-col gap-1.5 pointer-events-none",
+        "toast-viewport fixed z-[100] flex flex-col gap-1.5 pointer-events-none",
         isDictationPanel ? "bottom-20 end-6" : "bottom-5 end-5"
       )}
     >
@@ -280,6 +281,7 @@ const Toast: React.FC<
     onResumeTimer: (remaining: number) => void;
   }
 > = ({
+  replaceKey,
   title,
   description,
   secondaryDescription,
@@ -307,6 +309,7 @@ const Toast: React.FC<
   const { t } = useTranslation();
   const [timerPaused, setTimerPaused] = React.useState(false);
   const isDestructive = variant === "destructive";
+  const micWarning = replaceKey === "micProblem";
 
   const handleStructuredAction = (structuredAction: ToastActionConfig) => {
     if (structuredAction.dismissOnClick !== false) onClose?.();
@@ -346,6 +349,7 @@ const Toast: React.FC<
       data-toast-input-region={isExiting ? undefined : ""}
       className={cn(
         "group toast-surface pz-panel pointer-events-auto relative flex w-75",
+        micWarning && "max-w-full",
         "rounded-sm",
         "transition-[opacity,transform] duration-200 ease-out",
         isExiting
@@ -355,7 +359,12 @@ const Toast: React.FC<
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
     >
-      <div className="flex flex-1 min-w-0 items-start gap-2.5 py-2.5 ps-3 pe-2">
+      <div
+        className={cn(
+          "flex flex-1 min-w-0 items-start gap-2.5 py-2.5",
+          micWarning ? "pl-3 pr-10" : "ps-3 pe-2"
+        )}
+      >
         {config.icon}
         <div className="flex-1 min-w-0">
           {message && <div className="text-[13.5px] leading-snug text-foreground">{message}</div>}
@@ -436,17 +445,18 @@ const Toast: React.FC<
         <button
           onClick={onClose}
           className={cn(
-            "absolute -start-2 -top-2 size-6 rounded-full",
+            "absolute rounded-full",
+            micWarning ? "right-1.5 top-1.5 size-7" : "-start-2 -top-2 size-6",
             "flex items-center justify-center",
             "bg-surface-2 border border-border shadow-[var(--shadow-float,none)]",
             "text-muted-foreground hover:text-foreground hover:bg-surface-3",
-            "opacity-0 scale-75 group-hover:opacity-100 group-hover:scale-100",
+            !micWarning && "opacity-0 scale-75 group-hover:opacity-100 group-hover:scale-100",
             "transition-all duration-150",
             "focus:outline-none focus-visible:ring-1 focus-visible:ring-ring/40"
           )}
         >
           <X className="size-3" />
-          <span className="sr-only">Close</span>
+          <span className="sr-only">{micWarning ? t("common.close") : "Close"}</span>
         </button>
       )}
 
