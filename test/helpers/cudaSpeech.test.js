@@ -406,6 +406,25 @@ test("a cancel leaves Kiita running", async (t) => {
   assert.equal(model.cuda.problem, undefined);
 });
 
+test("a new worker that can't start after a cancel does not hold up the next recording", async (t) => {
+  const model = await setup(t);
+  model.cuda.selected = "kiita";
+  model.cuda.ready = true;
+  const started = Promise.withResolvers();
+  fakeWorker(t, model, started.resolve);
+  model.workerDirectory = model.cuda.directory;
+  model.workerUsesGpu = true;
+  const live = model.startRecording(true);
+  await started.promise;
+  model.getWorker.mock.mockImplementation(() => {
+    throw new Error("spawn UNKNOWN");
+  });
+  live.cancel();
+  await model.queue;
+  await new Promise(setImmediate);
+  assert.equal(model.getWorker.mock.callCount(), 2);
+});
+
 test("the next FFmpeg waits in the worker, also after a cancel, but not after the stop for an update", async (t) => {
   const model = await setup(t);
   model.cuda.selected = "kiita";
@@ -434,6 +453,7 @@ test("the next FFmpeg waits in the worker, also after a cancel, but not after th
     while (worker.listenerCount("message") === before) await new Promise(setImmediate);
     live.cancel();
     await model.queue;
+    await new Promise(setImmediate);
   };
   const first = model.getWorker(model.cuda.directory, true);
   assert.equal(await ffmpegWaited(made.stdout), true);

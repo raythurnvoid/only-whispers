@@ -11,7 +11,7 @@ const directory = process.argv[2];
 let recognizer;
 
 // A start of FFmpeg can take seconds: on a busy PC, or after an app update, when Windows checks
-// the new file. So one is always started before a recording needs it, and waits for its sound.
+// the new file. So one is started in advance and waits for the sound of the next recording.
 let waiting = null;
 let nextStart;
 let isStopping = false;
@@ -174,8 +174,8 @@ function readOwnWav(file) {
   return Buffer.from(samples.buffer);
 }
 
-// A whole recording from our own recorder (WebM). FFmpeg can read it from the pipe. Another file
-// may need jumps in the file. null for that.
+// A WebM file that the app made: a whole recording, a saved one or an upload. FFmpeg can read it
+// from the pipe. null for another file, which may need jumps.
 function readRecording(file) {
   if (!file.endsWith(".audio")) return null;
   const sound = fs.readFileSync(file);
@@ -465,7 +465,8 @@ if (isWorker) {
       if (more.stopFfmpeg) {
         isStopping = true;
         clearTimeout(nextStart);
-        waiting?.kill();
+        // On macOS and Linux, FFmpeg obeys a normal kill only after its input ends.
+        waiting?.kill("SIGKILL");
         await waiting?.closed;
         process.send({ progress: true, ffmpegStopped: true });
         return;

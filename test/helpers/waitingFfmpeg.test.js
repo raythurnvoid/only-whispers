@@ -105,7 +105,7 @@ function startWorker({ program = ffmpeg, spawn = childProcess.spawn } = {}) {
 let expected;
 test("a recording takes the FFmpeg that already waits, and the next one starts after its text", async (t) => {
   const { children, priorities, ask, live, startNext } = startWorker();
-  t.after(() => children.forEach((child) => child.kill()));
+  t.after(() => children.forEach((child) => child.kill("SIGKILL")));
   assert.equal(children.length, 1, "it starts with the worker");
   if (process.platform === "win32") {
     assert.deepEqual(priorities, [[children[0].pid, os.constants.priority.PRIORITY_ABOVE_NORMAL]]);
@@ -145,14 +145,14 @@ test("a recording takes the FFmpeg that already waits, and the next one starts a
 
 test("a waiting FFmpeg that ended is not used", async (t) => {
   const { children, live, ask, startNext } = startWorker();
-  t.after(() => children.forEach((child) => child.kill()));
-  children[0].kill();
+  t.after(() => children.forEach((child) => child.kill("SIGKILL")));
+  children[0].kill("SIGKILL");
   await once(children[0], "exit");
   const { text, timing } = await live();
   assert.equal(text, expected);
   assert.equal(timing.ffmpegWaited, false);
   startNext();
-  children.at(-1).kill();
+  children.at(-1).kill("SIGKILL");
   await once(children.at(-1), "exit");
   assert.equal((await ask({ input: recording })).text, expected);
 });
@@ -160,8 +160,8 @@ test("a waiting FFmpeg that ended is not used", async (t) => {
 test("a waiting FFmpeg that dies when a live recording takes it gives no part of a text", async (t) => {
   for (const moment of ["start", 0, 1, 4]) {
     const { children, live, ask } = startWorker();
-    t.after(() => children.forEach((child) => child.kill()));
-    const { text, error } = await live({ [moment]: () => children[0].kill() });
+    t.after(() => children.forEach((child) => child.kill("SIGKILL")));
+    const { text, error } = await live({ [moment]: () => children[0].kill("SIGKILL") });
     assert.equal(text, undefined, String(moment));
     assert.match(error, /FFmpeg could not read/);
     // After an error the app sends the whole recording.
@@ -172,11 +172,11 @@ test("a waiting FFmpeg that dies when a live recording takes it gives no part of
 test("a waiting FFmpeg that dies when a whole recording takes it is replaced, with one text", async (t) => {
   for (const ms of [-1, 0, 5, 20, 40]) {
     const { children, ask } = startWorker();
-    t.after(() => children.forEach((child) => child.kill()));
-    if (ms < 0) children[0].kill();
+    t.after(() => children.forEach((child) => child.kill("SIGKILL")));
+    if (ms < 0) children[0].kill("SIGKILL");
     const reply = ask({ input: recording });
-    if (ms === 0) children[0].kill();
-    if (ms > 0) setTimeout(() => children[0].kill(), ms);
+    if (ms === 0) children[0].kill("SIGKILL");
+    if (ms > 0) setTimeout(() => children[0].kill("SIGKILL"), ms);
     const { text, error, timing } = await reply;
     assert.equal(error, undefined);
     assert.equal(text, expected, `${ms} ms`);
@@ -187,7 +187,7 @@ test("a waiting FFmpeg that dies when a whole recording takes it is replaced, wi
 
 test("a file that is no recording of ours goes through FFmpeg's own reader", async (t) => {
   const { children, ask } = startWorker();
-  t.after(() => children.forEach((child) => child.kill()));
+  t.after(() => children.forEach((child) => child.kill("SIGKILL")));
   // FFmpeg must jump in this file, since its index is at the end.
   const file = path.join(dir, "foreign.audio");
   run("-i", recording, "-c:a", "aac", "-f", "mp4", file);
@@ -206,7 +206,9 @@ test("a file that is no recording of ours goes through FFmpeg's own reader", asy
 
 test("before an update no FFmpeg waits, also after a recording that still runs", async (t) => {
   const { children, ask, live, startNext } = startWorker();
-  t.after(() => children.forEach((child) => child.kill()));
+  t.after(() => children.forEach((child) => child.kill("SIGKILL")));
+  // Once it reads its input, FFmpeg does not obey a normal kill on macOS and Linux.
+  await new Promise((resolve) => setTimeout(resolve, 500));
   assert.equal((await ask({ stopFfmpeg: true })).ffmpegStopped, true);
   assert.ok(children[0].signalCode || children[0].exitCode !== null, "it has ended");
   assert.equal((await live()).text, expected, "a recording still works");
@@ -216,7 +218,7 @@ test("before an update no FFmpeg waits, also after a recording that still runs",
 
 test("the waiting FFmpeg ends with the worker", async (t) => {
   const { worker, children } = startWorker();
-  t.after(() => children[0].kill());
+  t.after(() => children[0].kill("SIGKILL"));
   const exit = once(worker, "exit");
   const closed = once(children[0], "close");
   worker.emit("disconnect");

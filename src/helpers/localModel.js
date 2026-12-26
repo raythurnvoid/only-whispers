@@ -774,7 +774,7 @@ class LocalSpeechModel {
           worker.kill();
           if (usesGpu && !gpu.cuda && signal?.aborted) this.preloadGpuWorker();
           // The next recording finds a worker with a waiting FFmpeg.
-          if (gpu?.cuda && signal?.aborted && this.cuda.ready) this.getWorker(directory, true);
+          if (gpu?.cuda && signal?.aborted && this.cuda.ready) this.warm().catch(() => {});
         }
         reject(error);
       };
