@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Only Whispers</title>
-<meta name="description" content="Hold the Key, speak, and get clean text in any app. Free and open source dictation for Windows.">
+<meta name="description" content="Hold the Key, speak, and get clean text in any app. Free and open source dictation for Windows and Mac.">
 <meta name="author" content="Daniele Loreto">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" type="image/png" href="icon.png">
@@ -669,6 +669,7 @@ footer p { margin: 0; }
             <ul class="menu" id="download-menu" role="menu" hidden></ul>
           </div>
           <p class="note">Free and open source.</p>
+          <p class="note" id="mac-note" hidden>Preview, for Macs with Apple silicon. macOS blocks the first open: go to System Settings → Privacy &amp; Security and click <b>Open Anyway</b>.</p>
         </div>
       </div>
     </div>
@@ -691,7 +692,7 @@ footer p { margin: 0; }
       <p class="promise">Your words stay yours.</p>
       <ul>
         <li>We never see your voice or your text. There is no account with us.</li>
-        <li>Your computer turns your voice into text. Your voice goes to Mistral only if you add a Mistral key.</li>
+        <li>Your computer turns your voice into text. Your voice and your Dictionary words go to Mistral only if you add a Mistral key.</li>
         <li>If you sign in to ChatGPT, it sees the text of your dictations and a few sentences around your cursor, to clean it up.</li>
         <li>Your history stays on your computer.</li>
         <li>No tracking, no ads, and no cookies on this site.</li>
@@ -715,14 +716,14 @@ const PLATFORMS = [
   { id: "linux", label: "Linux", match: /\.(AppImage|deb)$/i },
 ];
 
-// Until the release is read, Windows links to the releases page.
-const urls = { windows: RELEASES_PAGE };
+// Until the release is read, Windows and Mac link to the releases page.
+const urls = { windows: RELEASES_PAGE, mac: RELEASES_PAGE };
 
 const ua = navigator.userAgent.toLowerCase();
 const isPhone = /android|iphone|ipad/.test(ua);
 
 function detectPlatform() {
-  // Phones have no build, so they get Windows (the only one today).
+  // Phones have no build, so they get Windows.
   if (isPhone) return "windows";
   const platform = (navigator.userAgentData?.platform || ua).toLowerCase();
   if (platform.includes("mac")) return "mac";
@@ -734,6 +735,7 @@ const detected = detectPlatform();
 const main = document.getElementById("download-main");
 const toggle = document.getElementById("download-toggle");
 const menu = document.getElementById("download-menu");
+document.getElementById("mac-note").hidden = detected !== "mac";
 
 function render() {
   const current = PLATFORMS.find((p) => p.id === detected);
