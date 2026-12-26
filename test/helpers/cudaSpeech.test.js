@@ -468,7 +468,9 @@ test("the next FFmpeg waits in the worker, also after a cancel, but not after th
   // Kiita stops at the same time (stopGpuSpeech). Then a cancel starts nothing.
   model.cuda.ready = false;
   t.mock.method(model, "waitForCuda", async () => {});
+  const start = t.mock.method(model, "startCuda", async () => {});
   await cancelInWorker(second);
+  assert.equal(start.mock.callCount(), 0);
   assert.ok(model.worker === null);
   await model.stopWaitingFfmpeg();
 });
