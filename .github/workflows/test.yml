@@ -32,90 +32,30 @@ concurrency:
 jobs:
   phone-import-check:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ci/phone-import-review'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
+          fetch-depth: 6
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 12
-      - uses: actions/setup-node@v4
+          run_install: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - uses: voidzero-dev/setup-vp@v1.21.2
+      - uses: voidzero-dev/setup-vp@68f39c78aaf39be468cabd2afb09c162574c84af # v1.21.2
         with:
           node-manager: false
           run-install: false
           cache: false
-      - name: Fetch locked dependencies and run only the decoder installer
+      - name: Check one signed Linux build on the synthetic AU sample
         shell: bash
-        run: |
-          set -euo pipefail
-          test -z "${FFMPEG_BIN:-}${FFMPEG_PATH:-}${FFMPEG_BINARIES_URL:-}${FFMPEG_BINARY_RELEASE:-}"
-          vp env exec pnpm --version | grep -E '^12\.'
-          vp env exec pnpm install --frozen-lockfile --ignore-scripts
-          vp env exec pnpm rebuild ffmpeg-static
-          vp env exec pnpm exec node --check test/native/checkPhoneImport.js
-          vp env exec pnpm exec node --check src/helpers/phoneConverter.js
-      - uses: ilammy/msvc-dev-cmd@v1
-        if: runner.os == 'Windows'
-      - name: Windows build only. No account or profile actions
-        if: runner.os == 'Windows'
-        shell: cmd
-        run: |
-          cl /nologo /O2 /MT /W4 /WX /std:c17 /Fo"%RUNNER_TEMP%\launcher.obj" /Fe"%RUNNER_TEMP%\windows-phone-import.exe" resources\windows-phone-import.c advapi32.lib userenv.lib bcrypt.lib ntdll.lib onecore.lib || exit /b 1
-          cl /nologo /O2 /MT /W4 /WX /std:c17 /Fo"%RUNNER_TEMP%\probe.obj" /Fe"%RUNNER_TEMP%\native-win-lab-probe.exe" test\native\windowsPhoneImport.c ws2_32.lib || exit /b 1
-          cl /nologo /O2 /MT /W4 /WX /std:c17 /Iresources /Fo"%RUNNER_TEMP%\lab.obj" /Fe"%RUNNER_TEMP%\native-win-lab-compare.exe" test\native\native-win-lab-compare.c advapi32.lib userenv.lib bcrypt.lib ntdll.lib onecore.lib ole32.lib || exit /b 1
-          vp env exec pnpm exec node --check test\native\native-win-lab-run.cjs || exit /b 1
-          powershell -NoProfile -Command "if ((Get-FileHash -LiteralPath 'node_modules/ffmpeg-static/ffmpeg.exe').Hash -ne '04e1307997530f9cf2fe35cba2ca7e8875ca91da02f89d6c7243df819c94ad00') {exit 1}" || exit /b 1
-          echo Windows runtime checks pending. This job only built the test files.
-      - name: Linux. Ordinary user, static tools and synthetic inputs
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(uname -m)" = x86_64 && test "$(id -u)" != 0 || exit 1
-          out=$(realpath "$RUNNER_TEMP")
-          f=$(realpath node_modules/ffmpeg-static/ffmpeg)
-          test -x "$f"
-          digest=$(sha256sum "$f" | cut -d' ' -f1)
-          echo "$digest"
-          test "$digest" = "e7e7fb30477f717e6f55f9180a70386c62677ef8a4d4d1a5d948f4098aa3eb99"
-          ulimit -c 0
-          readelf -h "$f" | grep -q 'X86-64'
-          readelf -l -d "$f" > "$out/ffmpeg-layout"
-          if grep -Eq 'INTERP|NEEDED' "$out/ffmpeg-layout"; then exit 1; fi
-          cc -std=c11 -O2 -Wall -Wextra -Werror resources/linux-phone-import.c -o "$out/linux-phone-import"
-          cc -std=c11 -O2 -Wall -Wextra -Werror -static -pthread test/native/linuxPhoneImport.c -o "$out/linux-probe"
-          startup=0
-          vp env exec pnpm exec node test/native/linuxPhoneStartup.js || startup=$?
-          vp env exec pnpm exec node test/native/linuxPhoneImport.js "$out/linux-phone-import" "$out/linux-probe" "$f" "$out"
-          vp env exec pnpm exec node test/native/checkPhoneImport.js "$out/linux-phone-import" "$f" "$out" --samples
-          vp env exec pnpm exec node test/native/checkPhoneImport.js "$out/linux-phone-import" "$f" "$out" --strict
-          exit "$startup"
-      - name: Apple Silicon. SDK and synthetic decoder control only
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(uname -m)" = arm64 && test "$(id -u)" != 0 || exit 1
-          f=node_modules/ffmpeg-static/ffmpeg
-          test -x "$f"
-          xcrun lipo "$f" -verify_arch arm64
-          shasum -a 256 "$f" | cut -d' ' -f1
-          xcrun clang -fsyntax-only -arch arm64 -fobjc-arc -fblocks test/native/mac-fixture.m
-          xcrun clang -fsyntax-only -arch arm64 -fobjc-arc -fblocks -DSERVICE test/native/mac-fixture.m
-          xcrun clang -fsyntax-only -arch arm64 -Wall -Wextra -Werror test/native/mac-fixture.c test/native/mac-inheritance.c
-          vp env exec pnpm exec node test/native/mac-fixture-run.cjs direct-control
-          echo Signed XPC and lifecycle checks pending.
+        run: bash test/native/linuxAuExperiment.sh
 
   test:
     if: github.ref != 'refs/heads/ci/phone-import-review'
