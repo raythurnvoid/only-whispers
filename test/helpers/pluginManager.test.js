@@ -823,6 +823,18 @@ describe("the app's own plugin", { concurrency: 4 }, () => {
     assert.deepEqual(fs.readdirSync(app).sort(), ["only-whispers-plugin.json", "plugin.mjs"]);
   });
 
+  test("turns on without a confirmation again when an edit is put back", async (t) => {
+    const { write, world, start, list, turnOn } = setupApp(t);
+    await start();
+    await turnOn();
+    write("plugin.mjs", CODE + "// mine");
+    assert.deepEqual(await list(), [["t3code", false, "changed"]]);
+    write("plugin.mjs", CODE);
+    await turnOn();
+    assert.deepEqual(await list(), [["t3code", true, undefined]]);
+    assert.deepEqual(world.asked, []);
+  });
+
   test("comes back as the original, turned off, when its folder is deleted", async (t) => {
     const { app, folder, write, world, start, stop, turnOn, read } = setupApp(t);
     await start();
@@ -928,12 +940,13 @@ describe("the app's own plugin", { concurrency: 4 }, () => {
     write("only-whispers-plugin.json", JSON.stringify(MANIFEST));
     write("plugin.mjs", CODE + "// mine");
     const both = (on) => [
-      ["app-t3code", false, undefined],
+      ["app-t3code", on, undefined],
       ["t3code", on, undefined],
     ];
     assert.deepEqual(await start(), both(false), "the app's one has another name");
     await turnOn();
-    assert.deepEqual(world.asked, [{ name: "T3 Code", folder }]);
+    await turnOn("app-t3code", "F23");
+    assert.deepEqual(world.asked, [{ name: "T3 Code", folder }], "only the user's one asks");
     await stop();
     ship("plugin.mjs", NEW_CODE);
     assert.deepEqual(await start(), both(true));

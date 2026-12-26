@@ -80,11 +80,11 @@ test("Settings lists the plugins, turns them on and off and sets their hotkeys",
   const turnButton = () => buttons()[1];
   const isDisabled = (button) => button.getAttribute("disabled") !== null;
   const labels = () => buttons().map((button) => button.textContent);
-  const click = (label) =>
+  const click = (label, detail = 1) =>
     React.act(async () => {
       const button = buttons().find((item) => item.textContent === label);
       assert.ok(button, label);
-      button.dispatchEvent({ type: "click", bubbles: true });
+      button.dispatchEvent({ type: "click", bubbles: true, detail });
     });
   const alerts = () =>
     container
@@ -164,6 +164,13 @@ test("Settings lists the plugins, turns them on and off and sets their hotkeys",
     await click("plugins.turnOff");
     assert.deepEqual(api.turnOffPlugin.mock.calls[0].arguments, ["t3code"]);
     assert.ok(labels().includes("plugins.turnOn"));
+    const count = api.turnOnPlugin.mock.callCount();
+    await click("plugins.turnOn", 2);
+    assert.equal(
+      api.turnOnPlugin.mock.callCount(),
+      count,
+      "a double click does not turn it on again"
+    );
   });
 
   await t.test("each problem has its line, and a bad plugin has no Turn on", async () => {

@@ -111,7 +111,11 @@ export default function PluginsSection() {
                       variant={plugin.on ? "outline" : "default"}
                       size="sm"
                       disabled={busyId !== undefined}
-                      onClick={() => void turn(plugin)}
+                      onClick={(event) => {
+                        // The second click of a double click would turn it back.
+                        if (event.detail > 1) return;
+                        void turn(plugin);
+                      }}
                     >
                       {t(plugin.on ? "plugins.turnOff" : "plugins.turnOn")}
                     </Button>
