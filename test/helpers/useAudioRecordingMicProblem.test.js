@@ -155,6 +155,13 @@ test("a new mic notice replaces even a fading one and gets its own ten seconds",
   assert.deepEqual(titles(), [silent.title], "the notice fades at ten seconds");
   await tick(200);
   assert.deepEqual(titles(), []);
+
+  await report("muted");
+  await report(null);
+  await tick(199);
+  assert.deepEqual(titles(), [muted.title]);
+  await tick(1);
+  assert.deepEqual(titles(), [], "sound returning clears the warning without a replacement");
   assert.ok(container.textContent.includes("Other notice"));
 });
 
