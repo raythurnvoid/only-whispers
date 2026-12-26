@@ -716,8 +716,8 @@ const PLATFORMS = [
   { id: "linux", label: "Linux", match: /\.(AppImage|deb)$/i },
 ];
 
-// Until the release is read, Windows links to the releases page.
-const urls = { windows: RELEASES_PAGE };
+// Until the release is read, Windows and Mac link to the releases page.
+const urls = { windows: RELEASES_PAGE, mac: RELEASES_PAGE };
 
 const ua = navigator.userAgent.toLowerCase();
 const isPhone = /android|iphone|ipad/.test(ua);
