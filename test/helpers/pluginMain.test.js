@@ -122,8 +122,32 @@ test("macOS watches the mouse button of a plugin as soon as it is set", () => {
 });
 
 test("the app starts the plugins and not the hidden voice assistant", () => {
-  assert.match(main, /pluginManager\.restore\(\)/);
+  assert.match(main, /pluginManager\s*\.restore\(\)/);
   assert.doesNotMatch(main, /registerSlot\(\s*"voiceAgent"/);
+});
+
+test("the key listener is set again when GNOME took the plugin's key", () => {
+  const hotkeyManager = new EventEmitter();
+  let count = 0;
+  runMain('hotkeyManager.on("plugin-hotkeys-changed", () =>', 'ipcMain.on("hotkey-changed"', "", {
+    hotkeyManager,
+    windowManager: { reconcileNativeKeyListeners: () => count++ },
+  });
+  hotkeyManager.emit("plugin-hotkeys-changed");
+  assert.equal(count, 1);
+});
+
+test("GNOME gets its Hold keys also when the plugins could not be restored", async () => {
+  for (const restore of [async () => {}, () => Promise.reject(new Error("broken"))]) {
+    let isReady = false;
+    runMain("pluginManager\n    .restore()", "void ipcHandlers.phoneDictation.start();", "", {
+      pluginManager: { restore },
+      hotkeyManager: { setPluginKeysReady: () => (isReady = true) },
+      debugLogger: { warn() {} },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(isReady, true);
+  }
 });
 
 // Node cannot run a file inside app.asar.

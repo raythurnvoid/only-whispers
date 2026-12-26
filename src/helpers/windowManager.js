@@ -33,6 +33,7 @@ const { DEV_SERVER_PORT } = DevServerManager;
 // Too short to say anything, so a press this short is a tap, not a dictation.
 const DOUBLE_TAP_MAX_PRESS_MS = 250;
 const DOUBLE_TAP_WINDOW_MS = 350;
+const SAME_PRESS_MS = 1000;
 const {
   MAIN_WINDOW_CONFIG,
   CONTROL_PANEL_CONFIG,
@@ -635,7 +636,7 @@ class WindowManager {
       if (this.hotkeyManager.isInListeningMode()) {
         return;
       }
-      if (this.isDictationProcessing()) {
+      if (phase !== "up" && this.isDictationProcessing()) {
         return;
       }
 
@@ -644,7 +645,7 @@ class WindowManager {
 
       if (process.platform === "linux" && activationMode === "push") {
         if (phase === "down") {
-          this.startWindowsPushToTalk(currentHotkey);
+          this.startWindowsPushToTalk(currentHotkey, undefined, { fromDesktop: true });
         } else if (phase === "up") {
           this.handleWindowsPushKeyUp(currentHotkey);
         }
@@ -677,11 +678,20 @@ class WindowManager {
   }
 
   // `plugin` goes with the recording, so its text goes to the plugin and is not pasted.
-  // GNOME, KDE and Hyprland only tell us the press, so there Hold is press to start and stop.
+  // GNOME, KDE and Hyprland call it with a phase when they also tell us the release.
   createPluginHotkeyCallback(plugin) {
     const isPress = createHotkeyRepeatGate();
-    return (hotkey) => {
+    return (hotkey, phase) => {
       if (this.hotkeyManager.isInListeningMode()) return;
+      if (phase && this.getActivationMode() === "push" && plugin.type === "dictation") {
+        const key = this.hotkeyManager.getSlotHotkey(plugin.slot);
+        if (this.hotkeyManager.supportsPushToTalk(key)) {
+          if (phase === "down") this.startWindowsPushToTalk(key, plugin, { fromDesktop: true });
+          else this.handleWindowsPushKeyUp(key);
+          return;
+        }
+      }
+      if (phase === "up") return;
       if (plugin.type === "next-target") {
         // The native key listener handles this press, so one press is never two steps.
         const keyManager =
@@ -885,8 +895,14 @@ class WindowManager {
   // Double-tap locks the recording: a press released within DOUBLE_TAP_MAX_PRESS_MS
   // keeps it running for DOUBLE_TAP_WINDOW_MS, a second press in that time locks
   // it, and the next press stops it. Without a second press the tap is cancelled.
-  startWindowsPushToTalk(key, plugin) {
+  startWindowsPushToTalk(key, plugin, { fromDesktop = false } = {}) {
     if (!this._isOnboardingInputAllowed()) return;
+    // On GNOME, KDE and Hyprland the desktop and our key listener can both report one press.
+    // Counted twice, the second press of a double tap would also end the recording.
+    const last = this._lastPush;
+    const isSamePress = last?.key === key && last.fromDesktop !== fromDesktop;
+    if (isSamePress && Date.now() - last.at < SAME_PRESS_MS) return;
+    this._lastPush = { key, fromDesktop, at: Date.now() };
     const state = this.winPushState;
     // Too early to record. If the key is still held when the text is ready, it starts then.
     if (this.isDictationProcessing()) this._heldPush = { key, plugin };
@@ -1320,11 +1336,14 @@ class WindowManager {
     const activationMode = this.getActivationMode();
     const nativeListenerKeys = this.hotkeyManager.getNativeListenerKeys(activationMode);
     // Native desktop shortcuts replace the low-level listener in tap mode. In
-    // push mode, keep the dictation listener as a release-event fallback; the
-    // push state machine makes duplicate backend and low-level phases harmless.
+    // push mode, keep the listener for the keys that hold as a release-event fallback;
+    // startWindowsPushToTalk drops the second report of a press.
+    const isHeldByDesktop = (key) =>
+      this.hotkeyManager.slotHasHotkey("dictation", key) ||
+      this.hotkeyManager.isPluginKeyHeldByDesktop(this.hotkeyManager.findSlotByHotkey(key));
     const keys = this.hotkeyManager.isUsingNativeShortcut()
       ? activationMode === "push"
-        ? nativeListenerKeys.filter((key) => this.hotkeyManager.slotHasHotkey("dictation", key))
+        ? nativeListenerKeys.filter(isHeldByDesktop)
         : []
       : nativeListenerKeys;
     if (process.platform === "win32" && this.windowsKeyManager) {

@@ -63,4 +63,17 @@ test("KDE release events use the same friendly-name fallback as press events", a
   assert.equal(await manager._listenForComponent(), true);
   component.emit("globalShortcutReleased", "only-whispers", "only-whispers dictation");
   assert.deepEqual(phases, ["up"]);
+
+  // Paste last takes every call as a press.
+  for (const slot of ["plugin:t3code:talk", "pasteLast"]) {
+    manager.callbacks.set(slot, (_hotkey, phase) => phases.push([slot, phase]));
+    component.emit("globalShortcutPressed", "only-whispers", slot);
+    component.emit("globalShortcutReleased", "only-whispers", slot);
+  }
+  component.emit("globalShortcutReleased", "only-whispers", "unknown");
+  assert.deepEqual(phases.slice(1), [
+    ["plugin:t3code:talk", "down"],
+    ["plugin:t3code:talk", "up"],
+    ["pasteLast", "down"],
+  ]);
 });

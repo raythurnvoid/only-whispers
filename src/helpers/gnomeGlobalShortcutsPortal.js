@@ -44,7 +44,7 @@ class GnomeGlobalShortcutsPortal {
   } = {}) {
     this.bus = null;
     this.sessionHandle = null;
-    this.callback = null;
+    this.callbacks = new Map(); // By shortcut id.
     this.available = false;
     this.activationListener = null;
     this.deactivationListener = null;
@@ -99,11 +99,22 @@ class GnomeGlobalShortcutsPortal {
     return this.available;
   }
 
-  async registerKeybinding(preferredTrigger, callback) {
+  // `plugins` are the keys of plugins: [{ id, description, trigger, callback }]. GNOME keeps only
+  // the shortcuts of the last call and asks the user about each new id, so all go in one call.
+  async registerKeybinding(preferredTrigger, callback, plugins = []) {
     if (!(await this.init())) return false;
 
     await this.unregisterKeybinding();
-    this.callback = callback;
+    const shortcuts = [
+      {
+        id: "dictation",
+        description: i18nMain.t("onboarding.activation.holdDescription"),
+        trigger: preferredTrigger,
+        callback,
+      },
+      ...plugins,
+    ];
+    this.callbacks = new Map(shortcuts.map((shortcut) => [shortcut.id, shortcut.callback]));
 
     try {
       const sessionToken = this._newToken();
@@ -129,26 +140,23 @@ class GnomeGlobalShortcutsPortal {
         "oa(sa{sv})sa{sv}",
         [
           this.sessionHandle,
-          [
-            [
-              "dictation",
-              vardict([
-                ["description", "s", i18nMain.t("onboarding.activation.holdDescription")],
-                ["preferred_trigger", "s", preferredTrigger],
-              ]),
-            ],
-          ],
+          shortcuts.map(({ id, description, trigger }) => [
+            id,
+            vardict([
+              ["description", "s", description],
+              ["preferred_trigger", "s", trigger],
+            ]),
+          ]),
           "",
           vardict([["handle_token", "s", bindRequestToken]]),
         ],
         bindRequestToken
       );
-      const shortcuts = readDict(result).get("shortcuts") || [];
-      if (!shortcuts.some(([id]) => id === "dictation")) {
-        throw new Error("Portal did not bind the dictation shortcut");
-      }
+      const bound = (readDict(result).get("shortcuts") || []).map(([id]) => id);
+      const missing = shortcuts.find(({ id }) => !bound.includes(id));
+      if (missing) throw new Error(`Portal did not bind the ${missing.id} shortcut`);
 
-      debugLogger.log("[GnomeGlobalShortcutsPortal] Dictation shortcut registered");
+      debugLogger.log("[GnomeGlobalShortcutsPortal] Shortcuts registered", { bound });
       return true;
     } catch (err) {
       debugLogger.log(
@@ -162,7 +170,7 @@ class GnomeGlobalShortcutsPortal {
 
   async unregisterKeybinding() {
     this._removeShortcutListeners();
-    this.callback = null;
+    this.callbacks.clear();
     if (!this.sessionHandle || !this.bus) return;
 
     const sessionHandle = this.sessionHandle;
@@ -196,13 +204,13 @@ class GnomeGlobalShortcutsPortal {
       "Deactivated"
     );
     this.activationListener = ([sessionHandle, shortcutId]) => {
-      if (sessionHandle === this.sessionHandle && shortcutId === "dictation") {
-        this.callback?.(undefined, "down");
+      if (sessionHandle === this.sessionHandle) {
+        this.callbacks.get(shortcutId)?.(undefined, "down");
       }
     };
     this.deactivationListener = ([sessionHandle, shortcutId]) => {
-      if (sessionHandle === this.sessionHandle && shortcutId === "dictation") {
-        this.callback?.(undefined, "up");
+      if (sessionHandle === this.sessionHandle) {
+        this.callbacks.get(shortcutId)?.(undefined, "up");
       }
     };
     bus.signals.on(activationSignal, this.activationListener);

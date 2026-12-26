@@ -159,6 +159,10 @@ class HotkeyManager extends EventEmitter {
     // dictation slot holds a placeholder, so a mode change must not re-register it:
     // the registration takes the mode right after that read.
     this.nativeRegistrationPending = false;
+    this.gnomeQueue = Promise.resolve();
+    // main.js calls setPluginKeysReady once the saved keys of the plugins are back. GNOME gets
+    // all Hold keys in one call. Without them it would forget them and ask at each start.
+    this.pluginKeysReady = new Promise((resolve) => (this.setPluginKeysReady = resolve));
     // Injected by main.js: LinuxKeyManager or WindowsKeyManager checkAvailability.
     // Kept as a function so this module never requires the manager it asks about.
     this.nativeListenerProbe = null;
@@ -298,6 +302,10 @@ class HotkeyManager extends EventEmitter {
 
     // On GNOME (X11 or Wayland), route named slots through native gsettings
     if (this.useGnome && this.gnomeManager && isLinuxNativeTapSlot(slotName)) {
+      if (this.gnomeManager.heldPlugins.has(slotName) && this.slotHasHotkey(slotName, hotkey)) {
+        this.slots.get(slotName).callback = callback;
+        return { success: true, hotkey };
+      }
       const gnomeHotkey = GnomeShortcutManager.convertToGnomeFormat(hotkey);
       if (!gnomeHotkey) {
         debugLogger.log(
@@ -339,6 +347,10 @@ class HotkeyManager extends EventEmitter {
       debugLogger.log(
         `[HotkeyManager] GNOME slot "${slotName}" set to "${hotkey}" (GNOME format: "${gnomeHotkey}")`
       );
+      if (options?.plugin) slot.holdRefused = false;
+      if (this._canPluginKeyHold(slotName, hotkey) && !slot.holdRefused) {
+        await this._bindGnomeHoldKeys();
+      }
       return { success: true, hotkey };
     }
 
@@ -379,7 +391,12 @@ class HotkeyManager extends EventEmitter {
       const conflict = this._findSlotConflict(slotName, hotkey);
       if (conflict) return conflict;
 
-      const success = await this.hyprlandManager.registerSlotKeybinding(hotkey, slotName, callback);
+      const success = await this.hyprlandManager.registerSlotKeybinding(
+        hotkey,
+        slotName,
+        callback,
+        this.activationMode === "push" && this._canPluginKeyHold(slotName, hotkey)
+      );
       if (!success) {
         return {
           success: false,
@@ -439,6 +456,7 @@ class HotkeyManager extends EventEmitter {
       });
       slot.hotkeys = [];
       slot.accelerators = [];
+      if (this.gnomeManager.heldPlugins.has(slotName)) void this._bindGnomeHoldKeys();
       return;
     }
 
@@ -677,7 +695,29 @@ class HotkeyManager extends EventEmitter {
     }
 
     this.activationMode = nextMode;
+    if (this.useHyprland) {
+      // After a failure the key keeps its old binding: press to start, press to stop.
+      for (const [slotName, slot] of this.slots) {
+        if (slot.plugin && slot.hotkeys.length) {
+          await this.registerSlot(slotName, slot.hotkeys, slot.callback);
+        }
+      }
+    }
     return true;
+  }
+
+  // GNOME, KDE and Hyprland report the release of a regular key only.
+  _canPluginKeyHold(slotName, hotkey) {
+    return this.slots.get(slotName)?.plugin?.type === "dictation" && !isModifierOnlyHotkey(hotkey);
+  }
+
+  // Whether GNOME, KDE or Hyprland also report the release of this plugin's key now.
+  isPluginKeyHeldByDesktop(slotName) {
+    const hotkey = this.getSlotHotkey(slotName);
+    if (!hotkey || !this._canPluginKeyHold(slotName, hotkey)) return false;
+    if (this.useGnome) return this.gnomeManager.heldPlugins.has(slotName);
+    if (this.useHyprland) return Boolean(this.hyprlandManager.bindingPtt[slotName]);
+    return this.useKDE;
   }
 
   // Which mouse buttons the macOS listener must swallow for these slots, and
@@ -1030,15 +1070,53 @@ class HotkeyManager extends EventEmitter {
     return false;
   }
 
-  async registerGnomeDictationHotkey(hotkey, callback, mode = this.activationMode) {
+  // One call at a time: each one replaces all Hold keys, and GNOME can wait for the user's answer.
+  registerGnomeDictationHotkey(hotkey, callback, mode = this.activationMode) {
+    const register = () => this._registerGnomeDictationHotkey(hotkey, callback, mode);
+    this.gnomeQueue = this.gnomeQueue.then(register, register);
+    return this.gnomeQueue;
+  }
+
+  async _registerGnomeDictationHotkey(hotkey, callback, mode) {
+    const gnome = this.gnomeManager;
+    const pluginSlots = [...this.slots].filter(([, slot]) => slot.plugin && slot.hotkeys.length);
     if (mode === "push") {
       if (isModifierOnlyHotkey(hotkey)) return false;
-      return this.gnomeManager.registerPushToTalk(hotkey, callback);
+      const plugins = pluginSlots
+        .filter(
+          ([name, slot]) => !slot.holdRefused && this._canPluginKeyHold(name, slot.hotkeys[0])
+        )
+        .map(([slotName, slot]) => ({
+          slotName,
+          hotkey: slot.hotkeys[0],
+          description: `${slot.plugin.name}: ${slot.plugin.title}`,
+          callback: (...args) => slot.callback(...args),
+        }));
+      const result = await gnome.registerPushToTalk(hotkey, callback, plugins);
+      this.emit("plugin-hotkeys-changed"); // The key listener watches the keys that hold too.
+      if (result !== false || !plugins.length || this.activationMode !== "push") return result;
+      // The user said no to the key of a plugin, or GNOME can't take it. That key is press to
+      // start and stop then, and the normal key still holds.
+      for (const { slotName } of plugins) this.slots.get(slotName).holdRefused = true;
+      return gnome.registerPushToTalk(hotkey, callback);
     }
 
-    await this.gnomeManager.unregisterPushToTalk();
-    const gnomeHotkey = GnomeShortcutManager.convertToGnomeFormat(hotkey);
-    return this.gnomeManager.registerKeybinding(gnomeHotkey);
+    await gnome.unregisterPushToTalk();
+    const result = await gnome.registerKeybinding(
+      GnomeShortcutManager.convertToGnomeFormat(hotkey)
+    );
+    for (const [slotName, slot] of pluginSlots) {
+      if (gnome.registeredSlots.has(slotName)) continue;
+      const shortcut = GnomeShortcutManager.convertToGnomeFormat(slot.hotkeys[0]);
+      await gnome.registerKeybinding(shortcut, slotName);
+    }
+    return result;
+  }
+
+  // Gives the Hold keys to GNOME again after the key of a plugin changed.
+  async _bindGnomeHoldKeys() {
+    if (this.activationMode !== "push" || this.nativeRegistrationPending) return;
+    await this.registerGnomeDictationHotkey(this.currentHotkey, this.hotkeyCallback);
   }
 
   async initializeKDEShortcuts(callback) {
@@ -1127,6 +1205,7 @@ class HotkeyManager extends EventEmitter {
       if (gnomeOk) {
         const registerGnomeHotkey = async () => {
           try {
+            if (this.activationMode === "push") await this.pluginKeysReady;
             const hotkey = await this.getSavedDictationHotkey();
             this.nativeRegistrationPending = false;
             const result = await this.registerGnomeDictationHotkey(hotkey, callback);

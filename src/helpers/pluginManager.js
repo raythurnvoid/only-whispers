@@ -452,6 +452,9 @@ class PluginManager {
         hotkeys: host.manifest.hotkeys.map((hotkey) => ({
           ...hotkey,
           key: saved.hotkeys.get(hotkey.id) ?? "",
+          isPressOnly:
+            this.hotkeyManager.isUsingNativeShortcut() &&
+            !this.hotkeyManager.isPluginKeyHeldByDesktop(slotName(id, hotkey.id)),
         })),
         page: Boolean(host.manifest.page),
         problem: host.error ? { code: "failed", detail: host.error } : null,

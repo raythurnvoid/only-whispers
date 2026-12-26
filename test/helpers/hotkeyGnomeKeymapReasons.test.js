@@ -26,6 +26,7 @@ function gnomeManager(reason) {
   mgr.useGnome = true;
   mgr.gnomeManager = {
     registeredSlots: new Set(),
+    heldPlugins: new Set(),
     supportsPushToTalk: () => true,
     registerKeybinding: async () => reason,
     registerPushToTalk: async () => reason,

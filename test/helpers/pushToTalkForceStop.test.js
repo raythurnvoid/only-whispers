@@ -385,7 +385,11 @@ function makePluginManager(t, { mode, platform = "win32", nativeShortcut = false
   const { manager, sent } = harness;
   const warmed = [];
   manager._cachedActivationMode = mode;
-  manager.hotkeyManager.isUsingNativeShortcut = () => nativeShortcut;
+  Object.assign(manager.hotkeyManager, {
+    isUsingNativeShortcut: () => nativeShortcut,
+    getSlotHotkey: () => "F22",
+    supportsPushToTalk: (key) => key !== "Control+Alt",
+  });
   manager.windowsKeyManager = { listeners: new Map(platform === "win32" ? [["F20"]] : []) };
   manager.linuxKeyManager = { listeners: new Map(platform === "linux" ? [["F20"]] : []) };
   const switches = [];
@@ -624,10 +628,13 @@ const MAC_EVENTS = {
 };
 
 // One key with the pill window behind it. The events are the ones that globalShortcut and our key
-// listener give for it.
-function makeKey(t, { platform, mode, key, plugin }) {
-  const harness = makePluginManager(t, { mode, platform });
+// listener give for it. `desktop` is for GNOME, KDE and Hyprland: who reports the key there, in
+// this order. "desktop" gives the press and the release, "press only" just the press.
+function makeKey(t, { platform, mode, key, plugin, desktop }) {
+  const harness = makePluginManager(t, { mode, platform, nativeShortcut: Boolean(desktop) });
   const { manager, channels } = harness;
+  manager.hotkeyManager.getCurrentHotkey = () => (plugin ? other : key);
+  manager.hotkeyManager.getSlotHotkey = () => key;
   const isMac = platform === "darwin";
   const other = "F19";
   const hotkeys = plugin ? { dictation: other, plugin: key } : { dictation: key, plugin: other };
@@ -648,12 +655,22 @@ function makeKey(t, { platform, mode, key, plugin }) {
 
   const isModifierOnly = key === "Control+Alt";
   const isWatched = isModifierOnly || mode === "push";
+  const report = (event) => {
+    for (const reporter of desktop) {
+      if (reporter === "listener") keys.emit(`key-${event}`, key);
+      else if (reporter === "desktop") shortcut(undefined, event);
+      else if (event === "down") shortcut();
+      t.mock.timers.tick(20);
+    }
+  };
   const down = () => {
+    if (desktop) return report("down");
     if (MAC_EVENTS[key]) return keys.emit(`${MAC_EVENTS[key]}-down`, key);
     if (!isMac && isWatched) keys.emit("key-down", key);
     if (!isModifierOnly) shortcut(key);
   };
   const up = () => {
+    if (desktop) return report("up");
     if (MAC_EVENTS[key]) return keys.emit(`${MAC_EVENTS[key]}-up`, key);
     if (isMac && key === "Command+J") keys.emit("modifier-up", "command");
     if (!isMac && isWatched) keys.emit("key-up", key);
@@ -671,8 +688,35 @@ function makeKey(t, { platform, mode, key, plugin }) {
     gesture();
     return channels().slice(before);
   };
-  return { ...harness, keys, press, down, during };
+  return { ...harness, keys, press, down, up, during };
 }
+
+test("GNOME, KDE and Hyprland: our key listener watches only the keys that hold", (t) => {
+  const { manager } = makePluginManager(t, { platform: "linux", mode: "push" });
+  const slots = { dictation: "F21", [TALK.slot]: "F22", [NEXT.slot]: "F20" };
+  let isNative = true;
+  let isHeld = true;
+  let watched;
+  Object.assign(manager.hotkeyManager, {
+    isUsingNativeShortcut: () => isNative,
+    getNativeListenerKeys: () => ["F21", "F22", "F20"],
+    slotHasHotkey: (slot, key) => slots[slot] === key,
+    findSlotByHotkey: (key) => Object.keys(slots).find((slot) => slots[slot] === key),
+    isPluginKeyHeldByDesktop: (slot) => slot === TALK.slot && isHeld,
+  });
+  manager.linuxKeyManager.setKeys = (keys) => (watched = keys);
+  const check = (keys) => {
+    manager.reconcileNativeKeyListeners();
+    assert.deepEqual(watched, keys);
+  };
+  check(["F21", "F22"]);
+  isHeld = false; // A second report of the press would stop the recording at once.
+  check(["F21"]);
+  manager._cachedActivationMode = "tap";
+  check([]);
+  isNative = false;
+  check(["F21", "F22", "F20"]);
+});
 
 // A plugin key and the normal key do the same.
 const HELD = ["prepare-dictation", "start-dictation", "stop-dictation"];
@@ -685,37 +729,45 @@ for (const [name, plugin] of [
     for (const { payload } of starts()) assert.deepEqual(payload ?? undefined, expected);
   };
 
-  for (const platform of ["win32", "linux"]) {
-    for (const key of ["Control+Alt", "Control+Alt+Z", "F22"]) {
-      test(`${name} ${key} on ${platform}: hold, short tap and double tap with Hold on`, (t) => {
-        const { press, during, starts } = makeKey(t, { platform, mode: "push", key, plugin });
-        assert.deepEqual(
-          during(() => press(1000, 1000)),
-          HELD,
-          "hold"
-        );
-        const tap = during(() => press(100, 1000));
-        assert.equal(tap.at(-1), "cancel-hotkey-pressed", "a short tap is dropped");
-        assert.ok(!tap.includes("stop-dictation"));
+  for (const [platform, key, desktop] of [
+    ...["win32", "linux"].flatMap((platform) =>
+      ["Control+Alt", "Control+Alt+Z", "F22"].map((key) => [platform, key])
+    ),
+    // With access to the keyboard, our listener reports each press on these desktops too.
+    ["linux", "F22", ["desktop"]],
+    ["linux", "F22", ["listener", "desktop"]],
+    ["linux", "F22", ["desktop", "listener"]],
+  ]) {
+    const place = desktop ? `GNOME, KDE and Hyprland (${desktop.join(", ")})` : platform;
+    test(`${name} ${key} on ${place}: hold, short tap and double tap with Hold on`, (t) => {
+      const options = { platform, mode: "push", key, plugin, desktop };
+      const { press, during, starts } = makeKey(t, options);
+      assert.deepEqual(
+        during(() => press(1000, 1000)),
+        HELD,
+        "hold"
+      );
+      const tap = during(() => press(100, 1000));
+      assert.equal(tap.at(-1), "cancel-hotkey-pressed", "a short tap is dropped");
+      assert.ok(!tap.includes("stop-dictation"));
 
-        const lock = during(() => {
-          press(100, 100);
-          press(100, 10_000);
-        });
-        assert.deepEqual(
-          lock,
-          ["prepare-dictation", "start-dictation", "dictation-push-locked"],
-          "a double tap records with no key held"
-        );
-        assert.deepEqual(
-          during(() => press(100, 1000)),
-          ["dictation-push-locked", "stop-dictation"],
-          "the next press ends it"
-        );
-        assert.equal(starts().length, 3);
-        checkStarts(starts);
+      const lock = during(() => {
+        press(100, 100);
+        press(100, 10_000);
       });
-    }
+      assert.deepEqual(
+        lock,
+        ["prepare-dictation", "start-dictation", "dictation-push-locked"],
+        "a double tap records with no key held"
+      );
+      assert.deepEqual(
+        during(() => press(100, 1000)),
+        ["dictation-push-locked", "stop-dictation"],
+        "the next press ends it"
+      );
+      assert.equal(starts().length, 3);
+      checkStarts(starts);
+    });
   }
 
   for (const key of ["Command+J", ...Object.keys(MAC_EVENTS)]) {
@@ -754,15 +806,26 @@ for (const [name, plugin] of [
   }
 
   // Our listener on macOS does not report a normal key alone, so there Hold cannot work.
-  for (const [platform, mode, key] of [
+  for (const [platform, mode, key, desktop] of [
     ...["win32", "linux"].flatMap((platform) =>
       ["Control+Alt", "Control+Alt+Z", "F22"].map((key) => [platform, "tap", key])
     ),
     ...["Command+J", "F8", ...Object.keys(MAC_EVENTS)].map((key) => ["darwin", "tap", key]),
     ["darwin", "push", "F8"],
+    ["linux", "tap", "F22", ["desktop"]],
+    ["linux", "tap", "F22", ["press only"]],
+    // Hold is refused for the normal key here. A plugin key works without it.
+    ...(plugin
+      ? [
+          ["linux", "push", "Control+Alt", ["desktop"]],
+          ["linux", "push", "Control+Alt", ["press only"]],
+          ["linux", "push", "F22", ["press only"]],
+        ]
+      : []),
   ]) {
-    test(`${name} ${key} on ${platform}, ${mode}: press to start, press to stop`, (t) => {
-      const { press, during, starts } = makeKey(t, { platform, mode, key, plugin });
+    const place = desktop ? `GNOME, KDE and Hyprland (${desktop.join(", ")})` : platform;
+    test(`${name} ${key} on ${place}, ${mode}: press to start, press to stop`, (t) => {
+      const { press, during, starts } = makeKey(t, { platform, mode, key, plugin, desktop });
       assert.deepEqual(
         during(() => press(1000, 1000)),
         ["prepare-dictation", "toggle-dictation"]
@@ -773,6 +836,35 @@ for (const [name, plugin] of [
       );
       checkStarts(starts);
     });
+  }
+
+  for (const [what, interrupt] of [
+    [
+      "the user stops it on the pill",
+      (manager) => manager.setDictationLifecycleState("processing"),
+    ],
+    ["a setting changes", (manager) => manager.resetWindowsPushState()],
+  ]) {
+    for (const desktop of [["desktop"], ["desktop", "listener"]]) {
+      const place = `GNOME, KDE and Hyprland (${desktop.join(", ")})`;
+      test(`${name} on ${place}: ${what} during a hold, and the next one works`, (t) => {
+        const options = { platform: "linux", mode: "push", key: "F22", plugin, desktop };
+        const { manager, press, down, up, during } = makeKey(t, options);
+        delete manager.isDictationProcessing;
+        down();
+        t.mock.timers.tick(500);
+        interrupt(manager);
+        t.mock.timers.tick(100);
+        up();
+        assert.equal(manager.winPushState, null, "no hold is left");
+        manager.setDictationLifecycleState("idle");
+        t.mock.timers.tick(1000);
+        assert.deepEqual(
+          during(() => press(1000, 1000)),
+          HELD
+        );
+      });
+    }
   }
 
   test(`${name} Fn on macOS: another key in the hold drops the recording`, (t) => {

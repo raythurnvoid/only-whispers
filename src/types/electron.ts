@@ -130,7 +130,14 @@ export interface PluginRow {
   name: string;
   description: string;
   on: boolean;
-  hotkeys: { id: string; title: string; type: PluginHotkeyType; key: string }[];
+  hotkeys: {
+    id: string;
+    title: string;
+    type: PluginHotkeyType;
+    key: string;
+    // GNOME, KDE and Hyprland: with Hold on, this key starts and stops with a press.
+    isPressOnly: boolean;
+  }[];
   page: boolean;
   problem: { code: "manifest" | "newer" | "changed" | "failed"; detail?: string } | null;
 }

@@ -216,7 +216,8 @@ class KDEShortcutManager {
         const slotName = this.callbacks.has(shortcutUnique)
           ? shortcutUnique
           : this._findSlotByFriendlyName(shortcutUnique);
-        if (slotName !== "dictation") return;
+        // The other slots take every call as a press.
+        if (slotName !== "dictation" && !slotName?.startsWith("plugin:")) return;
         this.callbacks.get(slotName)?.(undefined, "up");
       });
 

@@ -8,7 +8,12 @@ const GnomeShortcutManager = require("../../src/helpers/gnomeShortcut");
 const source = fs.readFileSync(path.join(__dirname, "../../src/helpers/hotkeyManager.js"), "utf8");
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-function fixture(backend, savedHotkey = "Scrolllock", registrationResult = true) {
+function fixture(
+  backend,
+  savedHotkey = "Scrolllock",
+  registrationResult = true,
+  pluginKeysReady = true
+) {
   const timers = [];
   const registrations = [];
   const register = async (hotkey, push) => {
@@ -65,6 +70,7 @@ function fixture(backend, savedHotkey = "Scrolllock", registrationResult = true)
     manager.notifyHotkeyFallback =
       () => {};
   manager._persistHotkeyToEnvFile = async () => {};
+  if (pluginKeysReady) manager.setPluginKeysReady();
   // Only the portal and gsettings are faked: gsettings refuses what GNOME refuses.
   const gnome = {
     supportsPushToTalk: () => true,
@@ -178,6 +184,25 @@ for (const backend of ["Hyprland", "GNOME", "KDE"]) {
     assert.deepEqual(f.registrations, [{ hotkey: registered, push: false }]);
   });
 }
+
+// Without them GNOME would forget the plugin's key and ask the user again at each start.
+test("GNOME startup in Hold waits for the saved keys of the plugins, Tap does not", async () => {
+  for (const mode of ["push", "tap"]) {
+    const f = fixture("GNOME", "Scrolllock", true, false);
+    await f.cache.setActivationModeCache(mode);
+    await f.manager.initializeHotkey(f.window, () => {});
+    f.timers.shift().callback();
+    for (let i = 0; i < 5; i++) await tick();
+    const normal = {
+      hotkey: mode === "push" ? "Scrolllock" : "Scroll_Lock",
+      push: mode === "push",
+    };
+    assert.deepEqual(f.registrations, mode === "push" ? [] : [normal]);
+    f.manager.setPluginKeysReady();
+    for (let i = 0; i < 5; i++) await tick();
+    assert.deepEqual(f.registrations, [normal]);
+  }
+});
 
 const noPortal = "GNOME without the shortcuts portal drops Hold before its key registers";
 test(noPortal, async () => {

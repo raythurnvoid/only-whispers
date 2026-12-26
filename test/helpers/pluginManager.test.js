@@ -78,6 +78,8 @@ function setup(t, { code = CODE, manifest = MANIFEST } = {}) {
     whileReadingNormalKey: () => {},
     whileAsking: () => {},
     registerMs: 0,
+    isLinuxDesktop: false, // GNOME, KDE or Hyprland.
+    isHeldByDesktop: false,
   };
   const managers = [];
   const create = (options) => {
@@ -94,6 +96,8 @@ function setup(t, { code = CODE, manifest = MANIFEST } = {}) {
           return { success: true };
         },
         unregisterSlot: (slot) => void world.slots.delete(slot),
+        isUsingNativeShortcut: () => world.isLinuxDesktop,
+        isPluginKeyHeldByDesktop: (slot) => slot === SLOT && world.isHeldByDesktop,
         notifyRestoreFailures: (key) => world.notices.push(key),
         getSavedDictationHotkey: async () => {
           await world.whileReadingNormalKey();
@@ -167,10 +171,23 @@ describe("the plugin manager", { concurrency: 4 }, () => {
       name: "T3 Code",
       description: "",
       on: true,
-      hotkeys: [{ id: "talk", title: "Talk to the agent", type: "dictation", key: "F22" }],
+      hotkeys: [
+        {
+          id: "talk",
+          title: "Talk to the agent",
+          type: "dictation",
+          key: "F22",
+          isPressOnly: false,
+        },
+      ],
       page: false,
       problem: null,
     });
+    world.isLinuxDesktop = true;
+    for (const isHeld of [false, true]) {
+      world.isHeldByDesktop = isHeld;
+      assert.equal((await manager.list())[0].hotkeys[0].isPressOnly, !isHeld);
+    }
     assert.deepEqual(await manager.send(plugin(world), "hello"), { text: "Got it" });
     await manager.stopAll();
 

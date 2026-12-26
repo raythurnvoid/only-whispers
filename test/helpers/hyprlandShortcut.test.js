@@ -95,11 +95,14 @@ test("exports every Hyprland D-Bus toggle", async () => {
     assert.equal(await manager.initDBusService(() => calls.push("dictation")), true);
     manager.callbacks.voiceAgent = () => calls.push("voiceAgent");
     manager.callbacks.pasteLast = () => calls.push("pasteLast");
-    manager.callbacks["plugin:t3code:talk"] = () => calls.push("plugin");
+    manager.callbacks["plugin:t3code:talk"] = (_hotkey, phase) =>
+      calls.push(phase ? `plugin ${phase}` : "plugin");
 
     assert.deepEqual(Object.keys(exported.iface.methods).sort(), [
       "PasteLast",
       "PluginHotkey",
+      "PluginHotkeyDown",
+      "PluginHotkeyUp",
       "PttDown",
       "PttUp",
       "Toggle",
@@ -111,9 +114,47 @@ test("exports every Hyprland D-Bus toggle", async () => {
     exported.methods.PluginHotkey("plugin:other:talk");
     exported.methods.PluginHotkey("plugin:t3code:talk");
     assert.deepEqual(calls, ["dictation", "voiceAgent", "pasteLast", "plugin"]);
+    calls.length = 0;
+    for (const method of ["PluginHotkeyDown", "PluginHotkeyUp"]) {
+      exported.methods[method]("plugin:other:talk");
+      exported.methods[method]("plugin:t3code:talk");
+      assert.deepEqual(exported.iface.methods[method], ["s", ""]);
+    }
+    assert.deepEqual(calls, ["plugin down", "plugin up"]);
     assert.deepEqual(exported.iface.methods.PluginHotkey, ["s", ""]);
   });
 });
+
+test(
+  "binds the press and the release of a plugin hotkey in Hold",
+  withTempHyprConfig(async (configDir) => {
+    fs.mkdirSync(configDir, { recursive: true });
+    fs.writeFileSync(path.join(configDir, "hyprland.conf"), "");
+    const hyprctl = successfulHyprctl("hyprlang");
+    const HyprlandShortcutManager = loadManager(hyprctl.execFileSync);
+    const manager = new HyprlandShortcutManager();
+    const slot = "plugin:t3code:talk";
+    const register = async (key, push) => {
+      hyprctl.calls.length = 0;
+      assert.equal(await manager.registerSlotKeybinding(key, slot, () => {}, push), true);
+      return hyprctl.calls
+        .filter(({ args }) => args[0] === "keyword")
+        .map(({ args }) => [args[1], args[2].replace(/ exec, .*OnlyWhispers\./, " ")]);
+    };
+    const hold = [
+      ["unbind", "ALT, R"],
+      ["bindt", `ALT, R, PluginHotkeyDown string:${slot}`],
+      ["bindrt", `ALT, R, PluginHotkeyUp string:${slot}`],
+    ];
+    const tap = [
+      ["unbind", "ALT, R"],
+      ["bind", `ALT, R, PluginHotkey string:${slot}`],
+    ];
+    assert.deepEqual(await register("Alt+R", true), hold);
+    assert.deepEqual(await register("Alt+R", false), tap);
+    assert.deepEqual(await register("Alt+R", true), hold);
+  })
+);
 
 test(
   "binds a plugin hotkey with the name of its slot",

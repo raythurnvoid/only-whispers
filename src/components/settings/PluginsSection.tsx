@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useHotkeyModeInfo } from "../../hooks/useHotkeyModeInfo";
 import { useSettingsStore } from "../../stores/settingsStore";
 import type { PluginRow } from "../../types/electron";
 import { validateHotkeyForSlot } from "../../utils/hotkeyValidation";
@@ -18,7 +17,6 @@ export default function PluginsSection() {
   const [error, setError] = useState({ id: "", text: "" });
   const lastRefresh = useRef(0);
   const activationMode = useSettingsStore((s) => s.activationMode);
-  const { isUsingNativeShortcut } = useHotkeyModeInfo("settings");
 
   const refresh = useCallback(async () => {
     const id = ++lastRefresh.current;
@@ -75,10 +73,11 @@ export default function PluginsSection() {
     return t(`plugins.problems.${problem.code}`, { detail: problem.detail });
   };
 
-  // Hold needs our key listener. On macOS it does not report a normal key that is pressed alone.
-  const isPressOnly = (key: string) =>
-    isUsingNativeShortcut ||
-    (getCachedPlatform() === "darwin" && !/\+|^(GLOBE|Fn|Right[A-Z]\w+|MouseButton\d)$/.test(key));
+  // Our key listener on macOS does not report a normal key that is pressed alone.
+  const isPressOnly = (hotkey: PluginRow["hotkeys"][number]) =>
+    hotkey.isPressOnly ||
+    (getCachedPlatform() === "darwin" &&
+      !/\+|^(GLOBE|Fn|Right[A-Z]\w+|MouseButton\d)$/.test(hotkey.key));
 
   return (
     <section>
@@ -148,7 +147,7 @@ export default function PluginsSection() {
                   {hotkey.key &&
                     hotkey.type === "dictation" &&
                     activationMode === "push" &&
-                    isPressOnly(hotkey.key) && (
+                    isPressOnly(hotkey) && (
                       <p className="mt-2 text-xs text-muted-foreground">
                         {t("plugins.pressToStop")}
                       </p>

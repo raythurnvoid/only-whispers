@@ -141,6 +141,66 @@ test("close waits for Session.Close before ending the connection", async () => {
   assert.equal(connectionEnded, true);
 });
 
+test("one portal call has the normal key and the plugin keys, and each gets its own events", async () => {
+  const bus = createBus();
+  const GnomeGlobalShortcutsPortal = loadPortal(() => bus);
+  const portal = new GnomeGlobalShortcutsPortal();
+  const session = "/org/freedesktop/portal/desktop/session/1";
+  const id = "plugin:t3code:talk:CTRL+ALT+n";
+  const events = [];
+  const binds = [];
+  let granted = ["dictation", id];
+  portal.init = async () => true;
+  portal.bus = bus;
+  portal._request = async (member, _signature, body) => {
+    if (member === "CreateSession") return [["session_handle", ["o", [session]]]];
+    binds.push(
+      body[1].map(([name, values]) => [name, new Map(values).get("preferred_trigger")[1]])
+    );
+    return [["shortcuts", ["a(sa{sv})", [granted.map((name) => [name, []])]]]];
+  };
+  const plugin = {
+    id,
+    description: "T3 Code: Talk to the agent",
+    trigger: "CTRL+ALT+n",
+    callback: (_hotkey, phase) => events.push(["plugin", phase]),
+  };
+  const register = () =>
+    portal.registerKeybinding("F8", (_hotkey, phase) => events.push(["normal", phase]), [plugin]);
+  const signal = (member, ...body) =>
+    bus.signals.emit(
+      bus.mangle(
+        "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.GlobalShortcuts",
+        member
+      ),
+      body
+    );
+
+  assert.equal(await register(), true);
+  assert.deepEqual(binds, [
+    [
+      ["dictation", "F8"],
+      [id, "CTRL+ALT+n"],
+    ],
+  ]);
+  signal("Activated", session, id);
+  signal("Activated", session, "dictation");
+  signal("Deactivated", session, id);
+  signal("Activated", session, "unknown");
+  signal("Activated", "another session", id);
+  assert.deepEqual(events, [
+    ["plugin", "down"],
+    ["normal", "down"],
+    ["plugin", "up"],
+  ]);
+
+  granted = ["dictation"];
+  assert.equal(await register(), false, "one key is missing");
+  signal("Activated", session, "dictation");
+  assert.equal(events.length, 3, "nothing is bound then");
+});
+
 test("portal registration uses the current UI language for its description", async () => {
   const GnomeGlobalShortcutsPortal = loadPortal(
     () => createBus(),

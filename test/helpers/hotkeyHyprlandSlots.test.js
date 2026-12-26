@@ -91,7 +91,7 @@ hyprlandTest("Hyprland slots reject equivalent modifier aliases and ordering", a
     const conflict = await manager.registerSlot("translation", "Shift+Control+F8", () => {});
     assert.equal(conflict.success, false);
     assert.equal(conflict.reason, "slot_conflict");
-    assert.deepEqual(calls, [["Ctrl+Shift+F8", "voiceAgent", callback]]);
+    assert.deepEqual(calls, [["Ctrl+Shift+F8", "voiceAgent", callback, false]]);
 
     const removal = manager.unregisterSlot("voiceAgent");
     assert.deepEqual(manager.getSlotHotkeys("voiceAgent"), ["Ctrl+Shift+F8"]);

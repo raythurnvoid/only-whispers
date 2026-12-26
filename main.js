@@ -573,9 +573,12 @@ async function startApp() {
     hotkeyManager.notifyRestoreFailures(savedPasteLastKey, result);
   }
 
-  pluginManager.restore().catch((error) => {
-    debugLogger.warn("Failed to restore plugins", { error: error.message }, "plugins");
-  });
+  pluginManager
+    .restore()
+    .catch((error) => {
+      debugLogger.warn("Failed to restore plugins", { error: error.message }, "plugins");
+    })
+    .finally(() => hotkeyManager.setPluginKeysReady());
   void ipcHandlers.phoneDictation.start();
 
   // Phase 2: Initialize remaining managers after windows are visible
@@ -1072,6 +1075,7 @@ async function startApp() {
 
     const STARTUP_DELAY_MS = 3000;
     setTimeout(() => windowManager.reconcileNativeKeyListeners(), STARTUP_DELAY_MS);
+    hotkeyManager.on("plugin-hotkeys-changed", () => windowManager.reconcileNativeKeyListeners());
 
     ipcMain.on("hotkey-changed", () => {
       windowManager.resetWindowsPushState();

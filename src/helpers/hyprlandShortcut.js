@@ -289,6 +289,12 @@ class HyprlandShortcutManager {
       toggleMethods.PluginHotkey = (slotName) => {
         this.callbacks[slotName]?.();
       };
+      toggleMethods.PluginHotkeyDown = (slotName) => {
+        this.callbacks[slotName]?.(undefined, "down");
+      };
+      toggleMethods.PluginHotkeyUp = (slotName) => {
+        this.callbacks[slotName]?.(undefined, "up");
+      };
       toggleMethods.PttDown = () => {
         const cb = this.callbacks.dictation;
         if (typeof cb === "function") cb(undefined, "down");
@@ -307,6 +313,8 @@ class HyprlandShortcutManager {
             ])
           ),
           PluginHotkey: ["s", ""],
+          PluginHotkeyDown: ["s", ""],
+          PluginHotkeyUp: ["s", ""],
         },
       });
 
@@ -655,9 +663,10 @@ class HyprlandShortcutManager {
     }
 
     // "plugin:t3code:talk". The ids only have a-z, 0-9 and "-", so this is safe in the command.
-    const method = slotName.startsWith("plugin:")
-      ? `PluginHotkey string:${slotName}`
-      : SLOT_TOGGLE_METHOD[slotName];
+    const isPlugin = slotName.startsWith("plugin:");
+    const method = isPlugin ? `PluginHotkey string:${slotName}` : SLOT_TOGGLE_METHOD[slotName];
+    const downMethod = isPlugin ? `PluginHotkeyDown string:${slotName}` : "PttDown";
+    const upMethod = isPlugin ? `PluginHotkeyUp string:${slotName}` : "PttUp";
     if (!method) {
       debugLogger.log(`[HyprlandShortcut] Unknown slot "${slotName}"`);
       return false;
@@ -702,8 +711,8 @@ class HyprlandShortcutManager {
       return true;
     }
 
-    const pressCommand = `dbus-send --session --type=method_call --dest=${DBUS_SERVICE_NAME} ${DBUS_OBJECT_PATH} ${DBUS_INTERFACE}.${isPtt ? "PttDown" : method}`;
-    const releaseCommand = `dbus-send --session --type=method_call --dest=${DBUS_SERVICE_NAME} ${DBUS_OBJECT_PATH} ${DBUS_INTERFACE}.PttUp`;
+    const pressCommand = `dbus-send --session --type=method_call --dest=${DBUS_SERVICE_NAME} ${DBUS_OBJECT_PATH} ${DBUS_INTERFACE}.${isPtt ? downMethod : method}`;
+    const releaseCommand = `dbus-send --session --type=method_call --dest=${DBUS_SERVICE_NAME} ${DBUS_OBJECT_PATH} ${DBUS_INTERFACE}.${upMethod}`;
     const persistedPressBind =
       config.format === "lua"
         ? buildLuaBindExpression(
@@ -738,7 +747,7 @@ class HyprlandShortcutManager {
     } catch (err) {
       if (previousBinding === runtimeBinding) {
         try {
-          const previousPress = `dbus-send --session --type=method_call --dest=${DBUS_SERVICE_NAME} ${DBUS_OBJECT_PATH} ${DBUS_INTERFACE}.${previousIsPtt ? "PttDown" : method}`;
+          const previousPress = `dbus-send --session --type=method_call --dest=${DBUS_SERVICE_NAME} ${DBUS_OBJECT_PATH} ${DBUS_INTERFACE}.${previousIsPtt ? downMethod : method}`;
           this._bindRuntime(config, converted, previousIsPtt, previousPress, releaseCommand);
         } catch {}
       }
@@ -783,8 +792,8 @@ class HyprlandShortcutManager {
     return this._registerForSlot(hotkey, "dictation", null, isPushToTalk);
   }
 
-  registerSlotKeybinding(hotkey, slotName, callback) {
-    return this._registerForSlot(hotkey, slotName, callback, false);
+  registerSlotKeybinding(hotkey, slotName, callback, isPushToTalk = false) {
+    return this._registerForSlot(hotkey, slotName, callback, isPushToTalk);
   }
 
   updateKeybinding(hotkey, isPushToTalk = false) {

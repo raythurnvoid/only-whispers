@@ -15,8 +15,15 @@ require.cache[require.resolve("electron")] = {
   },
 };
 const HotkeyManager = require("../../src/helpers/hotkeyManager");
+const GnomeShortcutManager = require("../../src/helpers/gnomeShortcut");
 
-const TALK = { slot: "plugin:t3code:talk", run: 1, name: "T3 Code", title: "Talk to the agent" };
+const TALK = {
+  slot: "plugin:t3code:talk",
+  run: 1,
+  name: "T3 Code",
+  title: "Talk to the agent",
+  type: "dictation",
+};
 const NEXT = {
   slot: "plugin:t3code:next",
   run: 1,
@@ -130,6 +137,7 @@ test("GNOME and Hyprland get the key of a plugin through their own shortcuts", a
   const calls = [];
   gnome.manager.useGnome = true;
   gnome.manager.gnomeManager = {
+    heldPlugins: new Set(),
     pluginCallbacks: new Map(),
     registerKeybinding: async (...args) => !!calls.push(args),
     unregisterKeybinding: async (slot) => !!calls.push([slot]),
@@ -149,6 +157,244 @@ test("GNOME and Hyprland get the key of a plugin through their own shortcuts", a
   assert.equal((await hyprland.add(TALK, "Control+Alt+N")).success, true);
   await hyprland.manager.unregisterSlot(TALK.slot);
   assert.deepEqual(keys, [["Control+Alt+N", TALK.slot], [TALK.slot]]);
+});
+
+// The real GNOME manager. Only the two places that GNOME keeps keys in are fake: `held` (the
+// portal: press and release) and `pressed` (gsettings: press only). Like GNOME, each call to the
+// portal replaces all its keys, and `ask` is the user's answer.
+function setupGnome({ mode = "push", ask = () => true } = {}) {
+  const { manager, add } = setup("F8");
+  const gnome = new GnomeShortcutManager();
+  const world = { manager, add, ask, calls: [], held: new Map(), pressed: new Map(), phases: [] };
+  const normalSlot = "dictation";
+  gnome.registerKeybinding = async (shortcut, slot = normalSlot) => {
+    world.pressed.set(slot, shortcut);
+    return !!gnome.registeredSlots.add(slot);
+  };
+  // GNOME lets go of a removed key 50 ms later. A key that it still has does nothing in the portal.
+  const leaving = new Set();
+  gnome.unregisterKeybinding = async (slot = normalSlot) => {
+    if (world.pressed.delete(slot)) {
+      leaving.add(slot);
+      setTimeout(() => leaving.delete(slot), 50);
+    }
+    gnome.registeredSlots.delete(slot);
+  };
+  gnome.globalShortcutsPortal = {
+    isAvailable: () => true,
+    unregisterKeybinding: async () => world.held.clear(),
+    registerKeybinding: async (trigger, callback, plugins) => {
+      const all = [{ id: normalSlot, trigger, callback }, ...plugins];
+      world.held.clear();
+      world.calls.push(all.map((shortcut) => shortcut.trigger));
+      if (!(await world.ask(all))) return false;
+      for (const shortcut of all) {
+        const isLeaving = [...leaving].some((slot) => shortcut.id.startsWith(slot));
+        if (!isLeaving) world.held.set(shortcut.trigger, shortcut);
+      }
+      return true;
+    },
+  };
+  Object.assign(manager, {
+    useGnome: true,
+    gnomeManager: gnome,
+    activationMode: mode,
+    currentHotkey: "F8",
+    hotkeyCallback: (_hotkey, phase) => world.phases.push(["normal", phase]),
+    notifyHotkeyFailure() {},
+  });
+  world.addTalk = (key, options) =>
+    manager.registerSlot(TALK.slot, key, (_hotkey, phase) => world.phases.push(["plugin", phase]), {
+      atomic: true,
+      plugin: TALK,
+      ...options,
+    });
+  world.start = () => manager.registerGnomeDictationHotkey("F8", manager.hotkeyCallback);
+  world.isHeld = () => manager.isPluginKeyHeldByDesktop(TALK.slot);
+  return world;
+}
+
+test("GNOME reports the release of a plugin's key like the one of the normal key", async () => {
+  const world = setupGnome();
+  await world.start();
+  assert.equal((await world.addTalk("Control+Alt+N")).success, true);
+  assert.deepEqual(world.calls.at(-1), ["F8", "CTRL+ALT+n"], "one call has both");
+  assert.deepEqual([...world.pressed], [], "a press never comes twice");
+  assert.equal(world.isHeld(), true);
+  for (const phase of ["down", "up"]) {
+    world.held.get("F8").callback(undefined, phase);
+    world.held.get("CTRL+ALT+n").callback(undefined, phase);
+  }
+  assert.deepEqual(world.phases, [
+    ["normal", "down"],
+    ["plugin", "down"],
+    ["normal", "up"],
+    ["plugin", "up"],
+  ]);
+
+  // GNOME keeps the first key of an id.
+  const { id } = world.held.get("CTRL+ALT+n");
+  await world.addTalk("Control+Alt+M");
+  assert.deepEqual([...world.held.keys()], ["F8", "CTRL+ALT+m"]);
+  assert.notEqual(world.held.get("CTRL+ALT+m").id, id);
+
+  const calls = world.calls.length;
+  await world.addTalk("Control+Alt+M"); // After a key was picked in Settings.
+  assert.equal(world.calls.length, calls, "nothing to ask");
+
+  world.manager.unregisterSlot(TALK.slot);
+  await world.manager.gnomeQueue;
+  assert.deepEqual([...world.held.keys()], ["F8"]);
+  assert.equal(world.isHeld(), false);
+});
+
+test("GNOME gets the keys that cannot hold as press only", async () => {
+  const world = setupGnome();
+  await world.start();
+  await world.add(NEXT, "Control+Alt+M");
+  await world.addTalk("Control+Alt");
+  assert.deepEqual(world.calls, [["F8"]]);
+  assert.deepEqual([...world.pressed.keys()], [NEXT.slot]);
+  assert.equal(world.isHeld(), false);
+});
+
+test("GNOME moves the plugin's key when the user switches between Hold and Tap", async () => {
+  const world = setupGnome({ mode: "tap" });
+  await world.start();
+  await world.addTalk("Control+Alt+N");
+  const inTap = [
+    ["dictation", "F8"],
+    [TALK.slot, "<Control><Alt>n"],
+  ];
+  assert.deepEqual([...world.pressed], inTap);
+  for (let i = 0; i < 2; i++) {
+    assert.equal(await world.manager.setActivationMode("push"), true);
+    assert.deepEqual([...world.held.keys()], ["F8", "CTRL+ALT+n"]);
+    assert.deepEqual([...world.pressed], []);
+    assert.equal(world.isHeld(), true);
+    assert.equal(await world.manager.setActivationMode("tap"), true);
+    assert.deepEqual([...world.held], []);
+    assert.deepEqual([...world.pressed], inTap);
+    assert.equal(world.isHeld(), false);
+  }
+
+  world.ask = () => false;
+  assert.equal(await world.manager.setActivationMode("push"), false);
+  assert.deepEqual([...world.pressed], inTap, "a no keeps both keys as they were");
+});
+
+test("a no to the plugin's key in GNOME keeps Hold for the normal key", async () => {
+  const world = setupGnome({ ask: (all) => all.length === 1 });
+  await world.start();
+  assert.equal((await world.addTalk("Control+Alt+N")).success, true);
+  assert.deepEqual([...world.held.keys()], ["F8"]);
+  assert.deepEqual([...world.pressed], [[TALK.slot, "<Control><Alt>n"]], "press to start");
+  assert.equal(world.isHeld(), false, "Settings says so");
+
+  // Leaving a hotkey field registers everything again.
+  const calls = world.calls.length;
+  await world.start();
+  await world.manager.registerSlot(TALK.slot, ["Control+Alt+N"], () => {});
+  assert.deepEqual(world.calls.slice(calls), [["F8"]], "it does not ask again");
+
+  world.ask = () => true;
+  await world.addTalk("Control+Alt+M");
+  assert.deepEqual([...world.held.keys()], ["F8", "CTRL+ALT+m"], "a new key asks");
+});
+
+test("GNOME gets one call at a time while it waits for the user", async () => {
+  const world = setupGnome();
+  await world.start();
+  let answer;
+  const asked = new Promise((seen) => {
+    world.ask = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+        seen();
+      });
+  });
+  const adding = world.addTalk("Control+Alt+N");
+  await asked;
+  assert.equal(world.calls.length, 2);
+  world.manager.unregisterSlot(TALK.slot); // Turn off, while the question is open.
+  const start = world.start();
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal(world.calls.length, 2);
+
+  world.ask = () => true;
+  answer(true);
+  await Promise.all([adding, start]);
+  await world.manager.gnomeQueue;
+  assert.deepEqual([...world.held.keys()], ["F8"]);
+  assert.equal(world.isHeld(), false);
+});
+
+test("the key listener hears that GNOME holds the plugin's key", async () => {
+  const world = setupGnome();
+  await world.start();
+  const seen = [];
+  world.manager.on("plugin-hotkeys-changed", () => seen.push(world.isHeld()));
+  await world.addTalk("Control+Alt+N");
+  assert.deepEqual(seen, [true]);
+});
+
+test("Hyprland binds the release of a plugin's key in Hold only", async () => {
+  const { manager, add } = setup("F8");
+  const keys = [];
+  manager.useHyprland = true;
+  manager.currentHotkey = "F8";
+  manager.hyprlandManager = {
+    bindingPtt: {},
+    updateKeybinding: async () => true,
+    registerSlotKeybinding: async (key, slot, _callback, push) => {
+      manager.hyprlandManager.bindingPtt[slot] = push;
+      return !!keys.push([key, slot, push]);
+    },
+  };
+  const isHeld = () => manager.isPluginKeyHeldByDesktop(TALK.slot);
+  await add(TALK, "Alt+N");
+  await add(NEXT, "Alt+M");
+  assert.equal(isHeld(), false);
+  for (const [mode, push] of [
+    ["push", true],
+    ["tap", false],
+  ]) {
+    keys.length = 0;
+    assert.equal(await manager.setActivationMode(mode), true);
+    assert.deepEqual(keys, [
+      ["Alt+N", TALK.slot, push],
+      ["Alt+M", NEXT.slot, false],
+    ]);
+    assert.equal(isHeld(), push);
+  }
+  await manager.setActivationMode("push");
+  keys.length = 0;
+  await add(TALK, "Alt+B");
+  await add(TALK, "Control+Alt");
+  assert.deepEqual(keys, [
+    ["Alt+B", TALK.slot, true],
+    ["Control+Alt", TALK.slot, false],
+  ]);
+  assert.equal(isHeld(), false);
+});
+
+test("KDE reports the release of every plugin key but one with only modifiers", async () => {
+  const { manager, add } = setup("F8");
+  manager.useKDE = true;
+  manager.kdeManager = {
+    registerKeybinding: async () => true,
+    unregisterKeybinding: async () => {},
+  };
+  await add(NEXT, "Alt+M");
+  assert.equal(manager.isPluginKeyHeldByDesktop(NEXT.slot), false);
+  for (const [key, isHeld] of [
+    ["Alt+N", true],
+    ["Control+Alt", false],
+  ]) {
+    await add(TALK, key);
+    assert.equal(manager.isPluginKeyHeldByDesktop(TALK.slot), isHeld, key);
+  }
+  assert.equal(manager.isPluginKeyHeldByDesktop("plugin:other:talk"), false);
 });
 
 // GNOME and KDE read the saved dictation hotkey 1 s after startup. Until then the slot holds

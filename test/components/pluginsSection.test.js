@@ -5,7 +5,13 @@ const { createRoot } = require("react-dom/client");
 const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
 const { installInteractiveDom } = require("../lib/interactiveDom");
 
-const HOTKEY = { id: "talk", title: "Talk to the agent", type: "dictation", key: "" };
+const HOTKEY = {
+  id: "talk",
+  title: "Talk to the agent",
+  type: "dictation",
+  key: "",
+  isPressOnly: false,
+};
 const row = (changes) => ({
   id: "t3code",
   name: "T3 Code",
@@ -21,7 +27,6 @@ test("Settings lists the plugins, turns them on and off and sets their hotkeys",
   let root = null;
   t.after(() => root && React.act(async () => root.unmount())); // first: before globals go
   let rows = [];
-  let native = false;
   let onFocus = null;
   const api = {
     getPlugins: t.mock.fn(async () => rows),
@@ -29,7 +34,6 @@ test("Settings lists the plugins, turns them on and off and sets their hotkeys",
     turnOffPlugin: t.mock.fn(async () => {}),
     setPluginHotkey: t.mock.fn(async () => ({ success: true })),
     openPluginsFolder: t.mock.fn(async () => {}),
-    getHotkeyModeInfo: async () => ({ isUsingNativeShortcut: native }),
   };
   installBrowserGlobals(t, {
     window: {
@@ -191,25 +195,22 @@ test("Settings lists the plugins, turns them on and off and sets their hotkeys",
   });
 
   await t.test("the note about press to start shows only where Hold cannot work", async () => {
-    const shows = async ({
-      platform = "win32",
-      linuxDesktop = false,
-      mode = "push",
-      ...hotkey
-    }) => {
+    const shows = async ({ platform = "win32", mode = "push", ...hotkey }) => {
       rows = [row({ on: true, hotkeys: [{ ...HOTKEY, ...hotkey }] })];
-      native = linuxDesktop;
       globalThis.window.__activationMode = mode;
       globalThis.window.__platform = platform;
       await open();
       return container.textContent.includes("plugins.pressToStop");
     };
     assert.equal(await shows({ key: "F21" }), false);
-    assert.equal(await shows({ key: "Alt+R", linuxDesktop: true }), true);
-    assert.equal(await shows({ key: "", linuxDesktop: true }), false, "no key yet");
-    const next = { key: "Alt+R", type: "next-target" };
-    assert.equal(await shows({ ...next, linuxDesktop: true }), false, "it stops nothing");
-    assert.equal(await shows({ key: "Alt+R", linuxDesktop: true, mode: "tap" }), false);
+    // On GNOME, KDE and Hyprland the main process knows it.
+    const linux = { platform: "linux", key: "Alt+R" };
+    assert.equal(await shows(linux), false);
+    assert.equal(await shows({ ...linux, isPressOnly: true }), true);
+    assert.equal(await shows({ ...linux, isPressOnly: true, key: "" }), false, "no key yet");
+    const next = { ...linux, isPressOnly: true, type: "next-target" };
+    assert.equal(await shows(next), false, "it stops nothing");
+    assert.equal(await shows({ ...linux, isPressOnly: true, mode: "tap" }), false);
     for (const key of ["Command+J", "GLOBE", "Fn", "RightOption", "MouseButton4"])
       assert.equal(await shows({ key, platform: "darwin" }), false, key);
     // The last one is the arrow key.

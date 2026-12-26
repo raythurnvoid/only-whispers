@@ -186,6 +186,8 @@ class GnomeShortcutManager {
     this.globalShortcutsPortal = new GnomeGlobalShortcutsPortal();
     // Track which slots have been registered in gsettings
     this.registeredSlots = new Set();
+    // The slots of the plugin keys that the portal has now. They are not in gsettings.
+    this.heldPlugins = new Set();
   }
 
   static isGnome() {
@@ -309,7 +311,8 @@ class GnomeShortcutManager {
     return this.globalShortcutsPortal.isAvailable();
   }
 
-  async registerPushToTalk(hotkey, callback) {
+  // `plugins` are the keys of plugins that hold too: [{ slotName, hotkey, description, callback }].
+  async registerPushToTalk(hotkey, callback, plugins = []) {
     const preferredTrigger = GnomeShortcutManager.convertToPortalFormat(hotkey);
     if (!preferredTrigger) return false;
     const tapShortcut = GnomeShortcutManager.convertToGnomeFormat(hotkey);
@@ -322,18 +325,42 @@ class GnomeShortcutManager {
       return reason;
     }
 
+    const pluginShortcuts = plugins.map((plugin) => {
+      const { keysym: pluginKeysym } = this.resolveFunctionKey(
+        GnomeShortcutManager.convertToGnomeFormat(plugin.hotkey)
+      );
+      const portalKey = GnomeShortcutManager.convertToPortalFormat(plugin.hotkey);
+      const trigger = pluginKeysym
+        ? portalKey.replace(EXTENDED_FUNCTION_KEY, pluginKeysym)
+        : portalKey;
+      // GNOME keeps the first key of an id, so another key needs another id.
+      const id = `${plugin.slotName}:${trigger}`;
+      return { id, description: plugin.description, trigger, callback: plugin.callback };
+    });
+
     await this.unregisterKeybinding("dictation");
+    for (const { slotName } of plugins) await this.unregisterKeybinding(slotName);
+    // GNOME lets go of a removed key only 50 ms later. Before that the portal says yes, but the
+    // key does nothing.
+    await new Promise((resolve) => setTimeout(resolve, 250));
     const registered = await this.globalShortcutsPortal.registerKeybinding(
       keysym ? preferredTrigger.replace(EXTENDED_FUNCTION_KEY, keysym) : preferredTrigger,
-      callback
+      callback,
+      pluginShortcuts
     );
+    this.heldPlugins = new Set(registered ? plugins.map(({ slotName }) => slotName) : []);
     if (!registered) {
       await this.registerKeybinding(tapShortcut, "dictation", resolved);
+      for (const plugin of plugins) {
+        const shortcut = GnomeShortcutManager.convertToGnomeFormat(plugin.hotkey);
+        await this.registerKeybinding(shortcut, plugin.slotName);
+      }
     }
     return registered;
   }
 
   async unregisterPushToTalk() {
+    this.heldPlugins.clear();
     await this.globalShortcutsPortal.unregisterKeybinding();
   }
 
