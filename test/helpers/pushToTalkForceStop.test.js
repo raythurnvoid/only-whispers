@@ -26,6 +26,7 @@ Module._load = function loadWindowManagerWithStubs(request, parent, isMain) {
   if (request === "./hotkeyManager") {
     const FakeHotkeyManager = class {};
     FakeHotkeyManager.isGlobeLikeHotkey = () => false;
+    FakeHotkeyManager.isMouseButtonHotkey = (key) => key.startsWith("MouseButton");
     return FakeHotkeyManager;
   }
   if (request === "./dragManager") return class {};
@@ -574,6 +575,7 @@ function runMainHandlers(manager, from, to, { dictation, plugin, next }) {
       getSlotHotkeys,
       slotHasHotkey: (slot, key) => getSlotHotkeys(slot).includes(key),
       findPluginByHotkey: (key) => (key === plugin ? TALK : key === next ? NEXT : null),
+      isInListeningMode: () => manager.hotkeyManager.isInListeningMode(),
     },
     isLiveWindow: Boolean,
     isGlobeLikeHotkey: (key) => key === "GLOBE",
@@ -614,25 +616,193 @@ test("the key listener starts a plugin recording in Hold and Tap", (t) => {
   }
 });
 
-for (const [event, key] of [
-  ["globe", "GLOBE"],
-  ["right-modifier", "RightOption"],
-  ["mouse-button", "MouseButton4"],
-]) {
-  test(`macOS ${key}: press to start and stop a plugin recording, also with Hold on`, (t) => {
-    const { manager, starts, record } = makePluginManager(t, { mode: "push", platform: "darwin" });
-    const keys = runMacListener(manager, { dictation: "F8", plugin: key });
-    keys.emit(`${event}-down`, key);
-    keys.emit(`${event}-up`, key);
-    record();
-    assert.deepEqual(
-      starts().map(({ channel, payload }) => [channel, payload]),
-      [["toggle-dictation", { ...TALK, target: TARGET }]]
-    );
-    keys.emit(`${event}-down`, key);
-    assert.equal(starts().length, 2);
-  });
+// The keys that our listener on macOS reports with their release, and the names of its events.
+const MAC_EVENTS = {
+  GLOBE: "globe",
+  RightOption: "right-modifier",
+  MouseButton4: "mouse-button",
+};
 
+// One key with the pill window behind it. The events are the ones that globalShortcut and our key
+// listener give for it.
+function makeKey(t, { platform, mode, key, plugin }) {
+  const harness = makePluginManager(t, { mode, platform });
+  const { manager, channels } = harness;
+  const isMac = platform === "darwin";
+  const other = "F19";
+  const hotkeys = plugin ? { dictation: other, plugin: key } : { dictation: key, plugin: other };
+  const keys = (isMac ? runMacListener : runKeyListener)(manager, hotkeys);
+  const shortcut = plugin
+    ? manager.createPluginHotkeyCallback(plugin)
+    : manager.createHotkeyCallback();
+
+  const { send } = manager.mainWindow.webContents;
+  manager.mainWindow.webContents.send = (channel, payload) => {
+    send(channel, payload);
+    const isStart =
+      channel === "toggle-dictation" ? !manager.isDictating() : /^start/.test(channel);
+    if (isStart) manager.setDictationLifecycleState("recording");
+    else if (/^(toggle|stop)-dictation$|^cancel-hotkey-pressed$/.test(channel))
+      manager.setDictationLifecycleState("idle");
+  };
+
+  const isModifierOnly = key === "Control+Alt";
+  const isWatched = isModifierOnly || mode === "push";
+  const down = () => {
+    if (MAC_EVENTS[key]) return keys.emit(`${MAC_EVENTS[key]}-down`, key);
+    if (!isMac && isWatched) keys.emit("key-down", key);
+    if (!isModifierOnly) shortcut(key);
+  };
+  const up = () => {
+    if (MAC_EVENTS[key]) return keys.emit(`${MAC_EVENTS[key]}-up`, key);
+    if (isMac && key === "Command+J") keys.emit("modifier-up", "command");
+    if (!isMac && isWatched) keys.emit("key-up", key);
+  };
+  const press = (holdMs, waitMs) => {
+    down();
+    t.mock.timers.tick(holdMs);
+    up();
+    t.mock.timers.tick(waitMs);
+  };
+  t.mock.timers.tick(1000);
+  // What the pill window gets for one gesture.
+  const during = (gesture) => {
+    const before = channels().length;
+    gesture();
+    return channels().slice(before);
+  };
+  return { ...harness, keys, press, down, during };
+}
+
+// A plugin key and the normal key do the same.
+const HELD = ["prepare-dictation", "start-dictation", "stop-dictation"];
+for (const [name, plugin] of [
+  ["the normal key", undefined],
+  ["a plugin key", TALK],
+]) {
+  const checkStarts = (starts) => {
+    const expected = plugin && { ...TALK, target: TARGET };
+    for (const { payload } of starts()) assert.deepEqual(payload ?? undefined, expected);
+  };
+
+  for (const platform of ["win32", "linux"]) {
+    for (const key of ["Control+Alt", "Control+Alt+Z", "F22"]) {
+      test(`${name} ${key} on ${platform}: hold, short tap and double tap with Hold on`, (t) => {
+        const { press, during, starts } = makeKey(t, { platform, mode: "push", key, plugin });
+        assert.deepEqual(
+          during(() => press(1000, 1000)),
+          HELD,
+          "hold"
+        );
+        const tap = during(() => press(100, 1000));
+        assert.equal(tap.at(-1), "cancel-hotkey-pressed", "a short tap is dropped");
+        assert.ok(!tap.includes("stop-dictation"));
+
+        const lock = during(() => {
+          press(100, 100);
+          press(100, 10_000);
+        });
+        assert.deepEqual(
+          lock,
+          ["prepare-dictation", "start-dictation", "dictation-push-locked"],
+          "a double tap records with no key held"
+        );
+        assert.deepEqual(
+          during(() => press(100, 1000)),
+          ["dictation-push-locked", "stop-dictation"],
+          "the next press ends it"
+        );
+        assert.equal(starts().length, 3);
+        checkStarts(starts);
+      });
+    }
+  }
+
+  for (const key of ["Command+J", ...Object.keys(MAC_EVENTS)]) {
+    test(`${name} ${key} on macOS: hold and short tap with Hold on, and no double tap`, (t) => {
+      const { press, during, starts } = makeKey(t, {
+        platform: "darwin",
+        mode: "push",
+        key,
+        plugin,
+      });
+      assert.deepEqual(
+        during(() => press(1000, 1000)),
+        HELD,
+        "hold"
+      );
+      const tap = ["prepare-dictation", "cancel-dictation-preparation"];
+      assert.deepEqual(
+        during(() => press(100, 400)),
+        tap,
+        "a short tap is dropped"
+      );
+      assert.deepEqual(
+        during(() => press(100, 10_000)),
+        tap,
+        "a second tap locks nothing"
+      );
+      assert.equal(starts().length, 1);
+      checkStarts(starts);
+    });
+  }
+
+  // Our listener on macOS does not report a normal key alone, so there Hold cannot work.
+  for (const [platform, mode, key] of [
+    ...["win32", "linux"].flatMap((platform) =>
+      ["Control+Alt", "Control+Alt+Z", "F22"].map((key) => [platform, "tap", key])
+    ),
+    ...["Command+J", "F8", ...Object.keys(MAC_EVENTS)].map((key) => ["darwin", "tap", key]),
+    ["darwin", "push", "F8"],
+  ]) {
+    test(`${name} ${key} on ${platform}, ${mode}: press to start, press to stop`, (t) => {
+      const { press, during, starts } = makeKey(t, { platform, mode, key, plugin });
+      assert.deepEqual(
+        during(() => press(1000, 1000)),
+        ["prepare-dictation", "toggle-dictation"]
+      );
+      assert.deepEqual(
+        during(() => press(100, 1000)),
+        ["toggle-dictation"]
+      );
+      checkStarts(starts);
+    });
+  }
+
+  test(`${name} Fn on macOS: another key in the hold drops the recording`, (t) => {
+    const options = { platform: "darwin", mode: "push", key: "GLOBE", plugin };
+    const { keys, down, during } = makeKey(t, options);
+    for (const [holdMs, last] of [
+      [100, "cancel-dictation-preparation"],
+      [1000, "cancel-hotkey-pressed"],
+    ]) {
+      const sent = during(() => {
+        down();
+        t.mock.timers.tick(holdMs);
+        keys.emit("globe-interrupted");
+        t.mock.timers.tick(1000);
+        keys.emit("globe-up");
+        t.mock.timers.tick(1000);
+      });
+      assert.equal(sent.at(-1), last);
+      assert.ok(!sent.includes("stop-dictation"));
+    }
+  });
+}
+
+test("macOS: a plugin key does nothing while Settings waits for a hotkey", (t) => {
+  for (const key of Object.keys(MAC_EVENTS)) {
+    const options = { platform: "darwin", mode: "push", key, plugin: TALK };
+    const { manager, down, channels } = makeKey(t, options);
+    manager.hotkeyManager.isInListeningMode = () => true;
+    down();
+    assert.equal(manager.macCompoundPushState, null);
+    assert.deepEqual(channels(), []);
+    t.mock.timers.reset();
+  }
+});
+
+for (const [key, event] of Object.entries(MAC_EVENTS)) {
   test(`macOS ${key}: in Tap the normal key ends a recording for a plugin`, (t) => {
     const { manager, starts, record } = makePluginManager(t, { mode: "tap", platform: "darwin" });
     const keys = runMacListener(manager, { dictation: key, plugin: "F8" });

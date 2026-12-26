@@ -614,10 +614,13 @@ async function startApp() {
     const MIN_HOLD_DURATION_MS = 150;
     const POST_STOP_COOLDOWN_MS = 300;
 
-    // A single key on macOS starts and stops a plugin recording, also with Hold on.
+    // This listener also reports the release of these keys, so Hold works with them.
     const pressPluginHotkey = (key) => {
+      if (hotkeyManager.isInListeningMode()) return;
       const plugin = hotkeyManager.findPluginByHotkey(key);
       if (plugin?.type === "next-target") windowManager.pressNextTarget(plugin);
+      else if (plugin && windowManager.getActivationMode() === "push")
+        windowManager.startMacCompoundPushToTalk(key, plugin);
       else if (plugin) windowManager.sendToggleDictation(key, plugin);
     };
 
@@ -719,7 +722,7 @@ async function startApp() {
         }
       }
 
-      // Fn release also stops compound push-to-talk for Fn+F-key hotkeys
+      // Fn release also stops a plugin's Fn, and compound push-to-talk for Fn+F-key hotkeys
       windowManager.handleMacPushModifierUp("fn");
     });
 
@@ -729,6 +732,7 @@ async function startApp() {
     // Only the bare-Fn path uses globeKeyDownTime/globeKeyIsRecording, so compound
     // Fn-hotkey push-to-talk and tap mode are untouched.
     globeKeyManager.on("globe-interrupted", () => {
+      windowManager.handleMacPushModifierUp("fn", { cancel: true }); // The same for a plugin's Fn.
       if (globeKeyDownTime === 0 && !globeKeyIsRecording) {
         return;
       }
@@ -888,6 +892,7 @@ async function startApp() {
     globeKeyManager.on("mouse-button-up", async (button) => {
       if (hotkeyManager.isInListeningMode && hotkeyManager.isInListeningMode()) return;
       if (!isMouseButtonHotkey(button)) return;
+      windowManager.handleMacPushModifierUp(button); // For a plugin.
 
       if (!hotkeyManager.slotHasHotkey("dictation", button)) return;
       if (!isLiveWindow(windowManager.mainWindow)) return;

@@ -4,7 +4,7 @@ const { createLinuxWindowInputRegion } = require("./linuxWindowInputRegion");
 // Aliased: this class has an openExternalUrl method wrapping the helper.
 const { openExternalUrl: openUrlInExternalBrowser } = require("./externalUrlOpener");
 const HotkeyManager = require("./hotkeyManager");
-const { isGlobeLikeHotkey } = HotkeyManager;
+const { isGlobeLikeHotkey, isMouseButtonHotkey } = HotkeyManager;
 const DragManager = require("./dragManager");
 const MainWindowPlacementCoordinator = require("./mainWindowPlacementCoordinator");
 const { plasmaWorkAreas } = require("./plasmaWorkAreas");
@@ -722,6 +722,8 @@ class WindowManager {
     return plugin && { ...plugin, target: this.pluginManager.getTarget(plugin) };
   }
 
+  // For a plugin, hotkey can also be one key that our key listener reports: Fn, a right-side
+  // modifier or a mouse button.
   startMacCompoundPushToTalk(hotkey, plugin) {
     if (!this._isOnboardingInputAllowed()) return;
     if (this.macCompoundPushState?.active || this.isDictationProcessing()) {
@@ -769,7 +771,7 @@ class WindowManager {
     }, MIN_HOLD_DURATION_MS);
   }
 
-  handleMacPushModifierUp(modifier) {
+  handleMacPushModifierUp(modifier, { cancel = false } = {}) {
     if (!this.macCompoundPushState?.active) {
       return;
     }
@@ -785,7 +787,9 @@ class WindowManager {
     const wasRecording = this.macCompoundPushState.isRecording;
     this.macCompoundPushState = null;
 
-    if (wasRecording) {
+    if (wasRecording && cancel) {
+      this.sendCancelDictation();
+    } else if (wasRecording) {
       this.sendStopDictation();
     } else {
       this.sendCancelDictationPreparation();
@@ -864,9 +868,11 @@ class WindowManager {
           required.add("shift");
           break;
         case "Fn":
+        case "GLOBE":
           required.add("fn");
           break;
         default:
+          if (isMouseButtonHotkey(part)) required.add(part);
           break;
       }
     }

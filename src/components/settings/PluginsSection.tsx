@@ -75,9 +75,10 @@ export default function PluginsSection() {
     return t(`plugins.problems.${problem.code}`, { detail: problem.detail });
   };
 
-  // Hold needs our key listener, or a key combination on macOS.
+  // Hold needs our key listener. On macOS it does not report a normal key that is pressed alone.
   const isPressOnly = (key: string) =>
-    isUsingNativeShortcut || (getCachedPlatform() === "darwin" && !key.includes("+"));
+    isUsingNativeShortcut ||
+    (getCachedPlatform() === "darwin" && !/\+|^(GLOBE|Fn|Right[A-Z]\w+|MouseButton\d)$/.test(key));
 
   return (
     <section>

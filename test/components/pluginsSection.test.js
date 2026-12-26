@@ -210,7 +210,10 @@ test("Settings lists the plugins, turns them on and off and sets their hotkeys",
     const next = { key: "Alt+R", type: "next-target" };
     assert.equal(await shows({ ...next, linuxDesktop: true }), false, "it stops nothing");
     assert.equal(await shows({ key: "Alt+R", linuxDesktop: true, mode: "tap" }), false);
-    assert.equal(await shows({ key: "RightOption", platform: "darwin" }), true);
-    assert.equal(await shows({ key: "Command+J", platform: "darwin" }), false);
+    for (const key of ["Command+J", "GLOBE", "Fn", "RightOption", "MouseButton4"])
+      assert.equal(await shows({ key, platform: "darwin" }), false, key);
+    // The last one is the arrow key.
+    for (const key of ["F8", "Right"])
+      assert.equal(await shows({ key, platform: "darwin" }), true, key);
   });
 });
