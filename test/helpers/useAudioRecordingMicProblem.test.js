@@ -68,9 +68,10 @@ async function mount(t, platform = "win32") {
   const { ToastProvider } = await vite.ssrLoadModule("/components/ui/Toast.tsx");
   const { useToast } = await vite.ssrLoadModule("/components/ui/useToast.ts");
   let context;
+  const toast = t.mock.fn((props) => context.toast(props));
   function Harness() {
     context = useToast();
-    useAudioRecording(context.toast, { dismissToast: context.dismiss });
+    useAudioRecording(toast, { dismissToast: context.dismiss });
     return null;
   }
   root = createRoot(container);
@@ -83,7 +84,7 @@ async function mount(t, platform = "win32") {
     events,
     opened,
     container,
-    toast: context.toast,
+    toast,
     // Count fading cards too. They have lost their input region but are still visible.
     titles: () =>
       container
@@ -103,7 +104,7 @@ const { muted, silent, openSettings } = require("../../src/locales/en/translatio
   .audioRecording.micProblem;
 
 test("a mic without sound shows one neutral notice with a way to the sound settings", async (t) => {
-  const { container, opened, titles, report } = await mount(t);
+  const { container, opened, toast, titles, report } = await mount(t);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   await report(null);
   assert.deepEqual(titles(), []);
@@ -113,6 +114,11 @@ test("a mic without sound shows one neutral notice with a way to the sound setti
   assert.equal(container.querySelector("button").textContent, openSettings);
   await report("silent");
   assert.deepEqual(titles(), [silent.title], "two notices never stack");
+  assert.deepEqual(
+    toast.mock.calls.map((call) => call.arguments[0].variant ?? "default"),
+    ["default", "default"],
+    "both mic warnings are neutral"
+  );
   const buttons = container.querySelectorAll("button");
   assert.deepEqual(
     buttons.map((button) => button.textContent),
