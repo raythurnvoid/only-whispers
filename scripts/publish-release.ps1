@@ -1,54 +1,104 @@
 #requires -Version 7.4
-param([Parameter(Mandatory)][long]$RunId, [switch]$MacOnly)
+[CmdletBinding(DefaultParameterSetName='Joint')]
+param(
+    [Parameter(Mandatory)][long]$RunId,
+    [Parameter(Mandatory)][string]$ReviewFile,
+    [Parameter(ParameterSetName='WindowsFirst')][switch]$WindowsFirst,
+    [Parameter(ParameterSetName='MacOnly')][switch]$MacOnly
+)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if (!$IsWindows -or $env:CI) { throw 'Use the local Windows publisher.' }
+$review = Get-Content -LiteralPath $ReviewFile -Raw | ConvertFrom-Json
 Set-Location "$PSScriptRoot/.."
 $repo = 'raythurnvoid/only-whispers'
 $sha = git rev-parse HEAD
 if (git status --porcelain) { throw 'Use a clean checkout of the release commit.' }
+if (!$MacOnly -and (git ls-remote --refs "https://github.com/$repo.git" refs/heads/main) -cne "$sha`trefs/heads/main") {
+    throw 'The release commit must be current main.'
+}
 $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
 $tag = "v$version"
 $api = "repos/$repo/actions/runs/$RunId"
 $run = gh api $api | ConvertFrom-Json
-if ($run.path -cne '.github/workflows/release.yml' -or $run.event -ne 'workflow_dispatch' -or
-    $run.head_branch -cne 'main' -or $run.head_sha -ne $sha -or $run.status -ne 'completed' -or
-    $run.conclusion -notin 'success', 'failure') {
-    throw 'Expected a completed Release run on main at this commit.'
+$attempt = $review.run_attempt
+$result = if ($WindowsFirst) { 'failure' } else { 'success' }
+if ($review.run_id -isnot [long] -or $review.run_id -ne $RunId -or $review.head_sha -isnot [string] -or $review.head_sha -cne $sha -or
+    $attempt -isnot [long] -or $attempt -lt 1 -or $run.id -ne $RunId -or $run.run_attempt -ne $attempt -or
+    $run.path -cne '.github/workflows/release.yml' -or $run.event -cne 'workflow_dispatch' -or
+    $run.head_branch -cne 'main' -or $run.head_sha -cne $sha -or $run.status -cne 'completed' -or
+    $run.conclusion -cne $result) {
+    throw 'Expected the reviewed Release attempt on main at this commit.'
+}
+$jobs = (gh api "$api/attempts/$attempt/jobs" | ConvertFrom-Json).jobs
+foreach ($name in 'windows', 'macos') {
+    if ($MacOnly -and $name -eq 'windows') { continue }
+    $job = @($jobs | Where-Object name -CEQ $name)
+    $expected = if ($name -eq 'macos') { $result } else { 'success' }
+    if ($job.Count -ne 1 -or $job[0].run_id -ne $RunId -or $job[0].run_attempt -ne $attempt -or
+        $job[0].head_sha -cne $sha -or $job[0].status -cne 'completed' -or $job[0].conclusion -cne $expected) {
+        throw "Unexpected $name job."
+    }
 }
 
-# Check the archive bytes from this exact run before extracting any files.
-$artifacts = (gh api "$api/artifacts" | ConvertFrom-Json).artifacts
+# Bind the downloads to an independent record from the build review.
+$platforms = if ($MacOnly) { 'macos' } elseif ($WindowsFirst) { 'windows' } else { 'windows', 'macos' }
+$list = gh api "$api/artifacts" | ConvertFrom-Json
+if ($list.total_count -ne $list.artifacts.Count -or ($platforms.Count -eq 2 -and $list.total_count -ne 2) -or
+    $review.artifacts -isnot [array] -or $review.artifacts.Count -ne $platforms.Count -or
+    @($review.artifacts.id | Sort-Object -Unique).Count -ne $platforms.Count) {
+    throw 'Unexpected artifact list.'
+}
+$artifacts = @{}
+foreach ($name in $platforms) {
+    $approved = @($review.artifacts | Where-Object name -CEQ $name)
+    $fresh = @($list.artifacts | Where-Object name -CEQ $name)
+    if ($approved.Count -ne 1 -or $fresh.Count -ne 1) { throw "Expected one reviewed $name artifact." }
+    $record = $approved[0]
+    $current = $fresh[0]
+    if ($record.id -isnot [long] -or $record.id -le 0 -or $record.size_in_bytes -isnot [long] -or $record.size_in_bytes -le 0 -or
+        $record.digest -isnot [string] -or $record.digest -cnotmatch '^sha256:[0-9a-f]{64}$' -or
+        !$record.id.Equals($current.id) -or !$record.size_in_bytes.Equals($current.size_in_bytes) -or
+        !$record.digest.Equals($current.digest) -or $current.expired -isnot [bool] -or $current.expired -or
+        $current.workflow_run.id -ne $RunId -or $current.workflow_run.head_sha -cne $sha) {
+        throw "Changed $name artifact."
+    }
+    $artifacts[$name] = $record
+}
+$installer = "only-whispers Setup $version.exe"
+$mac = "only-whispers-$version-arm64"
 $files = @{}
 $digests = @{}
 
 function Get-ReleaseFiles($Name) {
-    $artifact = @($artifacts | Where-Object name -CEQ $Name)
-    if ($artifact.Count -ne 1 -or $artifact[0].expired) { throw "Expected one $Name artifact." }
+    $artifact = $artifacts[$Name]
     $zip = Join-Path $work "$Name.zip"
-    gh api "repos/$repo/actions/artifacts/$($artifact[0].id)/zip" > $zip
+    gh api "repos/$repo/actions/artifacts/$($artifact.id)/zip" > $zip
     $stream = [IO.File]::OpenRead($zip)
     try {
-        if ("sha256:$((Get-FileHash -InputStream $stream).Hash)" -ne $artifact[0].digest) {
+        if ($stream.Length -ne $artifact.size_in_bytes -or "sha256:$((Get-FileHash -InputStream $stream).Hash)" -ne $artifact.digest) {
             throw "$Name archive checksum failed."
         }
         $stream.Position = 0
         $archive = [IO.Compression.ZipArchive]::new($stream)
+        $expected = if ($Name -eq 'windows') {
+            $installer, "$installer.blockmap", 'latest.yml'
+        } else {
+            "$mac.dmg", "$mac.dmg.blockmap", "$mac-mac.zip", "$mac-mac.zip.blockmap", 'latest-mac.yml'
+        }
+        if ($archive.Entries.Count -ne $expected.Count) { throw "Incomplete $Name archive." }
         $dir = [IO.Directory]::CreateDirectory((Join-Path $work $Name)).FullName
         foreach ($entry in $archive.Entries) {
-            $file = $entry.FullName
-            if ($Name -eq 'windows') {
-                if ($file -ceq "only-whispers Setup $version.exe" -or $file -ceq "only-whispers Setup $version.exe.blockmap") {
-                    $file = $file.Replace(' ', '-')
-                } elseif ($file -cne 'latest.yml') { throw 'Unexpected Windows release file.' }
-            } elseif ($file -cnotmatch '^(latest-mac\.yml|[\w.-]+\.(zip|dmg)(\.blockmap)?)$') {
-                throw 'Unexpected macOS release file.'
+            $file = $entry.FullName.Replace(' ', '-')
+            if ($entry.FullName -cnotin $expected -or !$entry.Length -or $files.ContainsKey($file)) {
+                throw "Unexpected $Name release file."
             }
             # Keep each new file locked against writes and deletion through upload.
             $output = [IO.File]::Open((Join-Path $dir $file), 'CreateNew', 'ReadWrite', 'Read')
             $files.Add($file, $output)
             $inputStream = $entry.Open()
             try { $inputStream.CopyTo($output) } finally { $inputStream.Dispose() }
+            if ($output.Length -ne $entry.Length) { throw "Incomplete release file: $file." }
             $output.Position = 0
             $digests[$file] = "sha256:$((Get-FileHash -InputStream $output).Hash)"
         }
@@ -73,6 +123,7 @@ function Confirm-Release($Release, [bool]$Draft) {
 function Confirm-ReleaseFile($Release, $Name) {
     $asset = @($Release.assets | Where-Object { $_.name -is [string] -and $_.name -ceq $Name })
     if ($asset.Count -ne 1 -or $asset[0].state -isnot [string] -or $asset[0].state -cne 'uploaded' -or
+        $asset[0].size -isnot [long] -or $asset[0].size -ne $files[$Name].Length -or
         $asset[0].digest -isnot [string] -or $asset[0].digest -ne $digests[$Name]) {
         throw "Missing or changed release file: $Name."
     }
@@ -92,11 +143,8 @@ function Confirm-TagAbsent {
 $temp = [IO.Directory]::CreateTempSubdirectory('only-whispers-release-')
 $work = $temp.FullName
 try {
-    if ($MacOnly -or 'macos' -cin $artifacts.name) {
+    if (!$WindowsFirst) {
         $null = Get-ReleaseFiles 'macos'
-        if ('latest-mac.yml' -cnotin $files.Keys -or !($files.Keys -like '*.zip') -or !($files.Keys -like '*.dmg')) {
-            throw 'Unexpected macOS release files.'
-        }
     }
     if ($MacOnly) {
         if ((gh api "repos/$repo/commits/$tag" --jq .sha) -ne $sha) { throw 'Wrong release tag.' }
@@ -122,8 +170,8 @@ try {
 
     Confirm-TagAbsent
     $win = Get-ReleaseFiles 'windows'
-    if (!$files['latest.yml'] -or !$files["only-whispers-Setup-$version.exe"] -or
-        !$files["only-whispers-Setup-$version.exe.blockmap"]) { throw 'Incomplete Windows artifact.' }
+    $count = if ($WindowsFirst) { 3 } else { 8 }
+    if ($files.Count -ne $count) { throw 'Incomplete release files.' }
 
     # Pass PKCS#8 bytes through a private pipe. Never put them on the command line.
     $store = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ElectronUpdateSigning/only-whispers/windows-v1.dpapi'
@@ -149,6 +197,10 @@ try {
         $feed.Flush()
         $signed.Position = 0
         $digests['latest.yml'] = "sha256:$((Get-FileHash -InputStream $signed).Hash)"
+        $feed.Position = 0
+        if ($feed.Length -ne $signed.Length -or "sha256:$((Get-FileHash -InputStream $feed).Hash)" -ne $digests['latest.yml']) {
+            throw 'Signed feed changed.'
+        }
     } finally {
         [Array]::Clear($secret)
     }
@@ -161,7 +213,7 @@ try {
     Confirm-TagAbsent
     $draft = gh api "repos/$repo/releases/$id" | ConvertFrom-Json
     Confirm-Release $draft $true
-    if ($draft.assets.Count -ne $files.Count) { throw 'Unexpected draft assets.' }
+    if ($draft.assets.Count -ne $count) { throw 'Unexpected draft assets.' }
     foreach ($name in $files.Keys) { Confirm-ReleaseFile $draft $name }
     gh api "repos/$repo/releases/$id" -X PATCH -F draft=false -f make_latest=true --silent
 } finally {

@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const { createHash, generateKeyPairSync } = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -8,6 +9,21 @@ const yaml = require("js-yaml");
 const { version } = require("../../package.json");
 const { verifyUpdate } = require("../../src/helpers/windows-update.cjs");
 const signWindowsUpdate = require("../../scripts/sign-windows-update");
+
+test(
+  "the Windows publisher checks the reviewed release before publishing",
+  { skip: process.platform !== "win32" },
+  (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-publish-"));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const script = path.join(__dirname, "publish-release.ps1");
+    execFileSync("pwsh", ["-NoProfile", "-NonInteractive", "-File", script, process.execPath], {
+      cwd: path.join(__dirname, "../.."),
+      env: { ...process.env, TMP: dir, TEMP: dir },
+      stdio: "inherit",
+    });
+  }
+);
 
 test("the publisher checks the exact build and leaves legacy metadata and files intact", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-sign-"));
