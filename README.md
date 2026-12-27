@@ -61,8 +61,8 @@ Your words stay yours.
 - We never see your voice or your text. There is no account with us.
 - Your computer turns your voice into text. If you add a Mistral key, your voice and your Dictionary words go to Mistral.
 - If you sign in to ChatGPT, it sees the text of your dictations and a few sentences around your cursor. Without a sign-in, nothing goes to ChatGPT.
-- Your history stays on your computer.
-- Dictation from a phone is off until you turn it on in **Settings → Phone**. Then your paired phone sends your voice to this computer over the same network, and gets the text back. The rest works like any other dictation. The phone app is not public yet.
+- Your computer stores your history. Phone connections are off by default.
+- When connections are on, paired phones get access right away. This includes phones you paired before this update. They can send your voice to this computer for dictation, read and edit transcripts and Dictionary entries, play saved audio and see discarded items. To stop access, choose **Remove** next to the phone in **Settings → Phone**. The phone app is not public yet.
 - A plugin is code that you turn on yourself. It gets the text you say with its own hotkey. The T3 Code plugin comes with the app and is off until you turn it on.
 
 You can [compare speech models locally](scripts/evaluate-stt.md) using recordings you already reviewed. Only the development app lets you add or change reviews in History.
