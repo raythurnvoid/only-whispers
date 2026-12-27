@@ -65,7 +65,7 @@ Your words stay yours.
 - Dictation from a phone is off until you turn it on in **Settings → Phone**. Then your paired phone sends your voice to this computer over the same network, and gets the text back. The rest works like any other dictation. The phone app is not public yet.
 - A plugin is code that you turn on yourself. It gets the text you say with its own hotkey. The T3 Code plugin comes with the app and is off until you turn it on.
 
-You can review a recording in History and use it to compare speech models on the same audio. [Run a local comparison](scripts/evaluate-stt.md)
+You can [compare speech models locally](scripts/evaluate-stt.md) using recordings you already reviewed. Only the development app lets you add or change reviews in History.
 
 With local history enabled, open **Logs → Open logs folder** and look for `dictionary-edits.jsonl`. Events with the same `pasteId` belong to one dictation. If the same candidate ID appears in `undone` and then `repeat-suppressed`, the app saw that word again and respected your Undo. The log leaves out the words and the text you typed.
 

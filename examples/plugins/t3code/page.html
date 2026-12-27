@@ -237,6 +237,10 @@
     drawFound();
   }
 
+  function showMarked() {
+    foundList.children[marked]?.scrollIntoView({ block: "nearest", container: "nearest" });
+  }
+
   // Without a type, the plugin only says what it knows. That needs no T3 Code.
   async function ask(message) {
     if (message.type) callProblem = "";
@@ -252,7 +256,7 @@
   async function look() {
     callProblem = "";
     if (looking) return draw();
-    const refresh = open;
+    let moved = false;
     looking = true;
     draw();
     try {
@@ -260,16 +264,19 @@
       const { chat } = matches()[marked] ?? {};
       known = t3 = answer;
       // A new chat can be above it now.
-      marked = matches().findIndex((entry) => entry.chat === chat);
+      const next = matches().findIndex((entry) => entry.chat === chat);
+      moved = next !== marked;
+      marked = next;
       lookProblem = "";
     } catch (error) {
-      if (!refresh || open) {
+      if (open) {
         lookProblem = error.message;
         menu.scrollTop = 0;
       }
     }
     looking = false;
     draw();
+    if (moved) showMarked();
   }
 
   async function add({ chat }) {
@@ -315,7 +322,7 @@
       if (!open) return show(true);
       marked += step;
       drawFound();
-      foundList.children[marked]?.scrollIntoView({ block: "nearest", container: "nearest" });
+      showMarked();
     }
     if (event.key === "Enter" && open && matches().length) add(matches()[marked]);
     if (event.key === "Escape") show(false);

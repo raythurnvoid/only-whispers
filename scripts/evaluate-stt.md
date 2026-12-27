@@ -2,7 +2,9 @@
 
 Only the desktop app in development mode (`vp env exec pnpm run dev`) can add, change or remove reviews. In History, play a recording and open **More actions** → **Review spoken words** (Developer only). Save exactly what you said or confirm no speech for silence. Review a mix of routine recordings and mistakes. Reviewing only mistakes will make everyday accuracy look worse.
 
-The development app saves reviews in `transcriptions-dev.db`. The command below reads `transcriptions.db`, so it scores existing reviews in the regular profile. It does not pick up new development reviews. Packaged apps keep existing reviews and still let you edit the displayed transcript.
+The development app saves reviews in `transcriptions-dev.db`. The command below reads `transcriptions.db`, so it scores existing reviews in the regular profile. Packaged apps keep those reviews and still let you edit the displayed transcript.
+
+`--profile` changes the folder only. Pointing it at the development folder does not select `transcriptions-dev.db`. To score development reviews, use a separate test profile with a consistent database snapshot named `transcriptions.db` and the matching recordings in `audio/`. Keep the regular profile untouched. Even with `--predictions`, the script skips rows without audio.
 
 Run this command from the project folder.
 

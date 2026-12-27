@@ -236,6 +236,7 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     await page.pageSettled();
     assert.equal(page.options().length, 3);
     assert.equal(page.marked(), LOGS_ROW, "the same chat, below the new one");
+    assert.equal(page.found.children[2].inView.container, "nearest", "the moved choice is visible");
     page.press("Enter", { isComposing: true }); // It ends a Japanese word.
     assert.equal(page.options().length, 3);
     page.press("Enter");
@@ -265,6 +266,19 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     page.field.onclick();
     assert.equal(page.options().length, 1, "the text is still there");
     await page.pageSettled();
+  });
+
+  it("keeps a late error from the first search out of the closed page", async (t) => {
+    const page = await openPage(t, { modes: { all: "closed" } });
+    page.field.onclick();
+    page.press("Escape");
+    await page.pageSettled();
+    assert.equal(page.problem.textContent, "", "the error must not move the hotkeys");
+    assert.equal(page.again.hidden, true);
+    page.field.onclick();
+    await page.pageSettled();
+    assert.match(page.problem.textContent, /not running/);
+    assert.equal(page.again.hidden, false);
   });
 
   it("keeps a failed refresh and its retry inside the list", async (t) => {
