@@ -11,14 +11,17 @@ $env:TEST_PIN = $key.ExportSubjectPublicKeyInfoPem()
 $sign = @'
 const fs = require("node:fs");
 const key = require("node:crypto").createPrivateKey({ key: fs.readFileSync(0), format: "der", type: "pkcs8" });
-process.stdout.write(require("./scripts/sign-windows-update")(process.argv[1], key, process.env.TEST_PIN));
+process.stdout.write(require("./scripts/sign-windows-update").signWindowsUpdate(process.argv[1], key, process.env.TEST_PIN));
 '@
+$check = 'require("./scripts/sign-windows-update").checkSignedUpdate(process.argv[1], process.argv[2], process.env.TEST_PIN)'
 $code = Get-Content scripts/publish-release.ps1 -Raw
 $code = $code.Replace('Set-Location "$PSScriptRoot/.."', 'Set-Location $root')
 $code = $code.Replace("(vp env exec node -p 'process.execPath')", '$Node')
 $code = $code.Replace('$start.ArgumentList.Add("$PSScriptRoot/sign-windows-update.js")', '$start.ArgumentList.Add("-e"); $start.ArgumentList.Add($sign)')
 $code = $code -replace '(?m)^    \$store = .*$', '$state.sign++; foreach ($f in $files.Values) { Assert-Locked $f.Name }'
 $code = $code -replace '(?m)^    \$secret = .*$', '$secret = $key.ExportPkcs8PrivateKey()'
+$code = $code.Replace('"$PSScriptRoot/sign-windows-update.js" $win $signedFile', '-e $check $win $signedFile; foreach ($f in $files.Values) { Assert-Locked $f.Name }')
+$code = $code.Replace('gh api "repos/$repo/releases/assets/$($asset[0].id)" -H ''Accept: application/octet-stream'' > $signedFile', 'Save-DraftFeed $asset[0].id $signedFile')
 $code = $code.Replace('gh api "repos/$repo/actions/artifacts/$($artifact.id)/zip" > $zip', '[IO.File]::WriteAllBytes($zip, $packs[$artifact.id])')
 $code = $code.Replace('$stream.Position = 0', 'Assert-Locked $zip; $stream.Position = 0')
 $code = $code.Replace('gh api ', 'Invoke-FakeApi ').Replace('git ', 'Invoke-FakeGit ')
@@ -42,6 +45,10 @@ function Assert-Locked($path) {
     try { $writer = [IO.File]::Open($path, 'Append', 'Write', 'ReadWrite') } catch [IO.IOException] { $state.locks++; return }
     try { $writer.WriteByte(1) } finally { $writer.Dispose() }
     throw "Not locked: $path"
+}
+function Save-DraftFeed($assetId, $path) {
+    if (($state.remote.assets | Where-Object id -EQ $assetId).name -cne 'latest.yml') { throw 'Wrong draft file.' }
+    [IO.File]::WriteAllBytes($path, $feed)
 }
 function Get-Digest([byte[]]$bytes) {
     'sha256:' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
@@ -76,7 +83,7 @@ function Invoke-FakeGit {
         'ls-remote' {
             if ($args -contains 'refs/heads/main') {
                 if ($case -eq 'moved') { 'other' } else { "$commit`trefs/heads/main" }
-            } elseif (++$state.tags -eq 2 -and $case -eq 'late-tag') { 'tag exists' }
+            } elseif (++$state.tags -eq 2 -and $case -in 'late-tag','finish-tag') { 'tag exists' }
         }
         default { throw 'Unexpected git call.' }
     }
@@ -110,6 +117,7 @@ function Invoke-FakeApi($endpoint) {
                 'size' { $remote.assets[0].size++ }
                 'digest' { ($remote.assets | Where-Object name -eq 'latest.yml').digest='changed' }
                 'extra' { $remote.assets+=@{name='extra'} }
+                'finish-late' { if ($state.read -eq 2) { ($remote.assets | Where-Object name -CEQ $dmg).digest='changed' } }
                 'mac-lost' {
                     if ($state.read -eq 4) { ($remote.assets | Where-Object name -CEQ $state.sent[0]).digest='changed' }
                 }
@@ -132,6 +140,7 @@ function Invoke-FakeApi($endpoint) {
     $state.sent += $n
     $digest = Get-Digest $bytes
     if ($n -ceq 'latest.yml') {
+        $state.feed = $bytes
         [Text.Encoding]::UTF8.GetString($bytes) | & $Node -e '
           const info = require("js-yaml").load(require("fs").readFileSync(0, "utf8"));
           const file = require("./src/helpers/windows-update.cjs").verifyUpdate("only-whispers", info, process.env.TEST_PIN);
@@ -139,7 +148,7 @@ function Invoke-FakeApi($endpoint) {
         if ($LASTEXITCODE) { throw 'Wrong signed feed.' }
     } elseif ($digest -cne (Get-Digest ([Text.Encoding]::UTF8.GetBytes($data[$n])))) { throw "Changed bytes $n" }
     if ($case -eq 'joint') { [Console]::WriteLine("draft=901 $n $($bytes.Length) $digest") }
-    $remote.assets += @{name=$n;size=$bytes.Length;digest=$digest;state='uploaded'}
+    $remote.assets += @{id=$state.sent.Count;name=$n;size=$bytes.Length;digest=$digest;state='uploaded'}
 }
 
 $reject = [ordered]@{
@@ -151,21 +160,29 @@ $reject = [ordered]@{
     'cancel-runner'='macos job'; 'cancel-step'='macos job'; 'cancel-missing'='macos job'; 'cancel-windows'='windows job'; 'cancel-joint'='macos job'
 }
 $draft = @{id='identity';target='identity';extra='draft assets';duplicate='changed release';digest='changed release';size='changed release';'late-tag'='already has'}
-$cases = @('joint') + @($reject.Keys) + @($draft.Keys) + @('windows-first','no-runner','mac-cancel','mac-tag','mac-existing','mac-lost','mac-interrupt','mac-resume','mac-repeat')
+$finish = [ordered]@{
+    'finish'='';'finish-first'='';'finish-tag'='already has';'finish-id'='identity';'finish-public'='identity';'finish-commit'='identity'
+    'finish-none'='one signed feed';'finish-missing'='draft assets';'finish-file'='changed release';'finish-late'='changed release'
+    'finish-feed'='non-zero exit';'finish-key'='non-zero exit';'finish-zero'='FinishDraft';'finish-mac'='Parameter set'
+}
+$complete = @{}
+$cases = @('joint') + @($reject.Keys) + @($draft.Keys) + @('windows-first','no-runner','mac-cancel','mac-tag','mac-existing','mac-lost','mac-interrupt','mac-resume','mac-repeat') + @($finish.Keys)
 foreach ($case in $cases) {
-    $first = $case -in 'windows-first','no-failure','no-runner','cancel-runner','cancel-step','cancel-missing','cancel-windows'
+    $first = $case -in 'windows-first','no-failure','no-runner','cancel-runner','cancel-step','cancel-missing','cancel-windows','finish-first'
     $recover = $case.StartsWith('mac-')
     $attempt = if ($recover) { 2 } else { 1 }
     $options = @{}
     if ($first) { $options.WindowsFirst=$true }
     if ($recover) { $options.MacOnly=$true }
+    if ($finish.Contains($case)) { $options.FinishDraft=if ($case -eq 'finish-zero') { 0 } else { 901 } }
+    if ($case -eq 'finish-mac') { $options.MacOnly=$true }
     $runInfo = @{id=101;run_attempt=$attempt;head_sha=$commit;head_branch='main';status='completed';conclusion='success';event='workflow_dispatch';path='.github/workflows/release.yml'}
     $jobList = @(
         if (!$recover -and $case -ne 'missing-job') { @{name='windows';run_id=101;run_attempt=$attempt;head_sha=$commit;status='completed';conclusion='success';runner_id=1000004190;steps=@(@{name='Set up job'})} }
         @{name='macos';run_id=101;run_attempt=$attempt;head_sha=$commit;status='completed';conclusion='success';runner_id=1000004191;steps=@(@{name='Set up job'})}
     )
     if ($first -or $case -eq 'failed-run') { $runInfo.conclusion='failure' }
-    if ($case -in 'failed-job','failed-run','windows-first') { $jobList[-1].conclusion='failure' }
+    if ($case -in 'failed-job','failed-run','windows-first','finish-first') { $jobList[-1].conclusion='failure' }
     # GitHub reports a job without a runner as cancelled, with runner ID 0 and an empty step list.
     $idle = if ($case -eq 'cancel-windows') { $jobList } elseif ($case -eq 'no-runner' -or $case -like '*cancel*') { $jobList[-1] }
     foreach ($j in $idle) { $j.conclusion='cancelled'; $j.runner_id=0; $j.steps=@() }
@@ -190,7 +207,7 @@ foreach ($case in $cases) {
     @{run_id=101;head_sha=$commit;run_attempt=$attempt;artifacts=@($records)} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $reviewPath
     switch ($case) {
         'missing-mac' { $live=@($live[0]) }
-        { $_ -in 'windows-first','no-runner' } { $live=@($live[0]) }
+        { $_ -in 'windows-first','no-runner','finish-first' } { $live=@($live[0]) }
         'swapped-mac' { $live[1].id=3; $packs[[long]3]=$packs[[long]2] }
         'expired' { $live[0].expired=$true }
         'wrong-size' { $live[1].size_in_bytes++ }
@@ -201,6 +218,24 @@ foreach ($case in $cases) {
     if ($recover) { $remote=$prior; $remote.draft=$false }
     if ($case -in 'mac-tag','mac-existing','mac-lost') { $remote=$prior.Clone() }
     if ($case -eq 'mac-existing') { $remote.assets+=@{name=$bundle;size=3;state='uploaded';digest='changed'} }
+    if ($finish.Contains($case)) {
+        # Start from the complete draft of an earlier case.
+        $remote, $feed = $complete[$(if ($first) { 'windows-first' } else { 'joint' })]
+        $remote = $remote.Clone()
+        $remote.assets = @($remote.assets | ForEach-Object { $_.Clone() })
+        $text = [Text.Encoding]::UTF8.GetString($feed)
+        switch ($case) {
+            'finish-id' { $remote.id++ }
+            'finish-public' { $remote.draft=$false }
+            'finish-commit' { $remote.target_commitish='other' }
+            'finish-none' { $remote.assets=@($remote.assets | Where-Object name -CNE 'latest.yml') }
+            'finish-missing' { $remote.assets=@($remote.assets | Where-Object name -CNE $dmg) }
+            'finish-file' { ($remote.assets | Where-Object name -CEQ $exe).digest='changed' }
+            'finish-feed' { $text += "tag: v9.9.9`n" }
+            'finish-key' { $text = $text -replace '(?m)^updateSignature: .*$', "updateSignature: $([Convert]::ToBase64String([byte[]](,1 * 64)))" }
+        }
+        $feed = [Text.Encoding]::UTF8.GetBytes($text)
+    }
     $state = @{remote=$remote;sign=0;create=0;publish=0;read=0;sent=@();locks=0;tags=0}
     $errorText = $where = ''
     try { & $publisher -RunId 101 -ReviewFile $reviewPath @options } catch { $errorText=$_.Exception.Message; $where=$_.ScriptStackTrace }
@@ -220,6 +255,12 @@ foreach ($case in $cases) {
             ($case -eq 'mac-interrupt' -and $errorText -ne 'Interrupted Mac upload.') -or
             ($case -in 'mac-resume','mac-repeat' -and ($errorText -or $remote.assets.Count -ne 8)) -or
             ($case -eq 'mac-resume' -and $state.sent[-1] -cne 'latest-mac.yml')) { throw "Recovery: $trace $where" }
+    } elseif ($finish.Contains($case)) {
+        $count = if ($first) { 3 } else { 8 }
+        $public = [int]!$finish[$case]
+        if ($state.sign -or $state.create -or $sent -or $state.publish -ne $public -or ($errorText -and $public) -or
+            $errorText -notmatch $finish[$case] -or ($public -and ($state.read -ne 2 -or $state.tags -ne 2 -or
+            $state.locks -ne ($count + $live.Count)))) { throw "Finish: $trace $where" }
     } else {
         $count = if ($first) { 3 } else { 8 }
         if ($state.sign -ne 1 -or $state.create -ne 1 -or $sent -ne $count -or $state.tags -ne 2) { throw "Wrong stage: $trace $where" }
@@ -227,6 +268,7 @@ foreach ($case in $cases) {
             if ($state.publish -or $errorText -notmatch $draft[$case]) { throw "Expected draft rejection: $trace $where" }
         } elseif ($errorText -or $state.publish -ne 1 -or $state.locks -ne (2*$count + $live.Count)) { throw "Publish: $trace $where" }
         if ($first) { $prior=$remote }
+        if (!$draft.Contains($case)) { $complete[$case]=$remote.Clone(), $state.feed }
     }
     if (Get-ChildItem -LiteralPath $temp -Filter 'only-whispers-release-*') { throw 'Left temporary files.' }
     "PASS $trace"

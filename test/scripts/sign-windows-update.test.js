@@ -8,7 +8,7 @@ const path = require("node:path");
 const yaml = require("js-yaml");
 const { version } = require("../../package.json");
 const { verifyUpdate } = require("../../src/helpers/windows-update.cjs");
-const signWindowsUpdate = require("../../scripts/sign-windows-update");
+const { signWindowsUpdate, checkSignedUpdate } = require("../../scripts/sign-windows-update");
 
 test(
   "the Windows publisher checks the reviewed release before publishing",
@@ -60,6 +60,22 @@ test("the publisher checks the exact build and leaves legacy metadata and files 
   assert.deepEqual(signed, info);
   assert.ok(fs.readFileSync(file).equals(bytes));
   assert.equal(fs.readFileSync(file + ".blockmap", "utf8"), "blockmap");
+
+  // The feed of a hidden draft is only checked, never signed again.
+  const draft = path.join(fs.mkdtempSync(path.join(dir, "..", "ow-draft-")), "latest.yml");
+  t.after(() => fs.rmSync(path.dirname(draft), { recursive: true, force: true }));
+  const check = (feed) => {
+    fs.writeFileSync(draft, feed);
+    checkSignedUpdate(dir, draft, pin);
+  };
+  check(output);
+  const otherPin = other.publicKey.export({ type: "spki", format: "pem" });
+  const otherFeed = signWindowsUpdate(dir, other.privateKey, otherPin);
+  assert.throws(() => check(otherFeed), /Invalid Windows update/);
+  assert.throws(() => check(yaml.dump(info)), /Changed feed/);
+  assert.throws(() => check(output + "tag: v9.9.9\n"), /Changed feed/);
+  assert.throws(() => check(output.slice(0, -20)), /Changed feed/);
+
   fs.writeFileSync(manifest, output);
   assert.throws(publish, "never replace a signature");
 });

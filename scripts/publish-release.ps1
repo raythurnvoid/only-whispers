@@ -4,6 +4,9 @@ param(
     [Parameter(Mandatory)][long]$RunId,
     [Parameter(Mandatory)][string]$ReviewFile,
     [Parameter(ParameterSetName='WindowsFirst')][switch]$WindowsFirst,
+    # The ID of a complete hidden draft whose last call failed.
+    [Parameter(ParameterSetName='Joint')][Parameter(ParameterSetName='WindowsFirst')]
+    [ValidateRange('Positive')][long]$FinishDraft,
     [Parameter(ParameterSetName='MacOnly')][switch]$MacOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -146,6 +149,16 @@ function Confirm-TagAbsent {
     }
 }
 
+# Read and check the whole draft, then make it public. Both ways to publish end here.
+function Publish-Draft {
+    Confirm-TagAbsent
+    $draft = gh api "repos/$repo/releases/$id" | ConvertFrom-Json
+    Confirm-Release $draft $true
+    if ($draft.assets.Count -ne $count) { throw 'Unexpected draft assets.' }
+    foreach ($name in $files.Keys) { Confirm-ReleaseFile $draft $name }
+    gh api "repos/$repo/releases/$id" -X PATCH -F draft=false -f make_latest=true --silent
+}
+
 $temp = [IO.Directory]::CreateTempSubdirectory('only-whispers-release-')
 $work = $temp.FullName
 try {
@@ -178,6 +191,23 @@ try {
     $win = Get-ReleaseFiles 'windows'
     $count = if ($WindowsFirst) { 3 } else { 8 }
     if ($files.Count -ne $count) { throw 'Incomplete release files.' }
+
+    if ($FinishDraft) {
+        # Never sign, create or upload here. Keep the draft's signed feed and check it against the reviewed one.
+        $id = $FinishDraft
+        $draft = gh api "repos/$repo/releases/$id" | ConvertFrom-Json
+        $asset = @($draft.assets | Where-Object name -CEQ 'latest.yml')
+        if ($asset.Count -ne 1) { throw 'Expected one signed feed in the draft.' }
+        $signedFile = Join-Path $work 'signed.yml'
+        gh api "repos/$repo/releases/assets/$($asset[0].id)" -H 'Accept: application/octet-stream' > $signedFile
+        $feed = [IO.File]::Open($signedFile, 'Open', 'Read', 'Read')
+        $reviewed = $files['latest.yml']
+        $files['latest.yml'] = $feed
+        try { & (vp env exec node -p 'process.execPath') "$PSScriptRoot/sign-windows-update.js" $win $signedFile } finally { $reviewed.Dispose() }
+        $digests['latest.yml'] = "sha256:$((Get-FileHash -InputStream $feed).Hash)"
+        Publish-Draft
+        return
+    }
 
     # Pass PKCS#8 bytes through a private pipe. Never put them on the command line.
     $store = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ElectronUpdateSigning/only-whispers/windows-v1.dpapi'
@@ -216,12 +246,7 @@ try {
     Confirm-Release $draft $true
     if ($draft.assets.Count) { throw 'Expected an empty draft.' }
     foreach ($name in $files.Keys) { Send-ReleaseFile $name }
-    Confirm-TagAbsent
-    $draft = gh api "repos/$repo/releases/$id" | ConvertFrom-Json
-    Confirm-Release $draft $true
-    if ($draft.assets.Count -ne $count) { throw 'Unexpected draft assets.' }
-    foreach ($name in $files.Keys) { Confirm-ReleaseFile $draft $name }
-    gh api "repos/$repo/releases/$id" -X PATCH -F draft=false -f make_latest=true --silent
+    Publish-Draft
 } finally {
     foreach ($file in $files.Values) { $file.Dispose() }
     if ($temp.Parent.FullName -eq [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -and

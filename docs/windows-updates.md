@@ -14,13 +14,12 @@ Check compatibility first. A private build using the public feed can take a high
 
 If interrupted, check the release state first. Keep an incomplete draft hidden. Have the release owner resolve it and check the tag before starting a fresh draft. Never publish it by hand.
 
-If only the last call failed, a complete draft stays hidden. Do not run the script again, since it would sign the feed again and start a second draft. Finish this draft instead:
+If only the last call failed, a complete draft stays hidden. Do not run the same command again, since it would sign the feed again and start a second draft. Finish this draft instead:
 
-1. Check the whole draft. It must have the expected ID, tag name and commit, and it must not be a prerelease. All eight files must be there, with state `uploaded`. Compare the size and SHA-256 of seven of them with the files from the reviewed archives. Download `latest.yml`. It must match the reviewed feed plus an `updateSignature` that the public key in the app accepts.
-2. Check that the tag does not exist yet, that main is still at the release commit and that there is no other draft.
-3. Get approval from the release owner for this draft ID and this one call.
-4. Repeat steps 1 and 2, then send only the last call of the script: `gh api repos/raythurnvoid/only-whispers/releases/<draft-id> -X PATCH -F draft=false -f make_latest=true`.
-5. Read the release state, also if this call reports an error. Check the public files without a login.
+1. Find the draft ID with `gh api repos/raythurnvoid/only-whispers/releases --jq '.[] | select(.draft) | {id, tag_name, target_commitish}'`. Stop if there is more than one draft.
+2. Get approval from the release owner for this draft ID.
+3. Run the command of step 4 again with the same review file and `-FinishDraft <draft-id>`. Add `-WindowsFirst` if the first command had it. It never signs, uploads or creates anything. It checks the reviewed archives, main and the tag again, and compares every file in the draft with them. The signed feed must be the reviewed feed plus a valid signature. Then it makes the draft public. If a check fails, the draft stays hidden.
+4. Read the release state, also if the command reports an error. Check the public files without a login.
 
 ### Separate release after a Mac failure
 
