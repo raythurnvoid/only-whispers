@@ -1749,19 +1749,23 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
   });
 
   await t.test("a bad answer with saved instructions keeps the raw text", async () => {
-    for (const [answer, failure] of [
-      ["", LOCAL_FAILED],
-      ["Move the meeting.", ADDRESS_LOST],
+    const copied = JSON.stringify({ position: "new_sentence", text: FIELD.before + SHORT });
+    for (const [final, answer, failure, field] of [
+      [SHORT, "", LOCAL_FAILED],
+      [SHORT, "Move the meeting.", ADDRESS_LOST],
+      [SHORT, copied, ADDRESS_LOST, FIELD],
+      ["new line", "There are no words in the transcript.", LOCAL_FAILED],
     ]) {
       const run = await dictate({
-        final: SHORT,
+        final,
         signedIn: false,
+        field,
         settings: { cleanupInstructions: "Use short sentences." },
         local: () => answer,
       });
       assert.equal(count("localCleanupRequest"), 1);
       assert.deepEqual(lunaCalls(), []);
-      assert.equal(run.result.text, SHORT);
+      assert.equal(run.result.text, final);
       assert.equal(run.result.cleanupFailure?.messageKey, failure);
     }
   });

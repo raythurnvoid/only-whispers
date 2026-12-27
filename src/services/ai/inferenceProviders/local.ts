@@ -89,7 +89,8 @@ export const localProvider: InferenceProvider = {
     const output = answer.replace(/[ \t]+\n/g, "\n");
     // A small model can answer the dictation or change its meaning. Saved instructions
     // can ask for changes that this check refuses, such as another way to write times.
-    const reason = instructions ? null : localCleanupRejection(input, output);
+    // A dictation of only "new line" has no words, so any answer to it is refused.
+    const reason = instructions && input.trim() ? null : localCleanupRejection(input, output);
     if (reason) {
       logger.logReasoning("CLEANUP_OUTPUT_REJECTED", { reason, provider: "local" });
       throw failure(`Local cleanup output rejected: ${reason}`, "LOCAL_CLEANUP_REJECTED");

@@ -4,7 +4,7 @@ Keep this file current. After each measurement, add or fix the numbers here, wit
 
 ## One Qwen request with custom instructions (2026-12-27)
 
-The user decided to delete the second request and its check. Now one Qwen request cleans the text and applies the saved instructions. RTX 4060 Laptop, b13146 CUDA, 4B IQ4_XS, temperature 0, the app's own path. 55 model calls, no reruns. All texts are invented.
+The user decided to delete the second request and its check. Now one Qwen request cleans the text and applies the saved instructions. RTX 4060 Laptop, b13146 CUDA, 4B IQ4_XS, temperature 0, the app's own path. 58 model calls, no reruns. All texts are invented.
 
 24 dictations with 4 lists of generic rules, locked before the first run. "Two requests" is 0.1.83 with the app closed. "One request" ran next to the open app, so the times only show the direction.
 
@@ -13,16 +13,20 @@ The user decided to delete the second request and its check. Now one Qwen reques
 | Fully right, the model's own answer | 13 of 24 | 11 of 24 |
 | Fully right, the pasted text | 6 of 24 | 11 of 24 |
 | Single rules followed, the model's own answer | 41 of 55 | 42 of 55 |
-| Rules applied where they did not fit | 2 | 2 |
-| Dictations with lost or changed words | 3 | 2 |
+| Single rules followed, the pasted text | 18 of 55 | 42 of 55 |
+| Rules applied where they did not fit, the model's own answer | 2 | 2 |
+| Rules applied where they did not fit, the pasted text | 1 | 2 |
+| Dictations with lost or changed words, the model's own answer | 3 | 2 |
+| Dictations with lost or changed words, the pasted text | 0 | 2 |
 | "Um" or "uh" left, of 6 that had one (not in the locked grading) | 0 | 3 |
 | Median time | 1,252 ms | 607 ms |
 
 - **The pasted text follows more rules, but wrong words now reach the user.** The old check refused 14 of the 24 answers, also right ones: it refused 13 of the 24 correct texts written by hand. The checks that are left, the same as for Luna, did not catch these: Qwen turned "February 2027" into "20 February 2027", dropped "To set up the project" before a list and split "Hi Professor Lane" into two lines.
 - **The instructions must also stand after the transcript.** With only the system prompt, 3 of 10 other dictations passed the checks (4 by eye). With the instructions repeated at the end, 7 of 10. Weak spot of the repeat: a single command became a bullet and lost "Run".
-- **With text around the cursor**, 10 dictations: 7 right after the paste fit. One time format, one question mark and one list were missed, and the list also lost the word "book". No field text was copied.
+- **With text around the cursor**, 10 dictations: 7 right after the paste fit. One time format, one question mark and one list were missed. In that list, "order the paint", "book the van" became "Order the paint book, the van". No field text was copied.
+- **A dictation of only "new line" or "new paragraph"** leaves Qwen no words. With instructions it answered nothing in 2 of 3 runs and "There are no words in the transcript to clean." in one. The old check still runs for this case, so the raw text stays.
 - **Longest dictation that fits 4,096 tokens**, with the most field text (900 characters): 806 words without instructions, about 660 with 300 characters of instructions, 362 with 1,500, and 251 with 50 Dictionary words too. Without field text and with 1,500 characters: 978. A longer one stays raw. Before, the instructions fitted up to 678 words, and up to 806 the clean text without them was kept.
-- **Not measured: a CPU with instructions.** It has no early load, and the saved rule files don't fit a request with instructions. Reading the field rules alone took 33 s (median) on 4 CPU threads, so the first dictation can miss the 30 s limit and stay raw.
+- **Not measured: a CPU with instructions.** It has no early load, and the saved rule files don't fit a request with instructions. Reading the field rules alone took 33 s (median) on 4 CPU threads, and the limit is 30 s. A timeout stops the runner, and the next start has read nothing. So with text around the cursor every dictation can stay raw, not only the first. Without it (16 s) it can still work. Before, with an empty Dictionary, the saved rules fitted the first request, and its clean text stayed.
 - Scripts and results: `only-whispers-+personal/+ai/one-cleanup-call-2026-12-27/`.
 
 ## Gemma 4 E2B against Qwen 3.5 4B (2026-12-27)
