@@ -14,6 +14,14 @@ Check compatibility first. A private build using the public feed can take a high
 
 If interrupted, check the release state first. Keep an incomplete draft hidden. Have the release owner resolve it and check the tag before starting a fresh draft. Never publish it by hand.
 
+If only the last call failed, a complete draft stays hidden. Do not run the script again, since it would sign the feed again and start a second draft. Finish this draft instead:
+
+1. Check the whole draft. It must have the expected ID, tag name and commit, and it must not be a prerelease. All eight files must be there, with state `uploaded`. Compare the size and SHA-256 of seven of them with the files from the reviewed archives. Download `latest.yml`. It must match the reviewed feed plus an `updateSignature` that the public key in the app accepts.
+2. Check that the tag does not exist yet, that main is still at the release commit and that there is no other draft.
+3. Get approval from the release owner for this draft ID and this one call.
+4. Repeat steps 1 and 2, then send only the last call of the script: `gh api repos/raythurnvoid/only-whispers/releases/<draft-id> -X PATCH -F draft=false -f make_latest=true`.
+5. Read the release state, also if this call reports an error. Check the public files without a login.
+
 ### Separate release after a Mac failure
 
 Only with separate approval, if Windows succeeded and the Mac job failed, use the command in step 4 with `-WindowsFirst` and only the approved Windows record in `artifacts`. A missing Mac archive alone does not qualify. A Mac job that GitHub cancelled because it never got a runner also qualifies. It has runner ID 0 and no steps.
