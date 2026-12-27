@@ -23,7 +23,8 @@ const LOCAL_RULES =
   "Remove uh, um, er, erm and hmm when used as fillers, even at the start. Keep them when they carry meaning.\n\n" +
   "Start by copying the transcript word for word. Then remove fillers and stutters, apply spoken punctuation and formatting, and replace clear self-corrections with the final version. Keep every other word, including short replies and uncertainty.";
 
-test("local cleanup routing", async (t) => {
+// About 25 s in CI, too close to the limit of 30 s in package.json. Each subtest keeps that limit.
+test("local cleanup routing", { timeout: 60_000 }, async (t) => {
   const { window } = installBrowserGlobals(t, { window: { dispatchEvent() {} } });
   Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
   t.after(() => delete navigator.onLine);
