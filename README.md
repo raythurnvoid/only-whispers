@@ -47,6 +47,16 @@ For development on Windows x64, install the Visual Studio 2022 C++ tools and run
 
 **macOS** (preview, Apple Silicon only): open the `.dmg` and drag the app to Applications. The app is not checked by Apple, so macOS blocks the first open: go to System Settings → Privacy & Security and click **Open Anyway**. You do this once; updates open normally.
 
+### Share Kiita on Windows (optional)
+
+Only Whispers uses its own speech engine by default. On Windows x64 with a supported NVIDIA card, you can share one copy of Kiita in memory with other apps on this computer. The local modelkettle service gets your audio and Dictionary words. It also uses the NVIDIA CUDA files of Only Whispers. Read word for word, NVIDIA's terms speak against sharing them between programs, and nobody asked NVIDIA yet ([details](https://github.com/raythurnvoid/modelkettle/blob/main/docs/contract.md#share-your-cuda-files)). Only Whispers never installs or updates that service.
+
+1. If modelkettle is already installed, skip this step. Otherwise get the Windows ZIP and `update.txt` from the same [modelkettle release](https://github.com/raythurnvoid/modelkettle/releases). In PowerShell, run `Get-FileHash` with the ZIP path. Its SHA-256 must match the second value in `update.txt`. If it is missing or different, stop. Extract the ZIP into an empty folder. In that folder, run `.\modelkettle.exe connect > $null` once without administrator rights.
+2. When Speech is ready, quit Only Whispers from the tray. In PowerShell, run `New-Item -ItemType File -Path "$env:APPDATA\only-whispers\cuda-speech\use-modelkettle"`. Open Only Whispers again.
+3. Check **Logs** for **Speech uses modelkettle**. If the service is missing or cannot start, Only Whispers uses its own Kiita.
+
+To turn sharing off, quit Only Whispers, run `Remove-Item -LiteralPath "$env:APPDATA\only-whispers\cuda-speech\use-modelkettle"` and reopen the app. Other apps can keep using modelkettle.
+
 ## Plugins
 
 A plugin gets its own hotkey and does something else with your words. Turn it on in **Settings → Plugins**.
