@@ -148,11 +148,12 @@ $reject = [ordered]@{
     'attempt'='reviewed Release'; 'run'='reviewed Release'; 'failed-job'='macos job'; 'missing-job'='windows job'
     'dirty'='clean checkout'; 'moved'='current main'; 'no-failure'='macos job'; 'failed-run'='reviewed Release'
     'damaged'='checksum'; 'no-map'='Incomplete macos'; 'duplicate-file'='Unexpected macos'; 'case'='Unexpected windows'
+    'cancel-runner'='macos job'; 'cancel-step'='macos job'; 'cancel-missing'='macos job'; 'cancel-windows'='windows job'; 'cancel-joint'='macos job'
 }
 $draft = @{id='identity';target='identity';extra='draft assets';duplicate='changed release';digest='changed release';size='changed release';'late-tag'='already has'}
-$cases = @('joint') + @($reject.Keys) + @($draft.Keys) + @('windows-first','mac-tag','mac-existing','mac-lost','mac-interrupt','mac-resume','mac-repeat')
+$cases = @('joint') + @($reject.Keys) + @($draft.Keys) + @('windows-first','no-runner','mac-cancel','mac-tag','mac-existing','mac-lost','mac-interrupt','mac-resume','mac-repeat')
 foreach ($case in $cases) {
-    $first = $case -in 'windows-first','no-failure'
+    $first = $case -in 'windows-first','no-failure','no-runner','cancel-runner','cancel-step','cancel-missing','cancel-windows'
     $recover = $case.StartsWith('mac-')
     $attempt = if ($recover) { 2 } else { 1 }
     $options = @{}
@@ -160,11 +161,17 @@ foreach ($case in $cases) {
     if ($recover) { $options.MacOnly=$true }
     $runInfo = @{id=101;run_attempt=$attempt;head_sha=$commit;head_branch='main';status='completed';conclusion='success';event='workflow_dispatch';path='.github/workflows/release.yml'}
     $jobList = @(
-        if (!$recover -and $case -ne 'missing-job') { @{name='windows';run_id=101;run_attempt=$attempt;head_sha=$commit;status='completed';conclusion='success'} }
-        @{name='macos';run_id=101;run_attempt=$attempt;head_sha=$commit;status='completed';conclusion='success'}
+        if (!$recover -and $case -ne 'missing-job') { @{name='windows';run_id=101;run_attempt=$attempt;head_sha=$commit;status='completed';conclusion='success';runner_id=1000004190;steps=@(@{name='Set up job'})} }
+        @{name='macos';run_id=101;run_attempt=$attempt;head_sha=$commit;status='completed';conclusion='success';runner_id=1000004191;steps=@(@{name='Set up job'})}
     )
     if ($first -or $case -eq 'failed-run') { $runInfo.conclusion='failure' }
     if ($case -in 'failed-job','failed-run','windows-first') { $jobList[-1].conclusion='failure' }
+    # GitHub reports a job without a runner as cancelled, with runner ID 0 and an empty step list.
+    $idle = if ($case -eq 'cancel-windows') { $jobList } elseif ($case -eq 'no-runner' -or $case -like '*cancel*') { $jobList[-1] }
+    foreach ($j in $idle) { $j.conclusion='cancelled'; $j.runner_id=0; $j.steps=@() }
+    if ($case -eq 'cancel-runner') { $jobList[-1].runner_id=1000004191 }
+    if ($case -eq 'cancel-step') { $jobList[-1].steps=@(@{name='Set up job'}) }
+    if ($case -eq 'cancel-missing') { $jobList=@($jobList[0]) }
     if ($case -eq 'attempt') { $runInfo.run_attempt++ }
     if ($case -eq 'run') { $runInfo.id++ }
     $winNames = @("only-whispers Setup $v.exe","only-whispers Setup $v.exe.blockmap",'latest.yml')
@@ -183,7 +190,7 @@ foreach ($case in $cases) {
     @{run_id=101;head_sha=$commit;run_attempt=$attempt;artifacts=@($records)} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $reviewPath
     switch ($case) {
         'missing-mac' { $live=@($live[0]) }
-        'windows-first' { $live=@($live[0]) }
+        { $_ -in 'windows-first','no-runner' } { $live=@($live[0]) }
         'swapped-mac' { $live[1].id=3; $packs[[long]3]=$packs[[long]2] }
         'expired' { $live[0].expired=$true }
         'wrong-size' { $live[1].size_in_bytes++ }
@@ -202,10 +209,11 @@ foreach ($case in $cases) {
     if ($reject.Contains($case)) {
         if ($state.sign -or $state.create -or $sent -or $state.publish -or $errorText -notmatch $reject[$case]) { throw "Expected rejection before signing: $trace $where" }
     } elseif ($recover) {
-        $expected = @{'mac-tag'=0;'mac-existing'=0;'mac-lost'=4;'mac-interrupt'=1;'mac-resume'=4;'mac-repeat'=0}
+        $expected = @{'mac-cancel'=0;'mac-tag'=0;'mac-existing'=0;'mac-lost'=4;'mac-interrupt'=1;'mac-resume'=4;'mac-repeat'=0}
         $trace += " files=$($state.sent -join ',')"
         if ($state.sign -or $state.create -or $state.publish -or $sent -ne $expected[$case] -or
             $state.read -ne $sent -or ($case -ne 'mac-resume' -and 'latest-mac.yml' -in $state.sent) -or
+            ($case -eq 'mac-cancel' -and $errorText -ne 'Unexpected macos job.') -or
             ($case -eq 'mac-tag' -and $errorText -ne 'Wrong release tag.') -or
             ($case -eq 'mac-existing' -and $errorText -ne "Missing or changed release file: $bundle.") -or
             ($case -eq 'mac-lost' -and $errorText -ne "Missing or changed release file: $($state.sent[0]).") -or

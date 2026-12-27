@@ -35,6 +35,12 @@ foreach ($name in 'windows', 'macos') {
     if ($MacOnly -and $name -eq 'windows') { continue }
     $job = @($jobs | Where-Object name -CEQ $name)
     $expected = if ($name -eq 'macos') { $result } else { 'success' }
+    # GitHub cancels a job that never got a runner. It has runner ID 0 and no steps.
+    if ($WindowsFirst -and $name -eq 'macos' -and $job[0].conclusion -ceq 'cancelled' -and
+        $job[0].runner_id -is [long] -and $job[0].runner_id -eq 0 -and
+        $job[0].steps -is [array] -and !$job[0].steps.Count) {
+        $expected = 'cancelled'
+    }
     if ($job.Count -ne 1 -or $job[0].run_id -ne $RunId -or $job[0].run_attempt -ne $attempt -or
         $job[0].head_sha -cne $sha -or $job[0].status -cne 'completed' -or $job[0].conclusion -cne $expected) {
         throw "Unexpected $name job."

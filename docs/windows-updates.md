@@ -16,9 +16,9 @@ If interrupted, check the release state first. Keep an incomplete draft hidden. 
 
 ### Separate release after a Mac failure
 
-Only with separate approval, if Windows succeeded and the Mac job failed, use the command in step 4 with `-WindowsFirst` and only the approved Windows record in `artifacts`. A missing Mac archive alone does not qualify.
+Only with separate approval, if Windows succeeded and the Mac job failed, use the command in step 4 with `-WindowsFirst` and only the approved Windows record in `artifacts`. A missing Mac archive alone does not qualify. A Mac job that GitHub cancelled because it never got a runner also qualifies. It has runner ID 0 and no steps.
 
-Run `gh run rerun <run-id> --failed`. After the Mac checks pass, review the new attempt and its Mac archive. Use the same clean tagged commit and run ID with `-MacOnly` and a new review file containing only the approved Mac record. It reuses matching uploads and adds the Mac feed last. After an interruption, repeat that recovery command. If a file is incomplete or differs, stop and ask the release owner to resolve it.
+Run `gh run rerun <run-id> --failed`. It also restarts a Mac job that was cancelled without a runner. After the Mac checks pass, review the new attempt and its Mac archive. Use the same clean tagged commit and run ID with `-MacOnly` and a new review file containing only the approved Mac record. It reuses matching uploads and adds the Mac feed last. After an interruption, repeat that recovery command. If a file is incomplete or differs, stop and ask the release owner to resolve it.
 
 ## Identity and recovery
 
