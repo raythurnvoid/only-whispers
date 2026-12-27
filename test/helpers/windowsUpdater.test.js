@@ -44,9 +44,10 @@ function setup(t, current = "1.0.0") {
       updaterCacheDirName: "only-whispers-updater",
     })
   );
+  const shell = { openPath: t.mock.fn(async () => {}) };
   const load = Module._load;
   t.mock.method(Module, "_load", function (id, ...args) {
-    if (id === "electron") return { autoUpdater: new EventEmitter() };
+    if (id === "electron") return { autoUpdater: new EventEmitter(), shell };
     return load.call(this, id, ...args);
   });
   const read = fs.readFileSync;
@@ -61,7 +62,7 @@ function setup(t, current = "1.0.0") {
   updater.disableDifferentialDownload = true;
   updater.logger = null;
   const launches = [];
-  t.mock.method(BaseUpdater.prototype, "spawnLog", async (file, args) =>
+  const spawn = t.mock.method(BaseUpdater.prototype, "spawnLog", async (file, args) =>
     launches.push({ file, args })
   );
   const feed = { info, contents, downloads: 0 };
@@ -85,7 +86,15 @@ function setup(t, current = "1.0.0") {
     },
   };
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  return { app, updater, feed, launches, cache: path.join(dir, "only-whispers-updater") };
+  return {
+    app,
+    updater,
+    feed,
+    launches,
+    spawn,
+    shell,
+    cache: path.join(dir, "only-whispers-updater"),
+  };
 }
 
 test("invalid metadata never reaches update-available or download, then a valid check works", async (t) => {
@@ -168,6 +177,47 @@ test("a differential download is checked before a normal quit installs it", asyn
   app.exit(0);
   assert.deepEqual(launches, [{ file, args: ["--updated", "/S"] }]);
 });
+
+test("a late blockmap failure clears cached trust before restart or quit", async (t) => {
+  const { updater, app, launches, cache, feed } = setup(t);
+  await updater.checkForUpdates();
+  const [file] = await updater.downloadUpdate();
+  const ready = t.mock.fn();
+  updater.on("update-downloaded", ready);
+  // Electron copies this file after it calls dispatchUpdateDownloaded.
+  fs.writeFileSync(path.join(cache, "pending", "current.blockmap"), "test");
+  fs.mkdirSync(path.join(cache, "current.blockmap"));
+  await assert.rejects(updater.downloadUpdate(), /copyfile/i);
+  assert.equal(ready.mock.callCount(), 0);
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(updater.quitAndInstall(true, true), false);
+  app.exit(0);
+  assert.equal(launches.length, 0);
+  await updater.downloadUpdate();
+  assert.equal(feed.downloads, 2);
+  assert.equal(ready.mock.callCount(), 1);
+});
+
+for (const code of ["EACCES", "UNKNOWN", "ENOENT"]) {
+  test(`a failed launch (${code}) never retries changed bytes`, async (t) => {
+    const { updater, spawn, shell, cache } = setup(t);
+    process.resourcesPath = cache;
+    t.after(() => delete process.resourcesPath);
+    await updater.checkForUpdates();
+    const [file] = await updater.downloadUpdate();
+    spawn.mock.mockImplementationOnce(async () => {
+      fs.writeFileSync(file, "X" + contents.slice(1));
+      throw Object.assign(new Error("fake launch failed"), { code });
+    });
+    const error = t.mock.fn();
+    updater.on("error", error);
+    updater.quitAndInstall(true, true);
+    await new Promise(setImmediate);
+    assert.equal(spawn.mock.callCount(), 1, "no elevation");
+    assert.equal(shell.openPath.mock.callCount(), 0, "no shell fallback");
+    assert.equal(error.mock.callCount(), 1);
+  });
+}
 
 for (const route of ["quit", "restart"]) {
   test(`${route} checks for a changed installer at launch and allows a valid retry`, async (t) => {
