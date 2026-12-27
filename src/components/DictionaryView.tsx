@@ -27,13 +27,12 @@ export default function DictionaryView({
 
   const [newWord, setNewWord] = useState("");
   const [showEmptyInput, setShowEmptyInput] = useState(false);
-  const [editingWord, setEditingWord] = useState<string | null>(null);
+  const [edit, setEdit] = useState<{ word: string; d?: string } | null>(null);
   useEffect(() => {
-    if (editingWord && !customDictionary.includes(editingWord)) setEditingWord(null);
-  }, [customDictionary, editingWord]);
+    if (edit && !customDictionary.includes(edit.word)) setEdit(null);
+  }, [customDictionary, edit]);
   const [editValue, setEditValue] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
-  const editRevision = useRef("");
   const clearRevision = useRef("");
   const saving = useRef(false);
   const save = useCallback(
@@ -90,8 +89,7 @@ export default function DictionaryView({
 
   const startEdit = useCallback(
     (word: string) => {
-      editRevision.current = dictionaryRevision;
-      setEditingWord(word);
+      setEdit({ word, d: dictionaryRevision });
       setEditValue(word);
     },
     [dictionaryRevision]
@@ -109,18 +107,21 @@ export default function DictionaryView({
   }, [editWord, customDictionary, startEdit, onEditWordOpened]);
 
   const commitEdit = useCallback(async () => {
-    if (!editingWord) return;
+    if (!edit || saving.current) return;
+    const { word, d = dictionaryRevision } = edit;
     const trimmed = editValue.trim();
     const isDuplicate = customDictionary.some(
-      (w) => w !== editingWord && w.toLowerCase() === trimmed.toLowerCase()
+      (w) => w !== word && w.toLowerCase() === trimmed.toLowerCase()
     );
-    if (trimmed && trimmed !== editingWord && !isDuplicate) {
-      if (!(await save({ add: [trimmed], remove: [editingWord], d: editRevision.current }))) {
+    if (trimmed && trimmed !== word && !isDuplicate) {
+      if (!(await save({ add: [trimmed], remove: [word], d }))) {
+        // Only Enter can retry against the refreshed list.
+        setEdit((current) => (current === edit ? { word } : current));
         return;
       }
     }
-    setEditingWord((current) => (current === editingWord ? null : current));
-  }, [editingWord, editValue, customDictionary, save]);
+    setEdit((current) => (current === edit ? null : current));
+  }, [edit, editValue, customDictionary, dictionaryRevision, save]);
 
   const handleExport = useCallback(async () => {
     const result = await window.electronAPI?.exportDictionary?.(customDictionary);
@@ -236,7 +237,7 @@ export default function DictionaryView({
           ) : (
             <ul>
               {visibleWords.map((word) => {
-                const isEditing = editingWord === word;
+                const isEditing = edit?.word === word;
                 return (
                   <li
                     key={word}
@@ -250,9 +251,9 @@ export default function DictionaryView({
                         onChange={(e) => setEditValue(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") commitEdit();
-                          if (e.key === "Escape") setEditingWord(null);
+                          if (e.key === "Escape") setEdit(null);
                         }}
-                        onBlur={commitEdit}
+                        onBlur={edit.d ? commitEdit : undefined}
                         className="h-8 text-base flex-1"
                       />
                     ) : (

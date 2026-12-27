@@ -327,6 +327,7 @@ export default function PhoneSection() {
                   <Button
                     variant="destructive"
                     size="sm"
+                    aria-label={t("phone.remove", { name: phone.name })}
                     disabled={busy}
                     onClick={() => {
                       setRemoving(null);
@@ -343,6 +344,7 @@ export default function PhoneSection() {
                 <Button
                   variant="outline"
                   size="sm"
+                  aria-label={t("phone.remove", { name: phone.name })}
                   disabled={busy}
                   onClick={() => setRemoving(phone.generation)}
                 >

@@ -9,7 +9,10 @@ function harness(words) {
     calls,
     actions: {
       getDictionary: () => words,
-      updateDictionary: (changes) => calls.push(changes),
+      updateDictionary: async (changes) => {
+        calls.push(changes);
+        return true;
+      },
     },
   };
 }
@@ -21,17 +24,34 @@ test("adds new words and removes existing ones case-insensitively in one call", 
 
   const result = await tool.execute({ add: [" Parakeet ", "Orukeet"], remove: ["parakeat"] });
 
-  assert.deepEqual(calls, [{ add: ["Parakeet", "Orukeet"], remove: ["parakeat"] }]);
+  assert.deepEqual(calls, [{ add: ["Parakeet", "Orukeet"], remove: ["Parakeat"] }]);
   assert.deepEqual(result, {
     success: true,
     data: {
       added: ["Parakeet", "Orukeet"],
-      removed: ["parakeat"],
+      removed: ["Parakeat"],
       alreadyPresent: [],
       notFound: [],
     },
-    displayText: 'Added "Parakeet", "Orukeet"; Removed "parakeat"',
+    displayText: 'Added "Parakeet", "Orukeet"; Removed "Parakeat"',
   });
+});
+
+test("a capitalization change sends both spellings together", async () => {
+  const { createUpdateDictionaryTool } = await load();
+  const { actions, calls } = harness(["Mint"]);
+  const tool = createUpdateDictionaryTool(actions);
+  await tool.execute({ add: ["MINT"], remove: ["mint"] });
+  assert.deepEqual(calls, [{ add: ["MINT"], remove: ["Mint"] }]);
+});
+
+test("a rejected Dictionary write never reports success", async () => {
+  const { createUpdateDictionaryTool } = await load();
+  const { actions } = harness([]);
+  actions.updateDictionary = async () => false;
+  const result = await createUpdateDictionaryTool(actions).execute({ add: ["Mint"] });
+  assert.equal(result.success, false);
+  assert.equal(result.data, null);
 });
 
 test("words already present are reported instead of re-added", async () => {

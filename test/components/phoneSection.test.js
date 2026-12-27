@@ -300,8 +300,11 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
 
   await t.test("Remove removes only its own phone", async () => {
     await React.act(async () => change({ phones: [PIXEL, OTHER] }));
-    const [first] = buttons().filter((button) => button.textContent === "common.remove");
-    await click(first);
+    const removeButtons = () => buttons().filter((button) => button.textContent === "common.remove");
+    const labels = () => removeButtons().map((button) => button.getAttribute("aria-label"));
+    assert.deepEqual(labels(), ["phone.remove Pixel", "phone.remove Other phone"]);
+    await click(removeButtons()[0]);
+    assert.deepEqual(labels(), ["phone.remove Pixel", "phone.remove Other phone"]);
     assert.equal(api.removePhone.mock.callCount(), 0, "Remove waits for confirmation");
     await press("common.cancel");
     assert.equal(api.removePhone.mock.callCount(), 0);

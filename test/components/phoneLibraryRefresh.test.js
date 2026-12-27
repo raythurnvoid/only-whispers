@@ -255,11 +255,31 @@ test("a removed word's draft stays gone if the spelling returns", async (t) => {
   assert.equal(page.container.querySelectorAll("input").length, 0, "the new Blue has no old draft");
 });
 
+test("a stale rename on blur can retry on Enter while the source word stays", async (t) => {
+  const writes = [];
+  const page = await dictionary(t, async (changes) => {
+    writes.push(changes);
+    return { success: false, words: ["Blue", "Green", "Mint"], d: "2" };
+  });
+  await page.edit("Blue", "Azure");
+  await React.act(async () => page.field().dispatchEvent({ type: "focusout", bubbles: true }));
+  assert.equal(page.field()?.value, "Azure");
+  await page.enter();
+  assert.deepEqual(writes.map((write) => write.d), ["1", "2"]);
+  await page.send("words", { words: ["Navy", "Green", "Mint"], d: "3" });
+  assert.equal(page.container.querySelectorAll("input").length, 0, "the phone renamed Blue");
+});
+
 test("rename and Clear use the revision from when each was opened", async (t) => {
   const writes = [];
   let current = { words: ["Blue", "Green", "Mint"], d: "2" };
   const page = await dictionary(t, async (changes) => {
     writes.push(changes);
+    if (changes.d === current.d && changes.add) {
+      const kept = current.words.filter((word) => !changes.remove.includes(word));
+      current = { words: [...kept, ...changes.add], d: "4" };
+      return { success: true, ...current };
+    }
     return { success: false, ...current };
   });
   await page.edit("Blue", "Azure");
@@ -269,13 +289,16 @@ test("rename and Clear use the revision from when each was opened", async (t) =>
   assert.deepEqual(writes[0], { add: ["Azure"], remove: ["Blue"], d: "1" });
   assert.equal(page.field()?.value, "Azure", "a conflict keeps the draft");
   assert.match(page.container.textContent, /Red/, "a rejected write also returns missed changes");
-  await React.act(async () =>
-    page.field().dispatchEvent({ type: "keydown", key: "Escape", bubbles: true })
-  );
+  await React.act(async () => page.field().dispatchEvent({ type: "focusout", bubbles: true }));
+  assert.equal(writes.length, 1, "leaving the field does not retry the rejected rename");
+  await page.enter();
+  assert.deepEqual(writes[1], { add: ["Azure"], remove: ["Blue"], d: "3" });
+  assert.equal(page.container.querySelectorAll("input").length, 0, "the retry saved the draft");
+  assert.match(page.container.textContent, /Red/, "the phone addition stays after retry");
   await page.click("dictionary.clearAll");
-  current = { words: [...current.words, "Gold"], d: "4" };
+  current = { words: [...current.words, "Gold"], d: "5" };
   await page.send("words", current);
   await page.click("Confirm");
-  assert.equal(writes[1].d, "3", "Clear cannot use a revision the user never confirmed");
+  assert.equal(writes[2].d, "4", "Clear cannot use a revision the user never confirmed");
   assert.match(page.container.textContent, /Gold/, "the new word stays");
 });
