@@ -1,5 +1,6 @@
 {
   "tray": {
+    "reviewPhoneImport": "Revisar la importación del teléfono",
     "showControlPanel": "Mostrar panel de control",
     "quit": "Salir de Only Whispers",
     "tooltip": "Only Whispers"
@@ -258,6 +259,11 @@
       "discardDescription": "Se perderá el texto que has escrito.",
       "discard": "Descartar",
       "keepEditing": "Seguir editando",
+      "entryChanged": "Esta entrada cambió. Compara la última versión con tu borrador de abajo.",
+      "noReview": "No hay ninguna revisión guardada.",
+      "noSpeech": "Se confirmó que no hay voz",
+      "useLatest": "Usar la última versión",
+      "keepDraft": "Conservar mi borrador",
       "newTranscript": "Nueva transcripción",
       "newTranscriptPlaceholder": "Escribe o pega texto…",
       "saveFailed": "No se pudo guardar la transcripción",
@@ -678,39 +684,47 @@
     }
   },
   "phone": {
-    "description": "Habla en tu teléfono y este ordenador escribe el texto. Los dos deben estar en la misma red. Funciona como un dictado en este ordenador: con una clave de Mistral, tu voz va a Mistral. Si inicias sesión con ChatGPT, el texto puede ir a ChatGPT.",
-    "turnOn": "Dictar en tu teléfono",
-    "turnOnDescription": "El texto va a tu teléfono y a Inicio. Aquí no se pega nada.",
+    "import": {
+      "title": "Importar un archivo",
+      "size": "{{bytes}} bytes.",
+      "unknown": "Tamaño desconocido. Hasta {{bytes}} bytes.",
+      "notice": "Este equipo guarda temporalmente el archivo completo y conserva solo el audio. Los servicios en línea pueden recibir audio o texto y cobrarte.",
+      "allow": "Permitir este archivo",
+      "decline": "Rechazar"
+    },
+    "turnOn": "Conectar teléfonos",
     "phones": "Teléfonos vinculados",
     "none": "Aún no hay ningún teléfono.",
     "added": "Vinculado el {{date}}",
     "pair": "Vincular un teléfono",
-    "scan": "En la app Only Whispers del teléfono, escanea este código o toca este ordenador. Funciona una sola vez, durante 5 minutos.",
-    "notPublic": "La app para el teléfono aún no es pública.",
-    "codeOld": "Este código ya no funciona.",
+    "scan": "Elige este equipo en el teléfono o escanea el código.",
+    "codeOld": "Código caducado.",
     "newCode": "Código nuevo",
-    "portsBusy": "Otros programas usan todos los puertos que esto necesita. Cierra uno de ellos y luego desactiva y vuelve a activar esto.",
-    "firewall": "Permitir tu teléfono en el Firewall de Windows",
-    "firewallDescription": "Windows bloquea tu teléfono hasta que lo permitas una vez. También funciona en redes wifi públicas, pero solo para dispositivos de la misma red. Solo los teléfonos vinculados pueden usarlo.",
+    "portsBusy": "Conexión ocupada. Desactiva y activa la conexión al teléfono.",
+    "firewall": "Permitir conexiones cercanas",
+    "firewallDescription": "Autoriza la conexión en el Firewall de Windows.",
     "allow": "Permitir",
     "blocked": "Windows bloquea Only Whispers",
-    "blockedDescription": "Una regla del Firewall de Windows bloquea esta app. Permítela allí y vuelve a intentarlo.",
+    "blockedDescription": "Permite Only Whispers en el Firewall de Windows y vuelve a intentarlo.",
     "cutOff": {
       "title": "Tu teléfono no puede conectarse a este ordenador",
       "text": "Windows lo bloquea en esta red."
     },
     "near": {
-      "asks": "Un teléfono quiere vincularse",
-      "compare": "¿Tu teléfono muestra los mismos dígitos?",
+      "compare": "¿Coinciden los códigos?",
       "equal": "Los códigos coinciden",
       "different": "No coinciden",
-      "waiting": "Ahora confirma también en el teléfono.",
-      "mismatch": "No vinculado. Este ordenador no guardó nada. ¿Tu teléfono dice «Vinculado»? Entonces quita allí este ordenador. Usa el código QR.",
-      "failed": "No vinculado. Este ordenador no guardó nada. Inténtalo de nuevo o usa el código QR.",
-      "lost": "Conexión perdida. Este ordenador no guardó nada. Inténtalo de nuevo o usa el código QR.",
-      "unsure": "Conexión perdida en el último paso. ¿Tu teléfono dice «Vinculado»? Entonces funciona. Si no, vincúlalo de nuevo.",
-      "off": "Ahora no se puede encontrar cerca. Usa el código QR."
-    }
+      "waiting": "Confirma en el teléfono.",
+      "mismatch": "Los códigos no coinciden. Usa el código QR.",
+      "failed": "No se pudo vincular. Vuelve a intentarlo.",
+      "lost": "Se perdió la conexión. Vuelve a intentarlo.",
+      "unsure": "Comprueba el teléfono. Vincúlalo de nuevo si hace falta.",
+      "off": "Escanea el código QR."
+    },
+    "pairEffect": "Este teléfono puede editar tus transcripciones.",
+    "remove": "¿Quitar {{name}}?",
+    "unsaved": "No se pudo guardar. Al reiniciar se puede perder este cambio.",
+    "tailscaleOnly": "Tailscale sigue disponible. Permite conexiones cercanas para vincular."
   },
   "plugins": {
     "openFolder": "Abrir la carpeta de complementos",

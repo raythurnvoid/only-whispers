@@ -241,6 +241,14 @@ class TrayManager {
 
   buildContextMenuTemplate() {
     return [
+      ...(this.reviewPhoneImport
+        ? [
+            {
+              label: i18nMain.t("tray.reviewPhoneImport"),
+              click: () => this.windowManager.openSettings("phone"),
+            },
+          ]
+        : []),
       {
         label: i18nMain.t("tray.showControlPanel"),
         click: async () => {

@@ -120,10 +120,15 @@ contextBridge.exposeInMainWorld("electronAPI", {
   // Database functions
   saveTranscription: (text, rawText, options) =>
     ipcRenderer.invoke("db-save-transcription", text, rawText, options),
+  syncRecordingSpools: (change) => ipcRenderer.invoke("db-sync-recording-spools", change),
+  removeEmptyRecording: (id, rev) => ipcRenderer.invoke("db-remove-empty-recording", id, rev),
   getTranscriptions: (limit, options) =>
     ipcRenderer.invoke("db-get-transcriptions", limit, options),
-  clearTranscriptions: () => ipcRenderer.invoke("db-clear-transcriptions"),
-  deleteTranscription: (id) => ipcRenderer.invoke("db-delete-transcription", id),
+  getTranscription: (id) => ipcRenderer.invoke("db-get-transcription", id),
+  getTranscriptionSnapshot: (limit, includeDiscarded) =>
+    ipcRenderer.invoke("db-transcription-snapshot", limit, includeDiscarded),
+  clearTranscriptions: (revision) => ipcRenderer.invoke("db-clear-transcriptions", revision),
+  deleteTranscription: (id, rev) => ipcRenderer.invoke("db-delete-transcription", id, rev),
 
   // Audio storage functions
   saveTranscriptionAudio: (id, audioBuffer, metadata) =>
@@ -134,15 +139,14 @@ contextBridge.exposeInMainWorld("electronAPI", {
   copyTranscriptionAudioPath: (id) => ipcRenderer.invoke("copy-transcription-audio-path", id),
   syncRetentionSettings: (settings) => ipcRenderer.send("retention-settings-changed", settings),
   retryTranscription: (id, settings) => ipcRenderer.invoke("retry-transcription", id, settings),
-  updateTranscriptionText: (id, text, rawText) =>
-    ipcRenderer.invoke("update-transcription-text", id, text, rawText),
+  updateTranscriptionText: (id, text, rev) =>
+    ipcRenderer.invoke("update-transcription-text", id, text, rev),
   canReviewTranscriptions: () => ipcRenderer.invoke("can-review-transcriptions"),
-  setTranscriptionReference: (id, text) =>
-    ipcRenderer.invoke("set-transcription-reference", id, text),
+  setTranscriptionReference: (id, text, rev) =>
+    ipcRenderer.invoke("set-transcription-reference", id, text, rev),
 
   // Dictionary functions
-  getDictionary: () => ipcRenderer.invoke("db-get-dictionary"),
-  setDictionary: (words) => ipcRenderer.invoke("db-set-dictionary", words),
+  getDictionary: (legacy) => ipcRenderer.invoke("db-get-dictionary", legacy),
   applyDictionaryChanges: (changes) => ipcRenderer.invoke("db-apply-dictionary-changes", changes),
   onDictionaryUpdated: (callback) => {
     const listener = (_event, words) => callback?.(words);
@@ -324,9 +328,15 @@ contextBridge.exposeInMainWorld("electronAPI", {
   ),
 
   getPhoneDictation: () => ipcRenderer.invoke("get-phone-dictation"),
+  getPhoneImport: () => ipcRenderer.invoke("get-phone-import"),
+  answerPhoneImport: (id, allow) => ipcRenderer.invoke("answer-phone-import", id, allow),
+  onPhoneImportChanged: registerListener(
+    "phone-import-changed",
+    (callback) => (_event, approval) => callback(approval)
+  ),
   setPhoneDictationEnabled: (enabled) => ipcRenderer.invoke("set-phone-dictation-enabled", enabled),
   allowPhoneInFirewall: () => ipcRenderer.invoke("allow-phone-in-firewall"),
-  removePhone: (id) => ipcRenderer.invoke("remove-phone", id),
+  removePhone: (id, generation) => ipcRenderer.invoke("remove-phone", id, generation),
   startPhonePairing: () => ipcRenderer.invoke("start-phone-pairing"),
   stopPhonePairing: () => ipcRenderer.invoke("stop-phone-pairing"),
   answerPhoneDigits: (digits, isEqual) =>
@@ -348,7 +358,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
     "phone-text-cancelled",
     (callback) => (_event, id) => callback(id)
   ),
-  phoneTextCleaned: (id, text) => ipcRenderer.invoke("phone-text-cleaned", id, text),
+  phoneTextCleaned: (id, text, failed, cleanupMessageKey) =>
+    ipcRenderer.invoke("phone-text-cleaned", id, text, failed, cleanupMessageKey),
 
   writeLocalRecordingChunk: (id, bytes, early, recordingId) =>
     ipcRenderer.invoke("write-local-recording-chunk", id, bytes, early, recordingId),

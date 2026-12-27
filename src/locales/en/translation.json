@@ -1,5 +1,6 @@
 {
   "tray": {
+    "reviewPhoneImport": "Review phone import",
     "showControlPanel": "Show Control Panel",
     "quit": "Quit Only Whispers",
     "tooltip": "Only Whispers"
@@ -258,6 +259,11 @@
       "discardDescription": "The text you typed will be lost.",
       "discard": "Discard",
       "keepEditing": "Keep editing",
+      "entryChanged": "This entry changed. Compare the latest version with your draft below.",
+      "noReview": "No review is saved.",
+      "noSpeech": "Confirmed no speech",
+      "useLatest": "Use latest version",
+      "keepDraft": "Keep my draft",
       "newTranscript": "New transcript",
       "newTranscriptPlaceholder": "Type or paste text…",
       "saveFailed": "Couldn't save the transcript",
@@ -678,39 +684,47 @@
     }
   },
   "phone": {
-    "description": "Speak on your phone, and this computer writes the text. Both must be on the same network. It works like a dictation on this computer: with a Mistral key, your voice goes to Mistral. With a ChatGPT sign-in, the text can go to ChatGPT.",
-    "turnOn": "Dictate on your phone",
-    "turnOnDescription": "The text goes to your phone and to Home. Nothing is pasted here.",
+    "import": {
+      "title": "Import a file",
+      "size": "{{bytes}} bytes.",
+      "unknown": "Size unknown. Up to {{bytes}} bytes.",
+      "notice": "This computer stores the whole file temporarily and keeps only the audio. Online services may receive audio or text and charge you.",
+      "allow": "Allow this file",
+      "decline": "Decline"
+    },
+    "turnOn": "Connect phones",
     "phones": "Paired phones",
     "none": "No phone yet.",
     "added": "Paired on {{date}}",
     "pair": "Pair a phone",
-    "scan": "In the Only Whispers app on your phone, scan this code or tap this computer. It works once, for 5 minutes.",
-    "notPublic": "The phone app is not public yet.",
-    "codeOld": "This code no longer works.",
+    "scan": "Choose this computer on your phone or scan the code.",
+    "codeOld": "Code expired.",
     "newCode": "New code",
-    "portsBusy": "Other programs use all the ports that this needs. Close one of them, then turn this off and on.",
-    "firewall": "Allow your phone in Windows Firewall",
-    "firewallDescription": "Windows blocks your phone until you allow it once. This also works on public Wi-Fi, but only for devices in the same network. Only paired phones can use it.",
+    "portsBusy": "Connection busy. Turn phone connections off and on again.",
+    "firewall": "Allow nearby connections",
+    "firewallDescription": "Windows Firewall needs your approval.",
     "allow": "Allow",
     "blocked": "Windows blocks Only Whispers",
-    "blockedDescription": "A rule in Windows Firewall blocks this app. Allow the app there, then try again.",
+    "blockedDescription": "Allow Only Whispers in Windows Firewall, then try again.",
     "cutOff": {
       "title": "Your phone can't reach this computer",
       "text": "Windows blocks it on this network."
     },
     "near": {
-      "asks": "A phone wants to pair",
-      "compare": "Does your phone show the same digits?",
+      "compare": "Do the codes match?",
       "equal": "Codes match",
       "different": "They don't match",
-      "waiting": "Now confirm on your phone too.",
-      "mismatch": "Not paired. This computer saved nothing. Does your phone say “Paired”? Then remove this computer there. Use the QR code.",
-      "failed": "Not paired. This computer saved nothing. Try again, or use the QR code.",
-      "lost": "Connection lost. This computer saved nothing. Try again, or use the QR code.",
-      "unsure": "Connection lost at the last step. Does your phone say “Paired”? Then it works. If not, pair it again.",
-      "off": "Finding it nearby does not work now. Use the QR code."
-    }
+      "waiting": "Confirm on your phone.",
+      "mismatch": "Codes differ. Pair again with the QR code.",
+      "failed": "Couldn’t pair. Try again.",
+      "lost": "Connection lost. Try again.",
+      "unsure": "Check your phone. Pair again if needed.",
+      "off": "Scan the QR code instead."
+    },
+    "pairEffect": "This phone can edit your transcripts.",
+    "remove": "Remove {{name}}?",
+    "unsaved": "Couldn’t save. Restarting may undo this change.",
+    "tailscaleOnly": "Tailscale still works. Allow nearby connections to pair."
   },
   "plugins": {
     "openFolder": "Open plugins folder",

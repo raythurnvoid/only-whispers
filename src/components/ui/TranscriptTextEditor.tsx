@@ -22,6 +22,8 @@ interface TranscriptTextEditorProps {
   opener?: HTMLElement | null;
   onRemove?: () => Promise<boolean>;
   onPlayAudio?: () => void;
+  /** While set, initialText is the latest version and text is still the draft. */
+  onResolveConflict?: () => void;
   /** Returns false (or throws) when the text could not be saved. */
   onSave: (text: string) => Promise<boolean>;
   onCancel: () => void;
@@ -37,6 +39,7 @@ export default function TranscriptTextEditor({
   opener,
   onRemove,
   onPlayAudio,
+  onResolveConflict,
   onSave,
   onCancel,
 }: TranscriptTextEditorProps) {
@@ -49,7 +52,8 @@ export default function TranscriptTextEditor({
   // A menu item disappears when selected. Give focus back to its menu button.
   const [returnFocus] = useState(() => opener ?? (document.activeElement as HTMLElement | null));
   // Unchanged words and confirmed silence are both useful review results.
-  const canSave = !isSaving && (review || (text.trim() !== "" && text !== initialText));
+  const canSave =
+    !isSaving && !onResolveConflict && (review || (text.trim() !== "" && text !== initialText));
 
   // Start with the caret at the end, ready to keep typing.
   const focusEnd = () => {
@@ -88,6 +92,31 @@ export default function TranscriptTextEditor({
 
   const editor = (
     <div>
+      {onResolveConflict && (
+        <div className="mb-3 rounded-lg border border-border bg-muted/50 p-3 text-sm">
+          <p role="status">{t("controlPanel.history.entryChanged")}</p>
+          {review && !onRemove && <p>{t("controlPanel.history.noReview")}</p>}
+          <p dir="auto" className="my-2 max-h-40 overflow-auto whitespace-pre-wrap break-words">
+            {initialText || (review && onRemove && t("controlPanel.history.noSpeech"))}
+          </p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isSaving}
+              onClick={() => {
+                setText(initialText);
+                onResolveConflict();
+              }}
+            >
+              {t("controlPanel.history.useLatest")}
+            </Button>
+            <Button size="sm" disabled={isSaving} onClick={onResolveConflict}>
+              {t("controlPanel.history.keepDraft")}
+            </Button>
+          </div>
+        </div>
+      )}
       <Textarea
         ref={textareaRef}
         aria-label={review ? t("controlPanel.history.reviewWords") : undefined}
@@ -121,7 +150,7 @@ export default function TranscriptTextEditor({
               variant="ghost"
               size="sm"
               className="h-7 text-xs"
-              disabled={isSaving}
+              disabled={!canSave}
               onClick={() => void save(true)}
             >
               {t("controlPanel.history.removeReview")}

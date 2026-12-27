@@ -7,6 +7,25 @@ const path = require("node:path");
 
 const { verifyIroh, verifyNativeModules } = require("../../scripts/afterPack");
 const { SHA256 } = require("../../scripts/download-iroh");
+const { asarUnpack } = require("../../electron-builder.json");
+
+const receiver = [
+  "src/helpers/phoneNetworks.js",
+  "src/helpers/phoneReceiver.js",
+  "src/helpers/phoneLibraryWire.js",
+  "src/helpers/phoneLibraryWireStream.js",
+  "src/helpers/dbTimestamp.js",
+  "src/helpers/dictionaryWrites.js",
+  "src/helpers/phoneLibraryStore.js",
+  "src/helpers/phoneLibraryStoreSearch.js",
+  "src/helpers/phoneLibraryStoreSchema.js",
+  "src/helpers/phoneTextTransfer.js",
+  "src/constants/uploadAudioFormats.json",
+];
+
+test("the receiver and its local dependencies are unpacked together", () => {
+  for (const file of receiver) assert.ok(asarUnpack.includes(file), file);
+});
 
 const IROH = {
   "win32 x64": "node_modules/@number0/iroh-win32-x64-msvc/iroh.win32-x64-msvc.node",
@@ -25,8 +44,7 @@ for (const target of Object.keys(IROH)) {
     t.after(() => fs.rmSync(unpacked, { recursive: true, force: true }));
     const files = [
       "src/helpers/parakeetWorker.js",
-      "src/helpers/phoneNetworks.js",
-      "src/helpers/phoneReceiver.js",
+      ...receiver,
       "node_modules/sherpa-onnx-node/sherpa-onnx.js",
       "node_modules/@number0/iroh/index.js",
       IROH[target],

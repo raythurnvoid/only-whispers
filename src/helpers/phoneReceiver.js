@@ -7,11 +7,20 @@ const { once } = require("node:events");
 const os = require("node:os");
 const { BlockList, isIPv4 } = require("node:net");
 const { setImmediate: nextTurn, setTimeout: delay } = require("node:timers/promises");
-const { nearAddresses, nearNetworks } = require("./phoneNetworks");
+const {
+  nearAddresses,
+  nearNetworks,
+  sharedAddress,
+  tailscaleAddress,
+  phoneRoute,
+} = require("./phoneNetworks");
+const { MAX_FRAME, parseMessage, dictationReply } = require("./phoneLibraryWire");
+const { createLibrary, inTime } = require("./phoneLibraryWireStream");
 
 const ALPN = Buffer.from("only-whispers/dictation/1");
 const PAIR_ALPN = Buffer.from("only-whispers/pair/1");
 const NEAR_ALPN = Buffer.from("only-whispers/pair-near/1");
+const LIBRARY_ALPN = Buffer.from("only-whispers/library/1");
 const FIND_PORT = 42159;
 // The first free one. The firewall rule names all of them.
 const PORTS = [42158, 42160, 42161, 42162, 42163, 42164, 42165, 42166, 42167];
@@ -51,7 +60,7 @@ const QUESTION = Buffer.concat([
   Buffer.alloc(7),
 ]);
 
-// phones: the IDs of the paired phones. addPhone(id, name) saves a new one and calls setPhones.
+// phones: paired peers and generations. addPhone saves a new one and calls setPhones.
 // takeBackPhone() gets what addPhone() gave and undoes it.
 // showNear() is for pairing nearby: { digits } to compare, { result } when it did not work, or null.
 // { isOff: true } comes when all tries of a code are used up. It leaves the digits and the result.
@@ -65,8 +74,11 @@ async function startReceiver({
   phones,
   addPhone,
   takeBackPhone,
+  confirmPhone,
   showNear,
   startDictation,
+  library,
+  libraryClose,
   log,
   onDeaf,
   ports = PORTS,
@@ -74,6 +86,8 @@ async function startReceiver({
   portCheck = PORT_CHECK,
   now = Date.now,
   networkInterfaces,
+  platform = process.platform,
+  tailscaleOnly = null,
 }) {
   const iroh = loadIroh();
 
@@ -81,14 +95,16 @@ async function startReceiver({
     const builder = iroh.Endpoint.builder();
     // No servers of the iroh company.
     iroh.presetMinimal(builder);
-    if (relay) {
+    if (relay && !tailscaleOnly) {
       const relays = iroh.RelayMap.empty();
       relays.insert({ url: relay });
       builder.relayMode(iroh.RelayMode.custom(relays));
     }
     builder.secretKey(secretKey);
-    builder.alpns([ALPN, PAIR_ALPN, NEAR_ALPN]);
-    builder.bindAddr(`0.0.0.0:${port}`);
+    builder.alpns(
+      tailscaleOnly ? [ALPN, LIBRARY_ALPN] : [ALPN, PAIR_ALPN, NEAR_ALPN, LIBRARY_ALPN]
+    );
+    builder.bindAddr(`${tailscaleOnly ?? "0.0.0.0"}:${port}`);
     // Without this, iroh also opens a port on every IPv6 address, and no phone uses it. A PC without
     // IPv6 does not have this address.
     const own = Object.values(os.networkInterfaces()).flat();
@@ -115,19 +131,45 @@ async function startReceiver({
   // The one whose digits or result are on the page.
   let shown = null;
 
-  const finder = await answerSearches(findPort, (search, address) => {
-    let answer = null;
-    if (search === `only-whispers/find/1 ${id}`) answer = `only-whispers/here/1 ${id} ${port}`;
-    if (search === "only-whispers/find-new/1" && isNearOn()) {
-      answer = `only-whispers/here-new/1 ${id} ${port} ${cleanName(name)}`;
+  const finder =
+    !tailscaleOnly &&
+    (await answerSearches(findPort, (search, address) => {
+      let answer = null;
+      if (search === `only-whispers/find/1 ${id}`) answer = `only-whispers/here/1 ${id} ${port}`;
+      if (search === "only-whispers/find-new/1" && isNearOn()) {
+        answer = `only-whispers/here-new/1 ${id} ${port} ${cleanName(name)}`;
+      }
+      // The text comes first: the list of the networks can need time.
+      return answer && !sharedAddress(address) && isNear(address) ? answer : null;
+    }).catch(() => {
+      log({ event: "search_port_busy" });
+      return null;
+    }));
+  const phoneMap = (list) =>
+    new Map(
+      list.map((item) => (typeof item === "string" ? [item, { peer: item }] : [item.peer, item]))
+    );
+  let paired = phoneMap(phones);
+  // Closing control must interrupt even a blocked write on a separate take connection.
+  const replies = new Map();
+  // Only encrypted replies to a verified phone may carry the second route.
+  function withRoute(reply) {
+    const ip = tailscaleAddress(networkInterfaces, platform);
+    return ip ? { ...reply, tailscale: `${ip}:${port}` } : reply;
+  }
+  const streams = createLibrary(
+    async (context, request, bytes) => {
+      const reply = await library(context, request, bytes);
+      return request.op === "hello" && reply?.version === 1 ? withRoute(reply) : reply;
+    },
+    (context) => {
+      for (const [connection, control] of replies) {
+        if (control === context.connection && connection.closeReason() === null)
+          connection.close(0n, Buffer.alloc(0));
+      }
+      libraryClose(context);
     }
-    // The text comes first: the list of the networks can need time.
-    return answer && isNear(address) ? answer : null;
-  }).catch(() => {
-    log({ event: "search_port_busy" });
-    return null;
-  });
-  let paired = new Set(phones);
+  );
   // The open connections of paired phones, each with the ID of its phone.
   const open = new Map();
   // The phones of the running dictations.
@@ -167,7 +209,7 @@ async function startReceiver({
   };
 
   // The connection, when its phone may dictate.
-  async function admit(incoming) {
+  async function admit(incoming, route) {
     const connecting = incoming.accept().then((accepting) => accepting.connect());
     const connection = await inTime(connecting, CONNECT_MS).catch((error) => {
       connecting.then((late) => late.close(1n, Buffer.from("late"))).catch(() => {});
@@ -176,15 +218,22 @@ async function startReceiver({
     // iroh has proved that the phone holds the secret key of this ID.
     const phone = connection.remoteId().toString();
     const alpn = connection.alpn();
-    if (PAIR_ALPN.equals(alpn)) await pair(connection, phone);
-    else if (NEAR_ALPN.equals(alpn)) await pairNear(connection, phone);
-    else if (!paired.has(phone)) refuse(connection);
+    if (route === "local" && PAIR_ALPN.equals(alpn)) await pair(connection, phone);
+    else if (route === "local" && NEAR_ALPN.equals(alpn)) await pairNear(connection, phone);
+    else if (!paired.has(phone) || !(ALPN.equals(alpn) || LIBRARY_ALPN.equals(alpn)))
+      refuse(connection);
     else if (count([...open.values()], phone) >= MAX_CONNECTIONS) {
       connection.close(1n, Buffer.from("too many"));
     } else {
+      const identity = paired.get(phone);
+      const item = LIBRARY_ALPN.equals(alpn) && streams.admit(connection, identity);
+      if (item === null) {
+        connection.close(1n, Buffer.from("too many"));
+        return null;
+      }
       open.set(connection, phone);
       connection.closed().finally(() => open.delete(connection));
-      return connection;
+      return { connection, identity, item };
     }
     return null;
   }
@@ -192,7 +241,13 @@ async function startReceiver({
   async function serve(incoming) {
     const { kind, addr, endpointId } = await incoming.remoteAddr();
     const address = kind === "ip" ? hostOf(addr) : endpointId;
-    if (kind === "ip" && !isNear(address)) return incoming.ignore();
+    let route;
+    if (kind === "ip") {
+      const local = await incoming.localAddr();
+      const own = sharedAddress(address) ? tailscaleAddress(networkInterfaces, platform) : null;
+      if (local.kind === "ip") route = phoneRoute(address, local.addr, own, tailscaleOnly, isNear);
+    } else if (kind === "relay" && relay && !tailscaleOnly) route = "relay";
+    if (!route) return incoming.ignore();
     // The address can be false until its device has answered once, and false ones would take every
     // place. Not for each phone: with two networks at once this question can end its connection.
     const isCrowded = unknown.includes(address) || unknown.length >= MAX_UNKNOWN / 2;
@@ -201,21 +256,26 @@ async function startReceiver({
       return incoming.refuse();
     }
     unknown.push(address);
-    const connection = await admit(incoming).finally(() => remove(unknown, address));
-    if (!connection) return;
-    const phone = connection.remoteId().toString();
+    const admitted = await admit(incoming, route).finally(() => remove(unknown, address));
+    if (!admitted) return;
+    const { connection, identity, item } = admitted;
+    const phone = identity.peer;
     log({ event: "connected", path: pathOf(connection) });
-    // One connection is one dictation. Nobody would read a second stream, and it would fill the memory.
+    // Nobody would read a second stream, and it would fill the memory.
     const closeIt = () => connection.close(1n, Buffer.from("one stream"));
     connection.acceptUni().then(closeIt, () => {});
-    const stream = await connection.acceptBi().catch(() => null);
-    if (!stream) return;
+    const stream = await inTime(connection.acceptBi(), CONNECT_MS).catch(() => null);
+    if (!stream) return connection.close(1n, Buffer.from("late"));
     connection.acceptBi().then(closeIt, () => {});
     // The user can remove the phone while its connection is open.
-    if (!paired.has(phone)) return refuse(connection);
+    if (!paired.has(phone) || paired.get(phone).pairing !== identity.pairing)
+      return refuse(connection);
+    if (item) return streams.serve(item, stream);
     dictating.push(phone);
     const isBusy = count(dictating, phone) > MAX_DICTATIONS;
-    await takeDictation(connection, stream, isBusy).finally(() => remove(dictating, phone));
+    await takeDictation(connection, stream, isBusy, identity, route).finally(() =>
+      remove(dictating, phone)
+    );
   }
 
   function refuse(connection) {
@@ -241,7 +301,7 @@ async function startReceiver({
       throw error;
     }
     log({ event: "paired" });
-    await send.writeAll(Buffer.from(JSON.stringify({ name: cleanName(name) })));
+    await send.writeAll(Buffer.from(JSON.stringify(withRoute({ name: cleanName(name) }))));
     await send.finish();
     // The phone closes it when it has the answer.
     await connection.closed();
@@ -297,13 +357,13 @@ async function startReceiver({
       const [{ name: phoneName }] = await step(last, COMPARE_MS);
       // It works only once. From here on only the phone and "They don't match" stop it.
       code = null;
-      const added = await addPhone(phone, cleanName(phoneName));
+      const added = await addPhone(phone, cleanName(phoneName), true);
       if (connection.closeReason() !== null) {
         // Without the last message the phone has not saved this PC.
         await takeBackPhone(added);
         throw new Error("closed");
       }
-      await finishNear(connection, send, current, () => takeBackPhone(added));
+      await finishNear(connection, send, current, added);
     } catch (error) {
       // Nobody here knows why the phone cancelled.
       const isLost = connection.closeReason() !== null && !isCancelled(connection);
@@ -318,19 +378,21 @@ async function startReceiver({
   }
 
   // The phone is saved here. It saves this PC when it has the last message, and then says "paired".
-  async function finishNear(connection, send, current, takeBack) {
-    const last = send.writeAll(frame({ name: cleanName(name), ticket: ticket() }));
+  async function finishNear(connection, send, current, added) {
+    const last = send.writeAll(frame(withRoute({ name: cleanName(name), ticket: ticket() })));
     await last.then(() => send.finish()).catch(() => {});
     await inTime(connection.closed(), LOST_MS).catch(() => connection.close(0n, Buffer.alloc(0)));
     if (connection.closeReason() === "closed by peer: paired (code 0)") {
+      await confirmPhone?.(added);
       log({ event: "paired" });
       current.show(null);
     } else if (current.isMismatch || isCancelled(connection)) {
       logStranger("pairing_refused");
-      await takeBack();
+      await takeBackPhone(added);
       current.show({ result: current.isMismatch ? "mismatch" : "failed" });
     } else {
       // Nobody knows if the phone has the last message, and the user has confirmed it on both sides.
+      await confirmPhone?.(added);
       log({ event: "pairing_unsure" });
       current.show({ result: "unsure" });
     }
@@ -341,7 +403,7 @@ async function startReceiver({
     connection.close(403n, Buffer.from("not paired"));
   }
 
-  async function takeDictation(connection, { send, recv }, isBusy) {
+  async function takeDictation(connection, { send, recv }, isBusy, identity, route) {
     const started = performance.now();
     let audioBytes = 0;
     const details = () => ({
@@ -349,23 +411,38 @@ async function startReceiver({
       audioBytes,
       ms: Math.round(performance.now() - started),
     });
-    let dictation, reply;
+    let dictation, reply, header, control;
     let sound = Buffer.alloc(0);
     try {
+      header = await inTime(readHeader(recv), MESSAGE_MS);
+      if (header?.origin === "app") control = streams.control(identity.peer);
       if (isBusy) reply = { error: "busy" };
-      else if (!(await readHeader(recv))) reply = { error: "failed" };
-      else dictation = startDictation();
+      else if (!header) reply = { error: "failed" };
+      else if (header.op === "libraryInfo") reply = { library: [1] };
+      else if (header.op === "routeInfo") reply = withRoute({ library: [1], route });
+      else if (header.origin === "app" && !control) reply = { error: "failed" };
+      else {
+        dictation = await startDictation({
+          ...identity,
+          ...header,
+          ...(header.replyParts && { control: control.context.connection }),
+        });
+        if (!dictation) reply = { error: "failed" };
+      }
       for (;;) {
         const part = Buffer.from(await recv.read(65_536));
         if (!part.length) break;
         audioBytes += part.length;
         // After an error it reads on and keeps nothing. The phone reads the answer only after Stop,
         // and it hangs when nobody takes its sound.
-        if (reply) continue;
+        if (reply) {
+          if (reply.library) reply = { error: "failed" };
+          continue;
+        }
         if (audioBytes <= MAX_AUDIO) {
           sound = Buffer.concat([sound, part]);
           if (sound.length < PART_BYTES) continue;
-          dictation.write(sound);
+          await dictation.write(sound);
           sound = Buffer.alloc(0);
         } else {
           reply = { error: "too_long" };
@@ -383,31 +460,78 @@ async function startReceiver({
     const stopped = performance.now();
     answering++;
     if (!reply) {
-      if (sound.length) dictation.write(sound);
+      if (sound.length) await dictation.write(sound);
       // The user tapped Stop, so from here on the text must not get lost with the connection.
       // finish() saves it in the history. Only a Cancel deletes it again.
-      connection.closed().then(() => dictation.end(isCancelled(connection)));
+      const closed = connection.closed().then(() => dictation.end(isCancelled(connection)));
       reply = await dictation.finish().catch(() => ({ error: "failed" }));
+      if (connection.closeReason() !== null) await closed;
     }
-    const isDelivered = await deliver(send, reply);
+    if (header?.origin === "app" && !reply.parts && reply.stored === undefined) {
+      reply = { ...reply, id: header.id, stored: false, saveReason: "failed" };
+    }
+    const live = () =>
+      !isClosed &&
+      connection.closeReason() === null &&
+      control.socket.closeReason() === null &&
+      streams.control(identity.peer) === control &&
+      paired.get(identity.peer)?.generation === identity.generation &&
+      paired.get(identity.peer)?.pairing === identity.pairing;
+    const bound = header?.replyParts === 1 && control;
+    if (bound) replies.set(connection, control.context.connection);
+    if (header?.origin === "keyboard" && !reply.error) {
+      const offered = withRoute(reply);
+      if (dictationReply(offered) === offered) reply = offered;
+    }
+    const isDelivered = bound
+      ? await deliverAppReply(send, reply, dictation, header.id, control, live)
+      : !reply.parts && (await deliver(send, reply));
+    replies.delete(connection);
+    if (bound && !isDelivered && connection.closeReason() === null)
+      connection.close(0n, Buffer.alloc(0));
     answering--;
     const entry = { ...details(), answerMs: Math.round(performance.now() - stopped) };
     // The phone closes right after the answer. Only then it is clear if the user tapped Cancel.
-    if (isDelivered) {
-      await inTime(connection.closed(), CLOSE_MS).catch(() =>
-        connection.close(0n, Buffer.alloc(0))
-      );
-    }
+    await inTime(connection.closed(), isDelivered ? CLOSE_MS : LOST_MS).catch(() =>
+      connection.close(0n, Buffer.alloc(0))
+    );
     if (isCancelled(connection)) entry.event = "cancelled";
     else if (reply.error) entry.event = reply.error === "no_speech" ? "no_speech" : "failed";
     else entry.event = isDelivered ? "answered" : "kept";
     log(entry);
   }
 
+  async function deliverAppReply(send, reply, dictation, id, control, live) {
+    try {
+      for (let n = 0; live(); n++) {
+        let data;
+        let last = true;
+        if (reply.parts) {
+          const part = await inTime(dictation.replyPart(), MESSAGE_MS);
+          if (!live() || part.id !== id || part.n !== n || !part.text) return false;
+          data = frame(part);
+          if (data.length > 4 + MAX_FRAME) return false;
+          last = part.last;
+        } else data = replyBytes(reply);
+        // A single JSON reply can also need several writes. Give the acknowledgement its own time.
+        await streams.writeReplyPart(control, send, data, live);
+        if (!live()) return false;
+        if (last) {
+          await inTime(send.finish(), MESSAGE_MS);
+          if (!live()) return false;
+          return (await inTime(send.stopped(), MESSAGE_MS)) === null;
+        }
+      }
+    } catch {
+      // Never append a normal error reply to an incomplete transcript.
+    }
+    return false;
+  }
+
   // "refused" means that this PC is not on the list of the relay.
   async function logRelay() {
-    let state = relay ? "no_connection" : "off";
-    for (let tries = 0; relay && state === "no_connection" && tries < 20; tries++) {
+    let state = relay && !tailscaleOnly ? "no_connection" : "off";
+    for (let tries = 0; state === "no_connection" && tries < 20; tries++) {
       await new Promise((resolve) => setTimeout(resolve, 500));
       const [status] = endpoint.homeRelayStatus();
       if (status?.isConnected) state = "connected";
@@ -447,7 +571,7 @@ async function startReceiver({
       await delay(portCheck.everyMs, undefined, { ref: false });
     }
   }
-  void watchPort();
+  if (!tailscaleOnly) void watchPort();
 
   return {
     id,
@@ -469,13 +593,21 @@ async function startReceiver({
       else shown.mismatch();
     },
     // A phone that is not on the new list loses its connections at once.
-    setPhones(ids) {
-      paired = new Set(ids);
-      for (const [connection, phone] of open) if (!paired.has(phone)) refuse(connection);
+    setPhones(list) {
+      const before = paired;
+      paired = phoneMap(list);
+      for (const [connection, phone] of open) {
+        if (!paired.has(phone) || paired.get(phone).pairing !== before.get(phone)?.pairing) {
+          refuse(connection);
+        }
+      }
+      streams.revoke(paired);
     },
+    closeLibrary: streams.close,
     async close() {
       isClosed = true;
-      finder?.close();
+      for (const connection of replies.keys()) connection.close(0n, Buffer.alloc(0));
+      if (finder) finder.close();
       // When the app closes, the last answers still go out.
       for (let tries = 0; answering && tries < 50; tries++) {
         await new Promise((resolve) => setTimeout(resolve, 20));
@@ -494,12 +626,18 @@ function loadIroh() {
   }
 }
 
+function replyBytes(reply) {
+  return Buffer.from(JSON.stringify(dictationReply(reply)));
+}
+
 // True when the phone has the whole answer.
 async function deliver(send, reply) {
   try {
-    await send.writeAll(Buffer.from(JSON.stringify(reply)));
-    await send.finish();
-    return (await send.stopped()) === null;
+    const sent = send
+      .writeAll(replyBytes(reply))
+      .then(() => send.finish())
+      .then(() => send.stopped());
+    return (await inTime(sent, MESSAGE_MS)) === null;
   } catch {
     return false;
   }
@@ -514,7 +652,7 @@ async function readMessage(recv) {
   if (size > MAX_HEADER) return null;
   const bytes = Buffer.from(await recv.readExact(size));
   try {
-    return JSON.parse(bytes.toString("utf8"));
+    return parseMessage(bytes);
   } catch {
     return null;
   }
@@ -545,18 +683,18 @@ function digitsOf(phone, laptop, phoneRandom, laptopRandom) {
   return String(sha256(parts.join(" ")).readUInt32BE() % 1_000_000).padStart(6, "0");
 }
 
-// False when this version cannot use the message.
 async function readHeader(recv) {
-  const { v, audio, rate, channels } = (await readMessage(recv)) ?? {};
-  return v === 1 && audio === "pcm_s16le" && rate === 16000 && channels === 1;
-}
-
-function inTime(work, ms) {
-  let timer;
-  const late = new Promise((_resolve, reject) => {
-    timer = setTimeout(reject, ms, new Error("late"));
-  });
-  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+  const header = (await readMessage(recv)) ?? {};
+  const { v, audio, rate, channels, op, origin, id, test } = header;
+  if (v !== 1) return null;
+  if (op === "libraryInfo" || op === "routeInfo")
+    return Object.keys(header).length === 2 ? { op } : null;
+  if (audio !== "pcm_s16le" || rate !== 16000 || channels !== 1) return null;
+  if (origin === "app") {
+    if (!isHex(id, 32) || test !== undefined) return null;
+    return { origin, id, ...(header.replyParts === 1 && { replyParts: 1 }) };
+  }
+  return { origin: "keyboard", test: test === true };
 }
 
 // "192.168.1.5:42158" without the port.
@@ -567,9 +705,9 @@ const remove = (list, value) => list.splice(list.indexOf(value), 1);
 // The name comes from another device.
 function cleanName(name) {
   const text = String(name ?? "")
-    .replace(/\p{C}/gu, "")
+    .replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "")
     .trim();
-  return text.slice(0, MAX_NAME) || "No name";
+  return [...text].slice(0, MAX_NAME).join("") || "No name";
 }
 
 // The phone asks the whole network for the laptop with this ID, or for each one that pairs now. The
@@ -618,7 +756,11 @@ function runAsProcess() {
   const tell = (name, ...args) => process.send({ name, args });
   const ask = (name, ...args) =>
     new Promise((resolve, reject) => {
-      waiting.set(++lastId, { resolve, reject });
+      waiting.set(++lastId, {
+        resolve,
+        reject,
+        connection: name === "library" && args[0].connection,
+      });
       process.send({ id: lastId, name, args });
     });
   const actions = {
@@ -626,16 +768,27 @@ function runAsProcess() {
       receiver = await startReceiver({
         ...options,
         log: (entry) => tell("log", entry),
-        addPhone: (id, name) => ask("addPhone", id, name),
+        addPhone: (id, name, pending) => ask("addPhone", id, name, pending),
         takeBackPhone: (added) => ask("takeBackPhone", added),
+        confirmPhone: (added) => ask("confirmPhone", added),
         showNear: (state) => tell("showNear", state),
         onDeaf: () => tell("onDeaf"),
-        startDictation: () => {
+        library: (context, request, bytes) => ask("library", context, request, bytes),
+        libraryClose: (context) => {
+          for (const [id, pending] of waiting) {
+            if (pending.connection !== context.connection) continue;
+            waiting.delete(id);
+            pending.reject(new Error("closed"));
+          }
+          tell("libraryClose", context);
+        },
+        startDictation: async (context) => {
           const dictation = ++lastId;
-          tell("startDictation", dictation);
+          if (!(await ask("startDictation", dictation, context))) return null;
           return {
-            write: (part) => tell("write", dictation, part),
+            write: (part) => ask("write", dictation, part),
             finish: () => ask("finish", dictation),
+            replyPart: () => ask("replyPart", dictation),
             end: (isCancelled) => tell("end", dictation, isCancelled),
           };
         },
@@ -646,6 +799,7 @@ function runAsProcess() {
     stopPairing: () => receiver.stopPairing(),
     answerDigits: (digits, isEqual) => receiver.answerDigits(digits, isEqual),
     setPhones: (ids) => receiver.setPhones(ids),
+    closeLibrary: (connection) => receiver.closeLibrary(connection),
     // The end of the process frees the ports. iroh itself does that only when JavaScript
     // drops its objects, and nobody knows when.
     async close() {
@@ -656,6 +810,7 @@ function runAsProcess() {
   process.on("disconnect", () => process.exit());
   process.on("message", async ({ id, name, args, answer, value, isError }) => {
     if (answer) {
+      if (!waiting.has(answer)) return;
       const { resolve, reject } = waiting.get(answer);
       waiting.delete(answer);
       if (isError) reject(new Error("The app could not do it."));
@@ -663,6 +818,7 @@ function runAsProcess() {
       return;
     }
     try {
+      if (!Object.hasOwn(actions, name)) return;
       const result = await actions[name](...args);
       if (id) process.send({ answer: id, value: result });
     } catch (error) {
@@ -671,6 +827,6 @@ function runAsProcess() {
   });
 }
 
-module.exports = { startReceiver, cleanName, digitsOf, ALPN, PAIR_ALPN, NEAR_ALPN };
+module.exports = { startReceiver, cleanName, digitsOf, ALPN, PAIR_ALPN, NEAR_ALPN, LIBRARY_ALPN };
 
 if (require.main === module) runAsProcess();

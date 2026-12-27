@@ -3,7 +3,6 @@ const assert = require("node:assert/strict");
 // createDb skips without a Node build of better-sqlite3, and fails instead
 // when REQUIRE_DB_TESTS is set (CI).
 const { createDb } = require("./harness/db.js");
-const loadStartup = () => import("../../src/helpers/dictionaryStartup.js");
 
 test("setDictionary replaces the full dictionary (why a stale cache wipe was destructive)", (t) => {
   const db = createDb(t);
@@ -17,19 +16,14 @@ test("setDictionary replaces the full dictionary (why a stale cache wipe was des
   assert.deepEqual(db.getDictionary(), ["only-whispers"]);
 });
 
-test("startup reconcile preserves DB words that a stale renderer cache omitted (#1295)", async (t) => {
+test("startup reconcile preserves DB words that a stale renderer cache omitted (#1295)", (t) => {
   const db = createDb(t);
   if (!db) return;
-  const { chooseDictionaryStartupAction } = await loadStartup();
 
   db.setDictionary(["only-whispers", "Alice", "Bob", "Imported Term"]);
   const staleCache = ["only-whispers"];
-  const decision = chooseDictionaryStartupAction(db.getDictionary(), staleCache);
-  assert.equal(decision.action, "pull-db-to-local");
-
-  // After adopting the DB snapshot, rewriting that same list (agent name already
-  // present) must not delete the words the stale cache lacked.
-  db.setDictionary(decision.words);
+  const snapshot = db.library.initializeDictionary(staleCache);
+  assert.deepEqual(snapshot.words, db.getDictionary());
   assert.deepEqual(db.getDictionary(), ["only-whispers", "Alice", "Bob", "Imported Term"]);
 });
 

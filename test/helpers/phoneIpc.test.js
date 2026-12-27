@@ -10,7 +10,7 @@ const load = Module._load;
 Module._load = function (name, parent, main) {
   if (name === "electron") {
     return {
-      app: { getPath: () => "/tmp", getVersion: () => "test", on() {} },
+      app: { getPath: require("node:os").tmpdir, getVersion: () => "test", on() {} },
       ipcMain: { handle: (channel, handler) => handlers.set(channel, handler), on() {} },
       systemPreferences: { getMediaAccessStatus: () => "granted" },
     };
@@ -35,6 +35,7 @@ function setup() {
   const main = {
     phoneDictation,
     _phoneTexts: new Map(),
+    _retries: new Map(),
     windowManager: {
       mainWindow: { webContents: pill },
       controlPanelWindow: { webContents: panel },
@@ -51,7 +52,7 @@ const SETTINGS_CALLS = [
   ["get-phone-dictation", "getState"],
   ["set-phone-dictation-enabled", "setEnabled", true],
   ["allow-phone-in-firewall", "allowInFirewall"],
-  ["remove-phone", "removePhone", "some-id"],
+  ["remove-phone", "removePhone", "some-id", "generation"],
   ["start-phone-pairing", "startPairing"],
   ["stop-phone-pairing", "stopPairing"],
   ["answer-phone-digits", "answerDigits", "066487", true],
@@ -71,6 +72,25 @@ test("only the top frame of Settings changes the phone feature", async () => {
   assert.deepEqual(calls, [["setEnabled", false]], "only true turns it on");
 });
 
+test("only the Phone panel can see or answer a pending approval", async () => {
+  const { main, pill, panel, other, from, call } = setup();
+  const answers = [];
+  main.phoneLibrary = {
+    approval: () => ({ id: "request" }),
+    answer: (...args) => {
+      answers.push(args);
+      return true;
+    },
+  };
+  for (const event of [from(pill), from(other), from(panel, {}), from(panel, null)]) {
+    assert.equal(await call("get-phone-import", event), null);
+    assert.equal(await call("answer-phone-import", event, "request", true), false);
+  }
+  assert.deepEqual(await call("get-phone-import", from(panel)), { id: "request" });
+  assert.equal(await call("answer-phone-import", from(panel), "request", true), true);
+  assert.deepEqual(answers, [["request", true]]);
+});
+
 test("a phone text goes to the pill window and comes back only from there", async () => {
   const { main, pill, panel, other, from, call } = setup();
   const { signal } = new AbortController();
@@ -83,7 +103,7 @@ test("a phone text goes to the pill window and comes back only from there", asyn
   await call("phone-text-cleaned", from(pill), "another-id", "wrong");
   await call("phone-text-cleaned", from(pill), id, { text: "wrong" });
   await call("phone-text-cleaned", from(pill), id, "Clean.");
-  assert.equal(await work, "Clean.");
+  assert.deepEqual(await work, { text: "Clean.", failed: false });
   assert.equal(main._phoneTexts.size, 0);
 });
 
@@ -157,7 +177,7 @@ test("a stopped phone cleanup ends its Qwen request, and cannot start another on
   model.isLocalCleanupReady = () => true;
   model.cleanLocally = t.mock.fn(async () => "Clean.");
   const stop = new AbortController();
-  IPCHandlers.prototype._cleanPhoneText.call(main, "raw", stop.signal);
+  const cleanup = IPCHandlers.prototype._cleanPhoneText.call(main, "raw", stop.signal);
   const [[, phoneTextId]] = sent.splice(0);
   const ask = (options) =>
     call("local-cleanup-request", from(pill), "Clean up.", "raw", { ...options });
@@ -165,6 +185,7 @@ test("a stopped phone cleanup ends its Qwen request, and cannot start another on
   assert.equal((await ask({ phoneTextId })).success, true);
   assert.equal(model.cleanLocally.mock.calls[0].arguments[2].cancel, stop.signal);
   stop.abort();
+  await assert.rejects(cleanup, { name: "AbortError" });
   assert.deepEqual(sent, [["phone-text-cancelled", phoneTextId]]);
   assert.equal((await ask({ phoneTextId })).success, false);
   assert.equal(model.cleanLocally.mock.callCount(), 1);
@@ -196,7 +217,7 @@ function savePhone(settings, row) {
     },
     ...settings,
   };
-  calls.id = IPCHandlers.prototype._savePhoneDictation.call(main, row);
+  calls.result = IPCHandlers.prototype._savePhoneDictation.call(main, row);
   return calls;
 }
 const WAV = Buffer.alloc(44 + 32_000);
@@ -204,17 +225,26 @@ const WAV = Buffer.alloc(44 + 32_000);
 test("a phone dictation is kept like a normal one", () => {
   const speech = { source: "kiita", model: "kiita", modelRevision: "r1" };
   const done = savePhone({}, { text: "Clean.", rawText: "clean", wav: WAV, speech });
-  assert.equal(done.id, 7);
-  assert.deepEqual(done.rows, [["Clean.", "clean", undefined]]);
+  assert.deepEqual(done.result, { stored: true, rowId: 7 });
+  assert.deepEqual(done.rows, [["Clean.", "clean", { phoneState: "pending" }]]);
   assert.deepEqual(done.sounds, [[7, WAV.length], "sound.webm"]);
   const audio = { hasAudio: 1, audioDurationMs: 1000, provider: "kiita", model: "kiita@r1" };
   assert.deepEqual(done.audio, [[7, audio]]);
-  assert.deepEqual(sent, [["transcription-added", { id: 7 }]]);
+  assert.deepEqual(sent, [], "a pending dictation must not be announced");
 
   const error = new DOMException("Too late.", "TimeoutError");
   const failed = savePhone({}, { text: "", rawText: null, error, wav: WAV });
   assert.deepEqual(failed.rows, [
-    ["", null, { status: "failed", errorMessage: "Too late.", errorCode: null }],
+    [
+      "",
+      null,
+      {
+        phoneState: "pending",
+        status: "failed",
+        errorMessage: "Phone dictation failed",
+        errorCode: null,
+      },
+    ],
   ]);
   assert.equal(failed.sounds.length, 2, "Home needs the sound for Retry");
 });
@@ -229,7 +259,10 @@ test("the history settings also count for a phone dictation", () => {
   assert.deepEqual(noSound.sounds, []);
   for (const off of [settings(false, 30), { _retentionSettingsSynced: false }]) {
     const nothing = savePhone(off, row);
-    assert.equal(nothing.id, null);
+    assert.deepEqual(nothing.result, {
+      stored: false,
+      saveReason: off._retentionSettings ? "history_off" : "not_ready",
+    });
     assert.deepEqual([nothing.rows, nothing.sounds, sent], [[], [], []]);
   }
 });

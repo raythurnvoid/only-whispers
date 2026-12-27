@@ -166,7 +166,7 @@ function newWav(bytes) {
 
 // The sound of a file with a header from newWav(), as float samples. null for another file.
 function readOwnWav(file) {
-  if (!file.endsWith(".wav")) return null;
+  if (!file.endsWith(".wav") || fs.statSync(file).size > 8 * 1024 * 1024) return null;
   const wav = fs.readFileSync(file);
   if (!wav.subarray(8, 40).equals(newWav(0).subarray(8, 40))) return null;
   const samples = new Float32Array((wav.length - 44) >> 1);
@@ -177,7 +177,7 @@ function readOwnWav(file) {
 // A WebM file that the app made: a whole recording, a saved one or an upload. FFmpeg can read it
 // from the pipe. null for another file, which may need jumps.
 function readRecording(file) {
-  if (!file.endsWith(".audio")) return null;
+  if (!file.endsWith(".audio") || fs.statSync(file).size > 8 * 1024 * 1024) return null;
   const sound = fs.readFileSync(file);
   return sound.subarray(0, 4).toString("hex") === "1a45dfa3" ? sound : null;
 }
@@ -386,6 +386,7 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}, fromFile = fals
           words.push(await finalWindow(pcm.subarray(0, cut), false));
           // A cancelled live job may never send its final reply.
           if (live && timing.queuedEpochMs != null) process.send({ progress: true, timing });
+          if (!live && isWorker) process.send({ progress: true });
           base += cut;
           cutting = false;
           used = pcm.copy(pcm, 0, cut);

@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const React = require("react");
+const { deferred } = require("../helpers/harness/deferred");
 const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
 const { installInteractiveDom, findElement } = require("../lib/interactiveDom");
 
@@ -51,6 +52,7 @@ const MOCKS = {
 
 const row = (overrides = {}) => ({
   id: 5,
+  desktop_rev: 1,
   timestamp: "2026-12-23T09:00:00.000Z",
   status: "completed",
   text: "Clean words.",
@@ -122,7 +124,11 @@ async function setup(t, electronAPI = {}) {
 
 // The control panel's Home page with these history items.
 async function showHome(t, { items = [row()], ...electronAPI } = {}) {
-  const page = await setup(t, { getTranscriptions: async () => items, ...electronAPI });
+  const page = await setup(t, {
+    getTranscriptionSnapshot: async () => ({ transcriptions: items.slice(0, 50), revision: "1" }),
+    getTranscription: async (id) => items.find((item) => item.id === id) ?? null,
+    ...electronAPI,
+  });
   const vite = await page.load();
   const { default: ControlPanel } = await vite.ssrLoadModule("/components/ControlPanel.tsx");
   const { SettingsProvider } = await vite.ssrLoadModule("/hooks/useSettings.ts");
@@ -136,7 +142,7 @@ async function showHome(t, { items = [row()], ...electronAPI } = {}) {
       )
     );
   await open();
-  return { ...page, reopen: open };
+  return { ...page, reopen: open, vite };
 }
 
 test("play and copy path send only the history id, and need a recording", async (t) => {
@@ -189,9 +195,195 @@ test("an edit is saved from the dialog", async (t) => {
   assert.match(page.container.querySelector("section").textContent, /history\.editTitle/);
   await page.type("Better words.");
   await page.click(page.button("common.save"));
-  assert.deepEqual(saved, [[5, "Better words.", "um clean words"]]);
+  assert.deepEqual(saved, [[5, "Better words.", 1]]);
   assert.ok(!page.container.querySelector("section"), "the dialog closes after a save");
   assert.match(page.container.textContent, /Better words\./, "the row shows the new text");
+});
+
+for (const [field, open, save, write] of [
+  ["text", H + "editItem", "common.save", "updateTranscriptionText"],
+  ["reference_text", reviewWords, H + "confirmWords", "setTranscriptionReference"],
+]) {
+  test(`concurrent changes to ${field} need a choice before saving the draft`, async (t) => {
+    let update;
+    let current = row();
+    const writes = [];
+    const page = await showHome(t, {
+      canReviewTranscriptions: async () => field === "reference_text",
+      getTranscriptionSnapshot: async () => ({
+        transcriptions: [current],
+        revision: String(current.desktop_rev),
+      }),
+      onTranscriptionUpdated: (callback) => (update = callback),
+      [write]: async (...args) => {
+        writes.push(args);
+        return { success: true, transcription: { ...current, [field]: args[1], desktop_rev: 4 } };
+      },
+    });
+    const draft = () => page.container.querySelector("textarea");
+    const change = async (value) => {
+      current = { ...current, [field]: value, desktop_rev: current.desktop_rev + 1 };
+      await React.act(async () => update({ ...current, revision: String(current.desktop_rev) }));
+    };
+    await page.click(page.button(open));
+    await page.type("My draft");
+    await change("Phone edit");
+    assert.equal(draft().value, "My draft");
+    assert.match(
+      page.container.querySelector("section").textContent,
+      /Phone edit/,
+      "compare in the editor"
+    );
+    assert.ok(page.button(save).getAttribute("disabled") != null);
+    await React.act(async () =>
+      draft().dispatchEvent({ type: "keydown", key: "Enter", ctrlKey: true, bubbles: true })
+    );
+    assert.equal(writes.length, 0, "the shortcut cannot overwrite a change");
+    await page.click(page.button(H + "useLatest"));
+    assert.equal(draft().value, "Phone edit", "reload only by choice");
+    await page.type("Second draft");
+    await change("Another edit");
+    await page.click(page.button(H + "keepDraft"));
+    assert.equal(draft().value, "Second draft");
+    assert.equal(writes.length, 0, "keeping the draft does not save it");
+    await page.click(page.button(save));
+    assert.deepEqual(writes, [[5, "Second draft", 3]], "fresh Save uses the compared revision");
+  });
+
+  test(`phone deletion closes the ${field} editor`, async (t) => {
+    let remove;
+    const items = [row()];
+    const page = await showHome(t, {
+      items,
+      canReviewTranscriptions: async () => field === "reference_text",
+      onTranscriptionDeleted: (callback) => (remove = callback),
+    });
+    await page.click(page.button(open));
+    await page.type("Local draft");
+    items.pop();
+    await React.act(async () => remove({ id: 5, revision: "2" }));
+    assert.equal(page.container.querySelectorAll("textarea").length, 0, "deleted draft is gone");
+  });
+}
+
+test("a stale Review save shows confirmed silence and later removal as different changes", async (t) => {
+  let update;
+  const items = [row()];
+  const writes = [];
+  const page = await showHome(t, {
+    items,
+    canReviewTranscriptions: async () => true,
+    setTranscriptionReference: async (...args) => {
+      writes.push(args);
+      return { success: false };
+    },
+    onTranscriptionUpdated: (callback) => (update = callback),
+  });
+  await page.click(page.button(reviewWords));
+  await page.type("Review draft");
+  items[0] = row({ reference_text: "", desktop_rev: 2 });
+  await page.click(page.button(H + "confirmWords"));
+  assert.deepEqual(writes, [[5, "Review draft", 1]], "Save uses the opening revision");
+  assert.match(page.container.querySelector("section").textContent, /history\.noSpeech/);
+  assert.ok(page.button(H + "removeReview").getAttribute("disabled") != null);
+  items[0] = row({ desktop_rev: 3 });
+  await React.act(async () => update({ ...items[0], revision: "3" }));
+  assert.match(page.container.querySelector("section").textContent, /history\.noReview/);
+  assert.ok(!page.button(H + "removeReview"));
+  await page.click(page.button(H + "useLatest"));
+  assert.equal(page.container.querySelector("textarea").value, items[0].stt_raw_text);
+});
+
+test("phone edits off the first page still reach the draft, and Clear closes it", async (t) => {
+  const items = [row()];
+  let added, updated, cleared;
+  const late = deferred();
+  const reads = [];
+  let current = late.promise;
+  const page = await showHome(t, {
+    items,
+    getTranscription: async (id) => {
+      reads.push(id);
+      return current;
+    },
+    onTranscriptionAdded: (callback) => (added = callback),
+    onTranscriptionUpdated: (callback) => (updated = callback),
+    onTranscriptionsCleared: (callback) => (cleared = callback),
+  });
+  await page.click(page.button(H + "editItem"));
+  await page.type("My draft");
+  items.unshift(...Array.from({ length: 50 }, (_, i) => row({ id: 55 - i })));
+  await React.act(async () => added({ ...items[0], revision: "51" }));
+  current = row({ text: "Edited off page", desktop_rev: 2 });
+  await React.act(async () => updated({ ...current, revision: "52" }));
+  await React.act(async () => late.resolve(null));
+  assert.deepEqual(reads, [5, 5], "only the open row needs a lookup");
+  assert.equal(page.container.querySelector("textarea")?.value, "My draft");
+  assert.match(page.container.querySelector("section").textContent, /Edited off page/);
+  current = null;
+  items.length = 0;
+  await React.act(async () => cleared({ revision: "53" }));
+  assert.equal(page.container.querySelectorAll("textarea").length, 0, "Clear closes the editor");
+});
+
+test("Clear after an upload uses its revision even if speech failed before the added event", async (t) => {
+  let revision = "1";
+  let added;
+  const items = [row({ id: 4, has_audio: 0 })];
+  const cleared = [];
+  const page = await showHome(t, {
+    getTranscriptionSnapshot: async () => ({ transcriptions: items.slice(), revision }),
+    onTranscriptionAdded: (callback) => (added = callback),
+    importAudioFile: async () => {
+      revision = "3";
+      const transcription = row({ text: "", status: "failed", desktop_rev: 2 });
+      items.unshift(transcription);
+      return { success: true, transcription, revision };
+    },
+    retryTranscription: async () => ({ success: false }),
+    clearTranscriptions: async (rev) => {
+      cleared.push(rev);
+      return { success: false };
+    },
+  });
+  await page.click(page.button(H + "uploadAudio"));
+  const canRetry = !!page.button(H + "retryTranscription");
+  await page.click(page.button(H + "clearAll"));
+  await React.act(async () => added({ ...items[0], revision: "3" }));
+  revision = "4";
+  items.unshift(row({ id: 6 }));
+  await React.act(async () => added({ ...items[0], revision }));
+  await page.click(page.button("Confirm"));
+  assert.deepEqual(cleared, ["3"], "Clear uses the upload revision from when it opened");
+  assert.ok(canRetry, "the upload stays for Retry");
+});
+
+test("audio expiry removes Play and Review and updates Clear without a focus change", async (t) => {
+  let update;
+  let current = row();
+  const cleared = [];
+  const page = await showHome(t, {
+    canReviewTranscriptions: async () => true,
+    getTranscriptionSnapshot: async () => ({
+      transcriptions: [current],
+      revision: String(current.desktop_rev),
+    }),
+    onTranscriptionUpdated: (callback) => (update = callback),
+    clearTranscriptions: async (rev) => {
+      cleared.push(rev);
+      return { success: true };
+    },
+  });
+  await page.click(page.button(reviewWords));
+  await page.type("Review draft");
+  current = row({ has_audio: 0, desktop_rev: 2 });
+  await React.act(async () => update({ revision: "2" }));
+  assert.equal(page.container.querySelectorAll("textarea").length, 0, "expired Review closes");
+  assert.ok(!page.button(H + "playAudio"));
+  assert.ok(!page.button(reviewWords));
+  await page.click(page.button(H + "clearAll"));
+  await page.click(page.button("Confirm"));
+  assert.deepEqual(cleared, ["2"]);
 });
 
 test("typed text stays when its row leaves the list, the page changes or the save fails", async (t) => {
@@ -214,7 +406,8 @@ test("typed text stays when its row leaves the list, the page changes or the sav
   const kept = (when) =>
     assert.equal(page.container.querySelector("textarea")?.value, "Typed for a long time", when);
 
-  await React.act(async () => addRow(row({ id: 101, text: "New dictation" })));
+  items.unshift(row({ id: 101, text: "New dictation" }));
+  await React.act(async () => addRow({ ...items[0], revision: "2" }));
   assert.doesNotMatch(page.container.textContent, /Item 51/, "the edited row is gone");
   kept("a new dictation pushed the row out");
   await page.click(page.button("common.save"));
@@ -261,13 +454,18 @@ for (const [name, open, title] of [
 test("an item can't be edited while it is transcribed again, also after a page change", async (t) => {
   let finish, showWord, showHomePage;
   let word = null;
+  const items = [row()];
   const page = await showHome(t, {
+    items,
     canReviewTranscriptions: async () => true,
     retryTranscription: () => new Promise((resolve) => (finish = resolve)),
     onShowDictionaryWord: (callback) => (showWord = callback),
     getPendingDictionaryWord: async () => word,
     onShowHome: (callback) => (showHomePage = callback),
-    importAudioFile: async () => ({ success: true, transcription: row({ id: 6 }) }),
+    importAudioFile: async () => {
+      items.unshift(row({ id: 6 }));
+      return { success: true, transcription: items[0], revision: "3" };
+    },
   });
   const locked = () =>
     [`${H}editItem`, reviewWords].map(
@@ -297,14 +495,22 @@ test("an item stays locked while Qwen takes over from Luna, and a later edit is 
   // From 50 words, Luna cleans up first.
   const raw = "word ".repeat(50).trim();
   let text = raw;
+  const items = [row()];
   const page = await showHome(t, {
+    items,
     chatgptStatus: async () => ({ signedIn: true }),
     localCleanupReady: async () => true,
-    retryTranscription: async (id) => ({
-      success: true,
-      transcription: row({ id, text: raw, raw_text: raw }),
-    }),
-    importAudioFile: async () => ({ success: true, transcription: row({ id: 6 }) }),
+    retryTranscription: async (id, { rev }) => {
+      assert.equal(rev, 1);
+      // The pill now finishes cleanup before main answers the panel.
+      const { cleanSavedText } = await page.vite.ssrLoadModule("/utils/cleanSavedText.ts");
+      text = await cleanSavedText(raw, () => {}, "test-retry");
+      return { success: true, transcription: row({ id, text, raw_text: raw }) };
+    },
+    importAudioFile: async () => {
+      items.unshift(row({ id: 6 }));
+      return { success: true, transcription: items[0], revision: "3" };
+    },
     updateTranscriptionText: async (id, newText) => {
       text = newText;
       return { success: true, transcription: row({ id, text, raw_text: raw }) };

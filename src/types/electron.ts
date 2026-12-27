@@ -104,10 +104,25 @@ export interface PluginTargetChange {
   onlyUserPicks: boolean;
 }
 
+export interface DictionarySnapshot {
+  words: string[];
+  d: string;
+}
+
+export interface PhoneImportApproval {
+  id: string;
+  name: string;
+  byteLength?: string;
+  budget: string;
+  expiresAt: number;
+}
+
 export interface PairedPhone {
   id: string;
   name: string;
   addedAt: string;
+  generation: string;
+  pending?: boolean;
 }
 
 export interface PhoneDictationState {
@@ -115,7 +130,9 @@ export interface PhoneDictationState {
   // "firewall": Windows Firewall has no rule for it yet. "blocked": it has a rule against this app.
   // "ports": other programs use all of our ports. "failed": it could not start.
   problem: "firewall" | "blocked" | "ports" | "failed" | null;
+  tailscaleOnly?: boolean;
   phones: PairedPhone[];
+  accessWarning?: boolean;
 }
 
 // A phone that pairs without the QR code. digits: the user compares them with the phone.
@@ -237,6 +254,8 @@ export type ProxyTranscriptionResult =
 
 export interface TranscriptionItem {
   id: number;
+  desktop_rev: number;
+  revision?: string;
   text: string;
   raw_text: string | null;
   stt_raw_text: string | null;
@@ -626,26 +645,42 @@ declare global {
           errorCode?: TranscriptionErrorCode;
           clientTranscriptionId?: string;
           analyticsOccurredAt?: string;
+          spooled?: boolean;
+          expectAudio?: boolean;
         }
-      ) => Promise<{ id: number; success: boolean; transcription?: TranscriptionItem }>;
+      ) => Promise<{
+        id?: number;
+        success: boolean;
+        transcription?: TranscriptionItem;
+        existing?: "text" | "complete";
+      }>;
+      syncRecordingSpools: (
+        change: { discarded: string } | { remaining: string[] }
+      ) => Promise<void>;
+      removeEmptyRecording: (id: number, rev: number) => Promise<void>;
       getTranscriptions: (
         limit?: number,
         options?: { includeDiscarded?: boolean }
       ) => Promise<TranscriptionItem[]>;
-      clearTranscriptions: () => Promise<{ cleared: number; success: boolean }>;
-      deleteTranscription: (id: number) => Promise<{ success: boolean }>;
+      getTranscription: (id: number) => Promise<TranscriptionItem | null>;
+      getTranscriptionSnapshot: (
+        limit: number,
+        includeDiscarded: boolean
+      ) => Promise<{ transcriptions: TranscriptionItem[]; revision: string }>;
+      clearTranscriptions: (revision: string) => Promise<{ cleared: number; success: boolean }>;
+      deleteTranscription: (id: number, rev: number) => Promise<{ success: boolean }>;
 
       // Audio retention operations
       saveTranscriptionAudio: (
         id: number,
-        audioBuffer: ArrayBuffer,
+        audioBuffer: ArrayBuffer | null,
         metadata?: {
           durationMs?: number;
           provider?: string;
           model?: string;
           stt?: { text: string; provider: string; model: string; latencyMs: number | null };
         }
-      ) => Promise<{ success: boolean; path?: string }>;
+      ) => Promise<{ success: boolean; path?: string; code?: "gone" }>;
       mergeAudioSegments: (
         segments: Array<{ buffer: ArrayBuffer; mimeType: string }>
       ) => Promise<
@@ -665,13 +700,16 @@ declare global {
       }) => void;
       retryTranscription: (
         id: number,
-        settings?: {
+        settings: {
+          rev: number;
           cloudTranscriptionModel?: string;
           preferredLanguage?: string;
         }
       ) => Promise<{
         success: boolean;
         transcription?: TranscriptionItem;
+        cleanupFailed?: boolean;
+        cleanupMessageKey?: string;
         warning?: string;
         error?: string;
         code?: string;
@@ -680,23 +718,29 @@ declare global {
       updateTranscriptionText: (
         id: number,
         text: string,
-        rawText: string | null
-      ) => Promise<{ success: boolean; transcription?: TranscriptionItem; error?: string }>;
+        rev: number
+      ) => Promise<{
+        success: boolean;
+        transcription?: TranscriptionItem;
+        error?: string;
+        code?: "busy";
+      }>;
       canReviewTranscriptions: () => Promise<boolean>;
       setTranscriptionReference: (
         id: number,
-        text: string | null
-      ) => Promise<{ success: boolean; transcription?: TranscriptionItem }>;
+        text: string | null,
+        rev: number
+      ) => Promise<{ success: boolean; transcription?: TranscriptionItem; code?: "busy" }>;
 
       // Dictionary operations
-      getDictionary: () => Promise<string[]>;
-      /** Replaces the whole dictionary — omitted words are deleted. Prefer applyDictionaryChanges. */
-      setDictionary: (words: string[]) => Promise<{ success: boolean }>;
-      applyDictionaryChanges?: (changes: {
+      getDictionary: (legacy?: string[]) => Promise<DictionarySnapshot>;
+      applyDictionaryChanges: (changes: {
+        d: string;
         add?: string[];
         remove?: string[];
-      }) => Promise<{ success: boolean; added: number; removed: number }>;
-      onDictionaryUpdated?: (callback: (words: string[]) => void) => () => void;
+        replace?: string[];
+      }) => Promise<DictionarySnapshot & { success: boolean }>;
+      onDictionaryUpdated?: (callback: (snapshot: DictionarySnapshot) => void) => () => void;
       getSnippets?: () => Promise<Array<{ trigger: string; replacement: string }>>;
       setSnippets?: (
         snippets: Array<{ trigger: string; replacement: string }>
@@ -726,14 +770,21 @@ declare global {
       importAudioFile: () => Promise<{
         success: boolean;
         transcription?: TranscriptionItem;
+        revision?: string;
         error?: string;
       }>;
 
       // Database event listeners
       onTranscriptionAdded?: (callback: (item: TranscriptionItem) => void) => () => void;
-      onTranscriptionUpdated?: (callback: (item: TranscriptionItem) => void) => () => void;
-      onTranscriptionDeleted?: (callback: (payload: { id: number }) => void) => () => void;
-      onTranscriptionsCleared?: (callback: (payload: { cleared: number }) => void) => () => void;
+      onTranscriptionUpdated?: (
+        callback: (item: TranscriptionItem | { revision: string }) => void
+      ) => () => void;
+      onTranscriptionDeleted?: (
+        callback: (payload: { id: number; revision?: string }) => void
+      ) => () => void;
+      onTranscriptionsCleared?: (
+        callback: (payload: { cleared?: number; revision?: string }) => void
+      ) => () => void;
 
       // API key management
       getOpenAIKey: () => Promise<string>;
@@ -1035,9 +1086,14 @@ declare global {
       onPhoneCutOff?: (callback: (isCutOff: boolean) => void) => () => void;
 
       getPhoneDictation: () => Promise<PhoneDictationState | null>;
+      getPhoneImport: () => Promise<PhoneImportApproval | null>;
+      answerPhoneImport: (id: string, allow: boolean) => Promise<boolean>;
+      onPhoneImportChanged: (
+        callback: (approval: PhoneImportApproval | null) => void
+      ) => () => void;
       setPhoneDictationEnabled: (enabled: boolean) => Promise<PhoneDictationState | null>;
       allowPhoneInFirewall: () => Promise<PhoneDictationState | null>;
-      removePhone: (id: string) => Promise<PhoneDictationState | null>;
+      removePhone: (id: string, generation: string) => Promise<PhoneDictationState | null>;
       startPhonePairing: () => Promise<{ image: string; until: number } | null>;
       stopPhonePairing: () => Promise<void>;
       answerPhoneDigits: (digits: string, isEqual: boolean) => Promise<void>;
@@ -1046,7 +1102,12 @@ declare global {
       onControlPanelHidden?: (callback: () => void) => () => void;
       onPhoneTextToClean?: (callback: (id: string, text: string) => void) => () => void;
       onPhoneTextCancelled?: (callback: (id: string) => void) => () => void;
-      phoneTextCleaned: (id: string, text: string) => Promise<void>;
+      phoneTextCleaned: (
+        id: string,
+        text: string,
+        failed: boolean,
+        cleanupMessageKey?: string
+      ) => Promise<void>;
 
       getLocalCleanupStatus: () => Promise<LocalCleanupStatus | null>;
       getSetupState: () => Promise<SetupState>;

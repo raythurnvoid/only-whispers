@@ -13,10 +13,9 @@ import {
   useRetryingIds,
   setRetryingIds,
   initializeTranscriptions,
-  removeTranscription as removeFromStore,
+  historyChanged,
+  historyRevision,
   updateTranscription as updateInStore,
-  clearTranscriptions as clearStore,
-  addTranscription as addToStore,
 } from "../stores/transcriptionStore";
 import { getSettings } from "../stores/settingsStore";
 import ControlPanelSidebar from "./ControlPanelSidebar";
@@ -24,7 +23,6 @@ import ControlPanelTopBar from "./ControlPanelTopBar";
 import { useControlPanelNavItems, type ControlPanelView } from "./controlPanelNav";
 import { getCachedPlatform } from "../utils/platform";
 import { isAccessibilitySkipped } from "../utils/permissions";
-import { cleanSavedText } from "../utils/cleanSavedText";
 import HistoryView from "./HistoryView";
 import TranscriptTextEditor from "./ui/TranscriptTextEditor";
 import type { TranscriptionItem } from "../types/electron";
@@ -58,6 +56,7 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
   const [editing, setEditing] = useState<{
     item: TranscriptionItem;
     field: "text" | "reference";
+    baseRev: number;
     opener?: HTMLElement | null;
   } | null>(null);
   const retryingIds = useRetryingIds();
@@ -103,6 +102,38 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
   useEffect(() => {
     loadTranscriptions();
   }, [loadTranscriptions]);
+
+  const editingId = editing?.item.id;
+  useEffect(() => {
+    if (editingId == null) return;
+    let active = true;
+    const check = (item: TranscriptionItem | null) => {
+      if (!active) return;
+      setEditing((current) => {
+        if (current?.item.id !== editingId) return current;
+        if (!item) return null;
+        const review = current.field === "reference";
+        if (review && !item.has_audio) return null;
+        if (
+          item.status !== "completed" &&
+          !(review && item.status === "failed" && item.stt_raw_text === "")
+        )
+          return null;
+        return item.desktop_rev > current.item.desktop_rev ? { ...current, item } : current;
+      });
+    };
+    // Missing from the latest 50 can mean a new dictation pushed it off the page.
+    const item = history.find((row) => row.id === editingId);
+    if (item) check(item);
+    else
+      void window.electronAPI
+        .getTranscription(editingId)
+        .then(check)
+        .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [editingId, history]);
 
   usePalazzoTheme();
 
@@ -200,15 +231,15 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
 
   const deleteTranscription = useCallback(
     async (id: number) => {
+      const rev = history.find((item) => item.id === id)?.desktop_rev;
+      if (rev == null) return;
       showConfirmDialog({
         title: t("controlPanel.history.deleteTitle"),
         description: t("controlPanel.history.deleteDescription"),
         onConfirm: async () => {
           try {
-            const result = await window.electronAPI.deleteTranscription(id);
-            if (result.success) {
-              removeFromStore(id);
-            } else {
+            const result = await window.electronAPI.deleteTranscription(id, rev);
+            if (!result.success) {
               showAlertDialog({
                 title: t("controlPanel.history.couldNotDeleteTitle"),
                 description: t("controlPanel.history.couldNotDeleteDescription"),
@@ -224,18 +255,18 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
         variant: "destructive",
       });
     },
-    [showConfirmDialog, showAlertDialog, t]
+    [history, showConfirmDialog, showAlertDialog, t]
   );
 
   const clearAllTranscriptions = useCallback(() => {
+    const revision = historyRevision();
     showConfirmDialog({
       title: t("controlPanel.history.clearAllTitle"),
       description: t("controlPanel.history.clearAllDescriptionDevice"),
       onConfirm: async () => {
         try {
-          const result = await window.electronAPI.clearTranscriptions();
+          const result = await window.electronAPI.clearTranscriptions(revision);
           if (result.success) {
-            clearStore();
             toast({
               title: t("controlPanel.history.clearAllSuccess"),
               variant: "success",
@@ -259,18 +290,29 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
   }, [showConfirmDialog, showAlertDialog, toast, t]);
 
   const finishEdit = (result?: { success: boolean; transcription?: TranscriptionItem | null }) => {
-    if (!result?.success || !result.transcription) return false;
+    if (!result?.success || !result.transcription) {
+      // A stale Save can arrive before the change event.
+      historyChanged();
+      return false;
+    }
     updateInStore(result.transcription);
-    setEditing(null);
+    setEditing((current) => (current?.item.id === result.transcription.id ? null : current));
     return true;
   };
 
-  // The raw transcript stays as it was heard; only the shown text changes.
-  const saveText = async ({ id, raw_text }: TranscriptionItem, text: string) =>
-    finishEdit(await window.electronAPI.updateTranscriptionText(id, text, raw_text));
+  const resolveConflict =
+    editing && editing.baseRev !== editing.item.desktop_rev
+      ? () => setEditing({ ...editing, baseRev: editing.item.desktop_rev })
+      : undefined;
 
-  const saveReference = async (id: number, text: string | null) =>
-    finishEdit(await window.electronAPI.setTranscriptionReference(id, text));
+  // The raw transcript stays as it was heard; only the shown text changes.
+  const saveText = async (text: string) =>
+    finishEdit(await window.electronAPI.updateTranscriptionText(editingId, text, editing.baseRev));
+
+  const saveReference = async (text: string | null) =>
+    finishEdit(
+      await window.electronAPI.setTranscriptionReference(editingId, text, editing.baseRev)
+    );
 
   const playAudio = useCallback(
     async (id: number) => {
@@ -327,34 +369,26 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
   );
 
   const retryTranscription = useCallback(
-    async (id: number, options?: { isRecover?: boolean }) => {
+    async (id: number, options?: { isRecover?: boolean; rev?: number }) => {
+      const rev = options?.rev ?? history.find((item) => item.id === id)?.desktop_rev;
+      if (rev == null) return;
       setRetryingIds((ids) => [...ids, id]);
       try {
         const s = getSettings();
         const result = await window.electronAPI.retryTranscription(id, {
+          rev,
           cloudTranscriptionModel: s.cloudTranscriptionModel,
           preferredLanguage: s.preferredLanguage,
         });
         if (result.success && result.transcription) {
-          const rawText = result.transcription.text;
-          let finalTranscription = result.transcription;
-          // When cleanup fails the row keeps its raw transcript, so the retry must not look
-          // like it cleaned anything — report why, the way dictation does (#2091).
-          const text = await cleanSavedText(rawText, (error) =>
+          if (result.cleanupFailed) {
             toast({
               title: t("app.toasts.cleanupFailed.title"),
-              ...providerErrorToastProps(error, t),
+              description: result.cleanupMessageKey && t(result.cleanupMessageKey),
               variant: "destructive",
-            })
-          );
-          if (text !== rawText) {
-            const updated = await window.electronAPI.updateTranscriptionText(id, text, rawText);
-            if (updated.success && updated.transcription) {
-              finalTranscription = updated.transcription;
-            }
+            });
           }
-
-          updateInStore(finalTranscription);
+          updateInStore(result.transcription);
           toast({
             title: t(
               options?.isRecover
@@ -382,7 +416,7 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
         setRetryingIds((ids) => ids.filter((retrying) => retrying !== id));
       }
     },
-    [toast, t]
+    [history, toast, t]
   );
 
   // An uploaded file becomes a failed row with its audio, then runs the same
@@ -401,8 +435,10 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
         }
         return;
       }
-      addToStore(imported.transcription);
-      await retryTranscription(imported.transcription.id);
+      historyChanged(imported);
+      await retryTranscription(imported.transcription.id, {
+        rev: imported.transcription.desktop_rev,
+      });
     } finally {
       setIsUploading(false);
     }
@@ -451,7 +487,8 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
         <TranscriptTextEditor
           title={t("controlPanel.history.editTitle")}
           initialText={editing.item.text}
-          onSave={(text) => saveText(editing.item, text)}
+          onResolveConflict={resolveConflict}
+          onSave={saveText}
           onCancel={() => setEditing(null)}
         />
       )}
@@ -464,12 +501,9 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
             editing.item.reference_text ?? editing.item.stt_raw_text ?? editing.item.raw_text ?? ""
           }
           onPlayAudio={() => playAudio(editing.item.id)}
-          onSave={(text) => saveReference(editing.item.id, text)}
-          onRemove={
-            editing.item.reference_text != null
-              ? () => saveReference(editing.item.id, null)
-              : undefined
-          }
+          onResolveConflict={resolveConflict}
+          onSave={saveReference}
+          onRemove={editing.item.reference_text != null ? () => saveReference(null) : undefined}
           onCancel={() => setEditing(null)}
         />
       )}
@@ -539,7 +573,9 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
                   hotkey={hotkey}
                   copyToClipboard={copyToClipboard}
                   deleteTranscription={deleteTranscription}
-                  onEdit={(item, field, opener) => setEditing({ item, field, opener })}
+                  onEdit={(item, field, opener) =>
+                    setEditing({ item, field, opener, baseRev: item.desktop_rev })
+                  }
                   clearAllTranscriptions={clearAllTranscriptions}
                   onPlayAudio={playAudio}
                   onShowAudioInFolder={showAudioInFolder}

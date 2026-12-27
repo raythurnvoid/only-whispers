@@ -52,7 +52,7 @@ test("the pill window cleans up phone dictations", async (t) => {
     api.localCleanupReady = async () => false;
     const fetch = t.mock.method(globalThis, "fetch", async () => lunaAnswer());
     await clean("a", RAW);
-    assert.deepEqual(cleaned.splice(0), [["a", CLEAN]]);
+    assert.deepEqual(cleaned.splice(0), [["a", CLEAN, false, undefined]]);
     assert.equal(fetch.mock.callCount(), 1);
     assert.equal(api.chatgptSocketResponse.mock.callCount(), 0);
   });
@@ -61,7 +61,7 @@ test("the pill window cleans up phone dictations", async (t) => {
     api.localCleanupReady = async () => true;
     api.localCleanupRequest = t.mock.fn(async () => ({ success: true, ready: true, text: CLEAN }));
     await clean("b", RAW);
-    assert.deepEqual(cleaned.splice(0), [["b", CLEAN]]);
+    assert.deepEqual(cleaned.splice(0), [["b", CLEAN, false, undefined]]);
     assert.equal(api.localCleanupRequest.mock.calls[0].arguments[2].phoneTextId, "b");
   });
 
@@ -88,8 +88,18 @@ test("the pill window cleans up phone dictations", async (t) => {
   await t.test("after a failure the text comes back without cleanup", async () => {
     t.mock.method(globalThis, "fetch", async () => new Response("no", { status: 500 }));
     await clean("d", RAW);
-    assert.deepEqual(cleaned.splice(0), [["d", RAW]]);
-    assert.ok(warnings.at(-1).error, "the Logs page gets the reason");
+    assert.deepEqual(cleaned.splice(0), [["d", RAW, true, undefined]]);
+    assert.equal(warnings.at(-1)?.error, "cleanup_failed", "the log gets only a safe code");
+  });
+
+  await t.test("a desktop Retry can explain a failed local cleanup", async () => {
+    api.chatgptStatus = async () => ({ signedIn: false });
+    api.localCleanupReady = async () => true;
+    api.localCleanupRequest = async () => ({ success: false, error: "Private provider detail" });
+    await clean("e", RAW);
+    assert.equal(cleaned[0][3], "hooks.audioRecording.errorDescriptions.localCleanupFailed");
+    assert.deepEqual(cleaned[0].slice(0, 3), ["e", RAW, true]);
+    assert.equal(warnings.at(-1)?.error, "cleanup_failed");
   });
 
   await React.act(async () => root.unmount());

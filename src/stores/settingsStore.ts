@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { API_ENDPOINTS } from "../config/constants";
 import i18n, { normalizeUiLanguage } from "../i18n";
-import { chooseDictionaryStartupAction } from "../helpers/dictionaryStartup";
+import type { DictionarySnapshot } from "../types/electron";
 import logger from "../utils/logger";
 import type { ChineseScriptPreference, InferenceMode } from "../types/electron";
 import { normalizeEmailDraftTarget, type EmailDraftTargetSetting } from "../utils/emailDraftTarget";
@@ -390,9 +390,15 @@ export interface SettingsState
   setCloudTranscriptionModel: (value: string) => void;
   setCleanupCloudMode: (value: string) => void;
   setCleanupCloudBaseUrl: (value: string) => void;
+  dictionaryRevision: string;
   setCustomDictionary: (words: string[]) => void;
-  updateCustomDictionary: (changes: { add?: string[]; remove?: string[] }) => void;
-  applyCustomDictionaryFromExternal: (words: string[]) => void;
+  updateCustomDictionary: (changes: {
+    add?: string[];
+    remove?: string[];
+    replace?: string[];
+    d?: string;
+  }) => Promise<boolean>;
+  applyCustomDictionaryFromExternal: (snapshot: DictionarySnapshot) => void;
   setSnippets: (snippets: Snippet[]) => void;
   applySnippetsFromExternal: (snippets: Snippet[]) => void;
   setUseDictationAgent: (value: boolean) => void;
@@ -600,6 +606,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   cleanupCloudMode: readString("cleanupCloudMode", "byok"),
   cleanupCloudBaseUrl: readString("cleanupCloudBaseUrl", API_ENDPOINTS.OPENAI_BASE),
   customDictionary: readStringArray("customDictionary", []),
+  dictionaryRevision: "",
   snippets: (() => {
     try {
       const parsed = JSON.parse(readString("snippets", "[]"));
@@ -742,63 +749,27 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   setCleanupProvider: createStringSetter("cleanupProvider"),
   setCleanupModel: createStringSetter("cleanupModel"),
 
-  // Replaces the whole dictionary: anything absent from `words` is deleted.
-  // Editing specific words wants updateCustomDictionary instead (#1295).
-  setCustomDictionary: (words: string[]) => {
-    if (isBrowser) localStorage.setItem("customDictionary", JSON.stringify(words));
-    set({ customDictionary: words });
-    window.electronAPI?.setDictionary(words).catch((err) => {
-      logger.warn(
-        "Failed to sync dictionary to SQLite",
-        { error: (err as Error).message },
-        "settings"
-      );
-    });
+  setCustomDictionary: (words) => {
+    void get().updateCustomDictionary({ replace: words });
   },
 
-  updateCustomDictionary: ({ add = [], remove = [] }) => {
-    const removeLower = new Set(remove.map((w) => w.toLowerCase()));
-    const addLower = new Set(add.map((w) => w.toLowerCase()));
-    // Optimistic so the UI updates immediately; the stored list replaces it below.
-    const optimistic = [
-      ...get().customDictionary.filter((w) => {
-        const lower = w.toLowerCase();
-        return !removeLower.has(lower) && !addLower.has(lower);
-      }),
-      ...add,
-    ];
-    if (isBrowser) localStorage.setItem("customDictionary", JSON.stringify(optimistic));
-    set({ customDictionary: optimistic });
-
-    const api = window.electronAPI;
-    if (!api) return;
-    // Older preloads have no delta channel; fall back rather than drop the edit.
-    const written = api.applyDictionaryChanges
-      ? api.applyDictionaryChanges({ add, remove })
-      : api.setDictionary(optimistic);
-
-    written
-      .then(async () => {
-        // SQLite owns ordering, casing and dedupe — adopt what it stored.
-        const stored = await api.getDictionary?.();
-        if (stored) {
-          if (isBrowser) localStorage.setItem("customDictionary", JSON.stringify(stored));
-          set({ customDictionary: stored });
-        }
-      })
-      .catch((err) => {
-        logger.warn(
-          "Failed to apply dictionary changes to SQLite",
-          { error: (err as Error).message },
-          "settings"
-        );
-      });
+  updateCustomDictionary: async ({ d = get().dictionaryRevision, ...changes }) => {
+    try {
+      if (!d) return false;
+      const result = await window.electronAPI.applyDictionaryChanges({ ...changes, d });
+      get().applyCustomDictionaryFromExternal(result);
+      return result.success;
+    } catch {
+      return false;
+    }
   },
 
-  // For broadcasts from main process — DB is already authoritative, only update UI.
-  applyCustomDictionaryFromExternal: (words: string[]) => {
-    if (isBrowser) localStorage.setItem("customDictionary", JSON.stringify(words));
-    set({ customDictionary: words });
+  // Both windows receive the same committed revision. An older reply can arrive last.
+  applyCustomDictionaryFromExternal: ({ words, d }) => {
+    if (!d || (get().dictionaryRevision && BigInt(d) <= BigInt(get().dictionaryRevision))) return;
+    // The old cache is only an input for the first migration. SQLite owns later edits.
+    if (isBrowser) localStorage.removeItem("customDictionary");
+    set({ customDictionary: words, dictionaryRevision: d });
   },
 
   setSnippets: (snippets: Snippet[]) => {
@@ -1207,19 +1178,12 @@ export async function initializeSettings(): Promise<void> {
       useSettingsStore.setState({ preferredLanguage: migratedLang });
     }
 
-    // Sync dictionary from SQLite <-> localStorage.
-    // Prefer SQLite when both sides have entries so a stale cache cannot win (#1295).
+    // Only the database knows whether the old local list has already been imported.
     try {
       if (window.electronAPI.getDictionary) {
-        const currentDictionary = useSettingsStore.getState().customDictionary;
-        const dbWords = await window.electronAPI.getDictionary();
-        const decision = chooseDictionaryStartupAction(dbWords, currentDictionary);
-        if (decision.action === "push-local-to-db") {
-          await window.electronAPI.setDictionary(decision.words);
-        } else if (decision.action === "pull-db-to-local") {
-          if (isBrowser) localStorage.setItem("customDictionary", JSON.stringify(decision.words));
-          useSettingsStore.setState({ customDictionary: decision.words });
-        }
+        const state = useSettingsStore.getState();
+        const snapshot = await window.electronAPI.getDictionary(state.customDictionary);
+        state.applyCustomDictionaryFromExternal(snapshot);
       }
     } catch (err) {
       logger.warn(
@@ -1260,6 +1224,7 @@ export async function initializeSettings(): Promise<void> {
     if (!event.key || event.storageArea !== localStorage || event.newValue === null) return;
 
     const { key, newValue } = event;
+    if (key === "customDictionary" || key === "dictionaryRevision") return;
 
     if (key.startsWith("customPrompt.")) {
       const kind = key.slice("customPrompt.".length) as PromptKind;

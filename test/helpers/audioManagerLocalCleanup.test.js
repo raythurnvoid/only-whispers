@@ -1003,7 +1003,7 @@ test("local cleanup routing", async (t) => {
   // Only the address check rejects this one after the saved instructions.
   const CHANGED = tidy(WRITTEN).replace("anna.b.miller", "anna-b-miller");
 
-  await t.test("(k) history retry and upload follow the same routes", async () => {
+  await t.test("(k) history retry and upload follow the same routes", async (t) => {
     const source = fs.readFileSync(
       path.resolve(__dirname, "../../src/components/ControlPanel.tsx"),
       "utf8"
@@ -1039,14 +1039,27 @@ test("local cleanup routing", async (t) => {
     const toasts = [];
     let saved;
     let savedRaw;
+    let reply;
+    // The pill uses HTTP so it leaves the sockets free for dictation.
+    t.mock.method(globalThis, "fetch", async () => {
+      calls.push({ name: "fetch" });
+      if (!reply) return new Response("failed", { status: 400 });
+      return new Response(
+        `data: ${JSON.stringify({ type: "response.output_text.delta", delta: reply })}\n\n` +
+          'data: {"type":"response.completed"}\n\n'
+      );
+    });
     const [retry, uploadFile] = vm.runInNewContext(`${code}\n[retryTranscription, upload]`, {
       window,
       getSettings: settingsModule.getSettings,
-      cleanSavedText,
+      history: [{ id: 7, desktop_rev: 1 }],
       setIsUploading: () => {},
-      addToStore: () => {},
+      historyChanged: () => {},
       setRetryingIds: () => {},
-      updateInStore: () => {},
+      updateInStore: (item) => {
+        saved = item.text;
+        savedRaw = item.raw_text;
+      },
       toast: (value) => toasts.push({ ...value }),
       t: (key) => key,
       providerErrorToastProps,
@@ -1055,20 +1068,26 @@ test("local cleanup routing", async (t) => {
       useSettingsStore.setState({ ...baseSettings, ...options.settings });
       installApi(options);
       saved = undefined;
+      savedRaw = undefined;
       toasts.length = 0;
-      window.electronAPI.retryTranscription = async () => ({
-        success: true,
-        transcription: { id: 7, text },
-      });
-      window.electronAPI.updateTranscriptionText = async (_id, cleaned, raw) => {
-        saved = cleaned;
-        savedRaw = raw;
-        return { success: true, transcription: { id: 7, text: cleaned } };
+      reply = options.socketFails ? null : (options.lunaText ?? LUNA_TEXT);
+      // Main now asks the pill to clean up before it commits both texts together.
+      window.electronAPI.retryTranscription = async (id, { rev }) => {
+        assert.equal(rev, options.upload ? 2 : 1);
+        let failure;
+        const cleaned = await cleanSavedText(text, (error) => (failure = error), "test-retry");
+        return {
+          success: true,
+          transcription: { id, text: cleaned, raw_text: text, desktop_rev: rev + 1 },
+          cleanupFailed: !!failure,
+          cleanupMessageKey: failure?.messageKey,
+        };
       };
       if (options.upload) {
         window.electronAPI.importAudioFile = async () => ({
           success: true,
-          transcription: { id: 7 },
+          transcription: { id: 8, desktop_rev: 2 },
+          revision: "3",
         });
         await uploadFile();
       } else await retry(7);
@@ -1081,7 +1100,8 @@ test("local cleanup routing", async (t) => {
 
     await retryRow(LONG, { ready: true, signedIn: true, local: "clean" });
     assert.equal(count("localCleanupRequest"), 0, "a long retry goes to Luna");
-    assert.equal(count("chatgptSocketResponse"), 1);
+    assert.equal(count("fetch"), 1);
+    assert.equal(count("chatgptSocketResponse"), 0);
     assert.equal(saved, LUNA_TEXT);
 
     for (const upload of [false, true]) {
@@ -1095,17 +1115,17 @@ test("local cleanup routing", async (t) => {
       assert.ok(!toasts.some((toast) => toast.variant === "destructive"));
     }
     await retryRow(SHORT, { ready: true, signedIn: true, local: "fail", socketFails: true });
-    assert.equal(saved, undefined);
+    assert.equal(saved, SHORT);
     assert.equal(count("localCleanupRequest"), 1);
-    assert.equal(count("chatgptSocketResponse"), 1);
+    assert.equal(count("fetch"), 1);
 
     await retryRow(SHORT, { ready: true, signedIn: true, local: "fail" });
-    assert.equal(count("chatgptSocketResponse"), 1, "a failed local retry goes to Luna once");
+    assert.equal(count("fetch"), 1, "a failed local retry goes to Luna once");
     assert.equal(
       calls.find((call) => call.name === "localCleanupRequest").args[2].giveUpEarly,
       true
     );
-    assert.ok(indexOf("chatgptSocketResponse") > indexOf("localCleanupSettled"));
+    assert.ok(indexOf("fetch") > indexOf("localCleanupSettled"));
     assert.equal(saved, LUNA_TEXT);
 
     for (const options of [
@@ -1114,7 +1134,7 @@ test("local cleanup routing", async (t) => {
     ]) {
       await retryRow(SHORT, options);
       assert.deepEqual(lunaCalls(), [], JSON.stringify(options));
-      assert.equal(saved, undefined, "the raw row stays");
+      assert.equal(saved, SHORT, "the raw row stays");
       assert.ok(
         toasts.some((toast) => toast.description === LOCAL_FAILED),
         JSON.stringify(toasts)
@@ -1124,7 +1144,7 @@ test("local cleanup routing", async (t) => {
     await retryRow(LONG, { ready: false, signedIn: false, local: "clean" });
     assert.deepEqual(lunaCalls(), [], "signed out with no runner sends nothing");
     assert.equal(count("localCleanupRequest"), 0);
-    assert.equal(saved, undefined);
+    assert.equal(saved, LONG);
     assert.equal(
       toasts.some((toast) => toast.variant === "destructive"),
       false
@@ -1135,7 +1155,7 @@ test("local cleanup routing", async (t) => {
     await retryRow("please send me the report", { ready: true, signedIn: true, local: "fail" });
     assert.equal(count("localCleanupRequest"), 1);
     assert.deepEqual(lunaCalls(), []);
-    assert.equal(saved, undefined);
+    assert.equal(saved, "please send me the report");
     await retryRow("send the report", { ready: true, signedIn: true });
     assert.equal(count("localCleanupRequest"), 0);
 
@@ -1145,7 +1165,7 @@ test("local cleanup routing", async (t) => {
     await retryRow("сенд it", { ready: true, signedIn: false });
     assert.deepEqual(lunaCalls(), []);
     assert.equal(count("localCleanupRequest"), 0);
-    assert.equal(saved, undefined);
+    assert.equal(saved, "сенд it");
 
     const settings = { cleanupInstructions: "Put each task in a bullet list." };
     const task = "send the report";

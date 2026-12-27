@@ -9,10 +9,10 @@ import logger from "../utils/logger";
 const DB_NAME = "only-whispers-recording-spool";
 const STORE = "chunks";
 
-// Every session this page started, finished or not. Anything else in the store
-// belongs to a page that closed before its recording was saved.
+// Track this page's recordings from their first chunk through confirmed discard.
 const pageSessions = new Set();
 let dbPromise = null;
+let unavailable = false;
 let interruptedTaken = false;
 
 function openDb() {
@@ -28,6 +28,8 @@ function openDb() {
     request.onerror = () => reject(request.error);
   }).catch((error) => {
     // Logged once: every later write would hit the same cached failure.
+    unavailable = true;
+    pageSessions.clear();
     logger.warn("Recording spool unavailable", { error: error.message }, "audio");
     return null;
   });
@@ -36,11 +38,12 @@ function openDb() {
 
 // Writes run in call order: each one queues its transaction behind the same
 // open, and IndexedDB commits overlapping read-write transactions in creation order.
-function write(apply) {
+function write(apply, onComplete) {
   openDb()
     .then((db) => {
       if (!db) return;
       const transaction = db.transaction(STORE, "readwrite");
+      if (onComplete) transaction.oncomplete = onComplete;
       // Quota and commit failures abort the transaction without a request error.
       transaction.onabort = () =>
         logger.warn("Recording spool write failed", { error: transaction.error?.message }, "audio");
@@ -51,17 +54,32 @@ function write(apply) {
     );
 }
 
-function discardSession(sessionId) {
-  write((store) => store.delete(IDBKeyRange.bound([sessionId, 0], [sessionId, Infinity])));
+function syncSpools(change) {
+  window.electronAPI.syncRecordingSpools(change).catch(() => {
+    // The next successful read at startup also confirms which copies remain.
+    logger.warn("Could not confirm recording spool cleanup", {}, "audio");
+  });
 }
 
-export function startRecordingSpool() {
-  const sessionId = crypto.randomUUID();
+function discardSession(sessionId) {
+  write(
+    (store) => store.delete(IDBKeyRange.bound([sessionId, 0], [sessionId, Infinity])),
+    () => {
+      pageSessions.delete(sessionId);
+      syncSpools({ discarded: sessionId });
+    }
+  );
+}
+
+export function hasRecordingSpool(sessionId) {
+  return pageSessions.has(sessionId);
+}
+
+export function startRecordingSpool(sessionId = crypto.randomUUID()) {
   const startedAt = Date.now();
   let seq = 0;
   let segments = 0;
   let open = true;
-  pageSessions.add(sessionId);
 
   return {
     // One segment per MediaRecorder: each writes its own WebM stream, and a mic
@@ -69,7 +87,8 @@ export function startRecordingSpool() {
     addSegment(mimeType) {
       const segment = segments++;
       return (chunk) => {
-        if (!open) return;
+        if (!open || unavailable || !chunk.size) return;
+        if (!seq) pageSessions.add(sessionId);
         const record = {
           sessionId,
           seq: seq++,
@@ -85,7 +104,7 @@ export function startRecordingSpool() {
     finish() {
       if (!open) return;
       open = false;
-      discardSession(sessionId);
+      if (seq) discardSession(sessionId);
     },
   };
 }
@@ -121,7 +140,9 @@ export async function takeInterruptedRecordings() {
     );
   }
 
+  syncSpools({ remaining: [...sessions.keys(), ...pageSessions] });
   return [...sessions].map(([sessionId, session]) => ({
+    sessionId,
     startedAt: session.startedAt,
     durationMs: session.lastAt - session.startedAt,
     segments: session.segments

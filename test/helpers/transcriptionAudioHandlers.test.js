@@ -57,15 +57,27 @@ test.before(() => {
   storage = new AudioStorageManager();
   recording = storage.saveAudio(7, Buffer.from("sound"), "2026-12-23 10:00:00").path;
   const self = {
-    deleteTranscriptionInternal: IPCHandlers.prototype.deleteTranscriptionInternal,
+    _desktopWrite: IPCHandlers.prototype._desktopWrite,
+    _retries: new Map(),
     databaseManager: {
+      library: {
+        desktopWrite({ id, rev }, { removeAudio }) {
+          assert.equal(rev, 4);
+          removeAudio(id);
+          deletedRows.push(id);
+          return { transcription: null, revision: "5" };
+        },
+        desktopEntry(id, rev) {
+          assert.equal(rev, 4);
+        },
+        desktopRevision: () => "5",
+      },
       setTranscriptionReference(id, text) {
         reviews.push([id, text]);
         return { id, reference_text: text };
       },
-      deleteTranscription: (id) => {
-        deletedRows.push(id);
-        return { success: true, id };
+      getTranscriptionById(id) {
+        return { id, reference_text: reviews.at(-1)[1] };
       },
     },
     audioStorageManager: storage,
@@ -109,7 +121,7 @@ test("only the development control panel can create, edit or remove a review", a
   });
   const values = ["Words", "New words", "", null];
   const save = (event, value) =>
-    handlers.get("set-transcription-reference")(event, 7, value, { isDev: true });
+    handlers.get("set-transcription-reference")(event, 7, value, 4, { isDev: true });
   const allowed = (event) => handlers.get("can-review-transcriptions")(event, true);
   const panel = page(controlPanel);
   for (const [packaged, mode, event] of [
@@ -204,12 +216,12 @@ test("a file that no app opens is reported as a failed open", async (t) => {
 });
 
 test("an item stays in the history while its recording can't be deleted", async (t) => {
-  const remove = () => handlers.get("db-delete-transcription")({}, 7);
+  const remove = () => handlers.get("db-delete-transcription")({}, 7, 4);
   // What Windows answers while an audio app holds the file.
   const unlink = t.mock.method(fs, "unlinkSync", () => {
     throw Object.assign(new Error("busy"), { code: "EBUSY" });
   });
-  await assert.rejects(remove, /Could not delete the recording/);
+  assert.equal((await remove()).success, false);
   assert.deepEqual(deletedRows, []);
   unlink.mock.restore();
   assert.equal((await remove()).success, true);

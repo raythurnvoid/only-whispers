@@ -4,14 +4,17 @@ const fs = require("fs");
 const { randomUUID } = require("crypto");
 const debugLogger = require("./debugLogger");
 const { toDbTimestamp } = require("./dbTimestamp");
+const PhoneLibraryStore = require("./phoneLibraryStore");
+const { visible } = require("./phoneLibraryStoreSchema");
+const DictionaryWrites = require("./dictionaryWrites");
 const { app } = require("electron");
 
 // Longest snippet trigger we keep.
 const MAX_SNIPPET_TRIGGER_LENGTH = 100;
 
-class DatabaseManager {
+class DatabaseManager extends DictionaryWrites {
   constructor() {
-    this.db = null;
+    super(null);
     this.initDatabase();
   }
 
@@ -31,7 +34,12 @@ class DatabaseManager {
           text TEXT NOT NULL,
           timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-        )
+        );
+        CREATE TABLE IF NOT EXISTS recording_spools (
+          session_id TEXT PRIMARY KEY NOT NULL,
+          entry_id INTEGER UNIQUE,
+          audio_removed INTEGER NOT NULL DEFAULT 0
+        );
       `);
 
       // Audio retention columns
@@ -228,14 +236,6 @@ class DatabaseManager {
       this.db.exec(`
         CREATE INDEX IF NOT EXISTS idx_transcriptions_reviewed
           ON transcriptions(id) WHERE reference_text IS NOT NULL;
-        CREATE TRIGGER IF NOT EXISTS clear_transcription_review
-          AFTER UPDATE OF deleted_at, has_audio ON transcriptions
-          WHEN NEW.deleted_at IS NOT NULL OR (OLD.has_audio = 1 AND NEW.has_audio = 0)
-          BEGIN
-            UPDATE transcriptions SET reference_text = NULL, stt_raw_text = NULL,
-              stt_provider = NULL, stt_model = NULL, stt_latency_ms = NULL,
-              stt_app_version = NULL WHERE id = NEW.id;
-          END;
       `);
 
       // Sync columns for custom_dictionary
@@ -326,27 +326,59 @@ class DatabaseManager {
         "CREATE INDEX IF NOT EXISTS idx_snippets_pending_sync ON snippets(sync_status) WHERE sync_status = 'pending'"
       );
 
+      this.library = new PhoneLibraryStore(this);
       return true;
     } catch (error) {
-      debugLogger.error("Database initialization failed", { error: error.message }, "database");
+      debugLogger.error("Database initialization failed", {}, "database");
       throw error;
     }
   }
 
-  saveTranscription(
-    text,
-    rawText = null,
-    {
+  saveTranscription(text, rawText = null, options = {}) {
+    if (this.library.paste)
+      return this.library.paste.then(() => this.saveTranscription(text, rawText, options));
+    const {
       status = "completed",
       errorMessage = null,
       errorCode = null,
       clientTranscriptionId = randomUUID(),
       analyticsOccurredAt = null,
-    } = {}
-  ) {
+      phoneState = "ready",
+    } = options;
     try {
       if (!this.db) {
         throw new Error("Database not initialized");
+      }
+      // Keep the link until IndexedDB confirms its copy is gone, even after Delete.
+      const spooled =
+        options.clientTranscriptionId && (options.spooled || errorCode === "CRASH_RECOVERY");
+      const remember =
+        spooled &&
+        this.db.prepare(
+          `INSERT INTO recording_spools(session_id, entry_id) VALUES (?, ?)
+         ON CONFLICT(session_id) DO UPDATE SET entry_id = excluded.entry_id`
+        );
+      // Quit can commit the recording before the page removes its spool.
+      if (errorCode === "CRASH_RECOVERY" && options.clientTranscriptionId) {
+        const spool = this.db
+          .prepare("SELECT entry_id, audio_removed FROM recording_spools WHERE session_id = ?")
+          .get(clientTranscriptionId);
+        const existing = this.db
+          .prepare(
+            `SELECT id, (${visible("desktop")} AND has_audio = 0) AS missing
+            FROM transcriptions WHERE client_transcription_id = ?`
+          )
+          .get(clientTranscriptionId);
+        if (spool?.entry_id && (!existing || spool.audio_removed))
+          return { id: spool.entry_id, success: true, existing: "complete" };
+        if (existing) {
+          if (!spool) remember.run(clientTranscriptionId, existing.id);
+          return {
+            id: existing.id,
+            success: true,
+            existing: existing.missing ? "text" : "complete",
+          };
+        }
       }
       // With an occurrence time this column carries when the dictation was
       // spoken rather than when the row was written -- earlier by the length
@@ -359,27 +391,60 @@ class DatabaseManager {
       const stmt = this.db.prepare(
         `INSERT INTO transcriptions (
            text, raw_text, status, error_message, error_code,
-           client_transcription_id, timestamp
-         ) VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))`
+           client_transcription_id, timestamp, phone_state
+         ) VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)`
       );
-      const result = stmt.run(
-        text,
-        rawText,
-        status,
-        errorMessage,
-        errorCode,
-        clientTranscriptionId,
-        occurredAt
-      );
+      const insert = () => {
+        const result = stmt.run(
+          text,
+          rawText,
+          status,
+          errorMessage,
+          errorCode,
+          clientTranscriptionId,
+          occurredAt,
+          status === "discarded" && phoneState === "ready" ? "restricted" : phoneState
+        );
+        if (remember) remember.run(clientTranscriptionId, result.lastInsertRowid);
+        return result.lastInsertRowid;
+      };
+      const id = remember ? this.db.transaction(insert)() : insert();
 
       const fetchStmt = this.db.prepare("SELECT * FROM transcriptions WHERE id = ?");
-      const transcription = fetchStmt.get(result.lastInsertRowid);
+      const transcription = fetchStmt.get(id);
 
-      return { id: result.lastInsertRowid, success: true, transcription };
+      return { id, success: true, transcription };
     } catch (error) {
-      debugLogger.error("Error saving transcription", { error: error.message }, "database");
+      debugLogger.error("Error saving transcription", {}, "database");
       throw error;
     }
+  }
+
+  syncRecordingSpools({ discarded, remaining }) {
+    if (typeof discarded === "string")
+      this.db.prepare("DELETE FROM recording_spools WHERE session_id = ?").run(discarded);
+    else if (Array.isArray(remaining))
+      this.db
+        .prepare(
+          "DELETE FROM recording_spools WHERE session_id NOT IN (SELECT value FROM json_each(?))"
+        )
+        .run(JSON.stringify(remaining));
+  }
+
+  removeEmptyRecording(id, rev) {
+    return this.db.transaction(() => {
+      const removed = this.db
+        .prepare(
+          `DELETE FROM transcriptions WHERE id = ? AND desktop_rev = ? AND deleted_at IS NULL AND cloud_id IS NULL
+          AND has_audio = 0 AND text = '' AND coalesce(raw_text, '') = ''
+          AND (status = 'discarded' OR error_code = 'CRASH_RECOVERY')`
+        )
+        .run(id, rev);
+      if (!removed.changes) return false;
+      // Only our own rollback may make a failed recovery eligible to retry.
+      this.db.prepare("UPDATE recording_spools SET entry_id = NULL WHERE entry_id = ?").run(id);
+      return true;
+    })();
   }
 
   getTranscriptions(limit = 50, { includeDiscarded = false } = {}) {
@@ -389,12 +454,13 @@ class DatabaseManager {
       }
       const statusFilter = includeDiscarded ? "" : " AND status != 'discarded'";
       const stmt = this.db.prepare(
-        `SELECT * FROM transcriptions WHERE deleted_at IS NULL${statusFilter} ORDER BY timestamp DESC LIMIT ?`
+        `SELECT * FROM transcriptions WHERE ${visible("desktop")}${statusFilter}
+         ORDER BY timestamp DESC, id DESC LIMIT ?`
       );
       const transcriptions = stmt.all(limit);
       return transcriptions;
     } catch (error) {
-      debugLogger.error("Error getting transcriptions", { error: error.message }, "database");
+      debugLogger.error("Error getting transcriptions", {}, "database");
       throw error;
     }
   }
@@ -405,16 +471,18 @@ class DatabaseManager {
         throw new Error("Database not initialized");
       }
       const tombstone = this.db.prepare(
-        "UPDATE transcriptions SET deleted_at = datetime('now'), sync_status = 'pending' WHERE cloud_id IS NOT NULL AND deleted_at IS NULL"
+        "UPDATE transcriptions SET deleted_at = datetime('now'), sync_status = 'pending' WHERE cloud_id IS NOT NULL AND deleted_at IS NULL AND phone_state <> 'cancelled'"
       );
-      const hardDelete = this.db.prepare("DELETE FROM transcriptions WHERE cloud_id IS NULL");
+      const hardDelete = this.db.prepare(
+        "DELETE FROM transcriptions WHERE cloud_id IS NULL AND phone_state <> 'cancelled'"
+      );
       const clearAll = this.db.transaction(() => {
         const cleared = tombstone.run().changes + hardDelete.run().changes;
         return cleared;
       });
       return { cleared: clearAll(), success: true };
     } catch (error) {
-      debugLogger.error("Error clearing transcriptions", { error: error.message }, "database");
+      debugLogger.error("Error clearing transcriptions", {}, "database");
       throw error;
     }
   }
@@ -430,16 +498,17 @@ class DatabaseManager {
       const cutoff = this.db
         .prepare("SELECT datetime('now', ?) AS cutoff")
         .get(`-${retentionDays} days`).cutoff;
+      const filter = "deleted_at IS NULL AND phone_state <> 'cancelled' AND created_at < ?";
       const expired = this.db
-        .prepare("SELECT id FROM transcriptions WHERE deleted_at IS NULL AND created_at < ?")
+        .prepare(`SELECT id FROM transcriptions WHERE ${filter}`)
         .all(cutoff)
         .map((row) => row.id);
 
       const tombstone = this.db.prepare(
-        "UPDATE transcriptions SET deleted_at = datetime('now'), sync_status = 'pending' WHERE cloud_id IS NOT NULL AND deleted_at IS NULL AND created_at < ?"
+        `UPDATE transcriptions SET deleted_at = datetime('now'), sync_status = 'pending' WHERE cloud_id IS NOT NULL AND ${filter}`
       );
       const hardDelete = this.db.prepare(
-        "DELETE FROM transcriptions WHERE cloud_id IS NULL AND created_at < ?"
+        `DELETE FROM transcriptions WHERE cloud_id IS NULL AND ${filter}`
       );
       this.db.transaction(() => {
         tombstone.run(cutoff);
@@ -447,11 +516,7 @@ class DatabaseManager {
       })();
       return { ids: expired };
     } catch (error) {
-      debugLogger.error(
-        "Error purging expired transcriptions",
-        { error: error.message },
-        "database"
-      );
+      debugLogger.error("Error purging expired transcriptions", {}, "database");
       throw error;
     }
   }
@@ -473,7 +538,7 @@ class DatabaseManager {
       const result = stmt.run(id);
       return { success: result.changes > 0, id };
     } catch (error) {
-      debugLogger.error("Error deleting transcription", { error: error.message }, "database");
+      debugLogger.error("Error deleting transcription", {}, "database");
       throw error;
     }
   }
@@ -487,7 +552,7 @@ class DatabaseManager {
            stt_model = COALESCE(stt_model, ?), stt_latency_ms = COALESCE(stt_latency_ms, ?),
            stt_app_version = COALESCE(stt_app_version, ?) WHERE id = ? AND deleted_at IS NULL`
       );
-      stmt.run(
+      const result = stmt.run(
         hasAudio,
         audioDurationMs,
         provider,
@@ -499,9 +564,9 @@ class DatabaseManager {
         stt ? app.getVersion() : null,
         id
       );
-      return { success: true };
+      return { success: result.changes > 0 };
     } catch (error) {
-      debugLogger.error("Error updating transcription audio", { error: error.message }, "database");
+      debugLogger.error("Error updating transcription audio", {}, "database");
       throw error;
     }
   }
@@ -509,11 +574,13 @@ class DatabaseManager {
   updateTranscriptionText(id, text, rawText) {
     try {
       if (!this.db) throw new Error("Database not initialized");
-      const stmt = this.db.prepare("UPDATE transcriptions SET text = ?, raw_text = ? WHERE id = ?");
+      const stmt = this.db.prepare(
+        `UPDATE transcriptions SET text = ?, raw_text = ? WHERE id = ? AND ${visible("desktop")}`
+      );
       stmt.run(text, rawText, id);
       return { success: true };
     } catch (error) {
-      debugLogger.error("Error updating transcription text", { error: error.message }, "database");
+      debugLogger.error("Error updating transcription text", {}, "database");
       throw error;
     }
   }
@@ -524,7 +591,7 @@ class DatabaseManager {
     return this.db
       .prepare(
         `UPDATE transcriptions SET reference_text = ?
-         WHERE id = ? AND deleted_at IS NULL AND has_audio = 1
+         WHERE id = ? AND ${visible("desktop")} AND has_audio = 1
            AND (status = 'completed' OR (status = 'failed' AND stt_raw_text = ''))
          RETURNING *`
       )
@@ -535,16 +602,15 @@ class DatabaseManager {
     try {
       if (!this.db) throw new Error("Database not initialized");
       const stmt = this.db.prepare(
-        "UPDATE transcriptions SET status = ?, error_message = ?, error_code = ? WHERE id = ?"
+        `UPDATE transcriptions SET status = ?, error_message = ?, error_code = ?,
+           phone_state = CASE WHEN ? = 'discarded' AND phone_state = 'ready'
+             THEN 'restricted' ELSE phone_state END
+         WHERE id = ? AND ${visible("desktop")}`
       );
-      stmt.run(status, errorMessage, errorCode, id);
+      stmt.run(status, errorMessage, errorCode, status, id);
       return { success: true };
     } catch (error) {
-      debugLogger.error(
-        "Error updating transcription status",
-        { error: error.message },
-        "database"
-      );
+      debugLogger.error("Error updating transcription status", {}, "database");
       throw error;
     }
   }
@@ -552,10 +618,12 @@ class DatabaseManager {
   getTranscriptionById(id) {
     try {
       if (!this.db) throw new Error("Database not initialized");
-      const stmt = this.db.prepare("SELECT * FROM transcriptions WHERE id = ?");
+      const stmt = this.db.prepare(
+        "SELECT * FROM transcriptions WHERE id = ? AND deleted_at IS NULL AND phone_state IN ('ready','restricted','private')"
+      );
       return stmt.get(id) || null;
     } catch (error) {
-      debugLogger.error("Error getting transcription by id", { error: error.message }, "database");
+      debugLogger.error("Error getting transcription by id", {}, "database");
       throw error;
     }
   }
@@ -566,14 +634,18 @@ class DatabaseManager {
       if (!ids || ids.length === 0) return { success: true };
       const transaction = this.db.transaction((idList) => {
         const stmt = this.db.prepare("UPDATE transcriptions SET has_audio = 0 WHERE id = ?");
+        const expired = this.db.prepare(
+          "UPDATE recording_spools SET audio_removed = 1 WHERE entry_id = ?"
+        );
         for (const id of idList) {
           stmt.run(id);
+          expired.run(id);
         }
       });
       transaction(ids);
       return { success: true };
     } catch (error) {
-      debugLogger.error("Error clearing audio flags", { error: error.message }, "database");
+      debugLogger.error("Error clearing audio flags", {}, "database");
       throw error;
     }
   }
@@ -588,121 +660,7 @@ class DatabaseManager {
         .all();
       return rows.map((row) => row.word);
     } catch (error) {
-      debugLogger.error("Error getting dictionary", { error: error.message }, "database");
-      throw error;
-    }
-  }
-
-  // Every dictionary mutation rule lives here once, so the whole-list and
-  // delta write paths cannot drift apart.
-  _dictionaryWriteStatements() {
-    return {
-      tombstone: this.db.prepare(
-        "UPDATE custom_dictionary SET deleted_at = datetime('now'), updated_at = datetime('now'), sync_status = 'pending' WHERE id = ? AND deleted_at IS NULL"
-      ),
-      hardDelete: this.db.prepare(
-        "DELETE FROM custom_dictionary WHERE id = ? AND cloud_id IS NULL"
-      ),
-      restore: this.db.prepare(
-        "UPDATE custom_dictionary SET deleted_at = NULL, source = CASE WHEN source = 'learned' AND ? = 'manual' THEN 'manual' ELSE source END, word = ?, updated_at = datetime('now'), sync_status = 'pending' WHERE id = ?"
-      ),
-      promoteSource: this.db.prepare(
-        "UPDATE custom_dictionary SET word = ?, source = 'manual', updated_at = datetime('now'), sync_status = 'pending' WHERE id = ? AND source = 'learned'"
-      ),
-      // Guarded on word != ? so an unchanged row keeps its sync_status.
-      updateWord: this.db.prepare(
-        "UPDATE custom_dictionary SET word = ?, updated_at = datetime('now'), sync_status = 'pending' WHERE id = ? AND word != ?"
-      ),
-      // INSERT OR IGNORE in case a legacy case-variant row collides on the
-      // case-sensitive UNIQUE(word) that the lowercase index didn't catch.
-      insert: this.db.prepare(
-        "INSERT OR IGNORE INTO custom_dictionary (word, source, client_dict_id, sync_status, updated_at) VALUES (?, ?, ?, 'pending', datetime('now'))"
-      ),
-    };
-  }
-
-  // Dedupe by lower(word), keeping the first occurrence's casing, so no caller
-  // can present two spellings of the same word to a write loop.
-  _normalizeDictionaryWords(words) {
-    const byLower = new Map();
-    for (const raw of Array.isArray(words) ? words : []) {
-      if (typeof raw !== "string") continue;
-      const trimmed = raw.trim();
-      if (!trimmed) continue;
-      const lower = trimmed.toLowerCase();
-      if (!byLower.has(lower)) byLower.set(lower, trimmed);
-    }
-    return byLower;
-  }
-
-  _dictionaryRows() {
-    const rows = this.db
-      .prepare("SELECT id, word, source, deleted_at FROM custom_dictionary")
-      .all();
-    return { rows, byLower: new Map(rows.map((r) => [r.word.toLowerCase(), r])) };
-  }
-
-  // Returns true when the word became present, so callers can report how many
-  // words they actually added rather than how many they asked for.
-  _upsertDictionaryWord(stmts, word, existing, source) {
-    if (!existing) {
-      return stmts.insert.run(word, source, randomUUID()).changes > 0;
-    }
-    if (existing.deleted_at) {
-      stmts.restore.run(source, word, existing.id);
-      return true;
-    }
-    if (source === "manual" && existing.source === "learned") {
-      stmts.promoteSource.run(word, existing.id);
-    } else {
-      stmts.updateWord.run(word, existing.id, word);
-    }
-    return false;
-  }
-
-  // Hard-delete when the row never reached the cloud, else tombstone so the
-  // next push tells the server about the deletion.
-  _deleteDictionaryRow(stmts, existing) {
-    if (!existing || existing.deleted_at) return false;
-    const hardResult = stmts.hardDelete.run(existing.id);
-    if (hardResult.changes === 0) stmts.tombstone.run(existing.id);
-    return true;
-  }
-
-  // Add and/or remove specific words, leaving every other row untouched.
-  // Prefer this over setDictionary, which deletes whatever the caller omitted
-  // and so lets a stale snapshot destroy the rest (#1295).
-  // `source` tags additions ('manual' for user-typed, 'learned' for auto-learn).
-  applyDictionaryChanges({ add = [], remove = [] } = {}, source = "manual") {
-    try {
-      if (!this.db) {
-        throw new Error("Database not initialized");
-      }
-      const additions = this._normalizeDictionaryWords(add);
-      const removals = this._normalizeDictionaryWords(remove);
-      // A word on both sides is a rename to itself; adding wins.
-      for (const lower of additions.keys()) removals.delete(lower);
-      if (additions.size === 0 && removals.size === 0) {
-        return { success: true, added: 0, removed: 0 };
-      }
-
-      const { byLower } = this._dictionaryRows();
-      const stmts = this._dictionaryWriteStatements();
-      let added = 0;
-      let removed = 0;
-
-      this.db.transaction(() => {
-        for (const lower of removals.keys()) {
-          if (this._deleteDictionaryRow(stmts, byLower.get(lower))) removed += 1;
-        }
-        for (const [lower, word] of additions) {
-          if (this._upsertDictionaryWord(stmts, word, byLower.get(lower), source)) added += 1;
-        }
-      })();
-
-      return { success: true, added, removed };
-    } catch (error) {
-      debugLogger.error("Error applying dictionary changes", { error: error.message }, "database");
+      debugLogger.error("Error getting dictionary", {}, "database");
       throw error;
     }
   }
@@ -730,11 +688,12 @@ class DatabaseManager {
         for (const [lower, word] of incomingByLower) {
           this._upsertDictionaryWord(stmts, word, byLower.get(lower), sourceForNewWords);
         }
+        this._foldDictionary();
       })();
 
       return { success: true };
     } catch (error) {
-      debugLogger.error("Error setting dictionary", { error: error.message }, "database");
+      debugLogger.error("Error setting dictionary", {}, "database");
       throw error;
     }
   }

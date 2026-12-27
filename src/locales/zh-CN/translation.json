@@ -1,5 +1,6 @@
 {
   "tray": {
+    "reviewPhoneImport": "查看手机导入请求",
     "showControlPanel": "显示控制面板",
     "quit": "退出 Only Whispers",
     "tooltip": "Only Whispers"
@@ -258,6 +259,11 @@
       "discardDescription": "您输入的文字将会丢失。",
       "discard": "放弃",
       "keepEditing": "继续编辑",
+      "entryChanged": "此条目已更改。请将最新版本与下方的草稿进行比较。",
+      "noReview": "没有已保存的审阅。",
+      "noSpeech": "已确认无人说话",
+      "useLatest": "使用最新版本",
+      "keepDraft": "保留我的草稿",
       "newTranscript": "新建转录",
       "newTranscriptPlaceholder": "输入或粘贴文本…",
       "saveFailed": "无法保存转录",
@@ -678,39 +684,47 @@
     }
   },
   "phone": {
-    "description": "对着手机说话，由这台电脑写出文本。两者必须在同一网络中。这和在这台电脑上听写一样：有 Mistral 密钥时，你的声音会发送给 Mistral。登录 ChatGPT 后，文本可能会发送给 ChatGPT。",
-    "turnOn": "在手机上听写",
-    "turnOnDescription": "文本会发送到手机，也会出现在首页。这里不会粘贴任何内容。",
+    "import": {
+      "title": "导入文件",
+      "size": "{{bytes}} 字节。",
+      "unknown": "大小未知。最多 {{bytes}} 字节。",
+      "notice": "此电脑会临时存储整个文件，最后只保留音频。在线服务可能会收到音频或文本，并收取费用。",
+      "allow": "允许此文件",
+      "decline": "拒绝"
+    },
+    "turnOn": "连接手机",
     "phones": "已配对的手机",
     "none": "还没有手机。",
     "added": "配对于 {{date}}",
     "pair": "配对手机",
-    "scan": "在手机上的 Only Whispers 应用中扫描此二维码，或点按这台电脑。仅可使用一次，5 分钟内有效。",
-    "notPublic": "手机应用尚未公开发布。",
-    "codeOld": "此二维码已失效。",
+    "scan": "在手机上选择这台电脑或扫描二维码。",
+    "codeOld": "二维码已过期。",
     "newCode": "新二维码",
-    "portsBusy": "其他程序占用了所需的所有端口。请关闭其中一个，然后将此功能关闭再开启。",
-    "firewall": "在 Windows 防火墙中允许手机",
-    "firewallDescription": "在你允许一次之前，Windows 会阻止手机连接。在公共 Wi-Fi 中也可使用，但仅限同一网络中的设备。只有已配对的手机才能使用。",
+    "portsBusy": "连接忙。请关闭再开启手机连接。",
+    "firewall": "允许附近设备连接",
+    "firewallDescription": "请在 Windows 防火墙中允许连接。",
     "allow": "允许",
     "blocked": "Windows 阻止了 Only Whispers",
-    "blockedDescription": "Windows 防火墙中有一条规则阻止了此应用。请在那里允许此应用，然后重试。",
+    "blockedDescription": "请在 Windows 防火墙中允许 Only Whispers，然后重试。",
     "cutOff": {
       "title": "手机无法连接到这台电脑",
       "text": "Windows 在此网络中阻止了它。"
     },
     "near": {
-      "asks": "有手机想要配对",
-      "compare": "手机上显示的数字相同吗？",
+      "compare": "两边的数字相同吗？",
       "equal": "数字相同",
       "different": "数字不同",
-      "waiting": "现在也请在手机上确认。",
-      "mismatch": "未配对。这台电脑没有保存任何内容。手机上显示“已配对”吗？如果是，请在手机上移除这台电脑。请使用二维码。",
-      "failed": "未配对。这台电脑没有保存任何内容。请重试或使用二维码。",
-      "lost": "连接已断开。这台电脑没有保存任何内容。请重试或使用二维码。",
-      "unsure": "连接在最后一步断开。手机上显示“已配对”吗？如果是，就可以使用。如果不是，请重新配对。",
-      "off": "现在无法在附近找到它。请使用二维码。"
-    }
+      "waiting": "请在手机上确认。",
+      "mismatch": "数字不同。请用二维码配对。",
+      "failed": "配对失败。请重试。",
+      "lost": "连接中断。请重试。",
+      "unsure": "请检查手机，必要时重新配对。",
+      "off": "请扫描二维码。"
+    },
+    "pairEffect": "此手机可以编辑你的转写内容。",
+    "remove": "移除 {{name}}？",
+    "unsaved": "无法保存。重启后，此更改可能会丢失。",
+    "tailscaleOnly": "仍可使用 Tailscale。配对时请允许附近设备连接。"
   },
   "plugins": {
     "openFolder": "打开插件文件夹",

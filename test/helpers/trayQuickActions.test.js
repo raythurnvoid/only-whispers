@@ -60,3 +60,17 @@ test("Quit quits the app", () => {
   quit.click();
   assert.deepEqual(calls, ["quit"]);
 });
+
+test("a pending file changes only the menu and its click only opens Phone", async () => {
+  calls.length = 0;
+  const tray = createTrayManager();
+  tray.windowManager.openSettings = (section) => calls.push(section);
+  tray.reviewPhoneImport = true;
+  const [review] = tray.buildContextMenuTemplate();
+  assert.equal(review.label, "tray.reviewPhoneImport");
+  assert.deepEqual(calls, []);
+  await review.click();
+  assert.deepEqual(calls, ["phone"]);
+  tray.reviewPhoneImport = false;
+  assert.equal(tray.buildContextMenuTemplate().length, 2);
+});

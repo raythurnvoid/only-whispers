@@ -522,10 +522,18 @@ test("dictionary Undo and manual removal last for the current paste", async (t) 
   target.clipboardManager = { pasteText: async () => ({ pasted: true }) };
   target.databaseManager = {
     getDictionary: () => [...words],
-    applyDictionaryChanges({ add = [], remove = [] }) {
-      for (const word of add) words.add(word);
-      const removed = remove.filter((word) => words.delete(word)).length;
-      return { success: true, removed };
+    library: {
+      learn(add) {
+        for (const word of add) words.add(word);
+        return { success: true, words: [...words], d: "1", undo: add };
+      },
+      undoLearned(remove) {
+        return this.desktopDictionary({ remove });
+      },
+      desktopDictionary({ remove }) {
+        const removed = remove.filter((word) => words.delete(word)).length;
+        return { success: true, removed, words: [...words], d: "2" };
+      },
     },
   };
   const monitor = Object.assign(new EventEmitter(), {

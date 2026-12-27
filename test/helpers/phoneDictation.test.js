@@ -61,8 +61,10 @@ function create(t, options = {}) {
       return `Clean ${text}.`;
     },
     // The ID of the new row: 1, 2, ...
-    save: (row) => calls.rows.push(row),
-    remove: (id) => calls.removed.push(id),
+    save: (row) => ({ rowId: calls.rows.push(row), stored: true }),
+    finishSave: (id, outcome) => {
+      if (outcome === "cancel") calls.removed.push(id);
+    },
     onChange: (state) => calls.states.push(state),
     showNear: (state) => calls.near.push(state),
     showCutOff: () => calls.notices.push(phone.isCutOff),
@@ -674,14 +676,19 @@ test("a phone pairs nearby through the whole app, and a late Cancel brings the o
   const { phones } = phone.getState();
   await pairNearby("Cancelled", [1n, Buffer.from("cancelled")]);
   assert.deepEqual(calls.near.at(-1), { result: "failed" });
-  assert.deepEqual(phone.getState().phones, phones);
-  assert.deepEqual(JSON.parse(fs.readFileSync(phone.file, "utf8")).phones, phones);
-  assert.deepEqual(calls.states.at(-1).phones, phones);
+  const [restored] = phone.getState().phones;
+  assert.notEqual(restored.generation, phones[0].generation);
+  assert.deepEqual(restored, { ...phones[0], generation: restored.generation });
+  assert.equal(
+    JSON.parse(fs.readFileSync(phone.file, "utf8")).phones[0].generation,
+    restored.generation
+  );
+  assert.deepEqual(calls.states.at(-1).phones, [restored]);
 });
 
 test("Turn off takes the digits off the page", async (t) => {
   const { phone, calls } = create(t);
-  phone.receiver = { close: async () => {} };
+  phone.receiver = { close: async () => {}, setPhones() {} };
   await phone.setEnabled(false);
   assert.deepEqual(calls.near, [null]);
 });
@@ -695,7 +702,7 @@ test("a late Cancel changes only the entry of its own pairing, also with a full 
     JSON.parse(fs.readFileSync(phone.file, "utf8")).phones.map((item) => item.name);
   const first = phone.addPhone("phone-1", "First");
   t.mock.timers.tick(1000);
-  const second = phone.addPhone("phone-1", "Second");
+  const second = phone.addPhone("phone-1", "Second", true);
   phone.takeBackPhone(first);
   assert.deepEqual(names(), ["Second"], "it was paired again");
 

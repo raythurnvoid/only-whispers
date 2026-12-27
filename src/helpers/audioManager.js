@@ -77,7 +77,11 @@ import { resolveDictationToneStyle } from "../config/toneStyle";
 import { selectionEditToneSentence } from "../config/prompts/toneStyle";
 import { evaluateFinishedRecording, withSalvageWarning } from "./recordingValidation";
 import { isEmptyRecording } from "./recordingGuard";
-import { startRecordingSpool, takeInterruptedRecordings } from "./recordingSpool";
+import {
+  hasRecordingSpool,
+  startRecordingSpool,
+  takeInterruptedRecordings,
+} from "./recordingSpool";
 import { createLiveLocalRecording } from "./liveLocalRecording";
 import { logTiming, logDelivery } from "./dictationTiming";
 import {
@@ -115,6 +119,16 @@ const neverCancelled = () => false;
 // had its first sound after 1.3 s, so a shorter recording proves nothing.
 const NO_SOUND_MS = 3000;
 const NO_SOUND_AT_END_MS = 1500;
+
+// A read or IPC failure must also release the main process's quit wait.
+async function saveRecordingAudio(id, blob, metadata) {
+  try {
+    return await window.electronAPI.saveTranscriptionAudio(id, await blob.arrayBuffer(), metadata);
+  } catch (error) {
+    await window.electronAPI.saveTranscriptionAudio(id, null).catch(() => {});
+    throw error;
+  }
+}
 
 // A selection edit that fails leaves its transcript behind; it rides out on the
 // error so the failed history entry keeps it. Only those errors carry it: they
@@ -587,10 +601,10 @@ class AudioManager {
   // A recording's chunks are spooled until its result is saved, so a hung or
   // crashed app can hand the audio back on the next launch (#2073). Recovered
   // audio lands in history, so spool none the user wouldn't keep.
-  _startRecordingSpool() {
+  _startRecordingSpool(recordingId) {
     const { dataRetentionEnabled, audioRetentionDays } = getSettings();
     if (!dataRetentionEnabled || audioRetentionDays <= 0) return null;
-    return startRecordingSpool();
+    return startRecordingSpool(recordingId);
   }
 
   _takeRecordingSpool() {
@@ -1371,7 +1385,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       // was adopted; a prepared stream without pre-roll contributes no audio
       // before this point, and back-dating would inflate durationSeconds.
       this.recordingStartTime = preRoll ? prepared.startedAt : Date.now();
-      this._recordingSpool = this._startRecordingSpool();
+      this._recordingSpool = this._startRecordingSpool(recordingId);
       const firstChunk = Promise.withResolvers();
       this.createBatchRecorder(micStream, preRoll, firstChunk.resolve);
       if (preRoll && prepared.firstChunkAt != null) firstChunk.resolve(prepared.firstChunkAt);
@@ -2027,7 +2041,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           error.message,
           error.code || null,
           { ...metadata, stt: error.stt },
-          { transcript: error.transcript, clientTranscriptionId: error.transcriptClientId }
+          {
+            transcript: error.transcript,
+            clientTranscriptionId: error.transcriptClientId || pipeline.timing.recordingId,
+          }
         );
       }
     } finally {
@@ -2919,17 +2936,19 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     this.lastAudioMetadata = null;
     const eventId = clientTranscriptionId || crypto.randomUUID();
     const occurredAt = analyticsOccurredAt ? new Date(analyticsOccurredAt) : new Date();
+    const expectAudio = !!audioBlob && audioRetentionDays > 0;
     try {
       const result = await window.electronAPI.saveTranscription(text, rawText, {
         clientTranscriptionId: eventId,
         analyticsOccurredAt: occurredAt.toISOString(),
+        spooled: hasRecordingSpool(eventId),
+        expectAudio,
       });
 
       // Save audio if we have a captured blob and the transcription was saved successfully
-      if (result?.id && audioBlob && audioRetentionDays > 0) {
+      if (result?.id && expectAudio) {
         try {
-          const arrayBuffer = await audioBlob.arrayBuffer();
-          await window.electronAPI.saveTranscriptionAudio(result.id, arrayBuffer, {
+          await saveRecordingAudio(result.id, audioBlob, {
             ...audioMetadata,
             ...(stt ? { stt } : {}),
           });
@@ -2966,11 +2985,14 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       // Empty when transcription itself failed; otherwise the transcript a later
       // step could not process, kept as both the entry's text and its raw text.
       const keptTranscript = typeof transcript === "string" ? transcript : "";
+      const expectAudio = !!audioBlob && audioRetentionDays > 0;
       const result = await window.electronAPI.saveTranscription(
         keptTranscript,
         keptTranscript || null,
         {
           status: "failed",
+          spooled: hasRecordingSpool(clientTranscriptionId),
+          expectAudio,
           errorMessage,
           errorCode,
           ...(clientTranscriptionId ? { clientTranscriptionId } : {}),
@@ -2980,13 +3002,12 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         }
       );
 
-      if (result?.id && audioBlob && audioRetentionDays > 0) {
+      if (result?.id && expectAudio) {
         try {
           const durationMs = metadata?.durationSeconds
             ? Math.round(metadata.durationSeconds * 1000)
             : null;
-          const arrayBuffer = await audioBlob.arrayBuffer();
-          await window.electronAPI.saveTranscriptionAudio(result.id, arrayBuffer, {
+          await saveRecordingAudio(result.id, audioBlob, {
             durationMs,
             provider: metadata.stt?.provider ?? null,
             model: metadata.stt?.model ?? null,
@@ -3014,23 +3035,23 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   }
 
   async saveDiscardedTranscription(blob, durationSeconds, analyticsOccurredAt = null) {
-    let savedId = null;
+    let saved;
     try {
-      const result = await window.electronAPI.saveTranscription("", null, {
+      saved = await window.electronAPI.saveTranscription("", null, {
         status: "discarded",
+        expectAudio: !!blob,
         ...(analyticsOccurredAt ? { analyticsOccurredAt } : {}),
       });
-      if (!result?.id) return;
-      savedId = result.id;
+      if (!saved?.id) return;
 
       if (blob) {
         const durationMs = durationSeconds ? Math.round(durationSeconds * 1000) : null;
-        const arrayBuffer = await blob.arrayBuffer();
-        await window.electronAPI.saveTranscriptionAudio(savedId, arrayBuffer, {
+        const result = await saveRecordingAudio(saved.id, blob, {
           durationMs,
           provider: null,
           model: null,
         });
+        if (!result?.success) throw new Error("Failed to save discarded audio");
       }
     } catch (error) {
       logger.error(
@@ -3040,9 +3061,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       );
       // A discarded row is only recoverable through its audio; if the audio save
       // failed, drop the dead row instead of leaving an empty unrecoverable entry. See #907.
-      if (savedId != null) {
+      if (saved?.id) {
         try {
-          await window.electronAPI.deleteTranscription(savedId);
+          await window.electronAPI.removeEmptyRecording(saved.id, saved.transcription.desktop_rev);
         } catch (cleanupError) {
           logger.warn(
             "Failed to clean up discarded row after audio save failure",
@@ -3074,7 +3095,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
   }
 
-  async _saveInterruptedRecording({ segments, startedAt, durationMs }, errorMessage) {
+  async _saveInterruptedRecording({ sessionId, segments, startedAt, durationMs }, errorMessage) {
     let audio;
     try {
       audio = await this.mergeRecordedSegments(segments);
@@ -3085,29 +3106,36 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     // Header-only chunks: the app hung before any audio was captured.
     if (!audio) return true;
 
-    let savedId = null;
+    let saved;
     try {
-      const result = await window.electronAPI.saveTranscription("", null, {
+      saved = await window.electronAPI.saveTranscription("", null, {
         status: "failed",
         errorMessage,
         errorCode: "CRASH_RECOVERY",
+        clientTranscriptionId: sessionId,
+        expectAudio: true,
         analyticsOccurredAt: new Date(startedAt).toISOString(),
       });
-      savedId = result?.id ?? null;
-      if (savedId === null) return false;
-      const audioResult = await window.electronAPI.saveTranscriptionAudio(
-        savedId,
-        await audio.arrayBuffer(),
-        { durationMs, provider: null, model: null }
-      );
+      if (!saved?.id) return false;
+      if (saved.existing === "complete") return true;
+      const audioResult = await saveRecordingAudio(saved.id, audio, {
+        durationMs,
+        provider: null,
+        model: null,
+      });
+      // Delete or Clear won while we read the blob. Don't recover it again on restart.
+      if (audioResult?.code === "gone") return true;
       if (!audioResult?.success) throw new Error("Failed to save recovered audio");
-      logger.info("Recovered interrupted recording", { id: savedId, durationMs }, "audio");
+      logger.info("Recovered interrupted recording", { id: saved.id, durationMs }, "audio");
       return true;
     } catch (error) {
       logger.error("Failed to save interrupted recording", { error: error.message }, "audio");
+      if (saved?.existing) return false;
       // Without its audio the row can't be retried; the next launch tries again.
-      if (savedId !== null) {
-        await window.electronAPI.deleteTranscription(savedId).catch(() => {});
+      if (saved?.id) {
+        await window.electronAPI
+          .removeEmptyRecording(saved.id, saved.transcription?.desktop_rev)
+          .catch(() => {});
       }
       return false;
     }
@@ -3475,7 +3503,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
 
       // Start fallback recorder in case streaming produces no results.
       this._streamingFallbackSegments = [];
-      this._recordingSpool = this._startRecordingSpool();
+      this._recordingSpool = this._startRecordingSpool(recordingId);
       this.startStreamingFallbackRecorder(stream, prepared);
 
       if (startWasCancelled()) {
@@ -4536,7 +4564,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
             reasonError.message,
             reasonError.code || null,
             { durationSeconds, analyticsOccurredAt: analyticsOccurredAt.toISOString() },
-            { transcript: reasonError.transcript }
+            { transcript: reasonError.transcript, clientTranscriptionId: timing.recordingId }
           );
           this.onError?.(transcriptionFailureOutcome(reasonError).report);
           this.isProcessing = false;
@@ -4586,7 +4614,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
             analyticsOccurredAt: analyticsOccurredAt.toISOString(),
             stt: error.stt,
           },
-          { transcript: error.transcript, clientTranscriptionId: error.transcriptClientId }
+          {
+            transcript: error.transcript,
+            clientTranscriptionId: error.transcriptClientId || timing.recordingId,
+          }
         );
       }
     };
@@ -4628,7 +4659,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       delivery.resultHandled = this.saveFailedTranscription(
         "No speech detected in audio",
         "NO_SPEECH_DETECTED",
-        { durationSeconds, analyticsOccurredAt: analyticsOccurredAt.toISOString(), stt: liveStt }
+        { durationSeconds, analyticsOccurredAt: analyticsOccurredAt.toISOString(), stt: liveStt },
+        { clientTranscriptionId: timing.recordingId }
       );
     }
     if (finalText) {

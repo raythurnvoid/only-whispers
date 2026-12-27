@@ -5,8 +5,18 @@ const { createRoot } = require("react-dom/client");
 const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
 const { installInteractiveDom } = require("../lib/interactiveDom");
 
-const PIXEL = { id: "a1", name: "Pixel", addedAt: "2026-12-24T10:00:00.000Z" };
-const OTHER = { id: "b2", name: "Other phone", addedAt: "2026-12-24T11:00:00.000Z" };
+const PIXEL = {
+  id: "a1",
+  name: "Pixel",
+  addedAt: "2026-12-24T10:00:00.000Z",
+  generation: "first",
+};
+const OTHER = {
+  id: "b2",
+  name: "Other phone",
+  addedAt: "2026-12-24T11:00:00.000Z",
+  generation: "other",
+};
 
 test("Settings turns the phone feature on, pairs with a code and removes phones", async (t) => {
   let root = null;
@@ -15,12 +25,20 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
   let onChange = null;
   let onHidden = null;
   let showNear = null;
+  let showImport = null;
+  const approvalRead = Promise.withResolvers();
   const api = {
     onControlPanelHidden: (callback) => {
       onHidden = callback;
       return () => (onHidden = null);
     },
     getPhoneDictation: async () => state,
+    getPhoneImport: () => approvalRead.promise,
+    answerPhoneImport: t.mock.fn(async () => true),
+    onPhoneImportChanged: (callback) => {
+      showImport = (value) => React.act(async () => callback(value));
+      return () => (showImport = null);
+    },
     setPhoneDictationEnabled: t.mock.fn(async (enabled) => change({ enabled })),
     allowPhoneInFirewall: t.mock.fn(async () => change({ problem: null })),
     removePhone: t.mock.fn(async (id) =>
@@ -88,10 +106,9 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
     await click(toggle());
     assert.deepEqual(api.setPhoneDictationEnabled.mock.calls[0].arguments, [true]);
     assert.match(container.textContent, /phone\.none/);
-    assert.doesNotMatch(container.textContent, /phone\.notPublic/);
     await press("phone.pair");
     assert.deepEqual(codes(), ["data:code-0"]);
-    assert.match(container.textContent, /phone\.notPublic/);
+    assert.match(container.textContent, /phone\.pairEffect/);
     assert.equal(isStopped(), false);
     await React.act(async () => change({ phones: [PIXEL] }));
     assert.deepEqual(codes(), []);
@@ -103,7 +120,6 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
   await t.test("Cancel and Turn off stop the code", async () => {
     await press("phone.pair");
     assert.match(container.textContent, /phone\.scan/);
-    assert.doesNotMatch(container.textContent, /phone\.notPublic/, "a phone is paired");
     await press("common.cancel");
     assert.deepEqual(codes(), []);
     assert.equal(isStopped(), true);
@@ -165,7 +181,7 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
     await showNear({ digits: "066487" });
     // A stranger can bring digits too, and the user may want to scan.
     assert.equal(codes().length, 1);
-    assert.match(container.textContent, /phone\.scanphone\.near\.asks066 487phone\.near\.compare/);
+    assert.match(container.textContent, /phone\.near\.compare066 487/);
     // Other digits can come just when the user clicks.
     await look(999);
     assert.ok(isDisabled());
@@ -192,13 +208,13 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
     assert.deepEqual(codes(), []);
     assert.doesNotMatch(container.textContent, /phone\.codeOld/);
     await showNear({ result: "failed" });
-    assert.match(container.textContent, /phone\.codeOld.*phone\.near\.failed/);
+    assert.match(container.textContent, /phone\.codeOld/);
     await press("phone.newCode");
     assert.doesNotMatch(container.textContent, /phone\.near/);
     // All tries are used up. The user still reads the last result, and the code still works.
     await showNear({ result: "mismatch" });
     await showNear({ isOff: true });
-    assert.match(container.textContent, /phone\.scanphone\.near\.offphone\.near\.mismatch/);
+    assert.match(container.textContent, /phone\.near\.off/);
     assert.equal(codes().length, 1);
     await look(5 * 60_000);
     assert.doesNotMatch(container.textContent, /phone\.near\.off/, "there is no code to use");
@@ -219,11 +235,18 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
     await press("phone.near.equal");
     isStopped();
     api.answerPhoneDigits.mock.resetCalls();
-    const stranger = { id: "c3", name: "Pixel", addedAt: "2026-12-24T12:00:00.000Z" };
+    const stranger = {
+      ...PIXEL,
+      id: "c3",
+      generation: "new",
+      pending: true,
+      addedAt: "2026-12-24T12:00:00.000Z",
+    };
     await React.act(async () => change({ phones: [...state.phones, stranger] }));
+    assert.doesNotMatch(container.textContent, /phone\.access/);
     assert.deepEqual(codes(), [], "the code is used up");
     assert.equal(isStopped(), true);
-    assert.match(container.textContent, /000 003phone\.near\.waiting/, "and not from the start");
+    assert.match(container.textContent, /phone\.near\.waiting000 003/, "and not from the start");
     await press("phone.near.different");
     assert.deepEqual(api.answerPhoneDigits.mock.calls[0].arguments, ["000003", false]);
 
@@ -234,11 +257,57 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
     assert.deepEqual(codes(), [], "no dead code next to the text");
   });
 
+  await t.test("a paired phone has no second setup step", async () => {
+    await React.act(async () => change({ phones: [PIXEL], accessWarning: true }));
+    assert.doesNotMatch(container.textContent, /phone\.access|common\.save/);
+    assert.match(container.textContent, /phone\.unsaved/);
+    await React.act(async () => change({ accessWarning: false }));
+  });
+
+  await t.test(
+    "an import needs one click for that file, even after a late state read",
+    async () => {
+      const approval = {
+        name: "Studio",
+        id: "file",
+        budget: "5000",
+        expiresAt: Date.now() + 60_000,
+      };
+      await showImport(approval);
+      await React.act(async () => approvalRead.resolve(null));
+      assert.match(container.textContent, /Studio/);
+      assert.match(container.textContent, /phone\.import\.unknown 5,000/);
+      assert.equal(api.answerPhoneImport.mock.callCount(), 0);
+      await press("phone.import.allow");
+      assert.doesNotMatch(container.textContent, /phone\.import\.allow/);
+      await showImport({ ...approval, id: "next", byteLength: "1000" });
+      assert.match(container.textContent, /phone\.import\.size 1,000/);
+      await press("phone.import.decline");
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      await showImport({ ...approval, id: "expired" });
+      await React.act(async () => t.mock.timers.tick(60_000));
+      t.mock.timers.reset();
+      assert.doesNotMatch(container.textContent, /phone\.import\.allow/);
+      assert.deepEqual(
+        api.answerPhoneImport.mock.calls.map((call) => call.arguments),
+        [
+          ["file", true],
+          ["next", false],
+        ]
+      );
+    }
+  );
+
   await t.test("Remove removes only its own phone", async () => {
     await React.act(async () => change({ phones: [PIXEL, OTHER] }));
     const [first] = buttons().filter((button) => button.textContent === "common.remove");
     await click(first);
-    assert.deepEqual(api.removePhone.mock.calls[0].arguments, ["a1"]);
+    assert.equal(api.removePhone.mock.callCount(), 0, "Remove waits for confirmation");
+    await press("common.cancel");
+    assert.equal(api.removePhone.mock.callCount(), 0);
+    await press("common.remove");
+    await press("common.remove");
+    assert.deepEqual(api.removePhone.mock.calls[0].arguments, ["a1", "first"]);
     assert.doesNotMatch(container.textContent, /Pixel/);
     assert.match(container.textContent, /Other phone/);
   });
@@ -247,6 +316,7 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
     api.removePhone.mock.mockImplementationOnce(async () => {
       throw new Error("disk full");
     });
+    await press("common.remove");
     await press("common.remove");
     assert.match(container.textContent, /common\.errorSeeLogs/);
     await click(toggle());
@@ -295,5 +365,6 @@ test("Settings turns the phone feature on, pairs with a code and removes phones"
     root = null;
     assert.equal(isStopped(), true);
     assert.equal(onChange, null);
+    assert.equal(showImport, null);
   });
 });

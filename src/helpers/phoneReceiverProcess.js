@@ -16,8 +16,11 @@ const CLOSE_MS = 3000;
 async function startReceiverProcess({
   addPhone,
   takeBackPhone,
+  confirmPhone,
   showNear,
   startDictation,
+  library,
+  libraryClose,
   log,
   onCrash,
   ...options
@@ -30,6 +33,7 @@ async function startReceiverProcess({
     stdio: ["ignore", "ignore", "ignore", "ipc"],
   });
   const dictations = new Map();
+  const streams = new Map();
   const waiting = new Map();
   let lastId = 0;
   let isClosing = false;
@@ -45,13 +49,28 @@ async function startReceiverProcess({
     log,
     addPhone,
     takeBackPhone,
+    confirmPhone,
     showNear,
     onDeaf: () => child.kill("SIGKILL"),
-    startDictation: (id) => void dictations.set(id, startDictation()),
+    library: (context, request, bytes) => {
+      streams.set(context.connection, context);
+      return library(context, request, bytes);
+    },
+    libraryClose: (context) => {
+      streams.delete(context.connection);
+      libraryClose(context);
+    },
+    startDictation: (id, context) => {
+      const dictation = startDictation(context);
+      if (!dictation) return false;
+      dictations.set(id, dictation);
+      return true;
+    },
     write: (id, part) => dictations.get(id).write(part),
     finish: (id) => dictations.get(id).finish(),
+    replyPart: (id) => dictations.get(id).replyPart(),
     end: (id, isCancelled) => {
-      dictations.get(id).end(isCancelled);
+      dictations.get(id)?.end(isCancelled);
       dictations.delete(id);
     },
   };
@@ -65,6 +84,7 @@ async function startReceiverProcess({
     }
     let reply;
     try {
+      if (!Object.hasOwn(actions, name)) return;
       reply = { answer: id, value: await actions[name](...args) };
     } catch {
       reply = { answer: id, isError: true };
@@ -74,7 +94,11 @@ async function startReceiverProcess({
 
   const ended = new Promise((resolve) => {
     const end = () => {
-      for (const dictation of dictations.values()) dictation.end(false);
+      // We cannot know whether the phone sent Cancel just before the process died.
+      for (const dictation of dictations.values()) dictation.end("unknown");
+      dictations.clear();
+      for (const context of streams.values()) libraryClose(context);
+      streams.clear();
       for (const { reject } of waiting.values()) reject(new Error("The phone part ended."));
       resolve();
     };
@@ -103,6 +127,7 @@ async function startReceiverProcess({
     stopPairing: () => tell("stopPairing"),
     answerDigits: (digits, isEqual) => tell("answerDigits", digits, isEqual),
     setPhones: (ids) => tell("setPhones", ids),
+    closeLibrary: (connection) => tell("closeLibrary", connection),
     // The phones learn it at once, then the process ends.
     async close() {
       isClosing = true;

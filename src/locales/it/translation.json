@@ -1,5 +1,6 @@
 {
   "tray": {
+    "reviewPhoneImport": "Controlla importazione dal telefono",
     "showControlPanel": "Mostra pannello di controllo",
     "quit": "Esci da Only Whispers",
     "tooltip": "Only Whispers"
@@ -258,6 +259,11 @@
       "discardDescription": "Il testo che hai scritto andrà perso.",
       "discard": "Scarta",
       "keepEditing": "Continua a modificare",
+      "entryChanged": "Questa voce è cambiata. Confronta la versione più recente con la tua bozza qui sotto.",
+      "noReview": "Nessuna revisione salvata.",
+      "noSpeech": "Confermato che nessuno parla",
+      "useLatest": "Usa la versione più recente",
+      "keepDraft": "Mantieni la mia bozza",
       "newTranscript": "Nuova trascrizione",
       "newTranscriptPlaceholder": "Scrivi o incolla il testo…",
       "saveFailed": "Impossibile salvare la trascrizione",
@@ -678,39 +684,47 @@
     }
   },
   "phone": {
-    "description": "Parla nel telefono e questo computer scrive il testo. Devono essere sulla stessa rete. Funziona come un dettato su questo computer: con una chiave Mistral, la tua voce va a Mistral. Con l'accesso a ChatGPT, il testo può andare a ChatGPT.",
-    "turnOn": "Detta sul telefono",
-    "turnOnDescription": "Il testo va sul telefono e in Home. Qui non viene incollato nulla.",
+    "import": {
+      "title": "Importa un file",
+      "size": "{{bytes}} byte.",
+      "unknown": "Dimensione sconosciuta. Fino a {{bytes}} byte.",
+      "notice": "Questo computer salva temporaneamente il file intero e conserva solo l’audio. I servizi online possono ricevere audio o testo e addebitarti dei costi.",
+      "allow": "Consenti questo file",
+      "decline": "Rifiuta"
+    },
+    "turnOn": "Collega telefoni",
     "phones": "Telefoni associati",
     "none": "Ancora nessun telefono.",
     "added": "Associato il {{date}}",
     "pair": "Associa un telefono",
-    "scan": "Nell'app Only Whispers sul telefono, scansiona questo codice o tocca questo computer. Funziona una volta sola, per 5 minuti.",
-    "notPublic": "L'app per il telefono non è ancora pubblica.",
-    "codeOld": "Questo codice non funziona più.",
+    "scan": "Scegli questo computer sul telefono o inquadra il codice.",
+    "codeOld": "Codice scaduto.",
     "newCode": "Nuovo codice",
-    "portsBusy": "Altri programmi usano tutte le porte necessarie. Chiudine uno, poi disattiva e riattiva questa opzione.",
-    "firewall": "Consenti il telefono in Windows Firewall",
-    "firewallDescription": "Windows blocca il telefono finché non lo consenti una volta. Funziona anche sul Wi-Fi pubblico, ma solo per i dispositivi della stessa rete. Solo i telefoni associati possono usarlo.",
+    "portsBusy": "Connessione occupata. Disattiva e riattiva il collegamento al telefono.",
+    "firewall": "Consenti connessioni nelle vicinanze",
+    "firewallDescription": "Windows Firewall richiede la tua conferma.",
     "allow": "Consenti",
     "blocked": "Windows blocca Only Whispers",
-    "blockedDescription": "Una regola di Windows Firewall blocca questa app. Consentila lì, poi riprova.",
+    "blockedDescription": "Consenti Only Whispers in Windows Firewall e riprova.",
     "cutOff": {
       "title": "Il telefono non riesce a raggiungere questo computer",
       "text": "Windows lo blocca su questa rete."
     },
     "near": {
-      "asks": "Un telefono vuole associarsi",
-      "compare": "Il telefono mostra le stesse cifre?",
+      "compare": "I codici coincidono?",
       "equal": "I codici sono uguali",
       "different": "Sono diversi",
-      "waiting": "Ora conferma anche sul telefono.",
-      "mismatch": "Non associato. Questo computer non ha salvato nulla. Il telefono mostra “Associato”? Allora rimuovi questo computer dal telefono. Usa il codice QR.",
-      "failed": "Non associato. Questo computer non ha salvato nulla. Riprova o usa il codice QR.",
-      "lost": "Connessione persa. Questo computer non ha salvato nulla. Riprova o usa il codice QR.",
-      "unsure": "Connessione persa all'ultimo passo. Il telefono mostra “Associato”? Allora funziona. Se no, associalo di nuovo.",
-      "off": "La ricerca nelle vicinanze ora non funziona. Usa il codice QR."
-    }
+      "waiting": "Conferma sul telefono.",
+      "mismatch": "I codici non coincidono. Usa il codice QR.",
+      "failed": "Abbinamento non riuscito. Riprova.",
+      "lost": "Connessione persa. Riprova.",
+      "unsure": "Controlla il telefono. Se serve, abbinalo di nuovo.",
+      "off": "Inquadra il codice QR."
+    },
+    "pairEffect": "Questo telefono può modificare le tue trascrizioni.",
+    "remove": "Rimuovere {{name}}?",
+    "unsaved": "Salvataggio non riuscito. Il riavvio può annullare la modifica.",
+    "tailscaleOnly": "Tailscale funziona ancora. Consenti le connessioni locali per abbinare il telefono."
   },
   "plugins": {
     "openFolder": "Apri la cartella dei plugin",

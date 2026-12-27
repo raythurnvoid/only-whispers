@@ -3,6 +3,7 @@ const path = require("path");
 const { app } = require("electron");
 const debugLogger = require("./debugLogger");
 const { parseDbTimestamp } = require("./dbTimestamp");
+const { removeSound } = require("./phoneSound");
 
 class AudioStorageManager {
   constructor() {
@@ -13,13 +14,23 @@ class AudioStorageManager {
     try {
       for (const file of fs.readdirSync(this.audioDir)) {
         if (file.endsWith(".tmp")) this._removeTemp(path.join(this.audioDir, file));
+        if (/^retry-[a-zA-Z0-9]{6}$/.test(file)) {
+          const dir = path.join(this.audioDir, file);
+          try {
+            if (!fs.lstatSync(dir).isDirectory()) continue;
+            for (const name of ["audio.wav", "audio.webm"]) this._removeTemp(path.join(dir, name));
+            fs.rmdirSync(dir);
+          } catch (error) {
+            debugLogger.warn(
+              "Failed to remove a Retry folder",
+              { code: error.code },
+              "audio-storage"
+            );
+          }
+        }
       }
     } catch (error) {
-      debugLogger.warn(
-        "Failed to list audio temp files",
-        { error: error.message },
-        "audio-storage"
-      );
+      debugLogger.warn("Failed to list audio temp files", { code: error.code }, "audio-storage");
     }
   }
 
@@ -27,11 +38,7 @@ class AudioStorageManager {
     try {
       fs.mkdirSync(this.audioDir, { recursive: true });
     } catch (error) {
-      debugLogger.error(
-        "Failed to create audio directory",
-        { error: error.message },
-        "audio-storage"
-      );
+      debugLogger.error("Failed to create audio directory", { code: error.code }, "audio-storage");
     }
   }
 
@@ -55,18 +62,9 @@ class AudioStorageManager {
       const filename = this._buildFilename(transcriptionId, timestamp);
       const filePath = path.join(this.audioDir, filename);
       fs.writeFileSync(filePath, audioBuffer);
-      debugLogger.debug(
-        "Audio saved",
-        { transcriptionId, filename, size: audioBuffer.length },
-        "audio-storage"
-      );
       return { success: true, path: filePath };
     } catch (error) {
-      debugLogger.error(
-        "Failed to save audio",
-        { transcriptionId, error: error.message },
-        "audio-storage"
-      );
+      debugLogger.error("Failed to save audio", { code: error.code }, "audio-storage");
       return { success: false };
     }
   }
@@ -90,7 +88,7 @@ class AudioStorageManager {
     try {
       const before = fs.statSync(filePath);
       // FFmpeg reads a copy: on Windows a file it has open can't be deleted.
-      fs.writeFileSync(inputPath, fs.readFileSync(filePath));
+      fs.copyFileSync(filePath, inputPath);
       // A hung ffmpeg must not block every later recording.
       await require("./ffmpegUtils").convertToWebm(inputPath, tempPath, {
         signal: AbortSignal.timeout(5 * 60 * 1000),
@@ -99,18 +97,16 @@ class AudioStorageManager {
       // The original may be deleted while ffmpeg runs. The check and the rename
       // are sync, so no delete can run between them.
       if (size >= before.size || !fs.existsSync(filePath)) return;
+      const current = fs.lstatSync(filePath);
+      if (before.ino !== current.ino || before.ctimeMs !== current.ctimeMs) return;
       // Retention deletes audio by its modified time.
       fs.utimesSync(tempPath, before.atime, before.mtime);
       fs.renameSync(tempPath, filePath);
-      debugLogger.debug(
-        "Audio compressed",
-        { file: path.basename(filePath), before: before.size, after: size },
-        "audio-storage"
-      );
+      debugLogger.debug("Audio compressed", { before: before.size, after: size }, "audio-storage");
     } catch (error) {
       debugLogger.warn(
         "Audio compression failed, keeping the original",
-        { file: path.basename(filePath), error: error.message },
+        { code: error.code },
         "audio-storage"
       );
     } finally {
@@ -127,7 +123,7 @@ class AudioStorageManager {
     } catch (error) {
       debugLogger.warn(
         "Failed to remove an audio temp file",
-        { file: path.basename(filePath), error: error.message },
+        { code: error.code },
         "audio-storage"
       );
     }
@@ -161,18 +157,10 @@ class AudioStorageManager {
 
   deleteAudio(transcriptionId) {
     try {
-      const filePath = this.getAudioPath(transcriptionId);
-      if (filePath) {
-        fs.unlinkSync(filePath);
-        debugLogger.debug("Audio deleted", { transcriptionId }, "audio-storage");
-      }
+      removeSound(this, transcriptionId);
       return { success: true };
     } catch (error) {
-      debugLogger.error(
-        "Failed to delete audio",
-        { transcriptionId, error: error.message },
-        "audio-storage"
-      );
+      debugLogger.error("Failed to delete audio", { code: error.code }, "audio-storage");
       return { success: false };
     }
   }
@@ -194,14 +182,14 @@ class AudioStorageManager {
             const basename = path.basename(file, ".webm");
             const lastDash = basename.lastIndexOf("-");
             const id = lastDash !== -1 ? basename.slice(lastDash + 1) : basename;
-            expiredIds.push(id);
+            expiredIds.push(Number(id));
           } else {
             kept++;
           }
         } catch (error) {
           debugLogger.error(
             "Failed to process audio file during cleanup",
-            { file, error: error.message },
+            { code: error.code },
             "audio-storage"
           );
         }
@@ -216,10 +204,10 @@ class AudioStorageManager {
         { deleted: expiredIds.length, kept, retentionDays },
         "audio-storage"
       );
-      return { deleted: expiredIds.length, kept };
+      return { deleted: expiredIds.length, kept, expiredIds };
     } catch (error) {
-      debugLogger.error("Audio cleanup failed", { error: error.message }, "audio-storage");
-      return { deleted: 0, kept: 0 };
+      debugLogger.error("Audio cleanup failed", { code: error.code }, "audio-storage");
+      return { deleted: 0, kept: 0, expiredIds: [] };
     }
   }
 
@@ -230,17 +218,13 @@ class AudioStorageManager {
         try {
           fs.unlinkSync(path.join(this.audioDir, file));
         } catch (error) {
-          debugLogger.error(
-            "Failed to delete audio file",
-            { file, error: error.message },
-            "audio-storage"
-          );
+          debugLogger.error("Failed to delete audio file", { code: error.code }, "audio-storage");
         }
       }
       debugLogger.info("All audio deleted", { count: files.length }, "audio-storage");
       return { deleted: files.length };
     } catch (error) {
-      debugLogger.error("Failed to delete all audio", { error: error.message }, "audio-storage");
+      debugLogger.error("Failed to delete all audio", { code: error.code }, "audio-storage");
       return { deleted: 0 };
     }
   }

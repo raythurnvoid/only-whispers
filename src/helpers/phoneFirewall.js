@@ -3,7 +3,7 @@
 const { execFile } = require("node:child_process");
 const path = require("node:path");
 const { promisify } = require("node:util");
-const { nearAddresses } = require("./phoneNetworks");
+const { nearAddresses, tailscaleAddress } = require("./phoneNetworks");
 
 // The uninstaller deletes it by this name (resources/nsis/installer.nsh).
 const RULE = "Only Whispers phone";
@@ -16,6 +16,17 @@ const NO_LIMIT =
 // The types of the networks with the addresses in PHONE_NEAR, as Windows counts them. The network of
 // WSL has no type, so it does not count.
 const TYPES = ["Public", "Private", "Domain"];
+// When the current Wi-Fi has no rule, check Tailscale's own rule for its
+// adapter. Never add a rule or open the nearby ports on the strength of it.
+const CHECK_TAILSCALE =
+  "$ErrorActionPreference = 'Stop'; " +
+  "$profile = (Get-NetConnectionProfile -InterfaceAlias Tailscale).NetworkCategory; " +
+  "if ($profile -eq 'DomainAuthenticated') { $profile = 'Domain' }; " +
+  "Get-NetFirewallRule -PolicyStore ActiveStore -DisplayName Tailscale-In | Where-Object { " +
+  "$_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' -and " +
+  "($_.Profile -eq 'Any' -or $_.Profile.ToString().Split(', ') -contains [string]$profile) } | " +
+  "Get-NetFirewallAddressFilter | ForEach-Object { " +
+  "if ($_.LocalAddress -contains $env:PHONE_VPN) { 'allowed' } }";
 const READ_TYPES =
   "$near = foreach ($i in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) { " +
   "$ip = $i.GetIPProperties(); if ($ip.UnicastAddresses | Where-Object { " +
@@ -53,6 +64,16 @@ function createPhoneFirewall({
   const isProgram = new RegExp(`\\|App=${app}\\|`, "i");
 
   return {
+    tailscaleAddress: () => tailscaleAddress(networkInterfaces, platform),
+
+    async allowsTailscale(ip) {
+      const { stdout } = await runPowerShell(CHECK_TAILSCALE, {
+        timeout: CHECK_MS,
+        env: { ...process.env, PHONE_VPN: ip },
+      });
+      return stdout.split(/\r?\n/).includes("allowed");
+    },
+
     // null: a phone can connect. "firewall": no rule lets it in. "blocked": Windows has a rule
     // against this program, and such a rule wins over every other one. isOpen: the ports are open.
     async findProblem(isOpen) {

@@ -367,7 +367,7 @@ function initializeCoreManagers() {
     pluginManager,
     getTrayManager: () => trayManager,
   });
-  sidecarRegistry.register("phone-dictation", () => ipcHandlers.phoneDictation.shutdown());
+  sidecarRegistry.register("phone-dictation", () => ipcHandlers.shutdownPhoneDictation());
 }
 
 // Phase 2: Non-critical setup after windows are visible

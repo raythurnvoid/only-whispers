@@ -1,35 +1,21 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const load = () => import("../../src/helpers/dictionaryStartup.js");
+const { createDb } = require("./harness/db.js");
 
-test("startup prefers SQLite when the DB is ahead of the renderer cache (#1295)", async () => {
-  const { chooseDictionaryStartupAction } = await load();
-  const decision = chooseDictionaryStartupAction(
-    ["only-whispers", "Alice", "Bob"],
-    ["only-whispers"]
-  );
-  assert.equal(decision.action, "pull-db-to-local");
-  assert.deepEqual(decision.words, ["only-whispers", "Alice", "Bob"]);
-});
-
-test("startup pushes the renderer cache into an empty DB", async () => {
-  const { chooseDictionaryStartupAction } = await load();
-  const decision = chooseDictionaryStartupAction([], ["only-whispers", "Alice"]);
-  assert.equal(decision.action, "push-local-to-db");
-  assert.deepEqual(decision.words, ["only-whispers", "Alice"]);
-});
-
-test("startup is a no-op when both sides are empty", async () => {
-  const { chooseDictionaryStartupAction } = await load();
-  const decision = chooseDictionaryStartupAction([], []);
-  assert.equal(decision.action, "noop");
-  assert.deepEqual(decision.words, []);
-});
-
-test("startup still prefers DB when the renderer cache is empty", async () => {
-  const { chooseDictionaryStartupAction } = await load();
-  const decision = chooseDictionaryStartupAction(["only-whispers", "Carol"], []);
-  assert.equal(decision.action, "pull-db-to-local");
-  assert.deepEqual(decision.words, ["only-whispers", "Carol"]);
-});
+for (const [label, original, cache, expected] of [
+  ["keeps newer words in SQLite", ["Blue", "Gold"], ["Blue"], ["Blue", "Gold"]],
+  ["imports a legacy list once", [], ["Blue", "Gold"], ["Blue", "Gold"]],
+  ["keeps an empty list", [], [], []],
+  ["keeps SQLite with an empty cache", ["Mint"], [], ["Mint"]],
+]) {
+  test(`Dictionary startup ${label}`, (t) => {
+    const db = createDb(t);
+    if (!db) return;
+    if (original.length) db.setDictionary(original);
+    const saved = db.library.initializeDictionary(cache);
+    assert.deepEqual(saved.words, expected);
+    assert.deepEqual(db.library.initializeDictionary(["Late"]), saved);
+    assert.deepEqual(db.getDictionary(), expected);
+  });
+}

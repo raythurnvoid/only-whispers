@@ -16,6 +16,23 @@ const useTranscriptionStore = create<TranscriptionState>()(() => ({
 let hasBoundIpcListeners = false;
 const DEFAULT_LIMIT = 50;
 let currentLimit = DEFAULT_LIMIT;
+let revision = "";
+let loading = 0;
+let mode = false;
+
+export function historyRevision() {
+  return revision;
+}
+
+function refresh() {
+  void initializeTranscriptions(currentLimit, mode).catch(() => {});
+}
+
+// A publication, deletion or recovery can change which 50 rows belong on screen.
+export function historyChanged(event: { revision?: string } = {}) {
+  if (event.revision && revision && BigInt(event.revision) <= BigInt(revision)) return;
+  refresh();
+}
 
 function ensureIpcListeners() {
   if (hasBoundIpcListeners || typeof window === "undefined") {
@@ -25,91 +42,62 @@ function ensureIpcListeners() {
   const disposers: Array<() => void> = [];
 
   if (window.electronAPI?.onTranscriptionAdded) {
-    const dispose = window.electronAPI.onTranscriptionAdded((item) => {
-      if (item) {
-        addTranscription(item);
-      }
-    });
+    const dispose = window.electronAPI.onTranscriptionAdded(historyChanged);
     if (typeof dispose === "function") {
       disposers.push(dispose);
     }
   }
 
   if (window.electronAPI?.onTranscriptionDeleted) {
-    const dispose = window.electronAPI.onTranscriptionDeleted(({ id }) => {
-      removeTranscription(id);
-    });
+    const dispose = window.electronAPI.onTranscriptionDeleted(historyChanged);
     if (typeof dispose === "function") {
       disposers.push(dispose);
     }
   }
 
   if (window.electronAPI?.onTranscriptionUpdated) {
-    const dispose = window.electronAPI.onTranscriptionUpdated((item) => {
-      if (item) {
-        updateTranscription(item);
-      }
-    });
+    const dispose = window.electronAPI.onTranscriptionUpdated(historyChanged);
     if (typeof dispose === "function") {
       disposers.push(dispose);
     }
   }
 
   if (window.electronAPI?.onTranscriptionsCleared) {
-    const dispose = window.electronAPI.onTranscriptionsCleared(() => {
-      clearTranscriptions();
-    });
+    const dispose = window.electronAPI.onTranscriptionsCleared(historyChanged);
     if (typeof dispose === "function") {
       disposers.push(dispose);
     }
   }
 
   hasBoundIpcListeners = true;
+  window.addEventListener("focus", refresh);
 
   window.addEventListener("beforeunload", () => {
+    window.removeEventListener("focus", refresh);
     disposers.forEach((dispose) => dispose());
   });
 }
 
-export async function initializeTranscriptions(
-  limit = currentLimit,
-  includeDiscarded = useTranscriptionStore.getState().includeDiscarded
-) {
+export async function initializeTranscriptions(limit = currentLimit, includeDiscarded = mode) {
   currentLimit = limit;
+  mode = includeDiscarded;
+  const sequence = ++loading;
   ensureIpcListeners();
-  const items = await window.electronAPI.getTranscriptions(limit, { includeDiscarded });
+  const snapshot = await window.electronAPI.getTranscriptionSnapshot(limit, includeDiscarded);
+  if (sequence !== loading || (revision && BigInt(snapshot.revision) < BigInt(revision))) return;
+  revision = snapshot.revision;
+  const items = snapshot.transcriptions;
   useTranscriptionStore.setState({ transcriptions: items, includeDiscarded });
   return items;
-}
-
-export function addTranscription(item: TranscriptionItem) {
-  if (!item) return;
-  if (item.status === "discarded" && !useTranscriptionStore.getState().includeDiscarded) return;
-  const { transcriptions } = useTranscriptionStore.getState();
-  const withoutDuplicate = transcriptions.filter((existing) => existing.id !== item.id);
-  useTranscriptionStore.setState({
-    transcriptions: [item, ...withoutDuplicate].slice(0, currentLimit),
-  });
-}
-
-export function removeTranscription(id: number) {
-  if (id == null) return;
-  const { transcriptions } = useTranscriptionStore.getState();
-  const next = transcriptions.filter((item) => item.id !== id);
-  if (next.length === transcriptions.length) return;
-  useTranscriptionStore.setState({ transcriptions: next });
 }
 
 export function updateTranscription(item: TranscriptionItem) {
   if (!item) return;
   const { transcriptions } = useTranscriptionStore.getState();
-  const next = transcriptions.map((existing) => (existing.id === item.id ? item : existing));
+  const next = transcriptions.map((existing) =>
+    existing.id === item.id && existing.desktop_rev <= item.desktop_rev ? item : existing
+  );
   useTranscriptionStore.setState({ transcriptions: next });
-}
-
-export function clearTranscriptions() {
-  if (useTranscriptionStore.getState().transcriptions.length === 0) return;
-  useTranscriptionStore.setState({ transcriptions: [] });
 }
 
 // Kept here, since a retry goes on when the microphone screen replaces the page.

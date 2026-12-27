@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createRendererServer } = require("../lib/rendererTestHarness");
+const { createRendererServer, installBrowserGlobals } = require("../lib/rendererTestHarness");
 
 // The spool is what keeps a recording's audio when the main process hangs
 // (#2073). A recording it hands back twice, or one that finished normally,
@@ -9,7 +9,7 @@ const { createRendererServer } = require("../lib/rendererTestHarness");
 
 // Just the IndexedDB surface recordingSpool uses. Rows live in a Map that
 // outlives the module, so seeded rows stand in for a page that died.
-function installFakeIndexedDB(t, seed = []) {
+function installFakeIndexedDB(t, seed = [], commit = (tx) => tx.oncomplete?.()) {
   const keyOf = (row) => [row.sessionId, row.seq];
   const compare = (a, b) => (a[0] === b[0] ? a[1] - b[1] : a[0] < b[0] ? -1 : 1);
   const rows = new Map(seed.map((row) => [JSON.stringify(keyOf(row)), row]));
@@ -23,13 +23,28 @@ function installFakeIndexedDB(t, seed = []) {
   };
   const store = {
     put: (row) => later(() => rows.set(JSON.stringify(keyOf(row)), row)),
-    delete: (range) =>
-      later(() => {
-        for (const [key, row] of rows) if (range.includes(keyOf(row))) rows.delete(key);
-      }),
     getAll: () => later(() => [...rows.values()].sort((a, b) => compare(keyOf(a), keyOf(b)))),
   };
-  const db = { createObjectStore() {}, transaction: () => ({ objectStore: () => store }) };
+  const db = {
+    createObjectStore() {},
+    transaction() {
+      const tx = {
+        objectStore: () => ({
+          ...store,
+          delete: (range) =>
+            later(() => {
+              const done = tx.oncomplete;
+              tx.oncomplete = () => {
+                for (const [key, row] of rows) if (range.includes(keyOf(row))) rows.delete(key);
+                done?.();
+              };
+              commit(tx);
+            }),
+        }),
+      };
+      return tx;
+    },
+  };
   const originals = { indexedDB: globalThis.indexedDB, IDBKeyRange: globalThis.IDBKeyRange };
   globalThis.indexedDB = {
     open() {
@@ -52,6 +67,9 @@ function installFakeIndexedDB(t, seed = []) {
 }
 
 async function loadSpool(t) {
+  const { window } = installBrowserGlobals(t);
+  const sync = [];
+  window.electronAPI.syncRecordingSpools = async (change) => sync.push(change);
   const warnings = [];
   globalThis.__spoolWarnings = warnings;
   t.after(() => delete globalThis.__spoolWarnings);
@@ -62,7 +80,7 @@ async function loadSpool(t) {
         "export default { warn: (message) => globalThis.__spoolWarnings.push(message) };",
     },
   });
-  return { ...(await vite.ssrLoadModule("/helpers/recordingSpool.js")), warnings };
+  return { ...(await vite.ssrLoadModule("/helpers/recordingSpool.js")), warnings, sync };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
@@ -89,6 +107,7 @@ test("a page that died mid-recording hands its audio back once, one blob per rec
   const [recording, ...rest] = await takeInterruptedRecordings();
 
   assert.equal(rest.length, 0);
+  assert.equal(recording.sessionId, "dead-page");
   assert.equal(recording.startedAt, 1000);
   assert.equal(recording.durationMs, 3000);
   assert.deepEqual(await Promise.all(recording.segments.map(text)), [
@@ -103,22 +122,48 @@ test("a page that died mid-recording hands its audio back once, one blob per rec
   assert.equal(rows.size, 0);
 });
 
+test("only a committed discard can release a recovery marker", async (t) => {
+  const pending = [];
+  const rows = installFakeIndexedDB(t, [deadRow(0, 0, 1250, "speech")], (tx) => pending.push(tx));
+  const { takeInterruptedRecordings, sync } = await loadSpool(t);
+  const [recording] = await takeInterruptedRecordings();
+  recording.discard();
+  await settle();
+  pending.shift().onabort();
+  assert.equal(rows.size, 1);
+  assert.deepEqual(sync, [{ remaining: ["dead-page"] }], "an aborted discard must keep the marker");
+  recording.discard();
+  await settle();
+  assert.equal(sync.length, 1, "the discard must commit before confirmation");
+  pending.shift().oncomplete();
+  assert.deepEqual(sync[1], { discarded: "dead-page" });
+  assert.equal(rows.size, 0);
+});
+
 test("recordings this page started never come back, and a finished one leaves nothing", async (t) => {
   const rows = installFakeIndexedDB(t);
-  const { startRecordingSpool, takeInterruptedRecordings } = await loadSpool(t);
+  const { startRecordingSpool, hasRecordingSpool, takeInterruptedRecordings, sync } =
+    await loadSpool(t);
 
-  const finished = startRecordingSpool();
+  const finished = startRecordingSpool("finished");
   const appendFinished = finished.addSegment("audio/webm");
+  appendFinished(new Blob());
+  assert.equal(hasRecordingSpool("finished"), false);
   appendFinished(new Blob(["a"]));
+  assert.equal(hasRecordingSpool("finished"), true);
   finished.finish();
   // A cancelled recorder's last chunk lands after the cancel.
   appendFinished(new Blob(["late"]));
 
-  const active = startRecordingSpool();
+  const active = startRecordingSpool("active-recording");
   active.addSegment("audio/webm")(new Blob(["b"]));
   await settle();
 
   assert.deepEqual(await takeInterruptedRecordings(), []);
+  assert.equal(hasRecordingSpool("finished"), false);
+  assert.equal(hasRecordingSpool("active-recording"), true);
+  assert.deepEqual(sync, [{ discarded: "finished" }, { remaining: ["active-recording"] }]);
+  assert.equal([...rows.values()][0].sessionId, "active-recording");
   assert.deepEqual(
     [...rows.values()].map((row) => row.seq),
     [0],
@@ -135,14 +180,17 @@ test("a database that won't open is reported once and the recording goes on unsp
       return request;
     },
   };
-  const { startRecordingSpool, takeInterruptedRecordings, warnings } = await loadSpool(t);
+  const { startRecordingSpool, hasRecordingSpool, takeInterruptedRecordings, warnings, sync } =
+    await loadSpool(t);
 
-  const spool = startRecordingSpool();
+  const spool = startRecordingSpool("unavailable");
   const append = spool.addSegment("audio/webm");
   for (const chunk of ["a", "b", "c"]) append(new Blob([chunk]));
   spool.finish();
   await settle();
 
   assert.deepEqual(await takeInterruptedRecordings(), []);
+  assert.equal(hasRecordingSpool("unavailable"), false);
+  assert.deepEqual(sync, [], "a failed read cannot confirm cleanup");
   assert.deepEqual(warnings, ["Recording spool unavailable"]);
 });

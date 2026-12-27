@@ -441,7 +441,7 @@ class LocalSpeechModel {
     return result;
   }
 
-  transcribe(audio, { signal, recordingId } = {}) {
+  transcribe(audio, { signal, recordingId, onProgress } = {}) {
     const queued = performance.now();
     const timing = recordingId && {
       recordingId,
@@ -456,7 +456,7 @@ class LocalSpeechModel {
         timing.status = "failed";
       }
       try {
-        const reply = await this.run(audio, signal, timing, gpuReady);
+        const reply = await this.run(audio, signal, timing, gpuReady, onProgress);
         if (timing) timing.status = "completed";
         // Check after speech, at most once a minute, only while the app is in use.
         if (this.gpu?.english?.retryMemoryAt <= Date.now()) this.gpu.english.warm();
@@ -568,11 +568,14 @@ class LocalSpeechModel {
     }
   }
 
-  async run(audio, signal, timing, gpuReady) {
+  async run(audio, signal, timing, gpuReady, onProgress) {
     signal?.throwIfAborted();
     const cuda = this.usesCuda ? this.cuda : null;
     const installed = cuda ? null : await this.installedModel();
-    if (!cuda && !installed) throw new Error("Download the local speech model in Settings.");
+    if (!cuda && !installed)
+      throw Object.assign(new Error("Download the local speech model in Settings."), {
+        code: "model_setup",
+      });
     const ffmpeg = getFFmpegPath();
     if (!ffmpeg) throw new Error("FFmpeg is missing. Reinstall Only Whispers.");
     const live = audio instanceof PassThrough;
@@ -599,7 +602,8 @@ class LocalSpeechModel {
             cuda.directory,
             { cuda: true },
             timing,
-            this.getTerms()
+            this.getTerms(),
+            onProgress
           );
           if (cuda.trial && reply.text) await cuda.select("kiita");
           return {
@@ -625,7 +629,7 @@ class LocalSpeechModel {
           this.gpu.warm();
           // The renderer still has the complete recording.
           if (live) throw new Error("Kiita's first recording failed.", { cause: error });
-          return this.run(audio, signal, timing, false);
+          return this.run(audio, signal, timing, false, onProgress);
         }
       }
       let gpu = this.gpu?.connection;
@@ -634,7 +638,17 @@ class LocalSpeechModel {
       if (live && input.early && !gpu) throw new Error("GPU speech is no longer ready.");
       let reply;
       try {
-        reply = await this.decode(input, ffmpeg, live, signal, installed.directory, gpu, timing);
+        reply = await this.decode(
+          input,
+          ffmpeg,
+          live,
+          signal,
+          installed.directory,
+          gpu,
+          timing,
+          undefined,
+          onProgress
+        );
       } catch (error) {
         // Cancelling kills the input worker, but the GPU server is still healthy.
         if (!gpu || signal?.aborted || !error.gpuFailure) throw error;
@@ -643,7 +657,17 @@ class LocalSpeechModel {
         await this.gpu.stop();
         if (live) throw error; // The renderer still has the complete recording.
         gpu = null;
-        reply = await this.decode(input, ffmpeg, false, signal, installed.directory, gpu, timing);
+        reply = await this.decode(
+          input,
+          ffmpeg,
+          false,
+          signal,
+          installed.directory,
+          gpu,
+          timing,
+          undefined,
+          onProgress
+        );
       }
       return {
         text: reply.text,
@@ -660,7 +684,7 @@ class LocalSpeechModel {
     }
   }
 
-  async decode(input, ffmpeg, live, signal, directory, gpu, timing, terms) {
+  async decode(input, ffmpeg, live, signal, directory, gpu, timing, terms, onProgress) {
     const usesGpu = !!gpu;
     await this.retireWorker(directory, usesGpu);
     signal?.throwIfAborted();
@@ -713,7 +737,7 @@ class LocalSpeechModel {
           return;
         }
         if (timing && reply.timing) Object.assign(timing, reply.timing);
-        if (reply.progress) return;
+        if (reply.progress) return onProgress?.();
         if (reply.draftId) {
           if (pending?.draftId === reply.draftId) {
             pending.resolve(reply.draft);

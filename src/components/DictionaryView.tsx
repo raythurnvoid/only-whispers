@@ -22,14 +22,36 @@ export default function DictionaryView({
   onEditWordOpened?: () => void;
 } = {}) {
   const { t } = useTranslation();
-  const { customDictionary, updateCustomDictionary } = useSettings();
+  const { customDictionary, dictionaryRevision, updateCustomDictionary } = useSettings();
   const { toast } = useToast();
 
   const [newWord, setNewWord] = useState("");
   const [showEmptyInput, setShowEmptyInput] = useState(false);
   const [editingWord, setEditingWord] = useState<string | null>(null);
+  useEffect(() => {
+    if (editingWord && !customDictionary.includes(editingWord)) setEditingWord(null);
+  }, [customDictionary, editingWord]);
   const [editValue, setEditValue] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
+  const editRevision = useRef("");
+  const clearRevision = useRef("");
+  const saving = useRef(false);
+  const save = useCallback(
+    async (changes: Parameters<typeof updateCustomDictionary>[0]) => {
+      if (saving.current) return false;
+      saving.current = true;
+      const success = await updateCustomDictionary(changes);
+      saving.current = false;
+      if (!success)
+        toast({
+          title: t("common.error"),
+          description: t("common.tryAgain"),
+          variant: "destructive",
+        });
+      return success;
+    },
+    [updateCustomDictionary, toast, t]
+  );
   const addInputRef = useRef<HTMLTextAreaElement>(null);
   const pendingWords = useMemo(() => parseDictionaryImportText(newWord), [newWord]);
 
@@ -42,7 +64,7 @@ export default function DictionaryView({
     [customDictionary, searchQuery]
   );
 
-  function handleAdd(e: React.SyntheticEvent) {
+  async function handleAdd(e: React.SyntheticEvent) {
     e.preventDefault();
     const existing = new Set(customDictionary.map((w) => w.toLowerCase()));
     const words = pendingWords.filter((w) => {
@@ -52,8 +74,8 @@ export default function DictionaryView({
     });
     if (!words.length) return;
 
-    updateCustomDictionary({ add: words });
-    setNewWord("");
+    if (!(await save({ add: words }))) return;
+    setNewWord((value) => (value === newWord ? "" : value));
     setShowEmptyInput(false);
     // The first word moves the input from the empty card to the top of the list.
     requestAnimationFrame(() => addInputRef.current?.focus());
@@ -61,15 +83,19 @@ export default function DictionaryView({
 
   const handleRemove = useCallback(
     (word: string) => {
-      updateCustomDictionary({ remove: [word] });
+      void save({ remove: [word] });
     },
-    [updateCustomDictionary]
+    [save]
   );
 
-  const startEdit = useCallback((word: string) => {
-    setEditingWord(word);
-    setEditValue(word);
-  }, []);
+  const startEdit = useCallback(
+    (word: string) => {
+      editRevision.current = dictionaryRevision;
+      setEditingWord(word);
+      setEditValue(word);
+    },
+    [dictionaryRevision]
+  );
 
   // The search would hide the row, so clear it. The edit input focuses itself.
   // The word can arrive before the dictionary has loaded, so wait for it.
@@ -82,17 +108,19 @@ export default function DictionaryView({
     onEditWordOpened?.();
   }, [editWord, customDictionary, startEdit, onEditWordOpened]);
 
-  const commitEdit = useCallback(() => {
+  const commitEdit = useCallback(async () => {
     if (!editingWord) return;
     const trimmed = editValue.trim();
     const isDuplicate = customDictionary.some(
       (w) => w !== editingWord && w.toLowerCase() === trimmed.toLowerCase()
     );
     if (trimmed && trimmed !== editingWord && !isDuplicate) {
-      updateCustomDictionary({ add: [trimmed], remove: [editingWord] });
+      if (!(await save({ add: [trimmed], remove: [editingWord], d: editRevision.current }))) {
+        return;
+      }
     }
-    setEditingWord(null);
-  }, [editingWord, editValue, customDictionary, updateCustomDictionary]);
+    setEditingWord((current) => (current === editingWord ? null : current));
+  }, [editingWord, editValue, customDictionary, save]);
 
   const handleExport = useCallback(async () => {
     const result = await window.electronAPI?.exportDictionary?.(customDictionary);
@@ -156,7 +184,7 @@ export default function DictionaryView({
         onOpenChange={setConfirmClear}
         title={t("dictionary.clearTitle")}
         description={t("dictionary.clearDescription")}
-        onConfirm={() => updateCustomDictionary({ remove: customDictionary })}
+        onConfirm={() => void save({ remove: customDictionary, d: clearRevision.current })}
         variant="destructive"
       />
 
@@ -178,7 +206,10 @@ export default function DictionaryView({
                 <div className="pz-rule" />
                 <div className="flex items-center gap-3">
                   <button
-                    onClick={() => setConfirmClear(true)}
+                    onClick={() => {
+                      clearRevision.current = dictionaryRevision;
+                      setConfirmClear(true);
+                    }}
                     aria-label={t("dictionary.clearAll")}
                     className="text-sm text-muted-foreground hover:text-destructive transition-colors"
                   >

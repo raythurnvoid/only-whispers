@@ -104,11 +104,7 @@ function useSettingsInternal() {
   // broadcast. Writes that must sync go through setCustomDictionary instead.
   useEffect(() => {
     if (typeof window === "undefined" || !window.electronAPI?.onDictionaryUpdated) return;
-    const unsubscribe = window.electronAPI.onDictionaryUpdated((words: string[]) => {
-      if (Array.isArray(words)) {
-        applyCustomDictionaryFromExternal(words);
-      }
-    });
+    const unsubscribe = window.electronAPI.onDictionaryUpdated(applyCustomDictionaryFromExternal);
     return unsubscribe;
   }, [applyCustomDictionaryFromExternal]);
 
@@ -181,6 +177,7 @@ function useSettingsInternal() {
     cleanupMode: store.cleanupMode,
     cleanupRemoteUrl: store.cleanupRemoteUrl,
     customDictionary: store.customDictionary,
+    dictionaryRevision: store.dictionaryRevision,
     snippets: store.snippets,
     setSnippets: store.setSnippets,
     useDictationAgent: store.useDictationAgent,

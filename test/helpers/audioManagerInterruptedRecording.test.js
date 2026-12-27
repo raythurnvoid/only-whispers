@@ -17,7 +17,8 @@ async function load(t, settings = keptAudio) {
     settings,
     mockModules: {
       "/recordingSpool": `
-        export const startRecordingSpool = () => globalThis.__interruptedSpools.start();
+        export const hasRecordingSpool = (id) => id === globalThis.__interruptedSpools?.activeId && !!id;
+        export const startRecordingSpool = (id) => globalThis.__interruptedSpools.start(id);
         export const takeInterruptedRecordings = () => globalThis.__interruptedSpools.take();
       `,
     },
@@ -47,6 +48,7 @@ function fakeSpool(name) {
 
 function interrupted(segments) {
   const recording = {
+    sessionId: "interrupted-session",
     startedAt: Date.parse("2026-09-05T08:00:00.000Z"),
     durationMs: 14 * 60 * 1000,
     segments,
@@ -58,6 +60,20 @@ function interrupted(segments) {
 
 const audio = (bytes = 4096) => new Blob([new Uint8Array(bytes)], { type: "audio/webm" });
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test("only the recording with a recovery copy marks its history row", async (t) => {
+  const { createManager, window } = await load(t);
+  const manager = createManager();
+  globalThis.__interruptedSpools = { activeId: "active" };
+  const saved = [];
+  window.electronAPI.saveTranscription = async (_text, _rawText, options) =>
+    saved.push(options.spooled);
+  await manager.saveTranscription("Sample", null, { clientTranscriptionId: "active" });
+  await manager.saveTranscription("Unrelated", null, { clientTranscriptionId: "other" });
+  await manager.saveFailedTranscription("Failed", null, {}, { clientTranscriptionId: "active" });
+  await manager.saveFailedTranscription("Failed");
+  assert.deepEqual(saved, [true, false, true, false]);
+});
 
 test("an interrupted recording comes back as a failed row with its audio, then leaves the spool", async (t) => {
   const { createManager, window } = await load(t);
@@ -83,6 +99,8 @@ test("an interrupted recording comes back as a failed row with its audio, then l
         status: "failed",
         errorMessage: "only-whispers closed early.",
         errorCode: "CRASH_RECOVERY",
+        clientTranscriptionId: "interrupted-session",
+        expectAudio: true,
         analyticsOccurredAt: "2026-09-05T08:00:00.000Z",
       },
     },
@@ -98,7 +116,7 @@ test("a row whose audio didn't save is removed and the recording stays spooled",
   const deleted = [];
   window.electronAPI.saveTranscription = async () => ({ id: 9 });
   window.electronAPI.saveTranscriptionAudio = async () => ({ success: false });
-  window.electronAPI.deleteTranscription = async (id) => deleted.push(id);
+  window.electronAPI.removeEmptyRecording = async (id) => deleted.push(id);
 
   await createManager().recoverInterruptedRecordings("message");
 
@@ -149,7 +167,7 @@ test("a batch recording spools from its first chunk", async (t) => {
   const { AudioManager } = await load(t);
   installMicCaptureGlobals(t);
   const spool = fakeSpool("batch");
-  globalThis.__interruptedSpools = { start: () => spool };
+  globalThis.__interruptedSpools = { start: (id) => Object.assign(spool, { id }) };
   const recorder = fakeRecorder();
   const preRollChunk = audio(300);
   const stream = { getAudioTracks: () => [], getTracks: () => [] };
@@ -183,6 +201,7 @@ test("a batch recording spools from its first chunk", async (t) => {
   recorder.ondataavailable({ data: chunk });
 
   assert.equal(manager._recordingSpool, spool);
+  assert.equal(spool.id, manager.startTiming.recordingId, "history and recovery use the same ID");
   assert.deepEqual(spool.segments[0].chunks, [preRollChunk, chunk]);
 });
 

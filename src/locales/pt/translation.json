@@ -1,5 +1,6 @@
 {
   "tray": {
+    "reviewPhoneImport": "Rever importação do telemóvel",
     "showControlPanel": "Mostrar painel de controle",
     "quit": "Sair do Only Whispers",
     "tooltip": "Only Whispers"
@@ -258,6 +259,11 @@
       "discardDescription": "O texto que você digitou será perdido.",
       "discard": "Descartar",
       "keepEditing": "Continuar editando",
+      "entryChanged": "Esta entrada mudou. Compare a versão mais recente com seu rascunho abaixo.",
+      "noReview": "Nenhuma revisão foi salva.",
+      "noSpeech": "Ausência de fala confirmada",
+      "useLatest": "Usar versão mais recente",
+      "keepDraft": "Manter meu rascunho",
       "newTranscript": "Nova transcrição",
       "newTranscriptPlaceholder": "Digite ou cole o texto…",
       "saveFailed": "Não foi possível salvar a transcrição",
@@ -678,39 +684,47 @@
     }
   },
   "phone": {
-    "description": "Fale no celular e este computador escreve o texto. Os dois precisam estar na mesma rede. Funciona como um ditado neste computador: com uma chave da Mistral, sua voz vai para a Mistral. Com o login do ChatGPT, o texto pode ir para o ChatGPT.",
-    "turnOn": "Ditar no celular",
-    "turnOnDescription": "O texto vai para o celular e para Início. Nada é colado aqui.",
+    "import": {
+      "title": "Importar um arquivo",
+      "size": "{{bytes}} bytes.",
+      "unknown": "Tamanho desconhecido. Até {{bytes}} bytes.",
+      "notice": "Este computador armazena o arquivo inteiro temporariamente e mantém só o áudio. Serviços online podem receber áudio ou texto e cobrar pelo uso.",
+      "allow": "Permitir este arquivo",
+      "decline": "Recusar"
+    },
+    "turnOn": "Conectar celulares",
     "phones": "Celulares pareados",
     "none": "Nenhum celular ainda.",
     "added": "Pareado em {{date}}",
     "pair": "Parear um celular",
-    "scan": "No app Only Whispers do celular, escaneie este código ou toque neste computador. Ele funciona uma vez, por 5 minutos.",
-    "notPublic": "O app para celular ainda não é público.",
-    "codeOld": "Este código não funciona mais.",
+    "scan": "Escolha este computador no celular ou leia o código.",
+    "codeOld": "Código expirado.",
     "newCode": "Novo código",
-    "portsBusy": "Outros programas usam todas as portas necessárias. Feche um deles e depois desative e ative esta opção.",
-    "firewall": "Permitir o celular no Firewall do Windows",
-    "firewallDescription": "O Windows bloqueia o celular até você permitir uma vez. Também funciona em Wi-Fi público, mas só para dispositivos da mesma rede. Só celulares pareados podem usar.",
+    "portsBusy": "Conexão ocupada. Desative e ative a conexão do celular.",
+    "firewall": "Permitir conexões próximas",
+    "firewallDescription": "O Firewall do Windows precisa da sua aprovação.",
     "allow": "Permitir",
     "blocked": "O Windows bloqueia o Only Whispers",
-    "blockedDescription": "Uma regra no Firewall do Windows bloqueia este app. Permita o app lá e tente de novo.",
+    "blockedDescription": "Permita o Only Whispers no Firewall do Windows e tente de novo.",
     "cutOff": {
       "title": "Seu celular não consegue se conectar a este computador",
       "text": "O Windows o bloqueia nesta rede."
     },
     "near": {
-      "asks": "Um celular quer se parear",
-      "compare": "O celular mostra os mesmos dígitos?",
+      "compare": "Os códigos são iguais?",
       "equal": "Os códigos são iguais",
       "different": "São diferentes",
-      "waiting": "Agora confirme também no celular.",
-      "mismatch": "Não pareado. Este computador não salvou nada. O celular mostra “Pareado”? Então remova este computador lá. Use o código QR.",
-      "failed": "Não pareado. Este computador não salvou nada. Tente de novo ou use o código QR.",
-      "lost": "Conexão perdida. Este computador não salvou nada. Tente de novo ou use o código QR.",
-      "unsure": "Conexão perdida na última etapa. O celular mostra “Pareado”? Então funciona. Se não, pareie de novo.",
-      "off": "A busca por perto não funciona agora. Use o código QR."
-    }
+      "waiting": "Confirme no celular.",
+      "mismatch": "Códigos diferentes. Use o código QR.",
+      "failed": "Não foi possível parear. Tente de novo.",
+      "lost": "Conexão perdida. Tente de novo.",
+      "unsure": "Confira o celular. Pareie de novo se necessário.",
+      "off": "Leia o código QR."
+    },
+    "pairEffect": "Este celular pode editar suas transcrições.",
+    "remove": "Remover {{name}}?",
+    "unsaved": "Não foi possível salvar. Reiniciar pode desfazer esta alteração.",
+    "tailscaleOnly": "O Tailscale ainda funciona. Permita conexões locais para parear."
   },
   "plugins": {
     "openFolder": "Abrir a pasta de plugins",

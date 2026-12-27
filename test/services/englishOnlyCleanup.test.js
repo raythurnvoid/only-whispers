@@ -47,7 +47,7 @@ test("startup leaves a deleted assistant name out of the Dictionary", async (t) 
     initialStorage: { agentName: "HiddenName" },
     window: {
       electronAPI: {
-        getDictionary: async () => ["Zorbleck"],
+        getDictionary: async () => ({ words: ["Zorbleck"], d: "1" }),
         applyDictionaryChanges: async (changes) => writes.push(changes),
       },
     },

@@ -65,6 +65,8 @@ const { classifyToneAppCategory } = require("./toneAppCategories");
 const { UPLOAD_AUDIO_EXTENSIONS } = require("../constants/uploadAudioFormats.json");
 const { providerContentType, prepareProviderUpload } = require("./providerUploadAudio");
 const PhoneDictation = require("./phoneDictation");
+const PhoneLibrary = require("./phoneLibrary");
+const { removeSound, retrySound } = require("./phoneSound");
 
 const MISTRAL_TRANSCRIPTION_URL = "https://api.mistral.ai/v1/audio/transcriptions";
 
@@ -110,8 +112,18 @@ function resolveAllowedAudioPath(filePath) {
 }
 
 // Retry, Upload and phone dictations. The dictation window checks its own texts for an echo.
-async function transcribeSavedAudio(audio, apiKey, model, dictionary) {
-  const result = await transcribeRecording(audio, apiKey, model, dictionary);
+async function transcribeSavedAudio(audio, apiKey, model, dictionary, job) {
+  const result = await transcribeRecording(
+    audio,
+    apiKey,
+    model,
+    dictionary,
+    false,
+    job?.signal,
+    undefined,
+    undefined,
+    job
+  );
   if (result.source !== "mistral" || !dictionary.length) return result;
   const { matchesDictionaryPrompt, stripTrailingDictionaryEcho } =
     await import("../utils/dictionaryEchoFilter.js");
@@ -135,13 +147,21 @@ async function transcribeRecording(
   preferLocal = false,
   signal,
   onProvider,
-  recordingId
+  recordingId,
+  job
 ) {
   const local = async () => {
+    job?.check?.();
+    signal?.throwIfAborted();
+    job?.onLocal();
     onProvider?.(localModel.localProvider());
     return {
       source: "parakeet",
-      ...(await localModel.transcribeLocalAudio(audio, { signal, recordingId })),
+      ...(await localModel.transcribeLocalAudio(audio, {
+        signal,
+        recordingId,
+        onProgress: job?.progress,
+      })),
     };
   };
   const { hasMistralKey, resolveMistralModel, MISTRAL_FILE_SIZE_LIMIT } =
@@ -152,7 +172,7 @@ async function transcribeRecording(
 
   const model = resolveMistralModel(configuredModel);
   const context = { provider: "Mistral", surface: "transcription", model };
-  const upload = typeof audio === "string" ? await prepareProviderUpload(audio) : null;
+  const upload = typeof audio === "string" ? await prepareProviderUpload(audio, { signal }) : null;
   try {
     const size = upload ? (await fs.promises.stat(upload.path)).size : audio.length;
     if (size > MISTRAL_FILE_SIZE_LIMIT) return await local();
@@ -172,6 +192,8 @@ async function transcribeRecording(
     for (const token of words.slice(0, 100)) form.append("context_bias", token);
 
     try {
+      job?.check?.();
+      signal?.throwIfAborted();
       onProvider?.("mistral");
       const response = await net.fetch(MISTRAL_TRANSCRIPTION_URL, {
         method: "POST",
@@ -184,7 +206,7 @@ async function transcribeRecording(
         const body = await response.text();
         debugLogger.warn("Mistral transcription failed", {
           status: response.status,
-          body: redactProviderBody(body),
+          ...(job ? {} : { body: redactProviderBody(body) }),
         });
         throw providerHttpError({
           ...context,
@@ -256,6 +278,8 @@ class IPCHandlers {
     this._isPhoneCutOffShown = false;
     // The texts of phone dictations that the pill window cleans up now.
     this._phoneTexts = new Map();
+    this._retries = new Map();
+    this.phoneLibrary = new PhoneLibrary(this);
     this.phoneDictation = this._createPhoneDictation();
     // Warm the OS default mic answer before the first hotkey press (~2s on Windows).
     resolveSystemDefaultMicrophone();
@@ -278,6 +302,12 @@ class IPCHandlers {
   }
 
   _createPhoneDictation() {
+    // Both warm-up and speech wait in the same local queue. A phone has 100 seconds.
+    const givePhonePriority = () => {
+      for (const { local, stop } of this._retries.values()) {
+        if (local) stop.abort(Object.assign(new Error("Phone is dictating"), { code: "busy" }));
+      }
+    };
     return new PhoneDictation({
       userData: app.getPath("userData"),
       safeStorage,
@@ -285,6 +315,7 @@ class IPCHandlers {
       waitForModel: async (isStart) => {
         const { hasMistralKey } = await import("./transcriptionRoute.ts");
         if (hasMistralKey(this.environmentManager.getMistralKey())) return;
+        if (!isStart) givePhonePriority();
         await localModel.warmLocalModel(isStart);
       },
       transcribe: (file) =>
@@ -292,15 +323,29 @@ class IPCHandlers {
           file,
           this.environmentManager.getMistralKey(),
           undefined,
-          this._getDictionarySafe()
+          this._getDictionarySafe(),
+          { onLocal: givePhonePriority }
         ),
-      clean: (text, signal) => this._cleanPhoneText(text, signal),
-      save: (row) => this._savePhoneDictation(row),
-      remove: (id) => this.deleteTranscriptionInternal(id),
-      onChange: (state) => broadcastToWindows("phone-dictation-changed", state),
+      clean: async (text, signal) => (await this._cleanPhoneText(text, signal)).text,
+      save: (row, context, cancel) => this._savePhoneDictation(row, context, cancel),
+      finishSave: (id, outcome, context) => this._finishPhoneSave(id, outcome, context),
+      library: (context, request, bytes) => this.phoneLibrary.request(context, request, bytes),
+      libraryClose: (context) => this.phoneLibrary.close(context),
+      onChange: (state) => this.windowManager.sendToControlPanel("phone-dictation-changed", state),
       showNear: (state) => this.windowManager.sendToControlPanel("phone-near-changed", state),
       showCutOff: () => void this._showPhoneCutOff(),
     });
+  }
+
+  async shutdownPhoneDictation() {
+    try {
+      await this.phoneDictation.shutdown();
+    } finally {
+      // Closing the receiver can queue a final publication or Cancel.
+      const store = this.databaseManager.library;
+      while (store.paste) await store.paste;
+      while (this._pendingAudio) await this._pendingAudio.done;
+    }
   }
 
   // The notice is above the pill, in the same window. A new size of this window would disturb the
@@ -318,34 +363,131 @@ class IPCHandlers {
   }
 
   // The cleanup and its settings are in the renderer (usePhoneCleanup.ts).
-  _cleanPhoneText(text, signal) {
+  async _cleanPhoneText(text, signal) {
+    signal.throwIfAborted();
     const id = crypto.randomUUID();
     const pill = this.windowManager.mainWindow.webContents;
-    const { promise, resolve } = Promise.withResolvers();
+    const { promise, resolve, reject } = Promise.withResolvers();
+    const cancel = () => {
+      reject(signal.reason);
+      if (!pill.isDestroyed()) pill.send("phone-text-cancelled", id);
+    };
+    signal.addEventListener("abort", cancel, { once: true });
     this._phoneTexts.set(id, { signal, resolve });
-    signal.addEventListener("abort", () => {
-      if (this._phoneTexts.delete(id) && !pill.isDestroyed()) {
-        pill.send("phone-text-cancelled", id);
+    try {
+      pill.send("phone-text-to-clean", id, text);
+      return await promise;
+    } finally {
+      this._phoneTexts.delete(id);
+      signal.removeEventListener("abort", cancel);
+    }
+  }
+
+  // Both screens commit the cleaned text and the raw result in a single revision.
+  async _retrySaved(entry, model, remote, checkEntry, commit) {
+    if (this._retries.has(entry.id))
+      throw Object.assign(new Error("Already retrying"), { code: "busy" });
+    const stop = new AbortController();
+    const retry = { stop, local: false };
+    this._retries.set(entry.id, retry);
+    const signal = remote ? AbortSignal.any([stop.signal, remote]) : stop.signal;
+    const stalled = setTimeout(() => stop.abort(), 120000).unref();
+    const progress = () => stalled.refresh();
+    const check = () => {
+      signal.throwIfAborted();
+      if (remote && this.windowManager.isDictationActive()) {
+        throw Object.assign(new Error("Computer is dictating"), { code: "busy" });
       }
-    });
-    pill.send("phone-text-to-clean", id, text);
-    return promise;
+      checkEntry();
+    };
+    const watch = setInterval(() => {
+      try {
+        check();
+      } catch (error) {
+        stop.abort(error);
+      }
+    }, 500).unref();
+    try {
+      check();
+      return await retrySound(
+        this.audioStorageManager,
+        entry,
+        () => {
+          signal.throwIfAborted();
+          progress();
+        },
+        async (file, verify) => {
+          const job = {
+            signal,
+            onLocal: () => {
+              retry.local = true;
+            },
+            check: () => {
+              verify();
+              check();
+            },
+            progress,
+          };
+          const speech = await transcribeSavedAudio(
+            file,
+            this.environmentManager.getMistralKey(),
+            model,
+            this._getDictionarySafe(),
+            job
+          );
+          retry.local = false;
+          job.check();
+          if (!speech.text?.trim()) {
+            throw Object.assign(new Error("No speech detected in audio"), {
+              code: "NO_SPEECH_DETECTED",
+            });
+          }
+          progress();
+          const cleaned = await this._cleanPhoneText(speech.text, signal);
+          const store = this.databaseManager.library;
+          while (store.paste) await store.paste;
+          job.check();
+          return commit({
+            text: cleaned.text,
+            rawText: speech.text,
+            cleanupFailed: cleaned.failed,
+            ...(!remote &&
+              cleaned.cleanupMessageKey && { cleanupMessageKey: cleaned.cleanupMessageKey }),
+            provider: speech.source || "local",
+            model: speech.modelRevision
+              ? `${speech.model}@${speech.modelRevision}`
+              : speech.model || null,
+          });
+        }
+      );
+    } finally {
+      clearInterval(watch);
+      clearTimeout(stalled);
+      this._retries.delete(entry.id);
+    }
   }
 
   // The only place that decides what this PC keeps of a phone dictation. Today it is the same as
   // for a normal one: the text and the sound, for the time that the user chose in Settings.
-  _savePhoneDictation({ text, rawText, error, wav, speech }) {
+  _savePhoneDictation(row, context, cancel) {
+    const paste = this.databaseManager.library?.paste;
+    if (paste) return paste.then(() => this._savePhoneDictation(row, context, cancel));
+    if (cancel?.aborted) return { stored: false, saveReason: "failed" };
+    if (context?.peer && !this.phoneLibrary.canSaveTake(context))
+      return { stored: false, saveReason: "failed" };
+    const { text, rawText, error, wav, speech } = row;
     const { dataRetentionEnabled, audioRetentionDays } = this._retentionSettings;
-    if (!this._retentionSettingsSynced || !dataRetentionEnabled) return null;
-    const { transcription } = this.databaseManager.saveTranscription(
-      text,
-      rawText,
-      error && {
+    if (!this._retentionSettingsSynced) return { stored: false, saveReason: "not_ready" };
+    if (!dataRetentionEnabled) return { stored: false, saveReason: "history_off" };
+    const { transcription } = this.databaseManager.saveTranscription(text, rawText, {
+      phoneState: "pending",
+      ...(error && {
         status: "failed",
-        errorMessage: error.message,
+        errorMessage: "Phone dictation failed",
         errorCode: typeof error.code === "string" ? error.code : null,
-      }
-    );
+      }),
+    });
+    if (!transcription) return { stored: false, saveReason: "failed" };
     const { id, timestamp } = transcription;
     const audio = audioRetentionDays > 0 && this.audioStorageManager.saveAudio(id, wav, timestamp);
     if (audio.success) {
@@ -360,16 +502,51 @@ class IPCHandlers {
       });
       this.audioStorageManager.compressAudio(audio.path);
     }
-    broadcastToWindows("transcription-added", this.databaseManager.getTranscriptionById(id));
-    return id;
+    return { rowId: id, stored: true };
+  }
+
+  async _finishPhoneSave(id, outcome, context) {
+    const store = this.databaseManager.library;
+    try {
+      while (store.paste) await store.paste;
+      if (outcome === "cancel") {
+        if (!store.finishTake(id, "cancelled")) return;
+        this._removeCancelledTake(id);
+      } else if (outcome === "publish") {
+        if (context?.peer && !this.phoneLibrary.canSaveTake(context)) return;
+        const row = store.finishTake(id, "ready");
+        if (!row) return;
+        this.phoneLibrary.rememberTake(context, row.client_transcription_id);
+        broadcastToWindows("transcription-added", { ...row, revision: store.desktopRevision() });
+      }
+    } catch {
+      // The connection is already gone. Leave an unconfirmed row hidden.
+      debugLogger.warn("Could not finish a phone dictation", {}, "phone");
+    }
+  }
+
+  _removeCancelledTake(id) {
+    if (this.audioStorageManager.deleteAudio(id).success)
+      this.databaseManager.deleteTranscription(id);
+  }
+
+  _invalidateSound(id) {
+    this._pendingAudio?.finish(id);
+    if (id == null) {
+      for (const { stop } of this._retries.values()) stop.abort();
+    } else {
+      this._retries.get(id)?.stop.abort();
+    }
+    this.phoneLibrary.invalidateSound(id);
   }
 
   _cleanupTextEditMonitor() {
     if (this._autoLearnDebounceTimer) {
       clearTimeout(this._autoLearnDebounceTimer);
       this._autoLearnDebounceTimer = null;
+      // A timer that already fired may have queued a save behind the phone writer.
+      this._autoLearnLatestData = null;
     }
-    this._autoLearnLatestData = null;
     if (this.textEditMonitor && this._textEditHandler) {
       this.textEditMonitor.removeListener("text-edited", this._textEditHandler);
       this._textEditHandler = null;
@@ -387,22 +564,39 @@ class IPCHandlers {
     }, SIX_HOURS_MS);
   }
 
-  _runRetentionCleanup() {
+  async _runRetentionCleanup() {
+    const store = this.databaseManager.library;
+    while (store.paste) await store.paste;
     const { audioRetentionDays, transcriptRetentionDays } = this._retentionSettings;
     try {
+      for (const id of this.databaseManager.library.cancelledTakeIds()) {
+        this._removeCancelledTake(id);
+      }
       if (transcriptRetentionDays > 0) {
         const { ids } =
           this.databaseManager.deleteTranscriptionsExpiredBefore(transcriptRetentionDays);
         for (const id of ids) {
+          this._invalidateSound(id);
           this.audioStorageManager.deleteAudio(id);
-          broadcastToWindows("transcription-deleted", { id });
+          broadcastToWindows("transcription-deleted", {
+            id,
+            revision: this.databaseManager.library.desktopRevision(),
+          });
         }
       }
       if (audioRetentionDays > 0) {
-        this.audioStorageManager.cleanupExpiredAudio(audioRetentionDays, this.databaseManager);
+        const { expiredIds } = this.audioStorageManager.cleanupExpiredAudio(
+          audioRetentionDays,
+          this.databaseManager
+        );
+        for (const id of expiredIds) this._invalidateSound(id);
+        if (expiredIds.length)
+          broadcastToWindows("transcription-updated", {
+            revision: this.databaseManager.library.desktopRevision(),
+          });
       }
     } catch (error) {
-      debugLogger.error("Retention cleanup failed", { error: error.message }, "audio-storage");
+      debugLogger.error("Retention cleanup failed", { code: error.code }, "audio-storage");
     }
   }
 
@@ -451,9 +645,13 @@ class IPCHandlers {
     debugLogger.appendDictionaryEdit({ pasteId, event, candidates, ...details });
   }
 
-  _processCorrections() {
+  async _processCorrections() {
     this._autoLearnDebounceTimer = null;
-    if (!this._autoLearnLatestData) return;
+    const data = this._autoLearnLatestData;
+    if (!data) return;
+    const store = this.databaseManager.library;
+    while (store.paste) await store.paste;
+    if (data !== this._autoLearnLatestData) return;
     if (!this._autoLearnEnabled) {
       debugLogger.debug("[AutoLearn] Disabled, skipping correction processing");
       this._autoLearnLatestData = null;
@@ -478,10 +676,7 @@ class IPCHandlers {
       if (suppressed.length) this._logDictionaryEdit(paste.id, "repeat-suppressed", suppressed);
 
       if (corrections.length > 0) {
-        const saveResult = this.databaseManager.applyDictionaryChanges(
-          { add: corrections },
-          "learned"
-        );
+        const saveResult = store.learn(corrections);
 
         if (saveResult?.success === false) {
           this._logDictionaryEdit(paste.id, "add-failed", corrections);
@@ -492,7 +687,8 @@ class IPCHandlers {
         this._logDictionaryEdit(paste.id, "added", corrections);
         // Broadcast the post-save normalized list, not the raw input (which
         // still has case-variant dupes), so renderers don't flash ghost rows.
-        broadcastToWindows("dictionary-updated", this.databaseManager.getDictionary());
+        this._lastLearned = { pasteId: paste.id, words: corrections, undo: saveResult.undo };
+        broadcastToWindows("dictionary-updated", { words: saveResult.words, d: saveResult.d });
 
         // Show the overlay so the toast is visible (it may have been hidden after dictation)
         this.windowManager.showDictationPanel();
@@ -534,6 +730,16 @@ class IPCHandlers {
   }
 
   setupHandlers() {
+    // Queue the entire write, including its checks, file changes and notification.
+    // Reads and permission changes still run while the worker holds SQLite.
+    const handleWrite = (channel, handler) => {
+      const run = (...args) => {
+        const paste = this.databaseManager.library.paste;
+        return paste ? paste.then(() => run(...args)) : handler(...args);
+      };
+      ipcMain.handle(channel, run);
+    };
+
     ipcMain.handle("onboarding-set-window-mode", (_event, mode) =>
       this.windowManager.setOnboardingWindowMode(mode)
     );
@@ -735,56 +941,150 @@ class IPCHandlers {
         .catch((error) => ({ success: false, error: error.message, ...error.socketTiming }))
     );
 
-    ipcMain.handle("db-save-transcription", async (event, text, rawText, options) => {
-      const result = this.databaseManager.saveTranscription(text, rawText, options);
+    const ownerEndEvents = ["destroyed", "render-process-gone", "did-navigate"];
+    const keepAudio = () =>
+      this._retentionSettings.dataRetentionEnabled !== false &&
+      this._retentionSettings.audioRetentionDays !== 0;
+    // Text arrives first. Quit must also wait for the captured clip from this page.
+    const expectAudio = ({ sender, senderFrame }, id) => {
+      if (
+        sender !== this.windowManager.mainWindow?.webContents ||
+        !senderFrame ||
+        sender.isDestroyed() ||
+        senderFrame !== sender.mainFrame
+      )
+        return;
+      if (!this._pendingAudio) {
+        const ids = new Set();
+        const { promise, resolve } = Promise.withResolvers();
+        const close = () => {
+          for (const name of ownerEndEvents) sender.off(name, close);
+          this._pendingAudio = null;
+          resolve();
+        };
+        for (const name of ownerEndEvents) sender.once(name, close);
+        this._pendingAudio = {
+          ids,
+          done: promise,
+          finish(id) {
+            if (id == null || (ids.delete(id) && !ids.size)) close();
+          },
+        };
+      }
+      this._pendingAudio.ids.add(id);
+    };
+
+    handleWrite("db-save-transcription", async (event, text, rawText, options) => {
+      // History can be turned off while dictation waits for a Dictionary write.
+      if (
+        this._retentionSettingsSynced &&
+        !this._retentionSettings.dataRetentionEnabled &&
+        isPillFrame(event)
+      )
+        return { success: true };
+      const result = this.databaseManager.saveTranscription(text, rawText, {
+        ...options,
+        spooled: options?.spooled === true && isPillFrame(event),
+        phoneState: undefined,
+      });
       if (result?.success && result?.transcription) {
-        setImmediate(() => {
-          broadcastToWindows("transcription-added", result.transcription);
+        broadcastToWindows("transcription-added", {
+          ...result.transcription,
+          revision: this.databaseManager.library.desktopRevision(),
         });
       }
+      if (result?.success && options?.expectAudio && result.existing !== "complete" && keepAudio())
+        expectAudio(event, result.id);
       return result;
+    });
+
+    handleWrite("db-sync-recording-spools", (event, change) => {
+      if (isPillFrame(event)) this.databaseManager.syncRecordingSpools(change);
     });
 
     ipcMain.handle("db-get-transcriptions", async (event, limit = 50, options = {}) => {
       return this.databaseManager.getTranscriptions(limit, options);
     });
 
-    ipcMain.handle("db-clear-transcriptions", async (event) => {
-      this.audioStorageManager.deleteAllAudio();
-      const result = this.databaseManager.clearTranscriptions();
+    ipcMain.handle("db-transcription-snapshot", (_event, limit, includeDiscarded) =>
+      this.databaseManager.library.desktopSnapshot(limit, { includeDiscarded })
+    );
+    ipcMain.handle("db-get-transcription", (event, id) =>
+      isSettingsFrame(event) ? this.databaseManager.getTranscriptionById(id) : null
+    );
+    handleWrite("db-clear-transcriptions", (_event, revision) => {
+      const result = this.databaseManager.library.desktopClear(revision);
       if (result?.success) {
-        setImmediate(() => {
-          broadcastToWindows("transcriptions-cleared", {
-            cleared: result.cleared,
-          });
-        });
+        this._invalidateSound();
+        this.audioStorageManager.deleteAllAudio();
+        broadcastToWindows("transcriptions-cleared", result);
       }
       return result;
     });
 
-    ipcMain.handle("db-delete-transcription", async (event, id) => {
-      return this.deleteTranscriptionInternal(id);
+    handleWrite("db-delete-transcription", (_event, id, rev) => {
+      return this._desktopWrite({ op: "history.delete", id, rev });
     });
 
     // Audio storage handlers
-    ipcMain.handle("save-transcription-audio", async (event, id, audioBuffer, metadata) => {
-      const transcription = this.databaseManager.getTranscriptionById(id);
-      const timestamp = transcription?.timestamp || null;
-      const result = this.audioStorageManager.saveAudio(id, Buffer.from(audioBuffer), timestamp);
-      if (result.success) {
-        this.databaseManager.updateTranscriptionAudio(id, {
+    const finishAudio = (id, emptyRev) => {
+      try {
+        if (emptyRev != null && this.databaseManager.removeEmptyRecording(id, emptyRev)) {
+          broadcastToWindows("transcription-deleted", {
+            id,
+            revision: this.databaseManager.library.desktopRevision(),
+          });
+        }
+      } finally {
+        this._pendingAudio?.finish(id);
+      }
+    };
+    // The renderer can also fail before the audio reaches this process.
+    handleWrite("db-remove-empty-recording", (event, id, rev) => {
+      if (isPillFrame(event)) finishAudio(id, rev);
+    });
+
+    handleWrite("save-transcription-audio", async (_event, id, audioBuffer, metadata) => {
+      let unlinked = false;
+      let emptyRev;
+      try {
+        const transcription = this.databaseManager.getTranscriptionById(id);
+        // The row may have been deleted while the renderer read the recording.
+        if (!transcription) return { success: false, code: "gone" };
+        if (transcription.has_audio) return { success: true };
+        if (transcription.status === "discarded" || transcription.error_code === "CRASH_RECOVERY")
+          emptyRev = transcription.desktop_rev;
+        if (!audioBuffer || !keepAudio()) return { success: false };
+        unlinked = true;
+        const result = this.audioStorageManager.saveAudio(
+          id,
+          Buffer.from(audioBuffer),
+          transcription.timestamp
+        );
+        if (!result.success) return result;
+        const linked = this.databaseManager.updateTranscriptionAudio(id, {
           hasAudio: 1,
           audioDurationMs: metadata?.durationMs || null,
           provider: metadata?.provider || null,
           model: metadata?.model || null,
           stt: metadata?.stt,
         });
+        if (linked?.success === false) return linked;
+        unlinked = false;
+        emptyRev = null;
         const updated = this.databaseManager.getTranscriptionById(id);
-        if (updated) broadcastToWindows("transcription-updated", updated);
+        if (updated)
+          broadcastToWindows("transcription-updated", {
+            ...updated,
+            revision: this.databaseManager.library.desktopRevision(),
+          });
         // In the background, so the save does not wait for ffmpeg.
         this.audioStorageManager.compressAudio(result.path);
+        return result;
+      } finally {
+        if (unlinked) this.audioStorageManager.deleteAudio(id);
+        finishAudio(id, emptyRev);
       }
-      return result;
     });
 
     ipcMain.handle("merge-audio-segments", async (_event, segments) => {
@@ -829,6 +1129,7 @@ class IPCHandlers {
         onSettingsChanged: (settings) => {
           this._retentionSettings = settings;
           this._retentionSettingsSynced = true;
+          if (!keepAudio()) this._pendingAudio?.finish();
           this._runRetentionCleanup();
         },
       })
@@ -880,47 +1181,32 @@ class IPCHandlers {
       debugLogger.debug("[AutoLearn] Setting changed", { enabled: this._autoLearnEnabled });
     });
 
-    ipcMain.handle("db-get-dictionary", async () => {
-      return this.databaseManager.getDictionary();
+    ipcMain.handle("db-get-dictionary", async (event, legacy) => {
+      const store = this.databaseManager.library;
+      if (!isPillFrame(event)) return store.dictionarySnapshot();
+      while (store.paste) await store.paste;
+      const snapshot = store.initializeDictionary(legacy ?? []);
+      broadcastToWindows("dictionary-updated", snapshot);
+      return snapshot;
     });
-
-    ipcMain.handle("db-set-dictionary", async (event, words) => {
-      if (!Array.isArray(words)) {
-        throw new Error("words must be an array");
+    handleWrite("db-apply-dictionary-changes", async (_event, changes) => {
+      const store = this.databaseManager.library;
+      try {
+        const write = store.desktopDictionary(changes);
+        // Exclude manual removals before the next queued correction runs.
+        const snapshot = write?.then ? await write : write;
+        this._dictionaryChanged(snapshot, changes.remove);
+        return snapshot;
+      } catch {
+        return { ...store.dictionarySnapshot(), success: false };
       }
-      return this.databaseManager.setDictionary(words);
-    });
-
-    ipcMain.handle("db-apply-dictionary-changes", async (_event, changes) => {
-      const { add, remove } = changes ?? {};
-      if (add !== undefined && !Array.isArray(add)) {
-        throw new Error("add must be an array");
-      }
-      if (remove !== undefined && !Array.isArray(remove)) {
-        throw new Error("remove must be an array");
-      }
-      const paste = this._autoLearnPaste;
-      const monitoring =
-        paste &&
-        (paste.startPending ||
-          this.textEditMonitor?.currentOriginalText != null ||
-          this._autoLearnLatestData?.paste === paste);
-      const before = monitoring && remove?.length ? this._getDictionarySafe() : [];
-      const result = this.databaseManager.applyDictionaryChanges({ add, remove });
-      if (result.removed && before.length) {
-        const remaining = new Set(this._getDictionarySafe().map((word) => word.toLowerCase()));
-        const removed = before.filter((word) => !remaining.has(word.toLowerCase()));
-        for (const word of removed) paste.excluded.add(word.toLowerCase());
-        this._logDictionaryEdit(paste.id, "removed-in-dictionary", removed);
-      }
-      return result;
     });
 
     ipcMain.handle("db-get-snippets", async () => {
       return this.databaseManager.getSnippets();
     });
 
-    ipcMain.handle("db-set-snippets", async (_event, snippets) => {
+    handleWrite("db-set-snippets", async (_event, snippets) => {
       if (!Array.isArray(snippets)) {
         throw new Error("snippets must be an array");
       }
@@ -946,7 +1232,7 @@ class IPCHandlers {
       return this.windowManager?.consumePendingDictionaryWord() ?? null;
     });
 
-    ipcMain.handle("undo-learned-corrections", async (_event, words, pasteId) => {
+    handleWrite("undo-learned-corrections", async (_event, words, pasteId) => {
       try {
         if (!Array.isArray(words) || words.length === 0) {
           return { success: false };
@@ -955,14 +1241,23 @@ class IPCHandlers {
         if (validWords.length === 0) {
           return { success: false };
         }
-        const saveResult = this.databaseManager.applyDictionaryChanges({ remove: validWords });
+        const last = this._lastLearned;
+        if (
+          !last ||
+          last.pasteId !== pasteId ||
+          last.words.length !== validWords.length ||
+          last.words.some((word, i) => word !== validWords[i])
+        )
+          return { success: false };
+        const saveResult = this.databaseManager.library.undoLearned(last.undo);
         if (saveResult?.success === false) {
           debugLogger.debug("[AutoLearn] Undo failed to save dictionary", {
             error: saveResult.error,
           });
           return { success: false };
         }
-        broadcastToWindows("dictionary-updated", this.databaseManager.getDictionary());
+        this._lastLearned = null;
+        broadcastToWindows("dictionary-updated", { words: saveResult.words, d: saveResult.d });
         if (typeof pasteId === "string" && /^[0-9a-f-]{36}$/i.test(pasteId)) {
           if (this._autoLearnPaste?.id === pasteId) {
             for (const word of validWords) this._autoLearnPaste.excluded.add(word.toLowerCase());
@@ -979,7 +1274,7 @@ class IPCHandlers {
     });
 
     // Agent conversation handlers
-    ipcMain.handle("db-create-agent-conversation", async (event, title) => {
+    handleWrite("db-create-agent-conversation", async (event, title) => {
       return this.databaseManager.createAgentConversation(title);
     });
 
@@ -987,18 +1282,10 @@ class IPCHandlers {
       return this.databaseManager.getAgentConversation(id);
     });
 
-    ipcMain.handle(
-      "db-add-agent-message",
-      async (event, conversationId, role, content, metadata) => {
-        const result = this.databaseManager.addAgentMessage(
-          conversationId,
-          role,
-          content,
-          metadata
-        );
-        return result;
-      }
-    );
+    handleWrite("db-add-agent-message", async (event, conversationId, role, content, metadata) => {
+      const result = this.databaseManager.addAgentMessage(conversationId, role, content, metadata);
+      return result;
+    });
 
     ipcMain.handle("export-dictionary", async (event, words) => {
       try {
@@ -1034,6 +1321,8 @@ class IPCHandlers {
       const webmPath = path.join(os.tmpdir(), `only-whispers-upload-${Date.now()}.webm`);
       try {
         await require("./ffmpegUtils").convertToWebm(picked.filePaths[0], webmPath);
+        const store = this.databaseManager.library;
+        while (store.paste) await store.paste;
         const saved = this.databaseManager.saveTranscription("", null, {
           status: "failed",
           errorMessage: "Uploaded file, not transcribed yet",
@@ -1052,7 +1341,10 @@ class IPCHandlers {
           provider: null,
           model: null,
         });
-        return { success: true, transcription: this.databaseManager.getTranscriptionById(id) };
+        const transcription = this.databaseManager.getTranscriptionById(id);
+        const revision = this.databaseManager.library.desktopRevision();
+        broadcastToWindows("transcription-added", { ...transcription, revision });
+        return { success: true, transcription, revision };
       } catch (error) {
         debugLogger.warn("Audio upload failed", { error: error.message });
         return { success: false, error: error.message };
@@ -1644,14 +1936,24 @@ class IPCHandlers {
     ipcMain.handle("get-phone-dictation", (event) =>
       isSettingsFrame(event) ? this.phoneDictation.getState() : null
     );
+    ipcMain.handle("get-phone-import", (event) =>
+      isSettingsFrame(event) ? this.phoneLibrary.approval() : null
+    );
+    ipcMain.handle("answer-phone-import", (event, id, allow) =>
+      isSettingsFrame(event) && typeof allow === "boolean"
+        ? this.phoneLibrary.answer(id, allow)
+        : false
+    );
     ipcMain.handle("set-phone-dictation-enabled", (event, enabled) =>
       isSettingsFrame(event) ? this.phoneDictation.setEnabled(enabled === true) : null
     );
     ipcMain.handle("allow-phone-in-firewall", (event) =>
       isSettingsFrame(event) ? this.phoneDictation.allowInFirewall() : null
     );
-    ipcMain.handle("remove-phone", (event, id) =>
-      isSettingsFrame(event) ? this.phoneDictation.removePhone(id) : null
+    ipcMain.handle("remove-phone", (event, id, generation) =>
+      isSettingsFrame(event) && typeof generation === "string"
+        ? this.phoneDictation.removePhone(id, generation)
+        : null
     );
     ipcMain.handle("start-phone-pairing", (event) =>
       isSettingsFrame(event) ? this.phoneDictation.startPairing() : null
@@ -1673,9 +1975,20 @@ class IPCHandlers {
       isPillFrame(event) ? this.pluginManager.send(plugin, text) : null
     );
 
-    ipcMain.handle("phone-text-cleaned", (event, id, text) => {
+    ipcMain.handle("phone-text-cleaned", (event, id, text, failed, cleanupMessageKey) => {
       if (!isPillFrame(event) || typeof text !== "string") return;
-      this._phoneTexts.get(id)?.resolve(text);
+      const result = { text, failed: failed === true };
+      if (
+        result.failed &&
+        [
+          "hooks.audioRecording.errorDescriptions.localCleanupFailed",
+          "hooks.audioRecording.errorDescriptions.instructionsFailed",
+          "hooks.audioRecording.errorDescriptions.cleanupChangedText",
+        ].includes(cleanupMessageKey)
+      ) {
+        result.cleanupMessageKey = cleanupMessageKey;
+      }
+      this._phoneTexts.get(id)?.resolve(result);
       this._phoneTexts.delete(id);
     });
 
@@ -1741,7 +2054,6 @@ class IPCHandlers {
     });
 
     const localRecordingOwners = new WeakMap();
-    const ownerEndEvents = ["destroyed", "render-process-gone", "did-navigate"];
     const recordingOwner = ({ sender, senderFrame }, id) => {
       if (
         sender !== this.windowManager.mainWindow?.webContents ||
@@ -2202,58 +2514,26 @@ class IPCHandlers {
       app.quit();
     });
 
-    ipcMain.handle("retry-transcription", async (event, id, settings) => {
-      const buffer = this.audioStorageManager.getAudioBuffer(id);
-      if (!buffer) return { success: false, error: "Audio file not found" };
+    ipcMain.handle("retry-transcription", async (_event, id, settings) => {
       try {
-        const result = await transcribeSavedAudio(
-          buffer,
-          this.environmentManager.getMistralKey(),
+        const rev = settings?.rev;
+        const get = () => this.databaseManager.library.desktopEntry(id, rev);
+        return await this._retrySaved(
+          get(),
           settings?.cloudTranscriptionModel,
-          this._getDictionarySafe()
+          null,
+          get,
+          (retry) => ({
+            ...this._desktopWrite({ op: "history.retry", id, rev }, retry),
+            cleanupFailed: retry.cleanupFailed,
+            ...(retry.cleanupMessageKey && { cleanupMessageKey: retry.cleanupMessageKey }),
+          })
         );
-
-        if (!result.text) {
-          throw Object.assign(new Error("No speech detected in audio"), {
-            code: "NO_SPEECH_DETECTED",
-          });
-        }
-
-        this.databaseManager.updateTranscriptionText(id, result.text, result.text);
-        this.databaseManager.updateTranscriptionStatus(id, "completed");
-        const providerName = result.source || "local";
-        const modelName = result.modelRevision
-          ? `${result.model}@${result.modelRevision}`
-          : result.model || null;
-        const existingRow = this.databaseManager.getTranscriptionById(id);
-        this.databaseManager.updateTranscriptionAudio(id, {
-          hasAudio: 1,
-          audioDurationMs: existingRow?.audio_duration_ms ?? null,
-          provider: providerName,
-          model: modelName,
-        });
-        const updated = this.databaseManager.getTranscriptionById(id);
-        if (updated) {
-          setImmediate(() => {
-            broadcastToWindows("transcription-updated", updated);
-          });
-        }
-        return { success: true, transcription: updated };
       } catch (error) {
-        debugLogger.error(
-          "Retry transcription failed",
-          { id, error: error.message, code: error.code },
-          "audio-storage"
-        );
         if (error.code === "NO_SPEECH_DETECTED" && !error.messageKey) {
-          // Every engine reports silence with this code, so it is translated
-          // here once rather than per route.
           error.messageKey = "notes.upload.noSpeechDetected";
         }
-        if (error.code) {
-          return { success: false, ...ipcErrorFields(error) };
-        }
-        return { success: false, error: error.message };
+        return { success: false, ...ipcErrorFields(error) };
       }
     });
 
@@ -2511,27 +2791,27 @@ class IPCHandlers {
       process.env.NODE_ENV === "development" &&
       Boolean(isSettingsFrame(event));
     ipcMain.handle("can-review-transcriptions", canReviewTranscriptions);
-    ipcMain.handle("set-transcription-reference", (event, id, text) => {
+    handleWrite("set-transcription-reference", (event, id, value, rev) => {
       if (!canReviewTranscriptions(event)) return { success: false };
-      const transcription = this.databaseManager.setTranscriptionReference(id, text);
-      if (!transcription) return { success: false };
-      broadcastToWindows("transcription-updated", transcription);
-      return { success: true, transcription };
+      if (this._retries.has(id)) return { success: false, code: "busy" };
+      try {
+        const store = this.databaseManager.library;
+        store.desktopEntry(id, rev);
+        if (!this.databaseManager.setTranscriptionReference(id, value)) return { success: false };
+        // SQLite updates the revision after RETURNING.
+        const transcription = this.databaseManager.getTranscriptionById(id);
+        broadcastToWindows("transcription-updated", {
+          ...transcription,
+          revision: store.desktopRevision(),
+        });
+        return { success: true, transcription };
+      } catch {
+        return { success: false };
+      }
     });
 
-    ipcMain.handle("update-transcription-text", async (_event, id, text, rawText) => {
-      try {
-        this.databaseManager.updateTranscriptionText(id, text, rawText);
-        const updated = this.databaseManager.getTranscriptionById(id);
-        return { success: true, transcription: updated };
-      } catch (error) {
-        debugLogger.error(
-          "Failed to update transcription text",
-          { id, error: error.message },
-          "audio-storage"
-        );
-        return { success: false, error: error.message };
-      }
+    handleWrite("update-transcription-text", (_event, id, text, rev) => {
+      return this._desktopWrite({ op: "history.edit", id, text, rev });
     });
 
     ipcMain.handle("transcribe-audio-file-byok", async (event, { filePath, model }) => {
@@ -2656,18 +2936,59 @@ class IPCHandlers {
     });
   }
 
-  deleteTranscriptionInternal(id) {
-    // An audio app can hold the file open. The row stays then, so the user can try again.
-    if (!this.audioStorageManager.deleteAudio(id).success) {
-      throw new Error("Could not delete the recording");
+  _dictionaryChanged({ words, d }, remove = []) {
+    const paste = this._autoLearnPaste;
+    if (
+      remove.length &&
+      paste &&
+      (paste.startPending ||
+        this.textEditMonitor?.currentOriginalText != null ||
+        this._autoLearnLatestData?.paste === paste)
+    ) {
+      const remaining = new Set(words.map((word) => word.toLowerCase()));
+      const removed = remove.filter((word) => !remaining.has(word.toLowerCase()));
+      for (const word of removed) paste.excluded.add(word.toLowerCase());
+      if (removed.length) this._logDictionaryEdit(paste.id, "removed-in-dictionary", removed);
     }
-    const result = this.databaseManager.deleteTranscription(id);
-    if (result?.success) {
-      setImmediate(() => {
-        broadcastToWindows("transcription-deleted", { id });
+    broadcastToWindows("dictionary-updated", { words, d });
+  }
+
+  _phoneChange(op, { id, delta, desktopRevision }) {
+    if (op.startsWith("words.")) {
+      this._dictionaryChanged(this.databaseManager.library.dictionarySnapshot(), delta?.remove);
+    } else if (op === "history.delete") {
+      this._pendingAudio?.finish(id);
+      this._retries.get(id)?.stop.abort();
+      broadcastToWindows("transcription-deleted", { id, revision: desktopRevision });
+    } else {
+      const row = this.databaseManager.getTranscriptionById(id);
+      const added = op === "history.create" || op === "import.begin";
+      if (row)
+        broadcastToWindows(added ? "transcription-added" : "transcription-updated", {
+          ...row,
+          revision: desktopRevision,
+        });
+    }
+  }
+
+  _desktopWrite(request, retry) {
+    if (request.op === "history.edit" && this._retries.has(request.id))
+      return { success: false, code: "busy" };
+    try {
+      const { transcription, revision } = this.databaseManager.library.desktopWrite(request, {
+        retry,
+        removeAudio: (id) => removeSound(this.audioStorageManager, id),
       });
+      if (transcription) {
+        broadcastToWindows("transcription-updated", { ...transcription, revision });
+      } else {
+        this._invalidateSound(request.id);
+        broadcastToWindows("transcription-deleted", { id: request.id, revision });
+      }
+      return { success: true, transcription };
+    } catch {
+      return { success: false };
     }
-    return result;
   }
 }
 

@@ -21,7 +21,7 @@ let fetchResponse = () => ({
 
 const electronStub = {
   app: {
-    getPath: () => "/tmp",
+    getPath: () => audioDir,
     getName: () => "test",
     getVersion: () => "0.0.0",
     isPackaged: false,
@@ -68,6 +68,9 @@ const electronStub = {
 let dictionary = [];
 const textUpdates = [];
 const statusUpdates = [];
+const audioDir = fs.mkdtempSync(path.join(os.tmpdir(), "saved-retry-"));
+const stored = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, ...Buffer.from("webm")]);
+fs.writeFileSync(path.join(audioDir, "7.webm"), stored);
 
 Module._load = function loadWithMocks(request, parent, isMain) {
   if (request === "electron") return electronStub;
@@ -97,15 +100,28 @@ function buildFakeThis() {
   const target = {
     sessionId: "test-session",
     _getDictionarySafe: () => dictionary,
+    _retries: new Map(),
+    _cleanPhoneText: async (text) => ({ text, failed: false }),
     audioStorageManager: {
       // 7 is a stored WebM recording.
-      getAudioBuffer: (id) => (id === 7 ? Buffer.from([1, 2, 3]) : null),
+      audioDir,
       saveAudio: (id) => (id === 7 ? { success: true, path: "/audio/7.webm" } : { success: false }),
       compressAudio: () => new Promise(() => {}),
     },
     databaseManager: {
-      updateTranscriptionText: (id, text) => textUpdates.push({ id, text }),
-      updateTranscriptionStatus: (id, status) => statusUpdates.push({ id, status }),
+      library: {
+        desktopRevision: () => "4",
+        desktopEntry(id, rev) {
+          assert.equal(rev, 3);
+          return dbRows.get(id);
+        },
+        desktopWrite({ id, rev }, { retry }) {
+          assert.equal(rev, 3);
+          textUpdates.push({ id, text: retry.text });
+          statusUpdates.push({ id, status: "completed" });
+          return { transcription: { ...dbRows.get(id), ...retry }, revision: "4" };
+        },
+      },
       updateTranscriptionAudio: () => {},
       getTranscriptionById: (id) => dbRows.get(id),
     },
@@ -125,6 +141,8 @@ test.before(() => {
   const IPCHandlers = require(handlersModulePath);
   const Ctor = IPCHandlers.default || IPCHandlers;
   fakeThis = buildFakeThis();
+  fakeThis._retrySaved = Ctor.prototype._retrySaved;
+  fakeThis._desktopWrite = Ctor.prototype._desktopWrite;
   Ctor.prototype.setupHandlers.call(fakeThis);
   retryHandler = handlers.get("retry-transcription");
   assert.ok(retryHandler, "retry-transcription must be registered");
@@ -132,9 +150,10 @@ test.before(() => {
 
 test.after(() => {
   Module._load = originalLoad;
+  fs.rmSync(audioDir, { recursive: true, force: true });
 });
 
-const invoke = (settings, id = 7) => retryHandler({ sender: {} }, id, settings);
+const invoke = (settings, id = 7) => retryHandler({ sender: {} }, id, { rev: 3, ...settings });
 
 test("retry: sends the stored audio to Mistral with x-api-key and saves the text", async () => {
   fetches.length = 0;
@@ -183,7 +202,7 @@ test("retry without a key runs locally without sending audio to Mistral", async 
   t.mock.method(fakeThis.environmentManager, "getMistralKey", () => "");
   const local = require("../../src/helpers/localModel");
   t.mock.method(local, "transcribeLocalAudio", async (audio) => {
-    assert.deepEqual(audio, Buffer.from([1, 2, 3]));
+    assert.deepEqual(fs.readFileSync(audio), stored);
     return { text: "local words", model: "parakeet-test" };
   });
   const result = await invoke({});
@@ -194,7 +213,7 @@ test("retry without a key runs locally without sending audio to Mistral", async 
 
 test("retry saves the actual CUDA model and revision", async (t) => {
   t.mock.method(fakeThis.environmentManager, "getMistralKey", () => "");
-  const saved = t.mock.method(fakeThis.databaseManager, "updateTranscriptionAudio");
+  const saved = t.mock.method(fakeThis.databaseManager.library, "desktopWrite");
   const local = require("../../src/helpers/localModel");
   t.mock.method(local, "transcribeLocalAudio", async () => ({
     text: "test",
@@ -203,7 +222,7 @@ test("retry saves the actual CUDA model and revision", async (t) => {
     modelRevision: "r2",
   }));
   assert.equal((await invoke({})).success, true);
-  const [, row] = saved.mock.calls[0].arguments;
+  const [, { retry: row }] = saved.mock.calls[0].arguments;
   assert.equal(row.provider, "kiita");
   assert.equal(row.model, "kiita-test@r2");
 });

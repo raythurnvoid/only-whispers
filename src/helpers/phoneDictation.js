@@ -9,6 +9,8 @@ const debugLogger = require("./debugLogger");
 const { newWav, pauseCut } = require("./parakeetWorker");
 const { createPhoneFirewall } = require("./phoneFirewall");
 const { startReceiverProcess } = require("./phoneReceiverProcess");
+const { generation, loadPhone } = require("./phoneAccess");
+const { validRequest, replyFor, dictationReply, dictationParts } = require("./phoneLibraryWire");
 const { writePhoneLog } = require("./startTimingLog");
 
 // 16 kHz, 16-bit, mono.
@@ -26,10 +28,18 @@ const NETWORK_MS = 10_000;
 const SAVE_MS = 60_000;
 const NO_SPEECH = "NO_SPEECH_DETECTED";
 
+// The library still checks each action, the current row and the saved audio.
+const pairedAccess = Object.freeze({
+  home: "edit",
+  dictionary: "edit",
+  sound: true,
+  discarded: true,
+  delete: true,
+});
+
 class PhoneDictation {
   // waitForModel(isStart) ends when the speech model can write. isStart: a new dictation begins.
-  // transcribe(file) and clean(text, signal) give the text. save() writes the history row and
-  // gives its id, remove(id) deletes it.
+  // save() inserts a pending row. finishSave() decides its fate once the connection ends.
   // showNear(): see phoneReceiver.js. showCutOff() ends or starts the notice for the paired phones.
   // network: other ports than the normal ones, for tests.
   constructor({
@@ -40,7 +50,9 @@ class PhoneDictation {
     transcribe,
     clean,
     save,
-    remove,
+    finishSave,
+    library,
+    libraryClose,
     onChange,
     showNear,
     showCutOff,
@@ -59,7 +71,12 @@ class PhoneDictation {
     this.transcribe = transcribe;
     this.clean = clean;
     this.save = save;
-    this.remove = remove;
+    this.finishSave = finishSave;
+    this.library = library;
+    this.libraryClose = libraryClose;
+    this.streams = new Map();
+    this.takes = new Set();
+    this.previousPhones = new Map();
     this.onChange = onChange;
     this.showNear = showNear;
     this.showCutOff = showCutOff;
@@ -71,6 +88,7 @@ class PhoneDictation {
     this.isFirewallUnknown = false;
     this.network = network;
     this.receiver = null;
+    this.tailscaleOnly = null;
     this.problem = null;
     this.failedStarts = 0;
     this.change = Promise.resolve();
@@ -87,10 +105,26 @@ class PhoneDictation {
         debugLogger.warn("Could not read phone-dictation.json", { code: error.code }, "phone");
       }
     }
+    this.state.phones = Array.isArray(this.state.phones)
+      ? this.state.phones.filter((phone) => typeof phone?.id === "string").map(loadPhone)
+      : [];
   }
 
   getState() {
-    return { enabled: this.state.enabled, problem: this.problem, phones: this.state.phones };
+    const phones = this.state.phones.map(({ id, name, addedAt, generation, pending }) => ({
+      id,
+      name,
+      addedAt,
+      generation,
+      ...(pending && { pending: true }),
+    }));
+    return {
+      enabled: this.state.enabled,
+      problem: this.problem,
+      ...(this.tailscaleOnly && { tailscaleOnly: true }),
+      phones,
+      ...(this.accessWarning && { accessWarning: true }),
+    };
   }
 
   write(change) {
@@ -103,6 +137,7 @@ class PhoneDictation {
       throw error;
     }
     this.state = next;
+    this.accessWarning = false;
   }
 
   // Made once. Its public half is the ID that the phones know, so with a new key they pair again.
@@ -110,10 +145,13 @@ class PhoneDictation {
     try {
       const saved = this.safeStorage.decryptString(Buffer.from(this.state.key, "base64"));
       // Without a saved key this is empty, not an error.
-      if (saved) return Buffer.from(saved, "hex");
+      if (/^[0-9a-f]{64}$/.test(saved)) return Buffer.from(saved, "hex");
     } catch {
       // Another user or computer made it.
     }
+    this.state.phones = [];
+    this.previousPhones.clear();
+    this.sendPhones();
     const key = crypto.randomBytes(32);
     let encrypted;
     try {
@@ -122,7 +160,7 @@ class PhoneDictation {
       // For example Linux without a keyring. This key is never saved as plain text.
       throw Object.assign(error, { code: "NO_KEY_STORAGE" });
     }
-    this.write({ key: encrypted.toString("base64"), phones: [] });
+    this.write({ key: encrypted.toString("base64") });
     return key;
   }
 
@@ -151,7 +189,9 @@ class PhoneDictation {
   async checkNetwork() {
     if (!this.state.enabled) return;
     const event = await this.firewall.readNetworkEvent().catch(() => this.networkEvent);
-    if (event !== this.networkEvent) this.applyLater();
+    const vpn = this.firewall.tailscaleAddress?.();
+    if (event !== this.networkEvent || vpn !== this.lastVpn) this.applyLater();
+    this.lastVpn = vpn;
     this.networkEvent = event;
   }
 
@@ -161,9 +201,17 @@ class PhoneDictation {
 
   setEnabled(enabled) {
     return this.queue(async () => {
-      this.state = { ...this.state, enabled };
+      this.state.enabled = enabled;
+      if (!enabled) {
+        this.previousPhones.clear();
+        for (const phone of this.state.phones) phone.generation = generation();
+        this.sendPhones();
+      }
       try {
         this.write({ enabled });
+      } catch (error) {
+        this.accessWarning = true;
+        throw error;
       } finally {
         await this.apply();
       }
@@ -174,15 +222,19 @@ class PhoneDictation {
   // The app closes. Dictations without a text go to the history with their sound.
   async shutdown() {
     clearInterval(this.networkTimer);
+    clearTimeout(this.saveTimer);
     this.closing.abort(new Error("The app was closed before the text was ready."));
+    this.closeLibrary();
     await Promise.allSettled(this.finishing);
     await this.queue(() => this.closeReceiver());
     await this.deletePieces();
   }
 
   async closeReceiver() {
+    this.closeLibrary();
     const receiver = this.receiver;
     this.receiver = null;
+    this.tailscaleOnly = null;
     if (!receiver) return;
     await receiver.close();
     this.showNear(null);
@@ -192,7 +244,9 @@ class PhoneDictation {
   // after a Cancel there Windows blocks the app, also when our rule comes later.
   async findFirewallProblem() {
     try {
-      const problem = await this.firewall.findProblem(this.receiver !== null);
+      const problem = await this.firewall.findProblem(
+        this.receiver !== null && !this.tailscaleOnly
+      );
       this.isFirewallUnknown = false;
       return problem;
     } catch (error) {
@@ -207,7 +261,7 @@ class PhoneDictation {
       this.isFirewallUnknown = true;
       this.applyLater();
       // Open ports had a rule before.
-      return this.receiver ? null : "failed";
+      return this.tailscaleOnly ? "firewall" : this.receiver ? null : "failed";
     }
   }
 
@@ -241,27 +295,39 @@ class PhoneDictation {
     clearTimeout(this.startTimer);
     if (!this.state.enabled) this.failedStarts = 0;
     this.problem = this.state.enabled ? await this.findFirewallProblem() : null;
-    if (!this.state.enabled || this.problem) await this.closeReceiver();
-    if (this.state.enabled && !this.receiver && !this.problem) {
+    let tailscaleOnly = null;
+    if (this.problem === "firewall" && this.state.phones.some((phone) => !phone.pending)) {
+      const ip = this.firewall.tailscaleAddress?.();
+      if (ip && (await this.firewall.allowsTailscale(ip).catch(() => false))) tailscaleOnly = ip;
+    }
+    const listen = this.state.enabled && (!this.problem || tailscaleOnly);
+    if (!listen || this.tailscaleOnly !== tailscaleOnly) await this.closeReceiver();
+    if (listen && !this.receiver) {
       try {
         this.receiver = await startReceiverProcess({
           ...this.network,
+          tailscaleOnly,
           secretKey: this.secretKey(),
           name: os.hostname(),
           relay: this.state.relay,
-          phones: this.state.phones.map((phone) => phone.id),
-          addPhone: (id, name) => this.addPhone(id, name),
+          phones: this.identities(),
+          addPhone: (id, name, pending) => this.addPhone(id, name, pending),
           takeBackPhone: (added) => this.takeBackPhone(added),
+          confirmPhone: (added) => this.confirmPhone(added),
           showNear: this.showNear,
-          startDictation: () => this.startDictation(),
+          startDictation: (context) => this.getAccess(context) && this.startDictation(context),
+          library: (context, request, bytes) => this.request(context, request, bytes),
+          libraryClose: (context) => this.endStream(context.connection),
           log: (entry) => this.log(entry),
           onCrash: () => {
             debugLogger.warn("The phone part ended by itself and starts again", {}, "phone");
             this.receiver = null;
+            this.tailscaleOnly = null;
             this.showNear(null);
             this.applyLater();
           },
         });
+        this.tailscaleOnly = tailscaleOnly;
         this.failedStarts = 0;
         // The user can remove a phone during the start.
         this.sendPhones();
@@ -283,8 +349,8 @@ class PhoneDictation {
   // Windows needs some seconds to know the type, so only two equal checks in a row count. Without a
   // network the notice does not come.
   async checkCutOff() {
-    const isCutOff = ["firewall", "blocked"].includes(this.problem);
-    let isUnknown = (this.problem && !isCutOff) || this.isFirewallUnknown;
+    const isCutOff = !this.tailscaleOnly && ["firewall", "blocked"].includes(this.problem);
+    let isUnknown = (this.problem && !isCutOff && !this.tailscaleOnly) || this.isFirewallUnknown;
     if (isCutOff && !this.isCutOff && this.state.phones.length) {
       isUnknown = !(await this.firewall.isInNetwork().catch(() => false));
     }
@@ -305,26 +371,101 @@ class PhoneDictation {
     this.showCutOff();
   }
 
-  addPhone(id, name) {
+  addPhone(id, name, pending = false) {
     const old = this.state.phones.find((phone) => phone.id === id);
     const others = this.state.phones.filter((phone) => phone.id !== id);
-    const addedAt = new Date().toISOString();
-    this.write({ phones: [...others, { id, name, addedAt }] });
+    const phone = loadPhone({ id, name, addedAt: new Date().toISOString(), pending });
+    this.previousPhones.delete(id);
+    if (pending && old && !old.pending) this.previousPhones.set(id, old);
+    // Replacing a peer ends its old access before the new pairing can be used.
+    this.state.phones = others;
+    this.sendPhones();
+    try {
+      this.write({ phones: [...others, phone] });
+    } catch (error) {
+      this.previousPhones.delete(id);
+      this.accessWarning = true;
+      this.onChange(this.getState());
+      throw error;
+    }
     this.sendPhones();
     this.onChange(this.getState());
-    return { id, addedAt, old };
+    return { id, pairing: phone.pairing };
   }
 
-  // The user cancelled on the phone at the last moment, or saw other digits here. This can come
-  // late: a phone that is removed since then stays away, and one that is paired again stays.
-  takeBackPhone({ id, addedAt, old }) {
-    const phones = this.state.phones.flatMap((phone) =>
-      phone.id === id && phone.addedAt === addedAt ? (old ?? []) : phone
-    );
-    this.state = { ...this.state, phones };
+  confirmPhone({ id, pairing }) {
+    const phone = this.state.phones.find((item) => item.id === id && item.pairing === pairing);
+    if (!phone?.pending) return;
+    this.previousPhones.delete(id);
+    delete phone.pending;
     this.sendPhones();
-    this.onChange(this.getState());
     this.savePhones();
+  }
+
+  // A late Cancel cannot bring back a removed or replaced pairing.
+  takeBackPhone({ id, pairing }) {
+    const phone = this.state.phones.find((item) => item.id === id && item.pairing === pairing);
+    if (!phone?.pending) return;
+    const old = this.previousPhones.get(id);
+    this.previousPhones.delete(id);
+    this.state.phones = this.state.phones.filter((item) => item !== phone);
+    if (old) this.state.phones.push({ ...old, generation: generation() });
+    this.sendPhones();
+    this.savePhones();
+  }
+
+  getAccess({ peer, pairing, generation, signal }) {
+    if (!this.state.enabled || this.closing.signal.aborted || signal?.aborted) return null;
+    const phone = this.state.phones.find((item) => item.id === peer);
+    if (!phone || phone.pending || phone.pairing !== pairing || phone.generation !== generation) {
+      return null;
+    }
+    return pairedAccess;
+  }
+
+  getPhoneName(context) {
+    if (!this.getAccess(context)) return null;
+    return this.state.phones.find((phone) => phone.id === context.peer).name;
+  }
+
+  async request(identity, request, bytes) {
+    if (!validRequest(request, bytes)) return { error: "invalid" };
+    if (!this.getAccess(identity)) return { error: "denied" };
+    const { connection } = identity;
+    if (!this.streams.has(connection)) {
+      if (request.op !== "hello") return { error: "denied" };
+      const controller = new AbortController();
+      const context = { ...identity, signal: controller.signal };
+      this.streams.set(connection, { context, controller });
+    }
+    const { context } = this.streams.get(connection);
+    if (context.peer !== identity.peer || context.generation !== identity.generation) {
+      return { error: "denied" };
+    }
+    try {
+      const result = await this.library(context, request, bytes);
+      if (!this.getAccess(context)) return { error: "denied" };
+      return replyFor(request, result);
+    } catch {
+      return { error: "failed" };
+    }
+  }
+
+  endStream(connection) {
+    const stream = this.streams.get(connection);
+    if (!stream) return;
+    this.streams.delete(connection);
+    stream.controller.abort();
+    this.libraryClose(stream.context);
+  }
+
+  closeLibrary(connection) {
+    if (connection === undefined) {
+      for (const id of this.streams.keys()) this.closeLibrary(id);
+      return;
+    }
+    this.endStream(connection);
+    this.receiver?.closeLibrary(connection);
   }
 
   // With a full disk the file still has the phone, and it would be back after the next start.
@@ -333,6 +474,7 @@ class PhoneDictation {
     try {
       this.write({});
     } catch (error) {
+      this.accessWarning = true;
       this.saveTimer = setTimeout(() => {
         try {
           this.savePhones();
@@ -341,27 +483,41 @@ class PhoneDictation {
         }
       }, SAVE_MS).unref();
       throw error;
+    } finally {
+      this.onChange(this.getState());
     }
   }
 
-  sendPhones() {
-    this.receiver?.setPhones(this.state.phones.map((phone) => phone.id));
+  identities() {
+    if (!this.state.enabled) return [];
+    return this.state.phones
+      .filter((phone) => !phone.pending)
+      .map(({ id, pairing, generation }) => ({ peer: id, pairing, generation }));
   }
 
-  removePhone(id) {
+  sendPhones() {
+    for (const { context } of this.streams.values()) {
+      if (!this.getAccess(context)) this.endStream(context.connection);
+    }
+    this.receiver?.setPhones(this.identities());
+  }
+
+  removePhone(id, expected) {
+    const current = this.state.phones.find((phone) => phone.id === id);
+    if (!current || (expected !== undefined && current.generation !== expected)) return null;
     const phones = this.state.phones.filter((phone) => phone.id !== id);
     // Cut it off first, also when the file can't be saved.
+    this.previousPhones.delete(id);
     this.state = { ...this.state, phones };
     this.sendPhones();
     if (!phones.length) this.setCutOff(false);
-    this.onChange(this.getState());
     this.savePhones();
     return this.getState();
   }
 
   startPairing() {
     return this.queue(async () => {
-      if (!this.receiver) return null;
+      if (!this.receiver || this.tailscaleOnly) return null;
       const { link, until } = await this.receiver.pairingLink();
       // A camera needs the empty border of 4 blocks.
       const svg = require("uqr").renderSVG(link, { border: 4 });
@@ -384,13 +540,41 @@ class PhoneDictation {
   }
 
   // The sound is written in pieces while the user speaks. After Stop only the last one is left.
-  startDictation() {
+  startDictation(context = { origin: "keyboard" }) {
+    const app = context.origin === "app";
+    if (app) {
+      if (this.takes.has(context.id)) return null;
+      this.takes.add(context.id);
+    }
+    // Bind a recording result to its original hello.
+    const control = app && context.replyParts === 1 && this.streams.get(context.control)?.context;
+    let parts;
+    const canReply = () =>
+      control &&
+      !outcome &&
+      control.peer === context.peer &&
+      control.pairing === context.pairing &&
+      control.generation === context.generation &&
+      this.getAccess(control);
     const stop = new AbortController();
     const texts = [];
     let sound = [];
     let rest = Buffer.alloc(0);
     let isFinishing = false;
-    let speech, rowId;
+    let speech, outcome, saved;
+    let finished = false;
+    const settle = () => {
+      if (!outcome || (isFinishing && !finished)) return;
+      if (app) this.takes.delete(context.id);
+      if (!saved?.stored) return;
+      const { rowId } = saved;
+      saved = null;
+      try {
+        this.finishSave(rowId, outcome, context);
+      } catch {
+        debugLogger.warn("Could not finish a phone dictation", {}, "phone");
+      }
+    };
     let work = Promise.resolve();
     const addPiece = (pcm) => {
       work = work.then(async () => {
@@ -408,13 +592,14 @@ class PhoneDictation {
       // finish() reports it.
       work.catch(() => {});
     };
-    const saveRow = (row) => {
+    const saveRow = async (row) => {
+      if (context.test) return;
       try {
         const wav = newWav(sound.reduce((size, part) => size + part.length, 0));
         Buffer.concat(sound).copy(wav, 44);
-        rowId = this.save({ ...row, wav, speech });
-      } catch (error) {
-        debugLogger.warn("Could not save a phone dictation", { code: error.code }, "phone");
+        saved = await this.save({ ...row, wav, speech }, context, stop.signal);
+      } catch {
+        debugLogger.warn("Could not save a phone dictation", {}, "phone");
       }
       sound = [];
     };
@@ -430,7 +615,7 @@ class PhoneDictation {
         const isBusy = late.aborted && this.isDictating();
         const error = late.aborted ? new Error("The text was not ready in time.") : cause;
         // Home can write the text later, from the sound (Retry).
-        saveRow({ text: "", rawText: null, error });
+        await saveRow({ text: "", rawText: null, error });
         // The pieces that still wait are not needed any more.
         stop.abort();
         return { error: isBusy ? "busy" : "failed" };
@@ -440,7 +625,11 @@ class PhoneDictation {
         // The speech model can miss words. Like a normal dictation, it stays in Home for Retry.
         const error = new Error("No speech detected in audio");
         if (texts.length) {
-          saveRow({ text: "", rawText: null, error: Object.assign(error, { code: NO_SPEECH }) });
+          await saveRow({
+            text: "",
+            rawText: null,
+            error: Object.assign(error, { code: NO_SPEECH }),
+          });
         }
         return { error: "no_speech" };
       }
@@ -449,7 +638,7 @@ class PhoneDictation {
       const text = await this.cleanUp(rawText, signal).catch(() => rawText);
       const cleaned = performance.now();
       stop.signal.throwIfAborted();
-      saveRow({ text, rawText });
+      await saveRow({ text, rawText });
       const speechMs = Math.round(written - stopped);
       this.log({ event: "written", speechMs, cleanupMs: Math.round(cleaned - written) });
       // English only for now.
@@ -469,21 +658,51 @@ class PhoneDictation {
       },
       finish: () => {
         isFinishing = true;
-        const reply = finish();
+        const reply = finish()
+          .then((result) => {
+            if (!app) return dictationReply(result);
+            const stored = saved?.stored === true;
+            const reason = saved?.saveReason;
+            const saveReason = ["history_off", "not_ready"].includes(reason) ? reason : "failed";
+            const complete = {
+              ...result,
+              id: context.id,
+              stored,
+              ...(!stored && { saveReason }),
+            };
+            const answer = dictationReply(complete);
+            if (context.replyParts === 1) {
+              if (!canReply()) throw new Error("closed");
+              if (answer.error === "too_large" && !result.error) {
+                parts = dictationParts(complete);
+                return { parts: true };
+              }
+            }
+            return answer;
+          })
+          .finally(() => {
+            finished = true;
+            settle();
+          });
         this.finishing.add(reply);
         const forget = () => this.finishing.delete(reply);
         reply.then(forget, forget);
         return reply;
       },
+      // The receiver asks for the next piece only after sending the previous one.
+      replyPart: () => {
+        if (!parts || !canReply()) throw new Error("closed");
+        const part = parts.next().value;
+        if (part.last) parts = null;
+        return part;
+      },
       // After Stop, only a Cancel throws the dictation away. Without a phone it goes to the history.
-      end: (isCancelled) => {
-        if (isFinishing && !isCancelled) return;
-        stop.abort();
-        try {
-          if (rowId) this.remove(rowId);
-        } catch (error) {
-          debugLogger.warn("Could not delete a phone dictation", { code: error.code }, "phone");
-        }
+      end: (reason) => {
+        if (outcome) return;
+        parts = null;
+        outcome = reason === "unknown" ? "unknown" : reason ? "cancel" : "publish";
+        if (!isFinishing || reason === true) stop.abort();
+        settle();
       },
     };
   }

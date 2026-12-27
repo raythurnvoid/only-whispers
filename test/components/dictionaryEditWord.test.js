@@ -8,8 +8,17 @@ async function renderDictionary(t, initialEditWord) {
   let root = null;
   t.after(() => root && React.act(async () => root.unmount()));
   const electronAPI = new Proxy(
-    {},
-    { get: (_, name) => (/^on[A-Z]/.test(name) ? () => () => {} : async () => undefined) }
+    {
+      async applyDictionaryChanges({ add = [], remove = [], d }) {
+        const { customDictionary } = useSettingsStore.getState();
+        const words = customDictionary.filter((word) => !remove.includes(word)).concat(add);
+        return { success: true, words, d: String(Number(d) + 1) };
+      },
+    },
+    {
+      get: (api, name) =>
+        api[name] ?? (/^on[A-Z]/.test(name) ? () => () => {} : async () => undefined),
+    }
   );
   installBrowserGlobals(t, { window: { electronAPI, location: { search: "?panel=true" } } });
   const container = installInteractiveDom(t);
@@ -29,7 +38,7 @@ async function renderDictionary(t, initialEditWord) {
   const { useSettingsStore } = await vite.ssrLoadModule("/stores/settingsStore.ts");
   const { SettingsProvider } = await vite.ssrLoadModule("/hooks/useSettings.ts");
   const { ToastProvider } = await vite.ssrLoadModule("/components/ui/Toast.tsx");
-  useSettingsStore.setState({ customDictionary: ["Hartmann", "qwen"] });
+  useSettingsStore.setState({ customDictionary: ["Hartmann", "qwen"], dictionaryRevision: "1" });
 
   // Clears the word once opened, like ControlPanel.
   let opened = 0;
