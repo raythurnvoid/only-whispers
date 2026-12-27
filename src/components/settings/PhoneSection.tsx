@@ -313,7 +313,9 @@ export default function PhoneSection() {
         {phones.map((phone) => (
           <SettingsPanelRow key={phone.generation} className="break-words">
             <SettingsRow
-              label={removing === phone.generation ? t("phone.remove", { name: phone.name }) : phone.name}
+              label={
+                removing === phone.generation ? t("phone.remove", { name: phone.name }) : phone.name
+              }
               description={
                 phone.pending
                   ? t("phone.near.waiting")
