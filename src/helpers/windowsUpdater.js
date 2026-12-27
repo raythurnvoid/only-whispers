@@ -29,6 +29,27 @@ class WindowsUpdater extends NsisUpdater {
   disableWebInstaller = true;
   verified = null;
 
+  // GitHubProvider 6.8.12 merges latest.yml over the GitHub tag. Keep the original
+  // tag from the same request so the file cannot replace it.
+  async getUpdateInfoAndProvider() {
+    const executor = this.httpExecutor;
+    const request = executor.request;
+    let tag;
+    executor.request = async (options, ...args) => {
+      const latest = options.path === "/raythurnvoid/only-whispers/releases/latest";
+      const body = await request.call(executor, options, ...args);
+      if (latest && body) tag = JSON.parse(body).tag_name;
+      return body;
+    };
+    try {
+      const result = await super.getUpdateInfoAndProvider();
+      if (!tag || result.info.tag !== tag) throw new Error("Unexpected Only Whispers release");
+      return result;
+    } finally {
+      executor.request = request;
+    }
+  }
+
   verifyRelease(info) {
     const file = verifyUpdate("only-whispers", info, publicKey);
     if (info.tag !== `v${info.version}` || file.url !== `only-whispers-Setup-${info.version}.exe`) {

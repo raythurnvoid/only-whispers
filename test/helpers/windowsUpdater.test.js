@@ -76,11 +76,11 @@ function setup(t, current = "1.0.0") {
     assert.equal(env.OW_SHA512, info.sha512);
     launches.push({ file: env.OW_INSTALLER, args: env.OW_ARGS.split(" ") });
   });
-  const feed = { info, contents, downloads: 0 };
-  const tag = "v" + info.version;
+  const feed = { info, tag: "v" + info.version, contents, downloads: 0 };
   const base = "/raythurnvoid/only-whispers/releases";
   updater.httpExecutor = {
     async request(options) {
+      const { tag } = feed;
       assert.equal(options.protocol, "https:");
       assert.equal(options.hostname, "github.com");
       if (options.path === base + ".atom")
@@ -90,7 +90,7 @@ function setup(t, current = "1.0.0") {
       return JSON.stringify(feed.info);
     },
     async download(url, destination, options) {
-      assert.equal(url.href, `https://github.com${base}/download/${tag}/${info.path}`);
+      assert.equal(url.href, `https://github.com${base}/download/${feed.tag}/${info.path}`);
       assert.equal(options.sha512, info.sha512);
       feed.downloads++;
       fs.writeFileSync(destination, feed.contents);
@@ -142,6 +142,24 @@ test("invalid metadata never reaches update-available or download, then a valid 
   feed.info = info;
   assert.equal((await updater.checkForUpdates()).isUpdateAvailable, true);
   assert.equal(offered.mock.callCount(), 1);
+});
+
+test("a tag in latest.yml cannot replace the GitHub release tag", async (t) => {
+  const { updater, feed } = setup(t);
+  const offered = t.mock.fn();
+  updater.on("update-available", offered);
+  feed.info = { ...info, tag: feed.tag };
+  feed.tag = "v1.2.4";
+  await assert.rejects(updater.checkForUpdates(), /Unexpected Only Whispers release/);
+  await assert.rejects(updater.downloadUpdate());
+  assert.equal(offered.mock.callCount(), 0);
+  assert.equal(feed.downloads, 0);
+  feed.info = info;
+  feed.tag = "v" + info.version;
+  await updater.checkForUpdates();
+  await updater.downloadUpdate();
+  assert.equal(offered.mock.callCount(), 1);
+  assert.equal(feed.downloads, 1);
 });
 
 test("a newer running app ignores an older signed release", async (t) => {
