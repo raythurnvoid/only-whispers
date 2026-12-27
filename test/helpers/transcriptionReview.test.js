@@ -73,15 +73,23 @@ test("deleting a synced recording or expiring its audio removes its review", (t)
     assert.equal(db.setTranscriptionReference(id, "a pair"), undefined);
     db.updateTranscriptionAudio(id, { ...audio, stt });
     db.setTranscriptionReference(id, "a pair");
+    let row;
     if (action === "delete") {
       db.db.prepare("UPDATE transcriptions SET cloud_id = 'test' WHERE id = ?").run(id);
       db.deleteTranscription(id);
+      assert.equal(db.getTranscriptionById(id), null);
+      row = db.db.prepare("SELECT * FROM transcriptions WHERE id = ?").get(id);
+      assert.ok(row.deleted_at);
     } else {
       db.clearAudioFlags([id]);
+      row = db.getTranscriptionById(id);
+      assert.equal(row.has_audio, 0);
     }
-    const row = db.getTranscriptionById(id);
     assert.equal(row.reference_text, null);
     assert.equal(row.stt_raw_text, null);
+    assert.equal(row.stt_provider, null);
+    assert.equal(row.stt_model, null);
+    assert.equal(row.stt_latency_ms, null);
     assert.equal(row.stt_app_version, null);
     assert.equal(db.setTranscriptionReference(id, "late review"), undefined);
   }

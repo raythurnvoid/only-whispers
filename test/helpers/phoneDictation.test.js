@@ -592,7 +592,9 @@ test("a phone pairs, dictates, stays paired after a restart, and is cut off by R
   assert.ok(until > Date.now());
   const code = link.split(".").at(-1);
   const pairing = await connect(phone.receiver, "only-whispers/pair/1");
-  assert.deepEqual(await ask(pairing, { code, name: "Pixel" }), { name: pcName() });
+  const ip = require("../../src/helpers/phoneNetworks").tailscaleAddress();
+  const route = ip ? { tailscale: `${ip}:${phone.receiver.port}` } : {};
+  assert.deepEqual(await ask(pairing, { code, name: "Pixel" }), { name: pcName(), ...route });
   pairing.close(0n, Buffer.alloc(0));
   const [saved] = phone.getState().phones;
   assert.equal(saved.name, "Pixel");
@@ -604,6 +606,7 @@ test("a phone pairs, dictates, stays paired after a restart, and is cut off by R
   assert.deepEqual(await ask(connection, HEADER, sound(1)), {
     text: "Clean part 1.",
     language: "en",
+    ...route,
   });
   connection.close(1n, Buffer.from("cancelled"));
   await waitFor(() => calls.removed.length === 1);
