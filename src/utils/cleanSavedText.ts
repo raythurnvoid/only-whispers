@@ -14,7 +14,7 @@ import {
 } from "./cleanupRoute";
 
 // Cleans up a text that is not pasted here: Retry, Upload and phone dictations. The same
-// models and fallback as dictation (cleanupRoute.ts). After a failure it gives the best text it has.
+// models and fallback as dictation (cleanupRoute.ts). After a failure the raw text stays.
 // backgroundId: for a phone dictation, which can run next to a normal one. cancelRequest(id) stops it.
 export async function cleanSavedText(
   rawText: string,
