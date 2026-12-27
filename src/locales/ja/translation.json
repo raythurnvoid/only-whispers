@@ -338,8 +338,7 @@
         "providerKeyMissing": "{{provider}} のAPIキーが設定されていません。設定 → AIモデル から追加してください。",
         "cleanupDuplicated": "AI クリーンアップが文字起こしを繰り返しました。元のテキストを保持しました。",
         "localCleanupFailed": "ローカルクリーンアップに失敗しました。元のテキストを保持しました。",
-        "cleanupChangedText": "AI クリーンアップでテキストが変わりすぎました。元のテキストを保持しました。",
-        "instructionsFailed": "このテキストにカスタム指示を適用できませんでした。"
+        "cleanupChangedText": "AI クリーンアップでテキストが変わりすぎました。元のテキストを保持しました。"
       },
       "pushForceStopped": {
         "title": "文字起こしは貼り付けられませんでした",

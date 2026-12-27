@@ -1982,7 +1982,6 @@ class IPCHandlers {
         result.failed &&
         [
           "hooks.audioRecording.errorDescriptions.localCleanupFailed",
-          "hooks.audioRecording.errorDescriptions.instructionsFailed",
           "hooks.audioRecording.errorDescriptions.cleanupChangedText",
         ].includes(cleanupMessageKey)
       ) {
@@ -2043,7 +2042,6 @@ class IPCHandlers {
             examples: cleanTurns(examples),
             json: options?.json === true,
             giveUpEarly: options?.giveUpEarly === true,
-            instructionsFollow: options?.instructionsFollow === true,
             startedAt: Number.isSafeInteger(options?.startedAt) ? options.startedAt : undefined,
             cancel: phoneText?.signal,
           }),

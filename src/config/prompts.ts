@@ -31,17 +31,10 @@ export function getCleanupSystemPrompt(
   language?: string,
   uiLanguage?: string,
   toneStyle?: DictationToneStyle | null,
-  withFieldContext = false,
-  skipInstructions = false
+  withFieldContext = false
 ): string {
   const prompt = appendToneStyleSuffix(
-    resolvePrompt("cleanup", {
-      agentName,
-      language,
-      customDictionary,
-      uiLanguage,
-      skipInstructions,
-    }),
+    resolvePrompt("cleanup", { agentName, language, customDictionary, uiLanguage }),
     toneStyle
   );
   return withFieldContext ? `${prompt}\n\n${FIELD_CONTEXT_SUFFIX}` : prompt;

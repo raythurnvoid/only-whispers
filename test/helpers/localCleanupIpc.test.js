@@ -125,11 +125,7 @@ test("only the pill and the control panel main frames clean up locally", async (
       text: "Cleaned.",
     });
   }
-  await call("local-cleanup-request", frame(pill), "prompt", "text", {
-    giveUpEarly: true,
-    instructionsFollow: true,
-  });
-  assert.equal(model.cleanLocally.mock.calls.at(-1).arguments[2].instructionsFollow, true);
+  await call("local-cleanup-request", frame(pill), "prompt", "text", { giveUpEarly: true });
   assert.deepEqual(
     model.cleanLocally.mock.calls.map((c) => c.arguments[2].giveUpEarly),
     [false, false, true]

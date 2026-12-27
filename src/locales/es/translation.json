@@ -338,8 +338,7 @@
         "providerKeyMissing": "No hay ninguna clave de API configurada para {{provider}}. Añádela en Ajustes → Modelos de IA.",
         "cleanupDuplicated": "La limpieza con IA repitió la transcripción. Se conservó el texto original.",
         "localCleanupFailed": "La limpieza local falló. Se conservó el texto original.",
-        "cleanupChangedText": "La limpieza con IA cambió demasiado el texto. Se conservó el texto original.",
-        "instructionsFailed": "No se pudieron aplicar tus instrucciones personalizadas a este texto."
+        "cleanupChangedText": "La limpieza con IA cambió demasiado el texto. Se conservó el texto original."
       },
       "pushForceStopped": {
         "title": "Transcripción no pegada",

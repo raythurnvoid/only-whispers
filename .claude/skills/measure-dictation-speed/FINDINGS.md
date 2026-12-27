@@ -2,6 +2,39 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## One Qwen request with custom instructions (2026-12-27)
+
+The user decided to delete the second request and its check. Now one Qwen request cleans the text and applies the saved instructions. RTX 4060 Laptop, b13146 CUDA, 4B IQ4_XS, temperature 0, the app's own path. 55 model calls, no reruns. All texts are invented.
+
+24 dictations with 4 lists of generic rules, locked before the first run. "Two requests" is 0.1.83 with the app closed. "One request" ran next to the open app, so the times only show the direction.
+
+| | Two requests | One request |
+| --- | --- | --- |
+| Fully right, the model's own answer | 13 of 24 | 11 of 24 |
+| Fully right, the pasted text | 6 of 24 | 11 of 24 |
+| Single rules followed, the model's own answer | 41 of 55 | 42 of 55 |
+| Rules applied where they did not fit | 2 | 2 |
+| Dictations with lost or changed words | 3 | 2 |
+| "Um" or "uh" left, of 6 that had one (not in the locked grading) | 0 | 3 |
+| Median time | 1,252 ms | 607 ms |
+
+- **The pasted text follows more rules, but wrong words now reach the user.** The old check refused 14 of the 24 answers, also right ones: it refused 13 of the 24 correct texts written by hand. The checks that are left, the same as for Luna, did not catch these: Qwen turned "February 2027" into "20 February 2027", dropped "To set up the project" before a list and split "Hi Professor Lane" into two lines.
+- **The instructions must also stand after the transcript.** With only the system prompt, 3 of 10 other dictations passed the checks (4 by eye). With the instructions repeated at the end, 7 of 10. Weak spot of the repeat: a single command became a bullet and lost "Run".
+- **With text around the cursor**, 10 dictations: 7 right after the paste fit. One time format, one question mark and one list were missed, and the list also lost the word "book". No field text was copied.
+- **Longest dictation that fits 4,096 tokens**, with the most field text (900 characters): 806 words without instructions, about 660 with 300 characters of instructions, 362 with 1,500, and 251 with 50 Dictionary words too. Without field text and with 1,500 characters: 978. A longer one stays raw. Before, the instructions fitted up to 678 words, and up to 806 the clean text without them was kept.
+- **Not measured: a CPU with instructions.** It has no early load, and the saved rule files don't fit a request with instructions. Reading the field rules alone took 33 s (median) on 4 CPU threads, so the first dictation can miss the 30 s limit and stay raw.
+- Scripts and results: `only-whispers-+personal/+ai/one-cleanup-call-2026-12-27/`.
+
+## Gemma 4 E2B against Qwen 3.5 4B (2026-12-27)
+
+App 0.1.83 with two requests for instructions, RTX 4060 Laptop, b13146 CUDA, temperature 0, the app's prompt unchanged. Gemma 4 E2B IT Q4_K_M, Qwen3.5-4B IQ4_XS. One run each.
+
+- **Normal cleanup, 157 spoken recordings with Kiita text:** clear errors in 32 before cleanup, 35 with Qwen, 35 with Gemma. For 4 to 49 words, 491 ms with Qwen and 412 ms with Gemma (median of 128 pairs, app running).
+- **Saved instructions, the same 24 dictations as above:** fully right 13 with Qwen and 13 with Gemma. Single rules 41 and 45 of 55. Both requests took 1,252 ms and 788 ms (median, app closed). Gemma was not tested with one request.
+- The 6 older tasks with several rules were used to change the prompt on 2026-12-22, so they are not unseen. Do not use them to compare models.
+- **Text around the cursor, 48 cases (12 dictations in 4 places), judged on the pasted text:** 47 right with Qwen, 30 with Gemma. Gemma wrote its thoughts first and was cut off in 7 (fixed by `--reasoning-budget 0`, checked on 12 calls), and repeated the greeting in the field in 11 of 12. Cutting such copied words from the saved answers gives 47, but that rule was written after seeing them. Median 472 ms and 402 ms, private memory 4.1 GB and 2.8 GB.
+- Scripts and results: `only-whispers-+personal/+ai/gemma-qwen-2026-12-27/` and `gemma-qwen-instructions-2026-12-27/`.
+
 ## Late mic after a break (2026-12-24)
 
 Laptop with built-in speakers and mic, Windows 11, Electron 41. After 30 s of silence Chromium closes the speakers. The next beep opens them again, and Chromium opens one sound device at a time. The app asked for the beep first, so the mic waited behind the speakers.
@@ -199,7 +232,7 @@ Fake clock, five runs per case before and after. No live model calls. We replaye
 
 For warm 4B field cleanup on four CPU threads, 49 and 100 words took 12.88 and 22.05 s on the slower Linux host (EPYC 7763, three per length). On the other Linux host they took 8.86 and 15.70 s (EPYC 9V74, six per length). Extending that line gives about 144 and 207 words in 30 s. These are estimates. We measured only up to 100 words at these fixed lengths.
 
-The app estimates 1.4 tokens per word including time to read, plus 10 for field JSON. The plain wrapper adds seven words. At 7.4 and 9 tokens/s the app will try about 144 and 178 English field words with a full 30 s left. This leaves extra room on the faster machine. The estimate can miss in either direction. A second step, a wake or a different language changes the result. Without a speed sample the app tries the request. An actual timeout stops the runner and starts the retry delay. A predicted skip leaves it available.
+The app estimates 1.4 tokens per word including time to read, plus 10 for field JSON. The plain wrapper adds seven words. At 7.4 and 9 tokens/s the app will try about 144 and 178 English field words with a full 30 s left. This leaves extra room on the faster machine. The estimate can miss in either direction. A wake or a different language changes the result. Without a speed sample the app tries the request. An actual timeout stops the runner and starts the retry delay. A predicted skip leaves it available.
 
 Use 3.5 GiB available on Windows and Linux and 3 GiB on Apple Silicon for the new runners. The Mac below ran with 3.1 GiB available. The graphics check stays at 3,072 MiB free on the device.
 
@@ -1283,7 +1316,7 @@ The user wants compression with the smallest loss. The yardstick is Flow's saved
 Nano and Kiita text goes through Qwen or Luna again, like Parakeet text. All runs used the app's own path (`audioManager` to the output guard) on the RTX 4060 Laptop with Nano loaded too.
 
 - **Qwen does not make Nano text worse.** 100 saved Nano texts, no custom instructions, changed texts graded blind: 47 changed, 5 clear fixes, 3 new errors, 8 bad on both sides, 31 fine on both sides. The guard rejected none. A Qwen request took 0.53 s (median) and 0.90 s (p90). So the length rules stay.
-- **Custom instructions need two Qwen requests.** Test: 20 invented dictations (lists, code blocks, no final period, British spelling, fixed names, and traps such as quoted commands), rules locked first, 10 kept unseen.
+- **Custom instructions with two Qwen requests** (replaced on 2026-12-27, see "One Qwen request with custom instructions"). Test: 20 invented dictations (lists, code blocks, no final period, British spelling, fixed names, and traps such as quoted commands), rules locked first, 10 kept unseen.
   - The old wording ("only when they fit") passed 4 of 10. In one request, stronger wording put bullets on single sentences or made Qwen skip its normal cleanup.
   - Two requests (clean first, then only apply the instructions) passed 9 of 10 unseen cases. The miss kept a final period. No words were lost or added.
   - With an instruction saved, the second request took 0.59 s (median). The final guard rejected none of the 73 Nano texts that got an answer (the test server stopped after a timeout).

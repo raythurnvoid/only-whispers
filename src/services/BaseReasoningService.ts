@@ -19,12 +19,9 @@ export interface ReasoningConfig {
   toneStyle?: DictationToneStyle | null;
   /** Dictation cleanup only: the text around the cursor, frozen per dictation. */
   fieldContext?: FieldContext | null;
-  /** Local cleanup only: false cleans the text, true applies the saved instructions to it. */
-  applyInstructions?: boolean;
   /** Local cleanup only: do not wait long for a slow answer, since Luna can take over. */
   giveUpEarly?: boolean;
   cleanupStartedAt?: number;
-  wasCancelled?: () => boolean;
   // Filled by the provider for this request only. Never sent to a model.
   cleanupTiming?: {
     recordingId?: string;
@@ -85,8 +82,7 @@ export abstract class BaseReasoningService {
   protected getSystemPrompt(
     agentName: string | null,
     toneStyle?: DictationToneStyle | null,
-    withFieldContext = false,
-    skipInstructions = false
+    withFieldContext = false
   ): string {
     // Always the English prompt: dictation is English only, and the UI
     // language can follow the OS language, which would pick a translated prompt.
@@ -96,8 +92,7 @@ export abstract class BaseReasoningService {
       this.getPreferredLanguage(),
       "en",
       toneStyle,
-      withFieldContext,
-      skipInstructions
+      withFieldContext
     );
   }
 

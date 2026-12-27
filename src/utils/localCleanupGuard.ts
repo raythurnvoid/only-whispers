@@ -378,92 +378,6 @@ export function localCleanupRejection(original: string, cleaned: string): string
   return null;
 }
 
-// British and American spellings of one word read the same.
-const SPELLINGS: [RegExp, string][] = [
-  [/^ok$/, "okay"],
-  [/^grey/, "gray"],
-  [/(?<=\w{2})our(?=$|s$|e|i|l|a|f)/, "or"],
-  [/is(?=e$|es$|ed$|er$|ers$|ing$|ation$|ations$)/, "iz"],
-  [/ys(?=e$|es$|ed$|ing$)/, "yz"],
-  [/(?<=[bt])re(?=$|s$)/, "er"],
-  [/ogue(?=$|s$)/, "og"],
-  [/ence(?=$|s$)/, "ense"],
-  [/(?<=\w{3})ll(?=ed$|er$|ing$)/, "l"],
-];
-const oneSpelling = (word: string) =>
-  SPELLINGS.reduce((result, [british, american]) => result.replace(british, american), word);
-
-// Names that sound alike have the same consonants ("quora ops", "QuorraOps").
-const consonants = (word: string) => word.replace(/(?<!^)[aeiouy]/g, "").replace(/(.)\1+/g, "$1");
-
-const FILLER_SOUND = /^(?:u+h+|u+m+|e+r+m*|h+m+)$/;
-// Signs that carry meaning in numbers, money and code.
-const SIGNS = /!=|[=<>%$€£+&|\\/@^]|(?<=\w)_(?=\w)|(?<![\w-])-(?=\d)/g;
-const LIST_MARKERS = /^[ \t]*(?:[>*_]+[ \t]*)*\d+[.)][*_]*(?=[ \t])|^[ \t]*>+/gm;
-
-/**
- * Why text with the saved instructions applied may not replace the cleaned text,
- * or null when it may. Nothing is left to clean here, so every word must stay,
- * except the words the instructions name.
- */
-export function instructionsRejection(
-  cleaned: string,
-  output: string,
-  instructions: string
-): string | null {
-  const named = words(instructions).filter((word) => !/\d/.test(word));
-  const mayChange = new Set(
-    expanded(named).filter(
-      (word) =>
-        !FUNCTION_WORDS.has(word) &&
-        !NEGATIONS.has(word) &&
-        !PEOPLE.has(word) &&
-        !NUMBER_WORDS.has(word) &&
-        !["no", "only", "not"].includes(word)
-    )
-  );
-  // Capitals inside a sentence of the instructions mark names.
-  const names = words(
-    (instructions.match(/(?<=[\p{L},:] ["“']?)\p{Lu}[\p{L}\p{N}]{4,}/gu) ?? []).join(" ")
-  );
-  // Lists, quotes and number words are formatting.
-  const [before, after] = [cleaned, output].map((text) => {
-    const plain = spokenDigits(text.replace(LIST_MARKERS, ""));
-    const list = expanded(words(plain)).flatMap((word) =>
-      word === "cannot" ? ["can", "not"] : [word]
-    );
-    // A name in the instructions may be split or misheard in the text.
-    for (let i = 0; i < list.length; i++) {
-      for (const count of [3, 2, 1]) {
-        const heard = list.slice(i, i + count).join("");
-        const name =
-          named.find((word) => word === heard) ??
-          names.find((word) => consonants(word) === consonants(heard));
-        if (name) {
-          list.splice(i, count, name);
-          break;
-        }
-      }
-    }
-    return {
-      words: list.map(oneSpelling),
-      signs: (plain.match(SIGNS) ?? []).filter((sign) => !instructions.includes(sign)).join(" "),
-    };
-  });
-  if (!after.words.length) return "empty";
-  if (before.signs !== after.signs) return "signs_changed";
-  // Names in code, such as readCache, keep their capitals.
-  const codeNames = cleaned.match(/\b[a-z]\w*[A-Z]\w*/g) ?? [];
-  if (codeNames.some((name) => !output.includes(name) && !instructions.includes(name))) {
-    return "name_changed";
-  }
-  return changedWords(before.words, after.words).every(
-    (word) => mayChange.has(word) || FILLER_SOUND.test(word)
-  )
-    ? null
-    : "words_changed";
-}
-
 // Longest common word sequence, from the end.
 function commonLengths(before: string[], after: string[]): number[][] {
   const length = Array.from({ length: before.length + 1 }, () =>
@@ -478,22 +392,6 @@ function commonLengths(before: string[], after: string[]): number[][] {
     }
   }
   return length;
-}
-
-// Every word that was dropped, added, replaced or moved.
-function changedWords(before: string[], after: string[]): string[] {
-  const length = commonLengths(before, after);
-  const changed: string[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < before.length && j < after.length) {
-    if (before[i] === after[j]) {
-      i++;
-      j++;
-    } else if (length[i][j + 1] >= length[i + 1][j]) changed.push(after[j++]);
-    else changed.push(before[i++]);
-  }
-  return [...changed, ...before.slice(i), ...after.slice(j)];
 }
 
 // Only cut words added after an exact copy of every spoken word. A spelling

@@ -458,10 +458,11 @@ test("a slow runner that misses its deadline stops and backs off before retrying
   const r = setup(t, "win-cpu-x64.zip");
   const now = Date.now();
   t.mock.method(Date, "now", () => now);
-  const complete = t.mock.method(r, "complete", async (_, _s, user, _n, _ms, signal) =>
-    user === "first step"
-      ? { finish_reason: "stop", message: { content: "Clean." } }
-      : new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)))
+  const complete = t.mock.method(
+    r,
+    "complete",
+    async (_, _s, _u, _n, _ms, signal) =>
+      new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)))
   );
   for (const minutes of [1, 5, 15, 15]) {
     const expire = new AbortController();
@@ -470,7 +471,6 @@ test("a slow runner that misses its deadline stops and backs off before retrying
     r.runtimeError = false;
     r.controller = new AbortController();
     r.connection = { device: "CPU", slow: 0 };
-    if (minutes !== 1) await r.clean("rules", "first step", { instructionsFollow: true });
     const pending = r.clean("rules", "hello");
     await new Promise(setImmediate);
     expire.abort(new DOMException("deadline", "TimeoutError"));
@@ -478,16 +478,12 @@ test("a slow runner that misses its deadline stops and backs off before retrying
     await r.queue;
     assert.equal(r.availability(), false, "do not make the next dictation wait again");
     assert.equal(r.connection, null);
-    assert.equal(
-      r.retryAt,
-      now + minutes * 60000,
-      "a first step must not reset instruction retries"
-    );
+    assert.equal(r.retryAt, now + minutes * 60000);
     await assert.rejects(r.clean("rules", "next"), /not ready/);
     clearTimeout(r.retryTimer);
     timer.mock.restore();
   }
-  assert.equal(complete.mock.callCount(), 7);
+  assert.equal(complete.mock.callCount(), 4);
 });
 
 test("skip an answer that cannot fit but keep the slow runner for short requests", async (t) => {

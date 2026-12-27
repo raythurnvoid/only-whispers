@@ -18,7 +18,6 @@ export interface ResolvePromptOptions {
   language?: string;
   customDictionary?: string[];
   targetLanguageLabel?: string;
-  skipInstructions?: boolean;
 }
 
 // The saved cleanup instructions, or "" without any.
@@ -45,7 +44,7 @@ export function resolvePrompt(kind: PromptKind, opts: ResolvePromptOptions): str
     // Older saved templates can still refer to the hidden assistant.
     { ...opts, agentName: null }
   );
-  const extra = opts.skipInstructions ? "" : getCleanupInstructions();
+  const extra = getCleanupInstructions();
   return extra ? `${prompt}\n\n${CUSTOM_INSTRUCTIONS_RULES}\n${extra}` : prompt;
 }
 

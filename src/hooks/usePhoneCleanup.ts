@@ -18,7 +18,6 @@ export function usePhoneCleanup() {
           const key = (error as { messageKey?: string })?.messageKey;
           if (
             key === "hooks.audioRecording.errorDescriptions.localCleanupFailed" ||
-            key === "hooks.audioRecording.errorDescriptions.instructionsFailed" ||
             key === "hooks.audioRecording.errorDescriptions.cleanupChangedText"
           ) {
             cleanupMessageKey = key;

@@ -5,8 +5,7 @@ export interface ProviderContext {
   getSystemPrompt(
     agentName: string | null,
     toneStyle?: DictationToneStyle | null,
-    withFieldContext?: boolean,
-    skipInstructions?: boolean
+    withFieldContext?: boolean
   ): string;
 }
 

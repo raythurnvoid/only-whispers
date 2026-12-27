@@ -1246,7 +1246,6 @@ class LocalCleanup {
       json = false,
       recordingId,
       giveUpEarly = false,
-      instructionsFollow,
       cancel,
     } = {},
     signal
@@ -1291,8 +1290,7 @@ class LocalCleanup {
       .then(
         (choice) => {
           this.primedPrompt = systemPrompt;
-          // A good first step must not reset the delay for repeated instruction timeouts.
-          if (!signal || !instructionsFollow) this.retries = 0;
+          this.retries = 0;
           this.failures.clear();
           const text = choice?.message?.content?.trim();
           // The time that is not reading (promptMs) or writing (outputMs) was waiting.

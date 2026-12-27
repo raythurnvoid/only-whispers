@@ -338,8 +338,7 @@
         "providerKeyMissing": "Aucune clé API n’est définie pour {{provider}}. Ajoutez-la dans Réglages → Modèles IA.",
         "cleanupDuplicated": "Le nettoyage par IA a répété la transcription. Le texte original a été conservé.",
         "localCleanupFailed": "Le nettoyage local a échoué. Le texte original a été conservé.",
-        "cleanupChangedText": "Le nettoyage par IA a trop modifié le texte. Le texte original a été conservé.",
-        "instructionsFailed": "Vos instructions personnalisées n’ont pas pu être appliquées à ce texte."
+        "cleanupChangedText": "Le nettoyage par IA a trop modifié le texte. Le texte original a été conservé."
       },
       "pushForceStopped": {
         "title": "Transcription non collée",

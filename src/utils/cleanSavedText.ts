@@ -24,7 +24,7 @@ export async function cleanSavedText(
   const release = backgroundId ? trackRequest(backgroundId) : undefined;
   let text = writeSpokenEmails(rawText);
   try {
-    text = await cleanUp(text, onFailed, backgroundId);
+    text = await cleanUp(text, backgroundId);
   } catch (error) {
     onFailed(error);
   } finally {
@@ -44,11 +44,7 @@ export async function cleanSavedText(
   }
 }
 
-async function cleanUp(
-  text: string,
-  onFailed: (error: unknown) => void,
-  backgroundId?: string
-): Promise<string> {
+async function cleanUp(text: string, backgroundId?: string): Promise<string> {
   const startedAt = Date.now();
   const [{ default: ReasoningService }, { getCleanupInstructions }] = await Promise.all([
     import("../services/ReasoningService"),
@@ -71,22 +67,16 @@ async function cleanUp(
         ? { provider: "local", giveUpEarly: route === "local" && mode === "local-and-luna" }
         : {}),
     });
-  const cleanLocally = () =>
-    clean(true).catch((error) => {
-      if (!error.cleanedText) throw error;
-      onFailed(error);
-      return error.cleanedText as string;
-    });
   let cleaned = text;
   if (route === "local") {
-    cleaned = await cleanLocally().catch((error) => {
+    cleaned = await clean(true).catch((error) => {
       if (mode !== "local-and-luna" || isShortDictation(text)) throw error;
       return clean(false);
     });
   } else if (route === "luna") {
     cleaned = await clean(false).catch(async (error) => {
       if (!(await canRetryLocally(model, text))) throw error;
-      return cleanLocally();
+      return clean(true);
     });
   }
   return hasTextContent(cleaned) ? cleaned : text;

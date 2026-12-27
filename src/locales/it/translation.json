@@ -338,8 +338,7 @@
         "providerKeyMissing": "Nessuna chiave API impostata per {{provider}}. Aggiungila in Impostazioni → Modelli IA.",
         "cleanupDuplicated": "La pulizia con IA ha ripetuto la trascrizione. Il testo originale è stato conservato.",
         "localCleanupFailed": "La pulizia locale non è riuscita. Il testo originale è stato conservato.",
-        "cleanupChangedText": "La pulizia con l'IA ha cambiato troppo il testo. Il testo originale è stato conservato.",
-        "instructionsFailed": "Non è stato possibile applicare le tue istruzioni personalizzate a questo testo."
+        "cleanupChangedText": "La pulizia con l'IA ha cambiato troppo il testo. Il testo originale è stato conservato."
       },
       "pushForceStopped": {
         "title": "Trascrizione non incollata",

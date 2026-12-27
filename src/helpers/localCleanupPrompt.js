@@ -53,11 +53,6 @@ const LOCAL_RULES =
   "Remove uh, um, er, erm and hmm when used as fillers, even at the start. Keep them when they carry meaning.\n\n" +
   "Start by copying the transcript word for word. Then remove fillers and stutters, apply spoken punctuation and formatting, and replace clear self-corrections with the final version. Keep every other word, including short replies and uncertainty.";
 
-// Qwen follows saved instructions only when they come again after the transcript.
-export const withInstructions = (userText, instructions) =>
-  instructions
-    ? `${userText}\n\nSaved instructions from the user. Go through them one by one, apply each one that fits this transcript, and keep all of its words:\n${instructions}`
-    : userText;
 const plainExamples = [
   {
     transcript: "um i need three boxes and seven meters of tape by friday",
@@ -68,16 +63,6 @@ const plainExamples = [
     answer: "Please send one of them over in 10 minutes.",
   },
 ];
-
-/** @returns {{role:"user"|"assistant",content:string}[]} */
-export const exampleTurns = (examples) =>
-  examples.flatMap(({ transcript, answer, instructions = "" }) => [
-    {
-      role: "user",
-      content: withInstructions(wrapCleanupTranscript(transcript), instructions),
-    },
-    { role: "assistant", content: answer },
-  ]);
 
 // Example turns before the request, so the model sees the rules applied.
 const fieldExamples = [
@@ -161,5 +146,8 @@ export const requestStart = (cleanupPrompt, hasField) => ({
         },
         { role: "assistant", content: JSON.stringify({ position, text: answer }) },
       ])
-    : exampleTurns(plainExamples),
+    : plainExamples.flatMap(({ transcript, answer }) => [
+        { role: "user", content: wrapCleanupTranscript(transcript) },
+        { role: "assistant", content: answer },
+      ]),
 });
