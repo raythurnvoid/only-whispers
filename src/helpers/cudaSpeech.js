@@ -50,6 +50,9 @@ class CudaSpeech {
     this.oldModel = path.join(this.directory, "b13581", FILE);
     this.preference = path.join(this.directory, "selected");
     this.controller = new AbortController();
+    this.sampleBytes = 4;
+    // How often one sound is sent when the program is lost with it.
+    this.tries = 2;
     this.ready = false;
     this.openJobs = 0;
     try {
@@ -85,7 +88,7 @@ class CudaSpeech {
     return Math.floor((100 * bytes) / download.total);
   }
 
-  async prepare() {
+  async prepare(needsRuntime = true) {
     const { signal } = this.controller;
     await fs.promises.mkdir(this.directory, { recursive: true });
     if (!fs.existsSync(this.model)) {
@@ -96,7 +99,7 @@ class CudaSpeech {
     const id = await fileId(this.model).catch(() => null);
     const hasModel = (!!id && id === this.verifiedId) || (await verified(this.model, signal));
     this.verifiedId = hasModel ? id : null;
-    const hasRuntime = await this.runtime.hasRuntime();
+    const hasRuntime = !needsRuntime || (await this.runtime.hasRuntime());
     if (hasModel && hasRuntime) return;
     this.download = {
       bytes: 0,
@@ -278,4 +281,4 @@ class CudaSpeech {
   }
 }
 
-module.exports = { CudaSpeech, MODEL, REVISION };
+module.exports = { CudaSpeech, MODEL, REVISION, FILE, CHECKSUM, SILENCE, fileId };

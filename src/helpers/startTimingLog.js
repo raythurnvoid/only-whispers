@@ -28,6 +28,7 @@ const outcomeFields = `
   .trim()
   .split(/\s+/);
 const statuses = {
+  serviceDevice: ["cuda", "vulkan", "cpu"],
   speechRevision: ["3be067a8413ead612bc246ef5630f56d5fb7eeb8"],
   speechModel: ["kiita-nano-v1.7.0-r2-strict-q5_k_m"],
   step: [
@@ -100,7 +101,7 @@ const statuses = {
 
 const speechFields = `
   speech speechModel speechRevision status queuedEpochMs queueMs gpuState gpuMs gpuCalls gpuStartEpochMs lastGpuStartEpochMs lastGpuMs
-  lastAudioMs ffmpegWaited ffmpegClosedMs sentToKiitaMs
+  lastAudioMs ffmpegWaited ffmpegClosedMs sentToKiitaMs serviceDevice
   gpuFailed draftMs draftCalls cpuState cpuLoadMs cpuLoadEndEpochMs cpuStartEpochMs cpuMs cpuCalls
   retryReason retryCount retryResult v2Ms
 `

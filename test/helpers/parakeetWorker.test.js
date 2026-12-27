@@ -3,10 +3,12 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { spawn, spawnSync } = require("node:child_process");
 const { readFileSync } = fs;
 const { EventEmitter, once } = require("node:events");
 const { PassThrough } = require("node:stream");
 const { runInNewContext } = require("node:vm");
+const { getFFmpegPath } = require("../../src/helpers/ffmpegUtils");
 
 // The next waiting FFmpeg has its own tests (waitingFfmpeg.test.js).
 const noTimers = { setTimeout() {}, clearTimeout() {} };
@@ -658,6 +660,106 @@ test("a short GPU clip in Cyrillic or Greek letters gets one second try on the C
   assert.equal(long.gpuMs, 180);
   assert.equal(long.lastGpuMs, 90);
   assert.equal(long.cpuState, undefined);
+});
+
+test("16-bit sound for Kiita has the same cut and the same samples as float sound", async (t) => {
+  const cues = require("../../src/config/dictationCues.json");
+  // 32 s of noise with a pause at 27 s, and the start cue at 0.2 s.
+  let seed = 1;
+  const noise = () => ((seed = (seed * 48271) % 2147483647) % 2000) - 1000;
+  const sound = Int16Array.from({ length: 32 * 16000 }, noise).fill(0, 27 * 16000, 27.1 * 16000);
+  const note = Math.round(cues.noteDurationSeconds * 16000);
+  for (const [n, frequency] of cues.startNotes.entries()) {
+    const start = 3200 + n * Math.round((cues.noteDurationSeconds + cues.noteGapSeconds) * 16000);
+    for (let i = 0; i < note; i++)
+      sound[start + i] = Math.round(3000 * Math.sin((2 * Math.PI * frequency * i) / 16000));
+  }
+  const windows = async (sampleBytes, input = "clip", ffmpeg = "fake") => {
+    const worker = new EventEmitter();
+    const done = Promise.withResolvers();
+    const heard = [];
+    worker.argv = ["node", "worker", "model", "--gpu-only", "", String(sampleBytes)];
+    worker.send = (reply) => {
+      if (reply.progress) return;
+      if (!reply.cudaPcm) return done.resolve(reply);
+      heard.push(reply.cudaPcm);
+      setImmediate(() => worker.emit("message", { cudaResult: reply.cudaId, text: "ok" }));
+    };
+    const modules = {
+      fs,
+      os,
+      path,
+      child_process: {
+        spawn(file, args, options) {
+          if (file !== "fake") return spawn(file, args, options);
+          const child = new EventEmitter();
+          child.stdout = new PassThrough();
+          child.kill = () => {};
+          child.stdout.once("end", () => child.emit("close", 0));
+          const samples = args.includes("s16le")
+            ? sound
+            : Float32Array.from(sound, (sample) => sample / 32768);
+          child.stdout.end(Buffer.from(samples.buffer));
+          return child;
+        },
+      },
+      "./recordedDictationCue": require("../../src/helpers/recordedDictationCue"),
+    };
+    const mod = {};
+    runInNewContext(readFileSync(require.resolve("../../src/helpers/parakeetWorker"), "utf8"), {
+      module: mod,
+      process: worker,
+      performance,
+      ...noTimers,
+      require: Object.assign((name) => modules[name], { main: mod }),
+      Buffer,
+    });
+    worker.emit("message", { input, ffmpeg, gpu: { cuda: true } });
+    assert.equal((await done.promise).text, "ok ok");
+    return heard;
+  };
+  const short = await windows(2);
+  const toShort = (pcm) =>
+    Buffer.from(Int16Array.from(new Float32Array(pcm.buffer), (sample) => sample * 32768).buffer);
+  const float = (await windows(4)).map(toShort);
+  assert.deepEqual(
+    short.map((pcm) => pcm.length / 2),
+    [27.05 * 16000, 4.95 * 16000]
+  );
+  assert.ok(short.every((pcm, i) => pcm.equals(float[i])));
+  assert.equal(short[0].readInt16LE(2 * 3300), 0, "the cue is gone");
+
+  // The sound from a phone is already in a file of the app.
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "own-wav-"));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const wav = require("../../src/helpers/parakeetWorker").newWav(sound.byteLength);
+  Buffer.from(sound.buffer).copy(wav, 44);
+  fs.writeFileSync(path.join(folder, "piece.wav"), wav);
+  const phone = await windows(2, path.join(folder, "piece.wav"));
+  assert.ok(phone.every((pcm, i) => pcm.equals(short[i])));
+
+  // The real FFmpeg makes mono sound from the two channels of a microphone.
+  const ffmpeg = getFFmpegPath();
+  const stereo = path.join(folder, "stereo.wav");
+  const made = spawnSync(ffmpeg, ["-i", path.join(folder, "piece.wav"), "-ac", "2", stereo]);
+  assert.equal(made.status, 0, String(made.stderr));
+  const [mic] = await windows(2, stereo, ffmpeg);
+  const micFloat = toShort((await windows(4, stereo, ffmpeg))[0]);
+  assert.equal(mic.length, micFloat.length);
+  let step = 0;
+  for (let i = 0; i < mic.length; i += 2)
+    step = Math.max(step, Math.abs(mic.readInt16LE(i) - micFloat.readInt16LE(i)));
+  assert.ok(step <= 2, `the volume is the same (${step})`);
+
+  // Float sound of a film with six channels stays as loud as it was.
+  const film = path.join(folder, "film.wav");
+  const six = `pan=5.1|${[0, 1, 2, 3, 4, 5].map((n) => `c${n}=c0`).join("|")}`;
+  const filmMade = spawnSync(ffmpeg, ["-i", path.join(folder, "piece.wav"), "-af", six, film]);
+  assert.equal(filmMade.status, 0, String(filmMade.stderr));
+  const [loud] = await windows(4, film, ffmpeg);
+  const place = sound.findIndex((sample, i) => i > 16000 && sample > 900);
+  const times = (loud.readFloatLE(4 * place) * 32768) / sound[place];
+  assert.ok(times > 3, `six channels are ${times.toFixed(1)} times as loud as one`);
 });
 
 test("the app's own WAV file needs no FFmpeg, and every sample stays", async (t) => {

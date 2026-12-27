@@ -1371,4 +1371,4 @@ class LocalCleanup {
   }
 }
 
-module.exports = { LocalCleanup, pickDevice, RUNTIME_BYTES, RUNTIME_HASHES };
+module.exports = { LocalCleanup, pickDevice, BUILD, RUNTIME_BYTES, RUNTIME_HASHES };

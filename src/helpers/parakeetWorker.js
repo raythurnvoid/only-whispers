@@ -8,6 +8,9 @@ const { removeRecordedDictationCues } = require("./recordedDictationCue");
 
 const isWorker = require.main === module;
 const directory = process.argv[2];
+// 4: float samples. 2: 16-bit ones, for Kiita in modelkettle (serviceSpeech.js). One worker makes
+// only one kind, so the sound of its waiting FFmpeg always fits.
+const sampleBytes = isWorker && process.argv[5] === "2" ? 2 : 4;
 let recognizer;
 
 // A start of FFmpeg can take seconds: on a busy PC, or after an app update, when Windows checks
@@ -34,7 +37,8 @@ function startFfmpeg(ffmpeg, input = "pipe:0") {
       "-ar",
       "16000",
       "-f",
-      "f32le",
+      // Without the limit, 16-bit sound from two channels is quieter than float sound.
+      ...(sampleBytes === 2 ? ["s16le", "-rematrix_maxval", "2"] : ["f32le"]),
       "pipe:1",
     ],
     { windowsHide: true, stdio: [input === "pipe:0" ? "pipe" : "ignore", "pipe", "ignore"] }
@@ -127,7 +131,7 @@ const SECOND_TRY_BYTES = 10 * BYTES_PER_SECOND;
 
 // Find the quietest 100 ms near the end, so a long recording usually
 // splits between words. Keep all samples on both sides of the cut.
-// sampleBytes: 4 for float samples, 2 for 16-bit ones (phoneDictation.js).
+// sampleBytes: 4 for float samples, 2 for 16-bit ones.
 function pauseCut(pcm, sampleBytes = 4) {
   const read = sampleBytes === 4 ? pcm.readFloatLE : pcm.readInt16LE;
   const frame = 1600 * sampleBytes;
@@ -164,14 +168,20 @@ function newWav(bytes) {
   return wav;
 }
 
-// The sound of a file with a header from newWav(), as float samples. null for another file.
+// 16-bit samples as float ones.
+function toFloat(pcm) {
+  const samples = new Float32Array(pcm.length >> 1);
+  for (let i = 0; i < samples.length; i++) samples[i] = pcm.readInt16LE(2 * i) / 32768;
+  return Buffer.from(samples.buffer);
+}
+
+// The sound of a file with a header from newWav(). null for another file.
 function readOwnWav(file) {
   if (!file.endsWith(".wav") || fs.statSync(file).size > 8 * 1024 * 1024) return null;
   const wav = fs.readFileSync(file);
   if (!wav.subarray(8, 40).equals(newWav(0).subarray(8, 40))) return null;
-  const samples = new Float32Array((wav.length - 44) >> 1);
-  for (let i = 0; i < samples.length; i++) samples[i] = wav.readInt16LE(44 + 2 * i) / 32768;
-  return Buffer.from(samples.buffer);
+  const pcm = wav.subarray(44);
+  return sampleBytes === 2 ? pcm : toFloat(pcm);
 }
 
 // A WebM file that the app made: a whole recording, a saved one or an upload. FFmpeg can read it
@@ -227,7 +237,12 @@ function decodeCuda(pcm, isDraft, ffmpegClosedEpochMs) {
 
 function decode(pcm, isStart, isEnd, gpu, timing, isDraft = false) {
   if (!pcm.length) return "";
-  const samples = new Float32Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.length / 4));
+  const Samples = sampleBytes === 2 ? Int16Array : Float32Array;
+  const samples = new Samples(
+    pcm.buffer,
+    pcm.byteOffset,
+    Math.floor(pcm.length / Samples.BYTES_PER_ELEMENT)
+  );
   if (gpu?.cuda && samples.length < 320) throw new Error("Recording too short for GPU speech.");
   removeRecordedDictationCues(samples, isStart, isEnd);
   if (gpu) {
@@ -295,7 +310,7 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}, fromFile = fals
   }
   if (live) liveInput = child.stdin;
   if (recording) child.stdin.end(recording);
-  const pcm = Buffer.alloc(30 * BYTES_PER_SECOND);
+  const pcm = Buffer.alloc(30 * 16000 * sampleBytes);
   let used = 0;
   const words = [];
   let v2Retry = false;
@@ -355,7 +370,7 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}, fromFile = fals
       const start = base;
       const input = liveInput;
       const copy = Buffer.from(pcm.subarray(0, used));
-      const samples = (start + copy.length) / 4;
+      const samples = (start + copy.length) / sampleBytes;
       try {
         const tail = await decode(copy, !start, true, gpu, timing, true);
         if (tail === null) return null;
@@ -381,7 +396,7 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}, fromFile = fals
         used += count;
         offset += count;
         if (used === pcm.length) {
-          const cut = pauseCut(pcm);
+          const cut = pauseCut(pcm, sampleBytes);
           cutting = true;
           words.push(await finalWindow(pcm.subarray(0, cut), false));
           // A cancelled live job may never send its final reply.
@@ -452,7 +467,7 @@ async function transcribe(input, ffmpeg, live, gpu, timing = {}, fromFile = fals
   }
 }
 
-module.exports = { transcribe, decodeWithGpu, pauseCut, newWav };
+module.exports = { transcribe, decodeWithGpu, pauseCut, newWav, toFloat };
 
 if (isWorker) {
   process.on("disconnect", () => {

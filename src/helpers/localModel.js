@@ -10,6 +10,7 @@ const { GpuSpeech, GPU_REVISION, V2_REVISION } = require("./gpuSpeech");
 const { LocalCleanup } = require("./localCleanup");
 const { cleanupBuild } = require("./cleanupRuntime");
 const { CudaSpeech, MODEL: KIITA, REVISION: KIITA_REVISION } = require("./cudaSpeech");
+const { ServiceSpeech } = require("./serviceSpeech");
 const { writeDictationTiming } = require("./startTimingLog");
 
 // NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0), quantized by the sherpa-onnx project.
@@ -51,18 +52,31 @@ class LocalSpeechModel {
     if (process.platform === "win32" && process.arch === "x64") {
       this.gpu = new GpuSpeech(userDataPath, logger, () => this.preloadGpuWorker());
       this.cleanup = new LocalCleanup(userDataPath, logger, this.gpu);
-      this.cuda = new CudaSpeech(userDataPath, this.cleanup, logger);
+      // On only with this file. NVIDIA's terms may not let two programs share the CUDA files, so
+      // nobody gets it by default.
+      const usesService = fs.existsSync(path.join(userDataPath, "cuda-speech/use-modelkettle"));
+      const Speech = usesService && ServiceSpeech.hasNormalRights() ? ServiceSpeech : CudaSpeech;
+      if (usesService && Speech === CudaSpeech) {
+        const error = "Could not confirm normal Windows rights.";
+        logger?.warn("Speech does not use modelkettle", { error }, "gpu-speech");
+      }
+      this.cuda = new Speech(userDataPath, this.cleanup, logger);
       this.cuda.onLoss = (reason) => {
         const { cuda, cleanup } = this;
         if (!this.usesCuda || cuda.trial || cuda.closing || cuda.controller.signal.aborted) return;
-        if (cleanup.runtimeInstall) return;
+        // This start would wait for the download. The shared service doesn't need it.
+        if (cleanup.runtimeInstall && !cuda.service) return;
         cleanup.checkCard();
         if (cuda.retried) return;
         cuda.retried = true;
         void this.startCuda(reason).catch(() => {});
       };
       this.cleanup.speechUsesRuntime = () => this.usesCuda || !!this.cudaStart;
+      // Only the shared service sees this while it runs.
+      this.cuda.onCardLoss = () => this.cleanup.checkCard();
       this.cleanup.stopSpeech = () => {
+        // The shared service doesn't use our files.
+        if (this.cuda.service) return Promise.resolve(false);
         // A saved recording in the queue can be waiting for this repair.
         if (this.cudaStart && !this.cuda.ready) return this.cuda.stop().then(() => false);
         const stop = this.queue.then(async () => {
@@ -121,7 +135,7 @@ class LocalSpeechModel {
     // The app closes. A sound that still comes must not start it again.
     cuda.controller.signal.throwIfAborted();
     // A working runner already loaded these files. Check them if the restart fails.
-    const failedBefore = !reason && cuda.problem === "runtime";
+    const failedBefore = !reason && cuda.problem === "runtime" && !cuda.service;
     const started = Date.now();
     const times = {};
     let since = started;
@@ -360,7 +374,8 @@ class LocalSpeechModel {
     const gpuOnly =
       usesGpu && (directory === this.cuda?.directory || !!this.gpu?.english?.connection);
     const mode = gpuOnly ? "--gpu-only" : usesGpu ? "--gpu" : "--cpu";
-    const args = [directory, mode, getFFmpegPath() ?? ""];
+    const sampleBytes = directory === this.cuda?.directory ? this.cuda.sampleBytes : 4;
+    const args = [directory, mode, getFFmpegPath() ?? "", String(sampleBytes)];
     const worker = fork(unpack(path.join(__dirname, "parakeetWorker.js")), args, {
       execArgv: [],
       serialization: "advanced",
@@ -553,18 +568,18 @@ class LocalSpeechModel {
 
   // A sound that was lost with the program goes once more to the new one. Without a restart
   // on its way (onLoss), for example when the app closes, it fails.
-  async writeText(pcm, terms, live, signal, isSecond = false) {
+  async writeText(pcm, terms, live, signal, tries = this.cuda.tries) {
     // In its trial, a lost Kiita is not started again (run).
     if (!this.cuda.trial) await this.waitForCuda(signal);
     // Each sound can restart a lost Kiita once, also if the recording start already did.
-    if (!isSecond) this.cuda.retried = false;
+    if (tries > 1) this.cuda.retried = false;
     const call = this.cuda.decode(pcm, terms, false, live);
     this.cudaCall = call.catch(() => {});
     try {
       return await call;
     } catch (error) {
-      if (isSecond || this.cuda.ready || !this.cudaStart) throw error;
-      return this.writeText(pcm, terms, live, signal, true);
+      if (tries === 1 || this.cuda.ready || !this.cudaStart) throw error;
+      return this.writeText(pcm, terms, live, signal, tries - 1);
     }
   }
 
@@ -605,6 +620,7 @@ class LocalSpeechModel {
             this.getTerms(),
             onProgress
           );
+          if (timing && cuda.service) timing.serviceDevice = cuda.jobDevice;
           if (cuda.trial && reply.text) await cuda.select("kiita");
           return {
             text: reply.text,
