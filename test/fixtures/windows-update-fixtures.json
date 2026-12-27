@@ -1,0 +1,54 @@
+{
+  "contents": "Public update fixture. No executable code.\n",
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERvaw486IcoSPoNx/ZNaz2uQQEOZW\n2uhHOQQXFe/wDJpuX5C0c5q9k/zeeVezChjKDk8AWBaKgGvLIYvdYoM6Pg==\n-----END PUBLIC KEY-----\n",
+  "examples": {
+    "creeper": {
+      "payload": "electron-windows-update-v1\ncreeper\n1.2.3\nCreeper.Setup.1.2.3.exe\n43\ngZuZnYF+GbB2+78kwlxKtTjbtgsl8GXnYS2GEfKOnb/fhMBUuws/ygz1F7nQZZ5w2cn0L4SOvRuCciiwa8okGg==\n",
+      "info": {
+        "version": "1.2.3",
+        "files": [
+          {
+            "url": "Creeper.Setup.1.2.3.exe",
+            "size": 43,
+            "sha512": "gZuZnYF+GbB2+78kwlxKtTjbtgsl8GXnYS2GEfKOnb/fhMBUuws/ygz1F7nQZZ5w2cn0L4SOvRuCciiwa8okGg=="
+          }
+        ],
+        "path": "Creeper.Setup.1.2.3.exe",
+        "sha512": "gZuZnYF+GbB2+78kwlxKtTjbtgsl8GXnYS2GEfKOnb/fhMBUuws/ygz1F7nQZZ5w2cn0L4SOvRuCciiwa8okGg==",
+        "updateSignature": "pQ1kS0lgQWzu4ubYY6Uu2AvDf7mtOp8PcDCITReAbwzMiPReTReUtxL7oESPm6EQ0ZGgS6zc83V/3HX55LTx7Q=="
+      }
+    },
+    "only-whispers": {
+      "payload": "electron-windows-update-v1\nonly-whispers\n1.2.3\nonly-whispers-Setup-1.2.3.exe\n43\ngZuZnYF+GbB2+78kwlxKtTjbtgsl8GXnYS2GEfKOnb/fhMBUuws/ygz1F7nQZZ5w2cn0L4SOvRuCciiwa8okGg==\n",
+      "info": {
+        "version": "1.2.3",
+        "files": [
+          {
+            "url": "only-whispers-Setup-1.2.3.exe",
+            "size": 43,
+            "sha512": "gZuZnYF+GbB2+78kwlxKtTjbtgsl8GXnYS2GEfKOnb/fhMBUuws/ygz1F7nQZZ5w2cn0L4SOvRuCciiwa8okGg=="
+          }
+        ],
+        "path": "only-whispers-Setup-1.2.3.exe",
+        "sha512": "gZuZnYF+GbB2+78kwlxKtTjbtgsl8GXnYS2GEfKOnb/fhMBUuws/ygz1F7nQZZ5w2cn0L4SOvRuCciiwa8okGg==",
+        "updateSignature": "TyHAjAk19hAwbE9PRvZLEhF1SJdStjvcbYSFbLg40Q8w9tmMZiLw6kG0n0lNtJU3G6TlvTsCGev6NB4Z3F9NXg=="
+      }
+    },
+    "busy-peasy": {
+      "payload": "electron-windows-update-v1\nbusy-peasy\n1.2.3\nbusy-peasy-1.2.3-setup.exe\n43\ngZuZnYF+GbB2+78kwlxKtTjbtgsl8GXnYS2GEfKOnb/fhMBUuws/ygz1F7nQZZ5w2cn0L4SOvRuCciiwa8okGg==\n",
+      "info": {
+        "version": "1.2.3",
+        "files": [
+          {
+            "url": "busy-peasy-1.2.3-setup.exe",
+            "size": 43,
+            "sha512": "gZuZnYF+GbB2+78kwlxKtTjbtgsl8GXnYS2GEfKOnb/fhMBUuws/ygz1F7nQZZ5w2cn0L4SOvRuCciiwa8okGg=="
+          }
+        ],
+        "path": "busy-peasy-1.2.3-setup.exe",
+        "sha512": "gZuZnYF+GbB2+78kwlxKtTjbtgsl8GXnYS2GEfKOnb/fhMBUuws/ygz1F7nQZZ5w2cn0L4SOvRuCciiwa8okGg==",
+        "updateSignature": "a3sU4Glyz8u5qEFESVF7sZHBUlkuu20hfzOi9DJR649o3+1UUqKm3aKk53fJQoQ++9/joK9P9p8KV/Hpe0ZxgQ=="
+      }
+    }
+  }
+}

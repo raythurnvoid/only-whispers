@@ -1,6 +1,9 @@
 const { app } = require("electron");
 const { once } = require("node:events");
-const { autoUpdater } = require("electron-updater");
+const autoUpdater =
+  process.platform === "win32"
+    ? new (require("./helpers/windowsUpdater"))()
+    : require("electron-updater").autoUpdater;
 const debugLogger = require("./helpers/debugLogger");
 const { shutdownAll } = require("./helpers/sidecarRegistry");
 
@@ -199,7 +202,11 @@ class UpdateManager {
     this.isStopping = false;
     // Silent on Windows, so the NSIS installer shows no wizard; relaunch after.
     // macOS ignores both arguments: Squirrel.Mac swaps the app and relaunches it.
-    autoUpdater.quitAndInstall(true, true);
+    if (autoUpdater.quitAndInstall(true, true) === false) {
+      this.downloadedVersion = null;
+      this.windowManager?.setOnboardingActive(false);
+      return false;
+    }
     return true;
   }
 

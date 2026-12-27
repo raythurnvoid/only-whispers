@@ -71,10 +71,11 @@ With local history enabled, open **Logs → Open logs folder** and look for `dic
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+The Windows installer has no Authenticode signature. Windows may show an unknown publisher warning.
 
-- Committers and reviewers: [raythurnvoid](https://github.com/raythurnvoid)
-- Approvers: [raythurnvoid](https://github.com/raythurnvoid)
+The new Windows updater checks a signature from Only Whispers before it accepts an update. It checks the installer again before it runs. Older versions can still install the first release with this check. They cannot verify that first upgrade. The check applies to later in-app updates, not manual downloads.
+
+See [how releases are signed](docs/windows-updates.md).
 
 ## Contributing
 

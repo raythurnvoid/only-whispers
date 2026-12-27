@@ -42,6 +42,10 @@ function createUpdateManager(t, { isPackaged = true, platform = "win32" } = {}) 
   delete require.cache[sidecarsModulePath];
   Module._load = function loadWithMocks(request, parent, isMain) {
     if (request === "electron-updater") return { autoUpdater };
+    if (request === "./helpers/windowsUpdater")
+      return function () {
+        return autoUpdater;
+      };
     if (request === "electron") {
       return {
         app: { isPackaged, getVersion: () => "0.1.0" },
@@ -254,6 +258,17 @@ test("Install reports a newer download that fails, and the next click tries agai
   download.mock.mockImplementation(async () => {});
   assert.equal(await manager.installUpdate(), true);
   assert.equal(manager.getDownloadedVersion(), "0.3.0");
+});
+
+test("a rejected Windows install unblocks dictation and the next check downloads again", async (t) => {
+  const { manager, autoUpdater, dictation } = createUpdateManager(t);
+  t.mock.method(autoUpdater, "checkForUpdates", available("0.2.0"));
+  t.mock.method(autoUpdater, "quitAndInstall", () => false);
+  assert.equal(await manager.installUpdate(), false);
+  assert.equal(dictation.blocked, false);
+  assert.equal(manager.getDownloadedVersion(), null);
+  await manager.checkForUpdates();
+  assert.equal(autoUpdater.downloads, 2);
 });
 
 test("Install waits for a dictation and its paste to end", async (t) => {
