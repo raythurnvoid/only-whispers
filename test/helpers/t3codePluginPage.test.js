@@ -30,8 +30,8 @@ class FakeElement {
   }
   setAttribute() {}
   inView = false;
-  scrollIntoView() {
-    this.inView = true;
+  scrollIntoView(options) {
+    this.inView = options;
   }
 }
 
@@ -42,6 +42,7 @@ async function openPage(t, { chats = [], files = {}, modes = {} } = {}) {
   plugin.world((world) => Object.assign(world, { chats, modes }));
   const ids = [...HTML.matchAll(/ id="([\w-]+)"/g)].map((match) => match[1]);
   const document = {
+    documentElement: { hasAttribute: () => false },
     getElementById: (id) => elements.get(id) ?? buttons().find((button) => button.id === id),
     createElement() {
       const element = new FakeElement();
@@ -66,6 +67,7 @@ async function openPage(t, { chats = [], files = {}, modes = {} } = {}) {
     list.children.find(({ children }) => children[0].textContent.startsWith(name));
   return {
     ...plugin,
+    menu: elements.get("menu"),
     ...{ window, field, found, note, problem, again, texts, type, press, row },
     focused: () => document.activeElement,
     marked: () => found.children.find(({ ariaSelected }) => ariaSelected === "true").textContent,
@@ -100,8 +102,14 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
       "auto",
       "a long Arabic or Hebrew name is cut at its end"
     );
-    page.window.onresize(); // The frame is as high as its page, so it grew with the list.
-    assert.equal(page.found.inView, true);
+    assert.equal(page.window.onresize, undefined, "opening does not scroll Settings");
+    page.menu.scrollTop = 500;
+    page.type("LoG");
+    assert.equal(
+      page.menu.scrollTop,
+      0,
+      "the first match stays visible when the results are the same"
+    );
     page.type("logs");
     assert.equal(page.options().length, 1);
     page.found.children[0].onclick();
@@ -216,6 +224,7 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     page.press("ArrowDown"); // It opens the list and looks again.
     assert.match(page.marked(), /^Fix the login page/);
     page.press("ArrowDown");
+    assert.equal(page.found.children[1].inView.container, "nearest", "only scroll the list");
     page.press("ArrowDown"); // It stays on the last one.
     assert.equal(page.marked(), LOGS_ROW);
     page.press("Escape");
@@ -251,12 +260,29 @@ describe("the page of the T3 Code plugin", { concurrency: 4 }, () => {
     assert.deepEqual([page.options(), page.note.textContent], [[], ""]);
     page.type("logs");
     await page.pageSettled();
-    page.field.onblur();
-    assert.equal(page.options().length, 1, "a click below the list ends before it closes");
-    await until(() => !page.options().length);
+    page.field.onblur({});
+    assert.equal(page.options().length, 0, "blur closes the floating list at once");
     page.field.onclick();
     assert.equal(page.options().length, 1, "the text is still there");
     await page.pageSettled();
+  });
+
+  it("keeps a failed refresh and its retry inside the list", async (t) => {
+    const page = await openPage(t, { chats: [LOGIN, LOGS] });
+    await page.pageSettled();
+    page.world((world) => (world.modes = { all: "closed" }));
+    page.field.onclick();
+    await page.pageSettled();
+    assert.equal(page.again.hidden, false);
+    page.field.onblur({ relatedTarget: page.again });
+    assert.equal(page.options().length, 2, "Tab reaches Try again");
+    page.again.onkeydown({ key: "Escape" });
+    assert.equal(page.focused(), page.field);
+    assert.deepEqual([page.problem.textContent, page.again.hidden, page.options()], ["", true, []]);
+    page.field.onclick();
+    page.press("Escape");
+    await page.pageSettled();
+    assert.equal(page.again.hidden, true, "a late failure cannot reopen the list");
   });
 
   it("says what to do when T3 Code has no chat, is closed or refuses a link", async (t) => {

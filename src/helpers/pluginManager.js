@@ -98,7 +98,7 @@ const isNotChecked = (name) =>
   // On Windows and macOS, "Data" is the data folder too.
   FOLDERS_NOT_CHECKED.has(name.toLowerCase()) || FILES_NOT_CHECKED.has(name);
 
-async function hashFolder(folder, { main, page }) {
+async function hashFolder(folder, { main, page }, pageBytes) {
   const hash = crypto.createHash("sha256");
   const add = async (directory) => {
     const entries = await fs.promises.readdir(directory, { withFileTypes: true });
@@ -119,7 +119,7 @@ async function hashFolder(folder, { main, page }) {
   await add(folder);
   // They can be behind a link or in a folder that is not checked.
   hash.update(await fs.promises.readFile(main));
-  if (page) hash.update(await fs.promises.readFile(page));
+  if (page) hash.update(pageBytes ?? (await fs.promises.readFile(page)));
   return hash.digest("hex");
 }
 
@@ -653,11 +653,17 @@ class PluginManager {
 
   // The plugin's page, and the targets that it shows first. Null when there is none.
   async getPage(id) {
-    const file = this.hosts.get(id)?.manifest.page;
-    if (!file) return null;
-    const html = await fs.promises.readFile(file, "utf8");
-    const { targets = [], chosen } = this.state.get(id);
-    return { html, targets, chosen };
+    const manifest = this.hosts.get(id)?.manifest;
+    if (!manifest?.page) return null;
+    const bytes = await fs.promises.readFile(manifest.page);
+    const saved = this.state.get(id);
+    // Only the app's unchanged page can draw its list over the rows next to it.
+    const fromApp =
+      saved.written &&
+      saved.hash === saved.written &&
+      (await hashFolder(this._folder(id), manifest, bytes)) === saved.written;
+    const { targets = [], chosen } = saved;
+    return { html: bytes.toString("utf8"), targets, chosen, ...(fromApp && { fromApp: true }) };
   }
 
   // A message from the plugin's page. See PluginHost.page for the answer. It can pick a target for

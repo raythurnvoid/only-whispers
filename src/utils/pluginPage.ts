@@ -18,6 +18,7 @@ const COLORS = [
   "border",
   "border-hover",
   "input",
+  "popover",
   "primary",
   "destructive",
 ].map((name) => `--color-${name}`);
@@ -97,12 +98,12 @@ window.plugin = (() => {
 `;
 
 /** The page of a plugin with the rule above, the look of the app now, and the bridge to the app. */
-export function buildPluginPage(html: string) {
+export function buildPluginPage(html: string, fromApp = false) {
   const app = getComputedStyle(document.body);
   const colors = COLORS.map((name) => `${name}: ${app.getPropertyValue(name)};`).join(" ");
   const { lang, classList } = document.documentElement;
   return [
-    `<!doctype html><html lang="${lang}" class="${classList.contains("dark") ? "dark" : ""}">`,
+    `<!doctype html><html lang="${lang}" class="${classList.contains("dark") ? "dark" : ""}"${fromApp ? " data-floating" : ""}>`,
     `<meta http-equiv="Content-Security-Policy" content="${CSP}">`,
     `<style>:root { ${colors} } ${STYLE}</style>`,
     `<script>${BRIDGE}</script>`,

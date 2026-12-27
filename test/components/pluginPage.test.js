@@ -157,6 +157,9 @@ test("a plugin's page and the app talk only through the messages of its frame", 
     assert.equal(frame().style.height, "900px");
     await fromPage({ type: "height", height: { toString: 1 } });
     assert.equal(frame().style.height, "900px", "a wrong one cannot break Settings");
+    await fromPage({ type: "menu", fromApp: true, menu: { top: 0, bottom: 900, height: 190 } });
+    assert.equal(frame().style.height, "900px", "a plugin cannot give itself a floating list");
+    assert.ok(!frame().style.position);
   });
 
   await t.test("a message from another window or frame counts as nothing", async () => {
@@ -227,6 +230,48 @@ test("a plugin's page and the app talk only through the messages of its frame", 
       { type: "height", height: 100 },
       { type: "height", height: 100 },
     ]);
+  });
+
+  await t.test("only the list overlaps the rows, within the visible part of Settings", async () => {
+    api.getPluginPage.mock.mockImplementation(async () => ({ html: "", fromApp: true, targets }));
+    await React.act(async () => root.unmount());
+    root = createRoot(container);
+    await open();
+    assert.match(srcDoc(), / data-floating>/);
+    const el = frame();
+    el.contentWindow = frameWindow;
+    const row = el.parentNode;
+    el.parentElement = row;
+    let top = 120;
+    row.getBoundingClientRect = () => ({ top });
+    const pane = {
+      getBoundingClientRect: () => ({ top: 100, bottom: 400 }),
+      addEventListener: (name, listener) => (listeners[name] = listener),
+      removeEventListener: (name) => delete listeners[name],
+    };
+    el.closest = () => pane;
+    globalThis.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+    };
+    t.after(() => delete globalThis.ResizeObserver);
+    await fromPage({ type: "height", height: 98 });
+    const menu = { top: 60, bottom: 98, height: 190 };
+    await fromPage({ type: "menu", menu }, {});
+    assert.equal(el.style.height, "98px", "another frame cannot open it");
+    await fromPage({ type: "menu", menu });
+    assert.equal(el.style.height, "280px");
+    assert.equal(row.style.height, "98px");
+    assert.deepEqual(toPage.at(-1), { type: "place", up: false, size: 182 });
+    top = 280;
+    listeners.scroll();
+    assert.equal(el.style.top, "-130px", "the first 60px cover saved chats");
+    assert.equal(el.style.height, "228px");
+    assert.equal(row.style.height, "98px");
+    assert.deepEqual(toPage.at(-1), { type: "place", up: true, size: 190 });
+    await fromPage({ type: "menu", menu: null });
+    assert.equal(el.style.height, "98px");
+    assert.ok(!el.style.top && !el.style.position && !listeners.scroll && !listeners.pointerdown);
   });
 
   await t.test("a closed page listens to nothing", async () => {

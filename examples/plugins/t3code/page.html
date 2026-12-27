@@ -50,11 +50,34 @@
     width: 100%;
     padding: 6px 10px;
   }
-  #found {
+  #menu {
     max-height: 190px;
     overflow: auto;
-    border: 1px solid var(--color-border);
-    border-top: 0;
+    overscroll-behavior: contain;
+  }
+  [data-floating] {
+    overflow: clip;
+  }
+  [data-floating] #picker {
+    position: relative;
+  }
+  [data-floating] #menu.open {
+    position: absolute;
+    z-index: 1;
+    width: 100%;
+    max-height: var(--room, 190px);
+    background: var(--color-popover);
+    box-shadow: inset 0 0 0 1px var(--color-border);
+  }
+  [data-floating] #menu.above {
+    bottom: 100%;
+  }
+  body:has(#menu.above) {
+    transform: translateY(calc(100vh - 100%));
+  }
+  #menu.open p:not(:empty) {
+    margin: 0;
+    padding: 6px 10px;
   }
   p {
     margin: 6px 0 0;
@@ -71,23 +94,32 @@
     padding: 4px 10px;
     cursor: pointer;
   }
+  #menu.open #again {
+    margin: 0 10px 6px;
+  }
 </style>
 
 <main lang="en">
   <div id="chats"></div>
-  <input
-    id="field"
-    role="combobox"
-    aria-controls="found"
-    aria-label="Select a chat or paste a link"
-    placeholder="Select a chat or paste a link…"
-    autocomplete="off"
-    spellcheck="false"
-  />
-  <div id="found" role="listbox" aria-label="Chats in T3 Code"></div>
-  <p id="note" role="status"></p>
-  <p id="problem" role="alert"></p>
-  <button id="again" hidden>Try again</button>
+  <div id="picker">
+    <input
+      id="field"
+      role="combobox"
+      aria-controls="found"
+      aria-label="Select a chat or paste a link"
+      placeholder="Select a chat or paste a link…"
+      autocomplete="off"
+      spellcheck="false"
+    />
+    <div id="menu">
+      <div id="contents">
+        <p id="problem" role="alert"></p>
+        <button id="again" hidden>Try again</button>
+        <div id="found" role="listbox" aria-label="Chats in T3 Code"></div>
+        <p id="note" role="status"></p>
+      </div>
+    </div>
+  </div>
 </main>
 
 <script>
@@ -99,6 +131,7 @@
     "problem",
     "again",
   ].map((id) => document.getElementById(id));
+  const menu = document.getElementById("menu");
 
   let targets; // The chats in the order of the "Next chat" key.
   let chosen;
@@ -219,6 +252,7 @@
   async function look() {
     callProblem = "";
     if (looking) return draw();
+    const refresh = open;
     looking = true;
     draw();
     try {
@@ -229,7 +263,10 @@
       marked = matches().findIndex((entry) => entry.chat === chat);
       lookProblem = "";
     } catch (error) {
-      lookProblem = error.message;
+      if (!refresh || open) {
+        lookProblem = error.message;
+        menu.scrollTop = 0;
+      }
     }
     looking = false;
     draw();
@@ -245,16 +282,31 @@
   }
 
   function show(isOpen) {
-    if (isOpen && !open) look();
+    const changed = isOpen !== open;
+    if (changed) menu.className = isOpen ? "open" : "";
+    if (changed && !isOpen && !adding) lookProblem = "";
     open = isOpen;
     marked = 0;
-    drawFound();
+    menu.scrollTop = 0;
+    if (changed && open) look();
+    else draw();
+    if (changed) measure();
   }
 
   field.onclick = () => open || show(true);
   field.oninput = () => show(true);
-  // Later, because everything below the list moves up. A click there must end first.
-  field.onblur = () => setTimeout(show, 200, false);
+  field.onblur = (event) => {
+    if (event.relatedTarget !== again) show(false);
+  };
+  again.onblur = (event) => {
+    if (event.relatedTarget !== field) show(false);
+  };
+  again.onkeydown = (event) => {
+    if (event.key === "Escape" && open) {
+      field.focus();
+      show(false);
+    }
+  };
   field.onkeydown = (event) => {
     if (event.isComposing) return; // The key is for the input method, for example a Japanese one.
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
@@ -263,7 +315,7 @@
       if (!open) return show(true);
       marked += step;
       drawFound();
-      foundList.children[marked]?.scrollIntoView({ block: "nearest" });
+      foundList.children[marked]?.scrollIntoView({ block: "nearest", container: "nearest" });
     }
     if (event.key === "Enter" && open && matches().length) add(matches()[marked]);
     if (event.key === "Escape") show(false);
@@ -272,8 +324,31 @@
     field.focus(); // The button goes away.
     look();
   };
-  // The frame has just grown with the list, so now Settings can scroll to it.
-  window.onresize = () => foundList.scrollIntoView({ block: "nearest" });
+  // The app knows how much room is visible above and below this frame.
+  const contents = document.getElementById("contents");
+  function measure() {
+    if (!floating) return;
+    const height = open && Math.min(190, contents.offsetHeight);
+    const top = document.getElementById("picker").offsetTop;
+    parent.postMessage(
+      { type: "menu", menu: height ? { height, top, bottom: top + field.offsetHeight } : null },
+      "*"
+    );
+  }
+  const floating = document.documentElement.hasAttribute("data-floating");
+  if (floating) {
+    const resize = new ResizeObserver(measure);
+    resize.observe(contents);
+    resize.observe(chatList);
+    window.addEventListener("message", ({ source, data }) => {
+      if (source !== parent || !open) return;
+      if (data.type === "dismiss") show(false);
+      if (data.type === "place") {
+        menu.classList.toggle("above", data.up);
+        menu.style.setProperty("--room", data.size + "px");
+      }
+    });
+  }
   // A click in the list or on this button must not close the list first.
   foundList.onmousedown = again.onmousedown = (event) => event.preventDefault();
 

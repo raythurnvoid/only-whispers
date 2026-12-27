@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PluginPageContent } from "../../types/electron";
 import logger from "../../utils/logger";
 import { buildPluginPage } from "../../utils/pluginPage";
@@ -8,6 +8,45 @@ export default function PluginPage({ id, name }: { id: string; name: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [srcDoc, setSrcDoc] = useState("");
   const [height, setHeight] = useState(0);
+  const [menu, setMenu] = useState<{ top: number; bottom: number; height: number }>();
+
+  // The row keeps its normal height. Only the frame grows to fit the visible list.
+  useLayoutEffect(() => {
+    const el = frame.current;
+    if (!el || !menu) return;
+    const pane = el.closest(".overflow-y-auto");
+    if (!pane) return;
+    const place = () => {
+      const bounds = pane.getBoundingClientRect();
+      const y = el.parentElement!.getBoundingClientRect().top;
+      const above = Math.floor(y + menu.top - bounds.top);
+      const below = Math.floor(bounds.bottom - y - menu.bottom);
+      const up = below < menu.height && above > below;
+      const size = Math.max(0, Math.min(menu.height, up ? above : below));
+      const extra = Math.max(0, up ? size - menu.top : menu.bottom + size - height);
+      el.style.top = up ? `-${extra}px` : "0";
+      el.style.height = `${height + extra}px`;
+      el.contentWindow?.postMessage({ type: "place", up, size }, "*");
+    };
+    const outside = (event: PointerEvent) => {
+      // Focusing a hotkey input starts recording keys. The first click just closes the list.
+      if (event.target instanceof Element && event.target.closest('[role="button"][tabindex]'))
+        event.preventDefault();
+      el.contentWindow?.postMessage({ type: "dismiss" }, "*");
+    };
+    const resize = new ResizeObserver(place);
+    resize.observe(pane);
+    pane.addEventListener("scroll", place);
+    // Let the Settings dialog see the press inside it before we prevent focus.
+    window.addEventListener("pointerdown", outside);
+    place();
+    return () => {
+      resize.disconnect();
+      pane.removeEventListener("scroll", place);
+      window.removeEventListener("pointerdown", outside);
+      el.style.top = "";
+    };
+  }, [menu, height]);
 
   useEffect(() => {
     let page: PluginPageContent | null = null;
@@ -21,6 +60,7 @@ export default function PluginPage({ id, name }: { id: string; name: string }) {
       if (!source || source !== frame.current?.contentWindow) return;
       if (data?.type === "ready") sendTargets();
       if (data?.type === "height" && typeof data.height === "number") setHeight(data.height);
+      if (data?.type === "menu" && page?.fromApp) setMenu(data.menu);
       if (data?.type === "choose") void window.electronAPI.choosePluginTarget(id, data.id);
       if (data?.type === "call") {
         void window.electronAPI
@@ -38,7 +78,10 @@ export default function PluginPage({ id, name }: { id: string; name: string }) {
       sendTargets();
     });
 
-    const show = () => page && setSrcDoc(buildPluginPage(page.html));
+    const show = () => {
+      setMenu(undefined);
+      if (page) setSrcDoc(buildPluginPage(page.html, page.fromApp));
+    };
     window.electronAPI.getPluginPage(id).then(
       (content) => {
         if (closed) return;
@@ -61,13 +104,15 @@ export default function PluginPage({ id, name }: { id: string; name: string }) {
 
   if (!srcDoc) return null;
   return (
-    <iframe
-      ref={frame}
-      title={name}
-      sandbox="allow-scripts"
-      srcDoc={srcDoc}
-      className="block w-full"
-      style={{ height }}
-    />
+    <div className="relative" style={{ height }}>
+      <iframe
+        ref={frame}
+        title={name}
+        sandbox="allow-scripts"
+        srcDoc={srcDoc}
+        className="block w-full"
+        style={menu ? { position: "absolute", zIndex: 1 } : { height }}
+      />
+    </div>
   );
 }

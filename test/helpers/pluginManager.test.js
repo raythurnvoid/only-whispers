@@ -1017,6 +1017,39 @@ describe("the app's own plugin", { concurrency: 4 }, () => {
     assert.deepEqual(world.asked, []);
   });
 
+  test("only the unmodified app page can float over other rows", async (t) => {
+    const { app, ship, start, turnOn, manager, write, folder } = setupApp(t);
+    ship("only-whispers-plugin.json", JSON.stringify({ ...MANIFEST, page: "page.html" }));
+    ship("page.html", "<p>Example</p>");
+    await start();
+    await turnOn();
+    const get = (id = "t3code") => manager().getPage(id);
+    assert.equal((await get()).fromApp, true);
+    fs.cpSync(app, path.join(path.dirname(folder), "copy"), { recursive: true });
+    await manager().turnOn("copy");
+    assert.ok(!(await get("copy")).fromApp);
+    write("page.html", "<p>Changed while running</p>");
+    assert.ok(!(await get()).fromApp);
+    write("page.html", "<p>Example</p>");
+    write("plugin.mjs", NEW_CODE);
+    assert.ok(!(await get()).fromApp);
+  });
+
+  test("a pick during the page check is the one Settings gets", async (t) => {
+    const { ship, start, turnOn, manager, folder } = setupApp(t);
+    ship("only-whispers-plugin.json", JSON.stringify({ ...MANIFEST, api: 3, page: "page.html" }));
+    ship("plugin.mjs", PAGE_CODE);
+    ship("page.html", "<p>Example</p>");
+    await start();
+    await turnOn();
+    const read = fs.promises.readdir;
+    t.mock.method(fs.promises, "readdir", async (dir, ...args) => {
+      if (dir === folder) manager().choose("t3code", "b");
+      return read(dir, ...args);
+    });
+    assert.equal((await manager().getPage("t3code")).chosen, "b");
+  });
+
   test("comes back as the original, turned off, when its folder is deleted", async (t) => {
     const { app, folder, write, world, start, stop, turnOn, read } = setupApp(t);
     await start();

@@ -146,6 +146,7 @@ export interface PluginRow {
 
 export interface PluginPageContent {
   html: string;
+  fromApp?: boolean;
   targets: PluginTarget[];
   chosen?: string;
 }
