@@ -10,6 +10,8 @@ const handlers = new Map();
 const opened = [];
 const copied = [];
 const deletedRows = [];
+const reviews = [];
+const app = { getPath: () => root, getVersion: () => "0.0.0", isPackaged: false, on() {} };
 let openError = "";
 
 const electronShell = {
@@ -23,7 +25,7 @@ const originalLoad = Module._load;
 Module._load = function loadWithMocks(request, parent, isMain) {
   if (request !== "electron") return originalLoad.call(this, request, parent, isMain);
   return {
-    app: { getPath: () => root, getVersion: () => "0.0.0", isPackaged: false, on() {} },
+    app,
     ipcMain: { handle: (channel, fn) => handlers.set(channel, fn), on() {}, removeHandler() {} },
     BrowserWindow: { getAllWindows: () => [] },
     shell: electronShell,
@@ -57,6 +59,10 @@ test.before(() => {
   const self = {
     deleteTranscriptionInternal: IPCHandlers.prototype.deleteTranscriptionInternal,
     databaseManager: {
+      setTranscriptionReference(id, text) {
+        reviews.push([id, text]);
+        return { id, reference_text: text };
+      },
       deleteTranscription: (id) => {
         deletedRows.push(id);
         return { success: true, id };
@@ -93,6 +99,40 @@ test.after(() => {
 
 const open = (event, id) => handlers.get("open-transcription-audio")(event, id);
 const copyPath = (event, id) => handlers.get("copy-transcription-audio-path")(event, id);
+
+test("only the development control panel can create, edit or remove a review", async (t) => {
+  const env = process.env.NODE_ENV;
+  t.after(() => {
+    if (env === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = env;
+    app.isPackaged = false;
+  });
+  const values = ["Words", "New words", "", null];
+  const save = (event, value) =>
+    handlers.get("set-transcription-reference")(event, 7, value, { isDev: true });
+  const allowed = (event) => handlers.get("can-review-transcriptions")(event, true);
+  const panel = page(controlPanel);
+  for (const [packaged, mode, event] of [
+    [true, "development", panel],
+    [true, "production", panel],
+    [false, "production", panel],
+    [false, "development", page(pill)],
+    [false, "development", { sender: controlPanel, senderFrame: {} }],
+    [false, "development", { sender: controlPanel, senderFrame: null }],
+  ]) {
+    app.isPackaged = packaged;
+    process.env.NODE_ENV = mode;
+    for (const value of values) assert.equal((await save(event, value)).success, false);
+    assert.equal(await allowed(event), false);
+  }
+  assert.deepEqual(reviews, []);
+  assert.equal(await allowed(panel), true);
+  for (const value of values) assert.equal((await save(panel, value)).success, true);
+  assert.deepEqual(
+    reviews,
+    values.map((value) => [7, value])
+  );
+});
 
 test("play opens the recording's file and copy path copies it", async () => {
   assert.deepEqual(await open(page(controlPanel), 7), { success: true });

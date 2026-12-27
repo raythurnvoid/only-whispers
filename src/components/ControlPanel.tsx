@@ -58,6 +58,7 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
   const [editing, setEditing] = useState<{
     item: TranscriptionItem;
     field: "text" | "reference";
+    opener?: HTMLElement | null;
   } | null>(null);
   const retryingIds = useRetryingIds();
   const navItems = useControlPanelNavItems();
@@ -457,6 +458,7 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
       {editing?.field === "reference" && (
         <TranscriptTextEditor
           title={t("controlPanel.history.reviewWords")}
+          opener={editing.opener}
           review
           initialText={
             editing.item.reference_text ?? editing.item.stt_raw_text ?? editing.item.raw_text ?? ""
@@ -537,7 +539,7 @@ export default function ControlPanel({ setupNeeds }: { setupNeeds: SetupNeeds })
                   hotkey={hotkey}
                   copyToClipboard={copyToClipboard}
                   deleteTranscription={deleteTranscription}
-                  onEdit={(item, field) => setEditing({ item, field })}
+                  onEdit={(item, field, opener) => setEditing({ item, field, opener })}
                   clearAllTranscriptions={clearAllTranscriptions}
                   onPlayAudio={playAudio}
                   onShowAudioInFolder={showAudioInFolder}

@@ -2506,7 +2506,13 @@ class IPCHandlers {
       return { success: true, streamed: false, text: "" };
     });
 
-    ipcMain.handle("set-transcription-reference", (_event, id, text) => {
+    const canReviewTranscriptions = (event) =>
+      app.isPackaged === false &&
+      process.env.NODE_ENV === "development" &&
+      Boolean(isSettingsFrame(event));
+    ipcMain.handle("can-review-transcriptions", canReviewTranscriptions);
+    ipcMain.handle("set-transcription-reference", (event, id, text) => {
+      if (!canReviewTranscriptions(event)) return { success: false };
       const transcription = this.databaseManager.setTranscriptionReference(id, text);
       if (!transcription) return { success: false };
       broadcastToWindows("transcription-updated", transcription);

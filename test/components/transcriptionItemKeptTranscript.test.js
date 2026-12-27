@@ -56,23 +56,22 @@ const render = (TranscriptionItem, item) =>
     React.createElement(TranscriptionItem, { item, onCopy() {}, onDelete() {} })
   );
 
-test("a review accepts a saved empty model result and keeps reviewed silence distinct from no review", async (t) => {
+test("history rows have no standalone review button and keep normal transcript editing", async (t) => {
   const TranscriptionItem = await loadTranscriptionItem(t);
-  const completed = row({ status: "completed", reference_text: null });
-  assert.match(render(TranscriptionItem, completed), /controlPanel\.history\.reviewWords/);
-  assert.match(
-    render(TranscriptionItem, row({ stt_raw_text: "" })),
-    /controlPanel\.history\.reviewWords/
-  );
-  assert.match(
-    render(TranscriptionItem, { ...completed, reference_text: "" }),
-    /controlPanel\.history\.editReview/
-  );
-  for (const ineligible of [row(), { ...completed, has_audio: 0 }]) {
-    assert.doesNotMatch(
-      render(TranscriptionItem, ineligible),
-      /controlPanel\.history\.reviewWords/
-    );
+  const completed = row({ status: "completed", text: TRANSCRIPT, raw_text: TRANSCRIPT });
+  for (const item of [
+    { ...completed, reference_text: null },
+    { ...completed, text: "Revised text.", reference_text: "Saved words" },
+    { ...completed, reference_text: "" },
+    { ...completed, has_audio: 0 },
+    row({ stt_raw_text: "" }),
+    row(),
+  ]) {
+    const html = render(TranscriptionItem, item);
+    assert.doesNotMatch(html, /controlPanel\.history\.(reviewWords|editReview)/);
+    assert.equal(html.includes("controlPanel.history.editItem"), item.status === "completed");
+    assert.equal(html.includes("controlPanel.history.playAudio"), !!item.has_audio);
+    assert.ok(html.includes(item.text));
   }
 });
 

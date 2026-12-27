@@ -14,10 +14,12 @@
   .chat button,
   #found > div {
     border: 0;
-    background: none;
     padding: 6px 10px;
     text-align: start;
     cursor: pointer;
+  }
+  .chat button {
+    background: none;
   }
   .pick,
   #found > div {
@@ -25,7 +27,7 @@
     min-width: 0;
   }
   .chat:not(.chosen):hover,
-  #found > [aria-selected="true"] {
+  html:not([data-floating]) #found > [aria-selected="true"] {
     background: color-mix(in oklab, var(--color-primary) 8%, transparent);
   }
   .name,
@@ -66,8 +68,6 @@
     z-index: 1;
     width: 100%;
     max-height: var(--room, 190px);
-    background: var(--color-popover);
-    box-shadow: inset 0 0 0 1px var(--color-border);
   }
   [data-floating] #menu.above {
     bottom: 100%;
@@ -83,7 +83,7 @@
     margin: 6px 0 0;
   }
   #problem {
-    color: var(--color-destructive);
+    color: var(--floating-danger, var(--color-destructive));
   }
   p:empty,
   #found:empty {
@@ -283,7 +283,7 @@
 
   function show(isOpen) {
     const changed = isOpen !== open;
-    if (changed) menu.className = isOpen ? "open" : "";
+    if (changed) menu.className = isOpen ? "open floating-surface" : "";
     if (changed && !isOpen && !adding) lookProblem = "";
     open = isOpen;
     marked = 0;

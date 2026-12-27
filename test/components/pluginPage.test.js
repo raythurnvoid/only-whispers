@@ -116,6 +116,7 @@ test("a plugin's page and the app talk only through the messages of its frame", 
     assert.doesNotMatch(rule, /https?:|file:|\*|'self'|connect-src|frame-src/);
     assert.match(rest.join("\n"), /<b>My page<\/b>$/);
     assert.match(srcDoc(), /--color-foreground: #2a1e16;/);
+    assert.doesNotMatch(srcDoc(), /\.floating-surface/);
     assert.match(srcDoc(), /src: url\("?data:font\/woff2;base64,/, "the frame cannot load a font");
   });
 
@@ -238,6 +239,7 @@ test("a plugin's page and the app talk only through the messages of its frame", 
     root = createRoot(container);
     await open();
     assert.match(srcDoc(), / data-floating>/);
+    assert.match(srcDoc(), /\.floating-surface/);
     const el = frame();
     el.contentWindow = frameWindow;
     const row = el.parentNode;
@@ -260,16 +262,22 @@ test("a plugin's page and the app talk only through the messages of its frame", 
     await fromPage({ type: "menu", menu }, {});
     assert.equal(el.style.height, "98px", "another frame cannot open it");
     await fromPage({ type: "menu", menu });
-    assert.equal(el.style.height, "280px");
+    const edge = row.lastChild;
+    assert.equal(edge.style.top, "98px");
+    assert.equal(edge.style.height, "166px");
+    assert.equal(el.style.height, "264px");
     assert.equal(row.style.height, "98px");
-    assert.deepEqual(toPage.at(-1), { type: "place", up: false, size: 182 });
+    assert.deepEqual(toPage.at(-1), { type: "place", up: false, size: 166 });
     top = 280;
     listeners.scroll();
     assert.equal(el.style.top, "-130px", "the first 60px cover saved chats");
+    assert.equal(edge.style.top, "-130px");
+    assert.equal(edge.style.height, "190px");
     assert.equal(el.style.height, "228px");
     assert.equal(row.style.height, "98px");
     assert.deepEqual(toPage.at(-1), { type: "place", up: true, size: 190 });
     await fromPage({ type: "menu", menu: null });
+    assert.equal(row.lastChild, el);
     assert.equal(el.style.height, "98px");
     assert.ok(!el.style.top && !el.style.position && !listeners.scroll && !listeners.pointerdown);
   });

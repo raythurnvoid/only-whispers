@@ -15,7 +15,7 @@ interface SlashCommandMenuProps {
 
 function Key({ children }: { children: React.ReactNode }) {
   return (
-    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-foreground/[0.07] px-1 font-sans text-[10px] font-medium text-foreground/65 shadow-[inset_0_-1px_0_rgb(0_0_0/0.08)] dark:bg-white/[0.08]">
+    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-foreground/[0.07] px-1 font-sans text-[10px] font-medium text-muted-foreground shadow-[inset_0_-1px_0_rgb(0_0_0/0.08)] dark:bg-white/[0.08]">
       {children}
     </kbd>
   );
@@ -43,12 +43,12 @@ export default function SlashCommandMenu({
       // Keep focus in the composer, wherever the press lands.
       onMouseDown={(event) => event.preventDefault()}
       // Rows line up with the draft's text.
-      className="flex min-h-0 flex-1 flex-col px-1.5 pt-2.5 animate-[fade-in-up_0.2s_ease-out] motion-reduce:animate-none"
+      className="floating-surface floating-edge flex min-h-0 flex-1 flex-col rounded-xl px-1.5 pt-2.5 animate-[fade-in-up_0.2s_ease-out] motion-reduce:animate-none"
     >
       {/* The keys the composer answers to while the menu is open. */}
       <div
         aria-hidden="true"
-        className="flex shrink-0 items-center gap-4 px-2.5 pb-2 text-[11px] text-muted-foreground/80"
+        className="flex shrink-0 items-center gap-4 px-2.5 pb-2 text-[11px] text-muted-foreground"
       >
         <span className="flex items-center gap-1.5">
           <Key>
@@ -100,9 +100,7 @@ export default function SlashCommandMenu({
                 "flex w-full shrink-0 items-center gap-3 rounded-xl px-2.5 py-2 text-start text-xs",
                 "transition-[background-color,color,translate] duration-200 ease-out",
                 "animate-[fade-in-up_0.3s_cubic-bezier(0.22,1,0.36,1)_backwards] motion-reduce:animate-none",
-                isActive
-                  ? "translate-x-1 bg-foreground/[0.07] text-foreground rtl:-translate-x-1 dark:bg-white/[0.08]"
-                  : "text-foreground/70",
+                isActive && "translate-x-1 rtl:-translate-x-1",
                 command.disabled ? "cursor-default opacity-40" : "cursor-pointer"
               )}
             >
@@ -119,13 +117,13 @@ export default function SlashCommandMenu({
                   {command.label}
                 </span>
                 {command.description && (
-                  <span dir="auto" className="truncate text-muted-foreground/70">
+                  <span dir="auto" className="truncate text-muted-foreground">
                     {command.description}
                   </span>
                 )}
               </span>
               {command.hint && (
-                <span className="shrink-0 rounded bg-foreground/5 px-1 py-px text-[10px] font-medium text-muted-foreground/70 dark:bg-white/6">
+                <span className="shrink-0 rounded bg-foreground/5 px-1 py-px text-[10px] font-medium text-muted-foreground dark:bg-white/6">
                   {command.hint}
                 </span>
               )}

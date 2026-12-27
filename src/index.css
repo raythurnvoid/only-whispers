@@ -3,6 +3,7 @@
 @import "./styles/dictation-panel.css";
 /* Control panel look (stone, marble, Roman capitals), scoped to html.palazzo. */
 @import "./styles/palazzo.css";
+@import "./styles/floating.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -29,7 +30,7 @@
   --color-foreground: #171717;
   --color-card: #ffffff;
   --color-card-foreground: #171717;
-  --color-popover: #ffffff;
+  --color-popover: #edf3ff;
   --color-popover-foreground: #171717;
   --color-link: #4577e9;
   --color-success: #16a34a;
@@ -85,6 +86,8 @@
   --color-brand-link: #2e3659;
   --color-pattern: #e7e5e4;
 
+  --shadow-popover: 0 2px 5px rgb(26 19 12 / 0.22), 0 8px 14px -4px rgb(26 19 12 / 0.32);
+
   /* Model picker premium effects (light mode) */
   --shadow-metallic-light: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 3px rgba(0, 0, 0, 0.08);
   --shadow-card-hover-subtle: 0 2px 8px -2px rgba(0, 0, 0, 0.1);
@@ -114,7 +117,8 @@
   --color-foreground: oklch(0.93 0 0);
   --color-card: oklch(0.27 0.008 260);
   --color-card-foreground: oklch(0.93 0 0);
-  --color-popover: oklch(0.29 0.009 260);
+  --color-popover: #323949;
+  --shadow-popover: 0 2px 5px rgb(0 0 0 / 0.58), 0 8px 14px -4px rgb(0 0 0 / 0.68);
   --color-popover-foreground: oklch(0.93 0 0);
   --color-primary: oklch(0.65 0.2 260);
   --color-primary-foreground: oklch(0.99 0 0);

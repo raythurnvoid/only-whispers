@@ -136,6 +136,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   retryTranscription: (id, settings) => ipcRenderer.invoke("retry-transcription", id, settings),
   updateTranscriptionText: (id, text, rawText) =>
     ipcRenderer.invoke("update-transcription-text", id, text, rawText),
+  canReviewTranscriptions: () => ipcRenderer.invoke("can-review-transcriptions"),
   setTranscriptionReference: (id, text) =>
     ipcRenderer.invoke("set-transcription-reference", id, text),
 

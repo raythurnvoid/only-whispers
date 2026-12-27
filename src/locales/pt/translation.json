@@ -236,6 +236,7 @@
       "rawTranscript": "Transcrição bruta",
       "rawTranscriptDescription": "O que o modelo de voz escreveu, antes da limpeza.",
       "reviewWords": "Revisar as palavras faladas",
+      "developerOnly": "Apenas para desenvolvedores",
       "editReview": "Editar as palavras revisadas",
       "reviewHint": "Ouça a gravação. Confira as palavras, incluindo as hesitações, para avaliar os modelos de transcrição.",
       "removeReview": "Remover revisão",

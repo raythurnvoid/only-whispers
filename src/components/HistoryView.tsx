@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "./lib/utils";
 import { useUiLocale } from "../hooks/useUiLocale";
@@ -19,7 +19,11 @@ interface HistoryViewProps {
   hotkey: string;
   copyToClipboard: (text: string) => Promise<boolean>;
   deleteTranscription: (id: number) => void;
-  onEdit: (item: TranscriptionItemType, field: "text" | "reference") => void;
+  onEdit: (
+    item: TranscriptionItemType,
+    field: "text" | "reference",
+    opener?: HTMLElement | null
+  ) => void;
   clearAllTranscriptions: () => void;
   onOpenSettings: (section?: string) => void;
   onPlayAudio: (id: number) => void;
@@ -56,7 +60,15 @@ export default function HistoryView({
   const locale = useUiLocale();
   const dataRetentionEnabled = useSettingsStore((s) => s.dataRetentionEnabled);
   const [isWriting, setIsWriting] = useState(false);
+  const [canReview, setCanReview] = useState(false);
   const hasHistory = history.length > 0;
+
+  useEffect(() => {
+    void window.electronAPI
+      .canReviewTranscriptions()
+      .then(setCanReview)
+      .catch(() => {});
+  }, []);
 
   // The new row reaches the list through the transcription-added broadcast.
   const saveWrittenTranscript = async (text: string) => {
@@ -200,6 +212,7 @@ export default function HistoryView({
                         onCopy={copyToClipboard}
                         onDelete={deleteTranscription}
                         onEdit={onEdit}
+                        canReview={canReview}
                         onPlayAudio={onPlayAudio}
                         onShowAudioInFolder={onShowAudioInFolder}
                         onCopyAudioPath={onCopyAudioPath}

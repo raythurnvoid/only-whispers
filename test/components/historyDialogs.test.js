@@ -5,6 +5,8 @@ const { createRendererServer, installBrowserGlobals } = require("../lib/renderer
 const { installInteractiveDom, findElement } = require("../lib/interactiveDom");
 
 const H = "controlPanel.history.";
+const reviewWords = `${H}reviewWords${H}developerOnly`;
+const editReview = `${H}editReview${H}developerOnly`;
 const MOCKS = {
   "react-i18next": `
     const t = (key) => key;
@@ -42,8 +44,8 @@ const MOCKS = {
     export const DropdownMenu = Box;
     export const DropdownMenuTrigger = Box;
     export const DropdownMenuContent = Box;
-    export const DropdownMenuItem = ({ children, onSelect }) =>
-      React.createElement("button", { onClick: onSelect }, children);
+    export const DropdownMenuItem = ({ children, onSelect, disabled }) =>
+      React.createElement("button", { role: "menuitem", onClick: onSelect, disabled }, children);
   `,
 };
 
@@ -226,10 +228,10 @@ test("typed text stays when its row leaves the list, the page changes or the sav
 
 for (const [name, open, title] of [
   ["edit", `${H}editItem`, `${H}editTitle`],
-  ["review", `${H}reviewWords`, `${H}reviewHint`],
+  ["review", reviewWords, `${H}reviewHint`],
 ]) {
   test(`closing a changed ${name} by accident asks first`, async (t) => {
-    const page = await showHome(t);
+    const page = await showHome(t, { canReviewTranscriptions: async () => name === "review" });
     const field = () => page.container.querySelector("textarea");
 
     await page.click(page.button(open));
@@ -260,6 +262,7 @@ test("an item can't be edited while it is transcribed again, also after a page c
   let finish, showWord, showHomePage;
   let word = null;
   const page = await showHome(t, {
+    canReviewTranscriptions: async () => true,
     retryTranscription: () => new Promise((resolve) => (finish = resolve)),
     onShowDictionaryWord: (callback) => (showWord = callback),
     getPendingDictionaryWord: async () => word,
@@ -267,7 +270,7 @@ test("an item can't be edited while it is transcribed again, also after a page c
     importAudioFile: async () => ({ success: true, transcription: row({ id: 6 }) }),
   });
   const locked = () =>
-    [`${H}editItem`, `${H}reviewWords`].map(
+    [`${H}editItem`, reviewWords].map(
       (label) => page.button(label).getAttribute("disabled") != null
     );
 
@@ -346,15 +349,67 @@ test("an item stays locked while Qwen takes over from Luna, and a later edit is 
   }
 });
 
-test("the review dialog can play the recording", async (t) => {
+test("regular history menus keep transcript actions but hide new and saved reviews", async (t) => {
+  const page = await showHome(t, {
+    items: [row(), row({ id: 6, reference_text: "Saved words" })],
+    canReviewTranscriptions: async () => false,
+  });
+  assert.doesNotMatch(page.container.textContent, /reviewWords|editReview|developerOnly/);
+  for (const key of ["editItem", "retryTranscription", "copyPath", "deleteItem"]) {
+    assert.ok(page.button(H + key), key);
+  }
+});
+
+test("the developer menu accepts a missed recording but requires audio and a model result", async (t) => {
+  const page = await showHome(t, {
+    items: [
+      row({ id: 1, status: "failed", stt_raw_text: "", text: "" }),
+      row({ id: 2, status: "failed", stt_raw_text: null, text: "" }),
+      row({ id: 3, has_audio: 0 }),
+      row({ id: 4, reference_text: "" }),
+    ],
+    canReviewTranscriptions: async () => true,
+  });
+  const actions = page.container
+    .querySelectorAll("button")
+    .filter((button) => button.textContent.includes("developerOnly"))
+    .map((button) => button.textContent);
+  assert.deepEqual(actions, [reviewWords, editReview]);
+});
+
+test("the developer menu opens the existing editor to play, save, change and clear a review", async (t) => {
   const played = [];
-  const page = await showHome(t, { openTranscriptionAudio: async (id) => played.push(id) });
-  await page.click(page.button(`${H}reviewWords`));
+  const saved = [];
+  const page = await showHome(t, {
+    canReviewTranscriptions: async () => true,
+    openTranscriptionAudio: async (id) => played.push(id),
+    setTranscriptionReference: async (id, value) => {
+      saved.push([id, value]);
+      return { success: true, transcription: row({ reference_text: value }) };
+    },
+  });
+  assert.equal(page.button(reviewWords).getAttribute("role"), "menuitem");
+  await page.click(page.button(reviewWords));
   const dialog = page.container.querySelector("section");
   await page.click(
     dialog.querySelectorAll("button").find((el) => el.textContent.trim() === `${H}playAudio`)
   );
   assert.deepEqual(played, [5]);
+  await page.type("Original words");
+  await page.click(page.button(`${H}confirmWords`));
+  await page.click(page.button(editReview));
+  assert.ok(page.button(`${H}confirmWords`));
+  await page.type(" ");
+  await page.click(page.button(`${H}confirmSilence`));
+  await page.click(page.button(editReview));
+  await page.click(page.button(`${H}removeReview`));
+  assert.deepEqual(saved, [
+    [5, "Original words"],
+    [5, ""],
+    [5, null],
+  ]);
+  assert.ok(page.button(reviewWords));
+  assert.match(page.container.textContent, /Clean words\./);
 });
 
 test("the control panel says why a recording did not open or its path was not copied", async (t) => {

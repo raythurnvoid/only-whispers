@@ -19,6 +19,7 @@ interface TranscriptTextEditorProps {
   initialText?: string;
   placeholder?: string;
   review?: boolean;
+  opener?: HTMLElement | null;
   onRemove?: () => Promise<boolean>;
   onPlayAudio?: () => void;
   /** Returns false (or throws) when the text could not be saved. */
@@ -33,6 +34,7 @@ export default function TranscriptTextEditor({
   initialText = "",
   placeholder,
   review = false,
+  opener,
   onRemove,
   onPlayAudio,
   onSave,
@@ -44,8 +46,8 @@ export default function TranscriptTextEditor({
   const [text, setText] = useState(initialText);
   const [isSaving, setIsSaving] = useState(false);
   const [isDiscarding, setIsDiscarding] = useState(false);
-  // The button that opened the dialog gets the focus back.
-  const [opener] = useState(() => document.activeElement as HTMLElement | null);
+  // A menu item disappears when selected. Give focus back to its menu button.
+  const [returnFocus] = useState(() => opener ?? (document.activeElement as HTMLElement | null));
   // Unchanged words and confirmed silence are both useful review results.
   const canSave = !isSaving && (review || (text.trim() !== "" && text !== initialText));
 
@@ -157,7 +159,7 @@ export default function TranscriptTextEditor({
           event.preventDefault();
           focusEnd();
         }}
-        onCloseAutoFocus={() => opener?.focus()}
+        onCloseAutoFocus={() => returnFocus?.focus()}
         {...(!review && { "aria-describedby": undefined })}
       >
         <DialogHeader>

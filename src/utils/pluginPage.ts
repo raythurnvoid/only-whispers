@@ -1,4 +1,5 @@
 import garamond from "@fontsource-variable/eb-garamond/files/eb-garamond-latin-wght-normal.woff2?inline";
+import floating from "../styles/floating.css?inline";
 
 // The page may only use what is in it: nothing from the internet and nothing from the disk.
 const CSP = [
@@ -19,6 +20,7 @@ const COLORS = [
   "border-hover",
   "input",
   "popover",
+  "popover-foreground",
   "primary",
   "destructive",
 ].map((name) => `--color-${name}`);
@@ -105,7 +107,7 @@ export function buildPluginPage(html: string, fromApp = false) {
   return [
     `<!doctype html><html lang="${lang}" class="${classList.contains("dark") ? "dark" : ""}"${fromApp ? " data-floating" : ""}>`,
     `<meta http-equiv="Content-Security-Policy" content="${CSP}">`,
-    `<style>:root { ${colors} } ${STYLE}</style>`,
+    `<style>:root { ${colors} } ${STYLE}${fromApp ? floating : ""}</style>`,
     `<script>${BRIDGE}</script>`,
     html,
   ].join("\n");

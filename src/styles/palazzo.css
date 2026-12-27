@@ -61,7 +61,7 @@ html.palazzo body {
   --color-foreground: var(--ink);
   --color-card: var(--stone-2);
   --color-card-foreground: var(--ink);
-  --color-popover: var(--stone-2);
+  --color-popover: #fff0d6;
   --color-popover-foreground: var(--ink);
   --color-link: var(--accent-ink);
   --color-info: var(--accent-ink);
@@ -103,6 +103,8 @@ html.palazzo.dark body {
   --stone-1: #1c150f;
   --stone-2: #251c15;
   --stone-3: #2e231a;
+  --color-popover: #423329;
+  --color-popover-foreground: #fff3e2;
   --line: #4a3a2b;
   --ink: #f1e6d3;
   --ink-muted: #b39e86;

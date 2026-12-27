@@ -187,6 +187,7 @@
       "couldNotLoadTitle": "No se pudo cargar tu historial",
       "couldNotLoadDescription": "Ocurrió un problema al cargar tus transcripciones. Cierra y abre la app de nuevo.",
       "reviewWords": "Revisar las palabras grabadas",
+      "developerOnly": "Solo para desarrolladores",
       "editReview": "Editar las palabras revisadas",
       "reviewHint": "Escucha la grabación. Comprueba las palabras, incluidas las muletillas, para evaluar los modelos de transcripción.",
       "removeReview": "Quitar revisión",

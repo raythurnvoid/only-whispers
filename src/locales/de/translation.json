@@ -236,6 +236,7 @@
       "clearAllErrorTitle": "Verlauf konnte nicht gelöscht werden",
       "clearAllErrorDescription": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
       "reviewWords": "Gesprochene Wörter prüfen",
+      "developerOnly": "Nur für Entwickler",
       "editReview": "Geprüfte Wörter bearbeiten",
       "reviewHint": "Höre dir die Aufnahme an. Prüfe auch Füllwörter, damit die Spracherkennung anhand dieses Texts bewertet werden kann.",
       "removeReview": "Prüfung entfernen",

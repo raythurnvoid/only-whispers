@@ -1,0 +1,44 @@
+/* The plugin paints the fill inside its frame. Settings paints the edge outside it. */
+.floating-surface {
+  --floating-focus: color-mix(in srgb, var(--color-primary) 65%, var(--color-popover-foreground));
+  --floating-danger: color-mix(
+    in srgb,
+    var(--color-destructive) 40%,
+    var(--color-popover-foreground)
+  );
+  --color-muted-foreground: color-mix(
+    in srgb,
+    var(--color-popover-foreground) 82%,
+    var(--color-popover)
+  );
+  background-color: var(--color-popover);
+  color: var(--color-popover-foreground);
+}
+
+.floating-surface .text-destructive {
+  color: var(--floating-danger);
+}
+
+.floating-edge {
+  border: 1px solid color-mix(in srgb, var(--color-popover-foreground) 38%, var(--color-popover));
+  box-shadow: var(--shadow-popover);
+}
+
+.floating-surface :is([role="option"], [role^="menuitem"]):is(:hover, [data-highlighted]) {
+  background-color: color-mix(in srgb, currentColor 9%, var(--color-popover));
+}
+
+.floating-surface
+  :is([role="option"], [role^="menuitem"]):is(
+    [aria-selected="true"],
+    [data-state="checked"],
+    [data-state="open"]
+  ) {
+  background-color: color-mix(in srgb, var(--color-primary) 18%, var(--color-popover));
+  box-shadow: inset 3px 0 var(--floating-focus);
+}
+
+.floating-surface :is([role="option"], [role^="menuitem"]):focus-visible {
+  outline: 2px solid var(--floating-focus);
+  outline-offset: -2px;
+}

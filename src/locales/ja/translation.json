@@ -236,6 +236,7 @@
       "rawTranscript": "生の文字起こし",
       "rawTranscriptDescription": "音声モデルが書き起こした、クリーンアップ前のテキストです。",
       "reviewWords": "録音の言葉を確認",
+      "developerOnly": "開発者専用",
       "editReview": "確認済みの言葉を編集",
       "reviewHint": "録音を聞き、言いよどみも含めて実際に話した言葉を確認してください。この文を基準に音声認識モデルを評価します。",
       "removeReview": "確認を取り消す",

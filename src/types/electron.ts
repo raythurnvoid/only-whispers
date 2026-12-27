@@ -682,6 +682,7 @@ declare global {
         text: string,
         rawText: string | null
       ) => Promise<{ success: boolean; transcription?: TranscriptionItem; error?: string }>;
+      canReviewTranscriptions: () => Promise<boolean>;
       setTranscriptionReference: (
         id: number,
         text: string | null

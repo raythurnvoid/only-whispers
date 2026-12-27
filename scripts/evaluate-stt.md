@@ -1,6 +1,8 @@
 # Compare speech models on your dictations
 
-Open History, play a recording, and use **Review spoken words** to save exactly what you said. Save an empty reference for silence. Review a mix of routine recordings and mistakes. Reviewing only mistakes will make everyday accuracy look worse.
+Only the desktop app in development mode (`vp env exec pnpm run dev`) can add, change or remove reviews. In History, play a recording and open **More actions** → **Review spoken words** (Developer only). Save exactly what you said or confirm no speech for silence. Review a mix of routine recordings and mistakes. Reviewing only mistakes will make everyday accuracy look worse.
+
+The development app saves reviews in `transcriptions-dev.db`. The command below reads `transcriptions.db`, so it scores existing reviews in the regular profile. It does not pick up new development reviews. Packaged apps keep existing reviews and still let you edit the displayed transcript.
 
 Run this command from the project folder.
 

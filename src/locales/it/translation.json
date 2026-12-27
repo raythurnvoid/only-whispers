@@ -236,6 +236,7 @@
       "rawTranscript": "Trascrizione grezza",
       "rawTranscriptDescription": "Quello che ha scritto il modello vocale, prima della pulizia.",
       "reviewWords": "Verifica le parole pronunciate",
+      "developerOnly": "Solo per sviluppatori",
       "editReview": "Modifica le parole verificate",
       "reviewHint": "Ascolta la registrazione. Verifica le parole, comprese le esitazioni, per valutare i modelli di trascrizione.",
       "removeReview": "Rimuovi la verifica",

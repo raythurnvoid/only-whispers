@@ -67,7 +67,12 @@ interface TranscriptionItemProps {
   onCopy: (text: string) => Promise<boolean>;
   onDelete: (id: number) => void;
   /** "reference" are the words that were really spoken. */
-  onEdit: (item: TranscriptionItemType, field: "text" | "reference") => void;
+  onEdit: (
+    item: TranscriptionItemType,
+    field: "text" | "reference",
+    opener?: HTMLElement | null
+  ) => void;
+  canReview?: boolean;
   onPlayAudio?: (id: number) => void;
   onShowAudioInFolder?: (id: number) => void;
   onCopyAudioPath?: (id: number) => void;
@@ -81,6 +86,7 @@ export default function TranscriptionItem({
   onCopy,
   onDelete,
   onEdit,
+  canReview = false,
   onPlayAudio,
   onShowAudioInFolder,
   onCopyAudioPath,
@@ -164,6 +170,18 @@ export default function TranscriptionItem({
       label: t("controlPanel.history.copyPath"),
       onSelect: () => onCopyAudioPath?.(item.id),
     },
+    canReview &&
+      hasAudio &&
+      (item.status === "completed" || (isFailed && item.stt_raw_text === "")) && {
+        key: "review",
+        icon: ListChecks,
+        label: t(
+          item.reference_text != null
+            ? "controlPanel.history.editReview"
+            : "controlPanel.history.reviewWords"
+        ),
+        onSelect: () => onEdit(item, "reference", moreButtonRef.current),
+      },
     {
       key: "delete",
       icon: Trash2,
@@ -284,6 +302,7 @@ export default function TranscriptionItem({
               <DropdownMenuItem
                 key={key}
                 onSelect={onSelect}
+                disabled={isRetrying}
                 className={cn(
                   "gap-2.5",
                   destructive && "text-destructive focus:bg-destructive/8 focus:text-destructive"
@@ -291,6 +310,11 @@ export default function TranscriptionItem({
               >
                 <Icon size={14} className="shrink-0 opacity-70" />
                 {label}
+                {key === "review" && (
+                  <span className="ms-auto rounded-md bg-foreground/8 px-1.5 py-0.5 text-xs text-muted-foreground">
+                    {t("controlPanel.history.developerOnly")}
+                  </span>
+                )}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
@@ -345,21 +369,6 @@ export default function TranscriptionItem({
           <p dir="auto" className={TRANSCRIPT_TEXT_CLASS}>
             {item.text}
           </p>
-        )}
-        {(item.status === "completed" || (isFailed && item.stt_raw_text === "")) && hasAudio && (
-          <button
-            type="button"
-            className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline"
-            onClick={() => onEdit(item, "reference")}
-            disabled={isRetrying}
-          >
-            <ListChecks size={13} />
-            {t(
-              item.reference_text != null
-                ? "controlPanel.history.editReview"
-                : "controlPanel.history.reviewWords"
-            )}
-          </button>
         )}
         {hasKeptText && (
           <p dir="auto" className={cn("mt-2", TRANSCRIPT_TEXT_CLASS)}>

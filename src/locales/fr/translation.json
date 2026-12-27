@@ -236,6 +236,7 @@
       "clearAllErrorTitle": "Impossible d'effacer l'historique",
       "clearAllErrorDescription": "Une erreur est survenue. Veuillez réessayer.",
       "reviewWords": "Vérifier les mots prononcés",
+      "developerOnly": "Développeur uniquement",
       "editReview": "Modifier les mots vérifiés",
       "reviewHint": "Écoutez l’enregistrement. Vérifiez les mots, y compris les hésitations, pour évaluer les modèles de transcription.",
       "removeReview": "Supprimer la vérification",

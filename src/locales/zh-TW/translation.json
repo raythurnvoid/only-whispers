@@ -236,6 +236,7 @@
       "rawTranscript": "原始轉錄",
       "rawTranscriptDescription": "語音模型寫出的文字，尚未清理。",
       "reviewWords": "核對錄音原話",
+      "developerOnly": "僅限開發者",
       "editReview": "編輯已核對的原話",
       "reviewHint": "請聆聽錄音，核對實際說出的詞，包括語助詞。核對後的文字將用於評估語音辨識模型。",
       "removeReview": "撤銷核對",

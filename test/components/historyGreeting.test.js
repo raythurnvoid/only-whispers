@@ -21,7 +21,9 @@ async function mountHistoryView(t) {
   t.after(async () => {
     if (root) await React.act(async () => root.unmount());
   });
-  installBrowserGlobals(t);
+  installBrowserGlobals(t, {
+    window: { electronAPI: { canReviewTranscriptions: async () => false } },
+  });
   const container = installInteractiveDom(t);
   const vite = await createRendererServer(t, {
     cachePrefix: "only-whispers-history-greeting-test-",

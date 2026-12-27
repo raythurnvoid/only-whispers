@@ -6,6 +6,7 @@ import { buildPluginPage } from "../../utils/pluginPage";
 /** A plugin's own page. Its frame cannot reach the app, so the two only send messages. */
 export default function PluginPage({ id, name }: { id: string; name: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const edge = useRef<HTMLDivElement>(null);
   const [srcDoc, setSrcDoc] = useState("");
   const [height, setHeight] = useState(0);
   const [menu, setMenu] = useState<{ top: number; bottom: number; height: number }>();
@@ -13,19 +14,23 @@ export default function PluginPage({ id, name }: { id: string; name: string }) {
   // The row keeps its normal height. Only the frame grows to fit the visible list.
   useLayoutEffect(() => {
     const el = frame.current;
-    if (!el || !menu) return;
+    const border = edge.current;
+    if (!el || !border || !menu) return;
     const pane = el.closest(".overflow-y-auto");
     if (!pane) return;
     const place = () => {
       const bounds = pane.getBoundingClientRect();
       const y = el.parentElement!.getBoundingClientRect().top;
-      const above = Math.floor(y + menu.top - bounds.top);
-      const below = Math.floor(bounds.bottom - y - menu.bottom);
+      // Leave space for the shadow inside the scrolling pane.
+      const above = Math.floor(y + menu.top - bounds.top) - 16;
+      const below = Math.floor(bounds.bottom - y - menu.bottom) - 16;
       const up = below < menu.height && above > below;
       const size = Math.max(0, Math.min(menu.height, up ? above : below));
       const extra = Math.max(0, up ? size - menu.top : menu.bottom + size - height);
       el.style.top = up ? `-${extra}px` : "0";
       el.style.height = `${height + extra}px`;
+      border.style.top = `${up ? menu.top - size : menu.bottom}px`;
+      border.style.height = `${size}px`;
       el.contentWindow?.postMessage({ type: "place", up, size }, "*");
     };
     const outside = (event: PointerEvent) => {
@@ -113,6 +118,13 @@ export default function PluginPage({ id, name }: { id: string; name: string }) {
         className="block w-full"
         style={menu ? { position: "absolute", zIndex: 1 } : { height }}
       />
+      {menu && (
+        <div
+          ref={edge}
+          aria-hidden="true"
+          className="floating-edge pointer-events-none absolute inset-x-0 z-[2] rounded-sm"
+        />
+      )}
     </div>
   );
 }

@@ -236,6 +236,7 @@
       "rawTranscript": "原始转录",
       "rawTranscriptDescription": "语音模型写出的文字，尚未清理。",
       "reviewWords": "核对录音原话",
+      "developerOnly": "仅限开发者",
       "editReview": "编辑已核对的原话",
       "reviewHint": "请听录音，核对实际说出的词，包括语气词。核对后的文字将用于评估语音识别模型。",
       "removeReview": "撤销核对",
