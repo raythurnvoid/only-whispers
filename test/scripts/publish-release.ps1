@@ -27,18 +27,31 @@ $publisher = [scriptblock]::Create($code)
 $env:CI = $null
 
 function Assert-Locked($path) {
-    try { [IO.File]::AppendAllText($path, 'changed') } catch [IO.IOException] { $state.locks++; return }
+    if ($case -eq 'joint' -and [IO.Path]::GetFileName($path) -ceq 'windows.zip') {
+        $changed = $data.Clone()
+        $changed["$exe.blockmap"] = 'swapped'
+        $swap = New-Pack $winNames $changed
+        try { [IO.File]::WriteAllBytes($path, $swap) } catch [IO.IOException] {
+            $state.locks++
+            [Console]::WriteLine('Blocked full ZIP replacement after hashing windows.zip')
+            return
+        }
+        throw 'Replaced the checked Windows ZIP before extraction.'
+    }
+    # Allow the publisher's open writer so only its lock can block this write.
+    try { $writer = [IO.File]::Open($path, 'Append', 'Write', 'ReadWrite') } catch [IO.IOException] { $state.locks++; return }
+    try { $writer.WriteByte(1) } finally { $writer.Dispose() }
     throw "Not locked: $path"
 }
 function Get-Digest([byte[]]$bytes) {
     'sha256:' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
 }
-function New-Pack($names) {
+function New-Pack($names, $contents = $data) {
     $buffer = [IO.MemoryStream]::new()
     $zip = [IO.Compression.ZipArchive]::new($buffer, 'Create', $true)
     foreach ($n in $names) {
         $entry = $zip.CreateEntry($n).Open()
-        $entry.Write([Text.Encoding]::UTF8.GetBytes($data[$n.Replace(' ','-')]))
+        $entry.Write([Text.Encoding]::UTF8.GetBytes($contents[$n.Replace(' ','-')]))
         $entry.Dispose()
     }
     $zip.Dispose()
@@ -75,7 +88,7 @@ function Invoke-FakeApi($endpoint) {
         "$base/actions/runs/101" { return $runInfo | ConvertTo-Json }
         "$base/actions/runs/101/attempts/$attempt/jobs" { return @{jobs=$jobList} | ConvertTo-Json -Depth 4 }
         "$base/actions/runs/101/artifacts" { return @{total_count=$live.Count;artifacts=$live} | ConvertTo-Json -Depth 5 }
-        "$base/commits/v$v" { return $commit }
+        "$base/commits/v$v" { if ($case -eq 'mac-tag') { return 'wrong' }; return $commit }
         "$base/releases/tags/v$v" { return $remote | ConvertTo-Json -Depth 5 }
         "$base/releases" {
             $state.create++
@@ -97,6 +110,9 @@ function Invoke-FakeApi($endpoint) {
                 'size' { $remote.assets[0].size++ }
                 'digest' { ($remote.assets | Where-Object name -eq 'latest.yml').digest='changed' }
                 'extra' { $remote.assets+=@{name='extra'} }
+                'mac-lost' {
+                    if ($state.read -eq 4) { ($remote.assets | Where-Object name -CEQ $state.sent[0]).digest='changed' }
+                }
             }
             return $remote | ConvertTo-Json -Depth 5
         }
@@ -134,7 +150,7 @@ $reject = [ordered]@{
     'damaged'='checksum'; 'no-map'='Incomplete macos'; 'duplicate-file'='Unexpected macos'; 'case'='Unexpected windows'
 }
 $draft = @{id='identity';target='identity';extra='draft assets';duplicate='changed release';digest='changed release';size='changed release';'late-tag'='already has'}
-$cases = @($reject.Keys) + @('joint') + @($draft.Keys) + @('windows-first','mac-interrupt','mac-resume','mac-repeat')
+$cases = @('joint') + @($reject.Keys) + @($draft.Keys) + @('windows-first','mac-tag','mac-existing','mac-lost','mac-interrupt','mac-resume','mac-repeat')
 foreach ($case in $cases) {
     $first = $case -in 'windows-first','no-failure'
     $recover = $case.StartsWith('mac-')
@@ -176,6 +192,8 @@ foreach ($case in $cases) {
     }
     $remote = @{id=901;draft=$true;prerelease=$false;tag_name="v$v";target_commitish=$commit;assets=@()}
     if ($recover) { $remote=$prior; $remote.draft=$false }
+    if ($case -in 'mac-tag','mac-existing','mac-lost') { $remote=$prior.Clone() }
+    if ($case -eq 'mac-existing') { $remote.assets+=@{name=$bundle;size=3;state='uploaded';digest='changed'} }
     $state = @{remote=$remote;sign=0;create=0;publish=0;read=0;sent=@();locks=0;tags=0}
     $errorText = $where = ''
     try { & $publisher -RunId 101 -ReviewFile $reviewPath @options } catch { $errorText=$_.Exception.Message; $where=$_.ScriptStackTrace }
@@ -184,10 +202,15 @@ foreach ($case in $cases) {
     if ($reject.Contains($case)) {
         if ($state.sign -or $state.create -or $sent -or $state.publish -or $errorText -notmatch $reject[$case]) { throw "Expected rejection before signing: $trace $where" }
     } elseif ($recover) {
-        $expected = @{'mac-interrupt'=1;'mac-resume'=4;'mac-repeat'=0}
+        $expected = @{'mac-tag'=0;'mac-existing'=0;'mac-lost'=4;'mac-interrupt'=1;'mac-resume'=4;'mac-repeat'=0}
+        $trace += " files=$($state.sent -join ',')"
         if ($state.sign -or $state.create -or $state.publish -or $sent -ne $expected[$case] -or
+            $state.read -ne $sent -or ($case -ne 'mac-resume' -and 'latest-mac.yml' -in $state.sent) -or
+            ($case -eq 'mac-tag' -and $errorText -ne 'Wrong release tag.') -or
+            ($case -eq 'mac-existing' -and $errorText -ne "Missing or changed release file: $bundle.") -or
+            ($case -eq 'mac-lost' -and $errorText -ne "Missing or changed release file: $($state.sent[0]).") -or
             ($case -eq 'mac-interrupt' -and $errorText -ne 'Interrupted Mac upload.') -or
-            ($case -ne 'mac-interrupt' -and ($errorText -or $remote.assets.Count -ne 8)) -or
+            ($case -in 'mac-resume','mac-repeat' -and ($errorText -or $remote.assets.Count -ne 8)) -or
             ($case -eq 'mac-resume' -and $state.sent[-1] -cne 'latest-mac.yml')) { throw "Recovery: $trace $where" }
     } else {
         $count = if ($first) { 3 } else { 8 }
