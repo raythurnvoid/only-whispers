@@ -29,20 +29,17 @@ function signWindowsUpdate(dir, privateKey, pin) {
     key: privateKey,
     dsaEncoding: "ieee-p1363",
   }).toString("base64");
-  fs.writeFileSync(manifest, yaml.dump(info, { lineWidth: -1 }));
-  const signed = yaml.load(fs.readFileSync(manifest, "utf8"));
-  verifyInstallerSync(installer, verifyUpdate("only-whispers", signed, pin));
+  const signed = yaml.dump(info, { lineWidth: -1 });
+  verifyInstallerSync(installer, verifyUpdate("only-whispers", yaml.load(signed), pin));
+  return signed;
 }
 
 if (require.main === module) {
   const pin = fs.readFileSync(path.join(__dirname, "../src/helpers/windows-update.pem"));
   const key = fs.readFileSync(0);
   try {
-    signWindowsUpdate(
-      process.argv[2],
-      createPrivateKey({ key, format: "der", type: "pkcs8" }),
-      pin
-    );
+    const privateKey = createPrivateKey({ key, format: "der", type: "pkcs8" });
+    process.stdout.write(signWindowsUpdate(process.argv[2], privateKey, pin));
   } finally {
     key.fill(0);
   }

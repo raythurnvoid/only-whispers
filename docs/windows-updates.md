@@ -8,8 +8,8 @@ Check compatibility first. A private build using the public feed can take a high
 
 1. Use a new stable version in `package.json`. Check the Test run for that commit on main. Run `gh workflow run release.yml --ref main`. This builds artifacts only. Check the Windows job and the Mac signing checks.
 2. On the trusted Windows publisher, use a clean checkout of that exact commit with Node 24, pnpm, PowerShell 7.4 or newer and GitHub CLI. Run `vp env exec pnpm install --frozen-lockfile`.
-3. To publish, run `pwsh -NoProfile -File scripts/publish-release.ps1 -RunId <run-id>`. It checks the workflow commit and artifact hashes, renames the installer and blockmap to match the feed, checks the installer, signs and rechecks the feed. It checks the uploaded draft before marking it latest. If a draft fails, inspect it before trying again. Never publish an unsigned Windows feed by hand.
-4. If the Mac job failed, Windows can go first. Run `gh run rerun <run-id> --failed`. After the Mac checks pass, repeat step 3 with `-MacOnly` to add just the Mac files to that tag.
+3. To publish, run `pwsh -NoProfile -File scripts/publish-release.ps1 -RunId <run-id>`. It checks the workflow commit and artifact hashes, renames the installer and blockmap to match the feed, checks the installer, signs and rechecks the feed. It checks the draft ID, tag, commit and all uploaded files before marking it latest. If interrupted, check the release state first. Keep an incomplete draft hidden. Have the release owner resolve it and check the tag before starting a fresh draft. Never publish it by hand.
+4. If the Mac job failed, Windows can go first. Run `gh run rerun <run-id> --failed`. After the Mac checks pass, repeat step 3 with `-MacOnly` to add just the Mac files to that tag. After an interruption, repeat the same command. It reuses matching files and adds the Mac feed last. If a file is incomplete or differs, stop and ask the release owner to resolve it.
 
 ## Identity and recovery
 

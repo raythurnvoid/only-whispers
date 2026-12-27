@@ -36,12 +36,14 @@ test("the publisher checks the exact build and leaves legacy metadata and files 
   fs.writeFileSync(file, bytes);
   const other = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   assert.throws(() => signWindowsUpdate(dir, other.privateKey, pin), /Wrong update key/);
-  publish();
-  const signed = yaml.load(fs.readFileSync(manifest, "utf8"));
+  const output = publish();
+  assert.equal(fs.readFileSync(manifest, "utf8"), yaml.dump(info));
+  const signed = yaml.load(output);
   assert.deepEqual(verifyUpdate("only-whispers", signed, pin), info.files[0]);
   delete signed.updateSignature;
   assert.deepEqual(signed, info);
   assert.ok(fs.readFileSync(file).equals(bytes));
   assert.equal(fs.readFileSync(file + ".blockmap", "utf8"), "blockmap");
+  fs.writeFileSync(manifest, output);
   assert.throws(publish, "never replace a signature");
 });
