@@ -1,9 +1,29 @@
+const childProcess = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { NsisUpdater } = require("electron-updater");
 const { verifyUpdate, verifyInstaller, verifyInstallerSync } = require("./windows-update.cjs");
 
 const publicKey = fs.readFileSync(path.join(__dirname, "windows-update.pem"));
+
+// Keep a read handle that denies writes and deletion through process creation.
+// Windows PowerShell ships with Windows. Never retry an unlocked path via the shell.
+const launchInstaller = `
+$ErrorActionPreference = 'Stop'
+$file = [IO.File]::Open($env:OW_INSTALLER, 'Open', 'Read', 'Read')
+try {
+  $path = $env:OW_INSTALLER
+  while ($path) {
+    if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link' }
+    $path = [IO.Path]::GetDirectoryName($path)
+  }
+  $hash = [Security.Cryptography.SHA512]::Create().ComputeHash($file)
+  if ([Convert]::ToBase64String($hash) -cne $env:OW_SHA512) { throw 'Installer changed' }
+  $start = [Diagnostics.ProcessStartInfo]::new($env:OW_INSTALLER, $env:OW_ARGS)
+  $start.UseShellExecute = $false
+  [Diagnostics.Process]::Start($start) | Out-Null
+} finally { $file.Dispose() }
+`;
 
 class WindowsUpdater extends NsisUpdater {
   disableWebInstaller = true;
@@ -56,24 +76,33 @@ class WindowsUpdater extends NsisUpdater {
         throw new Error("No verified Windows installer");
       }
       verifyInstallerSync(this.installerPath, this.verified.file);
+      const args = ["--updated"];
+      if (options.isSilent) args.push("/S");
+      if (options.isForceRunAfter) args.push("--force-run");
+      const powershell = path.join(
+        process.env.SystemRoot,
+        "System32/WindowsPowerShell/v1.0/powershell.exe"
+      );
+      childProcess.execFileSync(
+        powershell,
+        ["-NoProfile", "-NonInteractive", "-Command", launchInstaller],
+        {
+          windowsHide: true,
+          stdio: "ignore",
+          env: {
+            ...process.env,
+            OW_INSTALLER: this.verified.path,
+            OW_SHA512: this.verified.file.sha512,
+            OW_ARGS: args.join(" "),
+          },
+        }
+      );
+      return true;
     } catch (error) {
       this.verified = null;
       // Force Electron to check the disk cache again on the next attempt.
       this.downloadedUpdateHelper = null;
       this.quitAndInstallCalled = false;
-      throw error;
-    }
-    return super.doInstall(options);
-  }
-
-  // NSIS can retry through elevate.exe after the first launch fails.
-  async spawnLog(command, args) {
-    if (command !== this.installerPath) verifyInstallerSync(args[0], this.verified.file);
-    try {
-      return await super.spawnLog(command, args);
-    } catch (error) {
-      // Do not open a missing installer through the shell if it reappears.
-      if (error.code === "ENOENT") throw new Error("Windows installer disappeared");
       throw error;
     }
   }

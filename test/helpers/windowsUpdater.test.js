@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const childProcess = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -62,9 +63,19 @@ function setup(t, current = "1.0.0") {
   updater.disableDifferentialDownload = true;
   updater.logger = null;
   const launches = [];
-  const spawn = t.mock.method(BaseUpdater.prototype, "spawnLog", async (file, args) =>
-    launches.push({ file, args })
-  );
+  if (!process.env.SystemRoot) {
+    process.env.SystemRoot = dir;
+    t.after(() => delete process.env.SystemRoot);
+  }
+  const fallback = t.mock.method(BaseUpdater.prototype, "spawnLog", async () => {});
+  const spawn = t.mock.method(childProcess, "execFileSync", (command, args, { env }) => {
+    assert.equal(
+      command,
+      path.join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe")
+    );
+    assert.equal(env.OW_SHA512, info.sha512);
+    launches.push({ file: env.OW_INSTALLER, args: env.OW_ARGS.split(" ") });
+  });
   const feed = { info, contents, downloads: 0 };
   const tag = "v" + info.version;
   const base = "/raythurnvoid/only-whispers/releases";
@@ -92,6 +103,7 @@ function setup(t, current = "1.0.0") {
     feed,
     launches,
     spawn,
+    fallback,
     shell,
     cache: path.join(dir, "only-whispers-updater"),
   };
@@ -200,22 +212,26 @@ test("a late blockmap failure clears cached trust before restart or quit", async
 
 for (const code of ["EACCES", "UNKNOWN", "ENOENT"]) {
   test(`a failed launch (${code}) never retries changed bytes`, async (t) => {
-    const { updater, spawn, shell, cache } = setup(t);
-    process.resourcesPath = cache;
-    t.after(() => delete process.resourcesPath);
+    const { updater, spawn, fallback, shell, app, launches } = setup(t);
     await updater.checkForUpdates();
     const [file] = await updater.downloadUpdate();
-    spawn.mock.mockImplementationOnce(async () => {
+    spawn.mock.mockImplementationOnce(() => {
       fs.writeFileSync(file, "X" + contents.slice(1));
       throw Object.assign(new Error("fake launch failed"), { code });
     });
     const error = t.mock.fn();
     updater.on("error", error);
-    updater.quitAndInstall(true, true);
-    await new Promise(setImmediate);
-    assert.equal(spawn.mock.callCount(), 1, "no elevation");
-    assert.equal(shell.openPath.mock.callCount(), 0, "no shell fallback");
+    assert.equal(updater.quitAndInstall(true, true), false);
     assert.equal(error.mock.callCount(), 1);
+    app.exit(0);
+    assert.equal(spawn.mock.callCount(), 1, "no automatic retry");
+    assert.equal(fallback.mock.callCount(), 0, "no elevation");
+    assert.equal(shell.openPath.mock.callCount(), 0, "no shell fallback");
+    await updater.checkForUpdates();
+    await updater.downloadUpdate();
+    assert.equal(updater.quitAndInstall(true, true), true);
+    assert.equal(launches.length, 1);
+    await new Promise(setImmediate);
   });
 }
 
