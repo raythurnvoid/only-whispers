@@ -472,10 +472,14 @@ test("false senders do not take all places, and a lot of packets no time", async
     }
   }
   await new Promise((resolve) => setTimeout(resolve, 200));
-  assert.equal((await dictate(await connect(t, laptop, phone))).text, "hello test");
-  // At most once a second.
+  const connection = await connect(t, laptop, phone);
+  // Packet checks share the network list for one second.
   const seconds = (performance.now() - started) / 1000;
   assert.ok(reads <= 1 + seconds, `the networks were read ${reads} times in ${seconds} s`);
+  // Windows checks the Tailscale address separately for the paired reply.
+  const packetReads = reads;
+  assert.equal((await dictate(connection)).text, "hello test");
+  assert.equal(reads - packetReads, process.platform === "win32" ? 1 : 0);
 });
 
 test("a packet that is no search for this PC does not ask for its networks", async (t) => {

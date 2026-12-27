@@ -79,6 +79,7 @@ test("the live worker decodes a full segment before release and keeps the batch 
   assert.equal(expected.timing.gpuMs, undefined);
   assert.deepEqual(decoded, [416800, 95200]);
   decoded.length = 0;
+  progress.length = 0;
   worker.emit("message", { live: true, ffmpeg: "ffmpeg", queuedEpochMs: Date.now() });
   const written = once(replies, "reply");
   worker.emit("message", { chunk: samples });
@@ -163,6 +164,7 @@ test("drafts decode only a copy of the tail and never change either quiet cut", 
   const batch = await ask({ input: "batch", ffmpeg: "fake", gpu });
   const expected = calls.splice(0);
   assert.equal(batch.text, "Again, again. Again, again. Tail!");
+  progress.length = 0;
   worker.emit("message", { live: true, ffmpeg: "fake", gpu, queuedEpochMs: 1 });
   const more = async (start, end) => {
     assert.ok((await ask({ chunk: samples.subarray(start * 64000, end * 64000) })).written);

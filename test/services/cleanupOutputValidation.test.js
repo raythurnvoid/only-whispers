@@ -161,9 +161,18 @@ test("cleanup validates completed provider output using the request's prompt set
       cleanupProvider: "openai",
       cleanupModel: "gpt-6-luna",
     });
-    window.electronAPI.chatgptSocketResponse = async () => ({ success: true, text: DUPLICATE });
-    const row = { id: 123, text: RAW, raw_text: RAW };
-    window.electronAPI.retryTranscription = async () => ({ success: true, transcription: row });
+    const history = [{ id: 123, desktop_rev: 7, text: RAW, raw_text: RAW }];
+    const socket = t.mock.method(window.electronAPI, "chatgptSocketResponse");
+    let reply = DUPLICATE;
+    const provider = t.mock.method(
+      globalThis,
+      "fetch",
+      async () =>
+        new Response(
+          `data: ${JSON.stringify({ type: "response.output_text.delta", delta: reply })}\n\n` +
+            'data: {"type":"response.completed"}\n\n'
+        )
+    );
     window.electronAPI.updateTranscriptionText = async () =>
       assert.fail("rejected cleanup must not overwrite the row");
     const source = fs.readFileSync(
@@ -196,21 +205,43 @@ test("cleanup validates completed provider output using the request's prompt set
     const { providerErrorToastProps } = await vite.ssrLoadModule("/utils/describeProviderError.ts");
     const { cleanSavedText } = await vite.ssrLoadModule("/utils/cleanSavedText.ts");
     const toasts = [];
-    let displayedRow;
     const retry = vm.runInNewContext(`${code}\nretry`, {
       window,
       getSettings: settingsModule.getSettings,
-      cleanSavedText,
+      history,
       setRetryingIds: () => {},
       updateInStore: (value) => {
-        displayedRow = value;
+        history[0] = value;
       },
       toast: (value) => toasts.push(value),
       t: (key) => key,
       providerErrorToastProps,
     });
-    await retry(row.id);
-    assert.strictEqual(displayedRow, row);
+    // Main asks the pill to clean up before returning the new row.
+    const retryRow = async (raw, options, warning) => {
+      const { id, desktop_rev: rev } = history[0];
+      const call = t.mock.fn(async (id, { rev }) => {
+        let failure;
+        const text = await cleanSavedText(raw, (error) => (failure = error), "test-retry");
+        return {
+          success: true,
+          transcription: { id, desktop_rev: rev + 1, text, raw_text: raw },
+          cleanupFailed: !!failure,
+          cleanupMessageKey: failure?.messageKey,
+          warning,
+        };
+      });
+      window.electronAPI.retryTranscription = call;
+      await retry(id, options);
+      assert.equal(call.mock.callCount(), 1);
+      const [sentId, settings] = call.mock.calls[0].arguments;
+      assert.equal(sentId, id);
+      assert.equal(settings.rev, rev);
+      assert.strictEqual(history[0], (await call.mock.calls[0].result).transcription);
+    };
+    await retryRow(RAW);
+    assert.equal(history[0].text, RAW);
+    assert.equal(history[0].raw_text, RAW);
     assert.ok(
       toasts.some(
         (toast) => toast.description === "hooks.audioRecording.errorDescriptions.cleanupDuplicated"
@@ -220,37 +251,31 @@ test("cleanup validates completed provider output using the request's prompt set
 
     // A clean retry confirms without a description.
     toasts.length = 0;
-    window.electronAPI.chatgptSocketResponse = async () => ({ success: true, text: RAW });
-    await retry(row.id);
+    reply = CLEAN;
+    await retryRow(RAW);
+    assert.equal(history[0].text, CLEAN);
+    assert.equal(history[0].raw_text, RAW);
     // Toasts are built in the vm's realm; copy them so deepEqual compares values.
     const shown = () => toasts.map((toast) => ({ ...toast }));
     assert.deepEqual(shown(), [{ title: "controlPanel.history.retrySuccess" }]);
 
-    const provider = t.mock.method(window.electronAPI, "chatgptSocketResponse");
+    provider.mock.resetCalls();
     for (const text of ["Hello!", "Please send me the report."]) {
-      const shortRow = { ...row, text, raw_text: text };
-      window.electronAPI.retryTranscription = async () => ({
-        success: true,
-        transcription: shortRow,
-      });
-      await retry(row.id);
-      assert.strictEqual(displayedRow, shortRow);
+      await retryRow(text);
+      assert.equal(history[0].text, text);
       assert.equal(provider.mock.callCount(), 0, "short retries must skip Luna");
+      assert.equal(socket.mock.callCount(), 0, "short retries must skip the socket");
     }
 
     // A partial result must say so, as dictation does, while still confirming the
     // retry or recovery the user asked for.
-    window.electronAPI.retryTranscription = async () => ({
-      success: true,
-      transcription: row,
-      warning: "truncated",
-    });
     for (const [options, title] of [
       [undefined, "controlPanel.history.retrySuccess"],
       [{ isRecover: true }, "controlPanel.history.discarded.recovered"],
     ]) {
       toasts.length = 0;
-      await retry(row.id, options);
+      if (options?.isRecover) history[0] = { ...history[0], status: "discarded" };
+      await retryRow(RAW, options, "truncated");
       assert.deepEqual(
         shown(),
         [{ title, description: "hooks.audioRecording.partialTranscription.description" }],
