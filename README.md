@@ -41,7 +41,7 @@ Check **Settings → AI Models** for download progress and any problems.
 
 Qwen removes filler words and fixes punctuation without a ChatGPT account. It runs on Windows x64, Linux x64 and Macs with Apple silicon. It can use the CPU if there is no suitable graphics card. On slower computers, cleanup can take up to 30 seconds. If the text is too long to finish in time, you may get the original text.
 
-If you sign in to ChatGPT, the app uses it for long dictations, custom instructions and cleanup when Qwen is slow or unavailable. If you stay signed out, Qwen tries to follow your instructions but can miss some.
+If you sign in to ChatGPT, the app uses it for long dictations, custom instructions and cleanup when Qwen is unavailable or runs on the CPU or a slow graphics card. If you stay signed out, Qwen tries to follow your instructions but can miss some.
 
 For development on Windows x64, install the Visual Studio 2022 C++ tools and run `pnpm run compile:cuda-speech` before using Kiita. The Windows package build runs this step automatically.
 

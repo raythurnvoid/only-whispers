@@ -2041,13 +2041,13 @@ class IPCHandlers {
             budgetText,
             examples: cleanTurns(examples),
             json: options?.json === true,
-            giveUpEarly: options?.giveUpEarly === true,
             startedAt: Number.isSafeInteger(options?.startedAt) ? options.startedAt : undefined,
             cancel: phoneText?.signal,
           }),
         };
       } catch (error) {
-        return { success: false, ready, error: error.message };
+        const timedOut = error.name === "TimeoutError";
+        return { success: false, ready, timedOut, error: error.message };
       }
     });
 

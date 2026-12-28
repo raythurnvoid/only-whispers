@@ -125,11 +125,6 @@ test("only the pill and the control panel main frames clean up locally", async (
       text: "Cleaned.",
     });
   }
-  await call("local-cleanup-request", frame(pill), "prompt", "text", { giveUpEarly: true });
-  assert.deepEqual(
-    model.cleanLocally.mock.calls.map((c) => c.arguments[2].giveUpEarly),
-    [false, false, true]
-  );
   const examples = [{ role: "user", content: "an example" }];
   await call("local-cleanup-warmup", frame(pill), "prompt", examples);
   await call("local-cleanup-warmup", frame(pill), "x".repeat(65537), []);
@@ -152,12 +147,18 @@ test("a bad or failed local request returns an error, never throws", async (t) =
     assert.equal((await call("local-cleanup-request", frame(pill), ...args)).success, false);
   }
   assert.equal(model.cleanLocally.mock.callCount(), 0);
-  model.cleanLocally = t.mock.fn(async () => {
-    throw new Error("Local cleanup is not ready.");
-  });
-  assert.deepEqual(await call("local-cleanup-request", frame(pill), "prompt", "text"), {
-    success: false,
-    ready: true,
-    error: "Local cleanup is not ready.",
-  });
+  for (const [error, timedOut] of [
+    [new Error("Local cleanup is not ready."), false],
+    [new DOMException("The operation was aborted due to timeout", "TimeoutError"), true],
+  ]) {
+    model.cleanLocally = t.mock.fn(async () => {
+      throw error;
+    });
+    assert.deepEqual(await call("local-cleanup-request", frame(pill), "prompt", "text"), {
+      success: false,
+      ready: true,
+      timedOut,
+      error: error.message,
+    });
+  }
 });

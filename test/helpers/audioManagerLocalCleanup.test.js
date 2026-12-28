@@ -108,6 +108,7 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
         await new Promise((resolve) => setTimeout(resolve, 20));
         calls.push({ name: "localCleanupSettled" });
         if (local === "fail") return { success: false, error: "Local cleanup is not ready." };
+        if (local === "timeout") return { success: false, ready: true, timedOut: true };
         if (typeof local === "function") return { success: true, ready: true, text: local(text) };
         if (local === "reply")
           return { success: true, ready: true, text: "Sure, I can help you with that." };
@@ -745,11 +746,6 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
     const run = await dictate({ local: "fail", speech: growing(SHORT), final: SHORT });
     assert.equal(run.mode, "local-and-luna");
     assert.equal(count("localCleanupRequest"), 1);
-    assert.equal(
-      calls.find((call) => call.name === "localCleanupRequest").args[2].giveUpEarly,
-      true,
-      "Luna can take over"
-    );
     assert.equal(count("chatgptSocketResponse"), 1);
     assert.ok(
       indexOf("chatgptSocketResponse") > indexOf("localCleanupSettled"),
@@ -767,11 +763,6 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
     const run = await dictate({ signedIn: false, local: "fail", speech: [SHORT], final: SHORT });
     assert.equal(run.mode, "local-only");
     assert.equal(count("localCleanupRequest"), 1);
-    assert.equal(
-      calls.find((call) => call.name === "localCleanupRequest").args[2].giveUpEarly,
-      false,
-      "a slow answer is used"
-    );
     assert.deepEqual(lunaCalls(), [], "no Luna call in local-only");
     assert.equal(run.result.text, SHORT);
     assert.equal(run.result.cleanupFailure?.messageKey, LOCAL_FAILED);
@@ -1121,12 +1112,16 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
 
     await retryRow(SHORT, { ready: true, signedIn: true, local: "fail" });
     assert.equal(count("fetch"), 1, "a failed local retry goes to Luna once");
-    assert.equal(
-      calls.find((call) => call.name === "localCleanupRequest").args[2].giveUpEarly,
-      true
-    );
     assert.ok(indexOf("fetch") > indexOf("localCleanupSettled"));
     assert.equal(saved, LUNA_TEXT);
+
+    for (const upload of [false, true]) {
+      await retryRow(SHORT, { upload, ready: true, signedIn: true, local: "timeout" });
+      assert.equal(count("localCleanupRequest"), 1);
+      assert.deepEqual(lunaCalls(), [], "no answer in time never means Luna");
+      assert.equal(saved, SHORT, "the raw row stays");
+      assert.ok(toasts.some((toast) => toast.description === LOCAL_FAILED));
+    }
 
     for (const options of [
       { ready: true, signedIn: false, local: "fail" },
@@ -1274,10 +1269,9 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
       assert.equal(result.text, tidy(LONG), error);
       assert.equal(count("fetch"), http, error);
       assert.equal(count("localCleanupRequest"), 1);
-      const [[prompt, input, options]] = argsOf("localCleanupRequest");
+      const [[prompt, input]] = argsOf("localCleanupRequest");
       assert.ok(input.startsWith(BLOCK));
       assert.ok(prompt.includes(LOCAL_RULES));
-      assert.equal(options.giveUpEarly, false);
       assert.equal(result.cleanupApplied, true);
       assert.equal(result.cleanupFailure, undefined);
       const [[row]] = argsOf("logCleanupOutcome");
@@ -1335,7 +1329,7 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
     for (const wait of [1000, 29000, 31000]) {
       const manager = await dictate({ final: SHORT, ready: "slow", prepareOnly: true });
       const warm = t.mock.fn(() => {
-        runner.connection = { slow: 0 };
+        runner.connection = {};
         runner.controller = new AbortController();
       });
       const runner = Object.assign(Object.create(LocalCleanup.prototype), {
@@ -1525,6 +1519,27 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
     assert.equal(count("localCleanupRequest"), 1);
     assert.equal(batch.result.text, raw);
     assert.deepEqual(lunaCleanups(), []);
+  });
+
+  await t.test("a Qwen without an answer in time keeps the raw text, never Luna", async () => {
+    for (const words of [4, 5, 6, 49]) {
+      const final = firstWords(LONG, words);
+      const run = await dictate({ local: "timeout", final });
+      assert.equal(run.mode, "local-and-luna");
+      assert.equal(count("localCleanupRequest"), 1);
+      assert.deepEqual(lunaCleanups(), [], `${words} words: time never means Luna`);
+      assert.deepEqual(run.providers, ["local"], "the pill never names Luna");
+      assert.equal(run.result.text, final);
+      assert.equal(run.result.cleanupFailure?.messageKey, LOCAL_FAILED);
+      const [[row]] = argsOf("logCleanupOutcome");
+      assert.deepEqual([row.localFallback, row.cleanupFailed], [false, true]);
+    }
+    for (const local of ["fail", "reply"]) {
+      const final = firstWords(LONG, 6);
+      await dictate({ local, final, lunaText: tidy(final) });
+      assert.equal(count("localCleanupRequest"), 1);
+      assert.equal(lunaCleanups().length, 1, "a crash or a refused answer goes to Luna once");
+    }
   });
 
   await t.test("only Qwen joins a word when the model and field agree", async () => {

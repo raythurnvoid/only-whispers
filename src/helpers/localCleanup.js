@@ -109,11 +109,9 @@ const END_MS = 3000;
 const START_MS = 10 * 60000;
 const REQUEST_MS = 15000;
 const SLOW_TIMEOUT_MS = 30000;
-// Signed in, nobody waits longer than this for Qwen: Luna takes over. 9 of 273
+// A cleanup over this limit logs the state of the card. The graphics test uses it too. 9 of 273
 // real calls took longer (5.5 s or more), the others up to 4.1 s (FINDINGS, 2026-12-23).
 const SLOW_MS = 4500;
-// Then the slow answer can finish in the background. A runner that needs longer is stuck.
-const STUCK_MS = 60000;
 // The cleanup answer with a field context: the position first, then the text.
 const CLEANUP_JSON = {
   type: "json_schema",
@@ -347,7 +345,7 @@ class LocalCleanup {
 
   // A CPU process can be asleep while the model is available.
   isReady() {
-    return !!this.connection && !this.runtimeError && !this.connection.slow;
+    return !!this.connection && !this.runtimeError && !this.connection.checking;
   }
 
   availability() {
@@ -937,7 +935,7 @@ class LocalCleanup {
     signal.throwIfAborted();
     const url = `http://127.0.0.1:${port}`;
     const key = randomUUID();
-    const connection = { url, key, device: device.name, slow: 0, openRequests: 0 };
+    const connection = { url, key, device: device.name, openRequests: 0 };
     // When `signal` aborts, our open requests end first. The program ends after that.
     const end = new AbortController();
     const stop = () => {
@@ -1142,7 +1140,6 @@ class LocalCleanup {
     if (check) {
       connection.checkAfterLoss = false;
       connection.checking = true;
-      connection.slow++;
     }
     this.primedPrompt = systemPrompt;
     const { signal } = this.controller;
@@ -1152,10 +1149,7 @@ class LocalCleanup {
       if (this.connection === connection) this.primedPrompt = null;
       if (check) this.runnerFailed(connection, signal, error);
     } finally {
-      if (check) {
-        connection.checking = false;
-        connection.slow--;
-      }
+      if (check) connection.checking = false;
     }
   }
 
@@ -1234,20 +1228,11 @@ class LocalCleanup {
 
   // budgetText: the text the answer's length is measured against (the user
   // text without the field context); defaults to the whole user text.
-  // giveUpEarly: stop waiting for a slow answer after SLOW_MS. The runner is not
-  // used again until that answer is done, and then it is back without a restart.
   // cancel: a signal that ends only this request, never the runner.
   async answer(
     systemPrompt,
     userText,
-    {
-      budgetText = userText,
-      examples = [],
-      json = false,
-      recordingId,
-      giveUpEarly = false,
-      cancel,
-    } = {},
+    { budgetText = userText, examples = [], json = false, recordingId, cancel } = {},
     signal
   ) {
     const connection = this.isReady() && this.connection;
@@ -1257,36 +1242,26 @@ class LocalCleanup {
     const maxTokens = Math.min(1500, Math.round(words * 2.2 + 64));
     const startedAt = Date.now();
     let card;
-    let giveUp;
-    const slow = new Promise((_resolve, reject) => {
-      giveUp = reject;
-    });
     const timer = setTimeout(() => {
       card = this.runtime ? {} : this.readCard(connection.pid);
-      if (!giveUpEarly) return;
-      connection.slow++;
-      giveUp(new Error("Local cleanup is too slow."));
     }, SLOW_MS);
     // Never text.
     const log = async (level, message, details) => {
       const entry = { recordingId, ms: Date.now() - startedAt, maxTokens, ...details };
       this.logger[level](message, { ...entry, ...(await card) }, "local-cleanup");
     };
-    const answer = this.complete(
+    return this.complete(
       connection,
       systemPrompt,
       userText,
       maxTokens,
       // A long answer takes longer: 30 ms per token is half the normal speed.
-      signal ? SLOW_TIMEOUT_MS : giveUpEarly ? STUCK_MS : REQUEST_MS + maxTokens * 30,
+      signal ? SLOW_TIMEOUT_MS : REQUEST_MS + maxTokens * 30,
       AbortSignal.any([signal ?? this.controller.signal, ...(cancel ? [cancel] : [])]),
       examples,
       json
     )
-      .finally(() => {
-        clearTimeout(timer);
-        if (card && giveUpEarly) connection.slow--;
-      })
+      .finally(() => clearTimeout(timer))
       .then(
         (choice) => {
           this.primedPrompt = systemPrompt;
@@ -1327,7 +1302,6 @@ class LocalCleanup {
           throw error;
         }
       );
-    return Promise.race([answer, slow]);
   }
 
   // Read during a slow call. Windows can move the runner's memory off a full

@@ -63,14 +63,13 @@ async function cleanUp(text: string, backgroundId?: string): Promise<string> {
       requireCompleteOutput: true,
       cleanupStartedAt: startedAt,
       ...(backgroundId ? { background: true, requestId: backgroundId } : {}),
-      ...(local
-        ? { provider: "local", giveUpEarly: route === "local" && mode === "local-and-luna" }
-        : {}),
+      ...(local ? { provider: "local" } : {}),
     });
   let cleaned = text;
   if (route === "local") {
     cleaned = await clean(true).catch((error) => {
-      if (mode !== "local-and-luna" || isShortDictation(text)) throw error;
+      const timedOut = error.code === "LOCAL_CLEANUP_TIMEOUT";
+      if (mode !== "local-and-luna" || isShortDictation(text) || timedOut) throw error;
       return clean(false);
     });
   } else if (route === "luna") {

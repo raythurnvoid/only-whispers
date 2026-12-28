@@ -54,7 +54,6 @@ export const localProvider: InferenceProvider = {
         budgetText: wrapCleanupTranscript(input) + note,
         recordingId: config.cleanupTiming?.recordingId,
         json: !!field,
-        giveUpEarly: config.giveUpEarly,
         startedAt: config.cleanupStartedAt,
         phoneTextId: config.background ? config.requestId : undefined,
         examples,
@@ -82,7 +81,7 @@ export const localProvider: InferenceProvider = {
       throw failure(
         result?.error ||
           (result?.success ? "Local cleanup returned no text." : "Local cleanup is not available."),
-        "LOCAL_CLEANUP_FAILED"
+        result?.timedOut ? "LOCAL_CLEANUP_TIMEOUT" : "LOCAL_CLEANUP_FAILED"
       );
     }
     // The model sometimes ends a line with spaces (a Markdown line break).

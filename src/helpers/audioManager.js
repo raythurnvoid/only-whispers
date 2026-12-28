@@ -2510,8 +2510,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     const recording = this._cleanupModePromise;
     const short = isShortDictation(text);
     const model = getEffectiveCleanupModel();
-    const canUseLuna =
-      route === "local" && !outcome.lunaFallback && this.cleanupMode === "local-and-luna";
+    const canUseLuna = !outcome.lunaFallback && this.cleanupMode === "local-and-luna";
     const local = async () => {
       outcome.cleanup = "local";
       outcome.startedAt = performance.now();
@@ -2521,7 +2520,6 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           ...config,
           fieldContext: short ? null : config.fieldContext,
           provider: "local",
-          giveUpEarly: canUseLuna,
         });
         if (!wasCancelled() && recording === this._cleanupModePromise)
           window.electronAPI?.cancelCleanupReads?.();
@@ -2536,7 +2534,9 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         return await local();
       } catch (error) {
         outcome.backstop = error.fieldContextRejection ?? null;
-        if (wasCancelled() || short || !canUseLuna) {
+        // Only the number of words picks the model, so a Qwen that takes too long never means Luna.
+        const timedOut = error.code === "LOCAL_CLEANUP_TIMEOUT";
+        if (wasCancelled() || short || !canUseLuna || timedOut) {
           outcome.cleanupFailed = true;
           throw error;
         }

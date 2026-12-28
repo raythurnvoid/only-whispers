@@ -34,7 +34,7 @@ test("only Windows CUDA can select Kiita, even when cleanup has a working device
     speech.cuda = windowsCuda ? {} : null;
     speech.cleanup = { checkGpu: async () => ({ unsupported }) };
     speech.qwen = runner;
-    runner.connection = { device: "Radeon", slow: 0 };
+    runner.connection = { device: "Radeon" };
     assert.equal(await speech.runsKiita(), kiita, "Kiita still requires the existing CUDA check");
   }
 });
@@ -175,7 +175,7 @@ test("a missing rules file lets the CPU answer and is not retried on each reques
   const r = setup(t);
   r.slowDevice = "none";
   r.controller = new AbortController();
-  r.connection = { device: "CPU", slow: 0 };
+  r.connection = { device: "CPU" };
   r.rules = new Map([["plain", "missing.bin"]]);
   const restore = t.mock.method(r, "slot", async () => {
     throw Error("missing cache file");
@@ -260,7 +260,7 @@ test("graphics retries a slow start once and keeps a usable slow card", async (t
       if (last) assert.ok(last.aborted, "stop the old runner before launching another");
       last = signal;
       launches.push(device.id);
-      return { device: device.name, slow: 0 };
+      return { device: device.name };
     });
     t.mock.method(r, "prepareRules", async () => {});
     t.mock.method(r, "complete", async (_, _s, user, n) => {
@@ -315,7 +315,7 @@ test("a full card, failed start or fast result never pins the next startup", asy
       }));
       t.mock.method(r, "launch", async (_, d) => {
         if (r === first && cause === "exit" && d.id !== "none") throw Error("exit");
-        return { device: d.name, slow: 0 };
+        return { device: d.name };
       });
       t.mock.method(r, "prepareRules", async () => {});
       const speed = t.mock.method(r, "testSpeed", async () => true);
@@ -424,7 +424,7 @@ test("memory pressure and a live recording prevent a graphics trial", async (t) 
 test("the saved slots contain only built-in rules and never a user request", async (t) => {
   const r = setup(t);
   r.controller = new AbortController();
-  const c = { device: "CPU", slow: 0 };
+  const c = { device: "CPU" };
   const calls = [],
     writes = [];
   t.mock.method(r, "complete", async (_, system, user, _n, _ms, _signal, examples) => {
@@ -470,7 +470,7 @@ test("a slow runner that misses its deadline stops and backs off before retrying
     r.slowDevice = "none";
     r.runtimeError = false;
     r.controller = new AbortController();
-    r.connection = { device: "CPU", slow: 0 };
+    r.connection = { device: "CPU" };
     const pending = r.clean("rules", "hello");
     await new Promise(setImmediate);
     expire.abort(new DOMException("deadline", "TimeoutError"));
@@ -490,7 +490,7 @@ test("skip an answer that cannot fit but keep the slow runner for short requests
   const r = setup(t);
   r.slowDevice = vulkan.id;
   r.controller = new AbortController();
-  r.connection = { device: "Radeon", slow: 0 };
+  r.connection = { device: "Radeon" };
   const complete = t.mock.method(r, "complete", async () => ({
     message: { content: "Clean." },
     finish_reason: "stop",
@@ -528,7 +528,7 @@ test("one 30 second budget includes both calls and a late answer cannot paste ag
   const r = setup(t);
   r.slowDevice = "none";
   r.controller = new AbortController();
-  r.connection = { device: "CPU", slow: 0 };
+  r.connection = { device: "CPU" };
   const late = Promise.withResolvers();
   const expire = new AbortController();
   const timers = [];
@@ -568,7 +568,6 @@ test("Remove cancels startup, a slow card or sleeping CPU and survives a restart
     const reading = Promise.withResolvers();
     const launch = t.mock.method(runner, "launch", async (_opts, device) => ({
       device: device.name,
-      slow: 0,
     }));
     t.mock.method(runner, "listGraphics", async () => (phase.includes("graphics") ? vulkan : null));
     t.mock.method(runner, "testSpeed", async () => phase !== "slow graphics");
@@ -704,7 +703,7 @@ test("a sleeping slow card reads the prompt while recording and shares the answe
   const priming = Promise.withResolvers();
   const calls = [];
   t.mock.method(r, "isInstalled", async () => true);
-  t.mock.method(r, "start", async () => ({ device: "Radeon", slow: 0 }));
+  t.mock.method(r, "start", async () => ({ device: "Radeon" }));
   t.mock.method(r, "complete", async (_, prompt, user) => {
     calls.push([prompt, user]);
     if (prompt === "plain") await priming.promise;
@@ -795,11 +794,11 @@ test("a request at the five-minute boundary can wait for the previous runner to 
   const r = setup(t);
   r.slowDevice = "Vulkan0";
   r.controller = new AbortController();
-  r.connection = { device: "Radeon", slow: 0 };
+  r.connection = { device: "Radeon" };
   const stopped = Promise.withResolvers();
   r.closed = stopped.promise;
   t.mock.method(r, "isInstalled", async () => true);
-  t.mock.method(r, "start", async () => ({ device: "Radeon", slow: 0 }));
+  t.mock.method(r, "start", async () => ({ device: "Radeon" }));
   t.mock.method(r, "answer", async () => "Clean.");
   t.mock.timers.enable({ apis: ["setTimeout"] });
   r.idle();
@@ -813,7 +812,7 @@ test("a request at the five-minute boundary can wait for the previous runner to 
 test("an idle CPU process stops after five minutes", async (t) => {
   const r = setup(t);
   r.slowDevice = "none";
-  r.connection = { device: "CPU", slow: 0 };
+  r.connection = { device: "CPU" };
   t.mock.timers.enable({ apis: ["setTimeout"] });
   r.idle();
   t.mock.timers.tick(299999);

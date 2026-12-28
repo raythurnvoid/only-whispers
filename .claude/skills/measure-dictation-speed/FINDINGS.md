@@ -1426,14 +1426,15 @@ Before the fixes: same clips in turns, RTX 4060 Laptop, load read before each cl
 
 From the app's logs: 273 Qwen calls, 20 to 23 Dec, RTX 4060 with 8 GB. Median 1,144 ms, p90 2,270, p95 3,405, worst 19,693.
 
-- **9 calls (3.3%) took 5.5 s or more.** No call was between 4,086 and 5,497 ms. So the limit is 4.5 s: a normal call does not reach it.
+- **The switch to Luna after 4.5 s, built on 23 Dec, was removed on 28 Dec.** The user wants only the number of words to pick the model, never the time. Now a slow answer of Qwen is used. Without an answer after 17.6 s (4 words) to 20.6 s (49 words), the raw text is pasted. 4.5 s now only means that the call logs the state of the card.
+- **9 calls (3.3%) took 5.5 s or more.** No call was between 4,086 and 5,497 ms. So the limit was 4.5 s: a normal call does not reach it.
 - **It is not endless writing.** The call that failed at 18.6 s had a limit of 121 tokens, about 2 s of writing at the normal speed. A longer answer ends as "incomplete", not as a timeout.
 - **It is not one long wait behind an old request.** The slow call at 10:11:38 UTC came 10 s after an answer of 646 ms.
 - **The likely cause is another program on the card, not proven.** Another project rendered full-size frames in Blender. The 12,846 ms call ran from 10:09:27.6 to 10:09:40.5, inside a frame that took 27 s and was saved at 10:09:40. The 18.6 s call ran inside the next film-size frame (10:11:28 to 10:12:16). On 22 Dec all 5 calls over 4.5 s had two or more frames saved within a minute, but so had 19 of the 25 faster ones. A call at 10:10:42 took 617 ms during a frame of the same size, and nothing read the card's memory in those seconds. From 23 Dec a slow call logs it.
 - **A third call, again during Blender renders (23 Dec, 0.1.60).** It ran from 11:01:24.8 to 11:01:45.4 UTC and hit its 20.6 s limit. Blender saved pictures at 11:01:24, 11:01:33 and 11:01:53. In a later render, at 11:04, the Windows counters showed Blender at 95% of the card with 3,495 MiB on it, and 2,124 MiB free without Qwen. Qwen needs about 3 GB, Kiita 0.6 GB and Blender 3.5 GB. With Windows and the browser that is more than the 8 GB card has. Nobody read the card at 11:01, so it stays the likely cause.
 - The full test suite ran from 10:10:53 to 10:11:59. It can add to the second slow call, not to the first. A full processor alone did not slow Qwen down in the test above.
-- **After a slow call the next one is mostly normal** (1,691 ms after the 12.8 s one). So the app now lets the slow answer finish and uses the runner again. A restart needs 3 GB free, which Blender often takes.
-- **Replay of the 273 calls with the 4.5 s limit** (Luna after a failed Qwen call: median 1,662 ms, 4 cases, 1,002 to 2,932): 9 go to Luna. Worst wait 21.4 s before, about 6.2 s after. Median and p90 stay the same.
+- **After a slow call the next one is mostly normal** (1,691 ms after the 12.8 s one). So a slow answer does not stop the runner. Only a call without an answer in time does. The restart then needs 3 GB free, which Blender often takes.
+- **Replay of the 273 calls with the 4.5 s limit** (Luna after a failed Qwen call: median 1,662 ms, 4 cases, 1,002 to 2,932): 9 go to Luna. Worst wait 21.4 s before, about 6.2 s after. Median and p90 stay the same. Since 28 Dec these 9 wait for Qwen again.
 
 ### Qwen off the card, and a small request at each recording start (2026-12-25)
 
@@ -1455,7 +1456,7 @@ Test on an RTX 2060 with 6 GB. It ran the app's own `localCleanup.js` with its o
 - **With Qwen on the card, it does not help while another program keeps the card busy.** The two ways took about the same time.
 - **Not measured:** a Qwen that is fully off the card, more than one run of the partly-off rows, the small request while Kiita writes, and fast cards other than NVIDIA, which send the request too. The gain there (1,202 to 933 ms) is a sign, not a proof. The full-card test also pushes the installed app's Qwen off, so do not run it beside an app that someone uses.
 - **Is there time before the release?** The request waits for the field read (median 434 ms, p90 1,404, 191 reads). The recordings that Qwen cleaned had a median of 9.4 s, and 13 of 120 were shorter than 3 s. Sending it before the field read would win about 0.4 s there, but it needs a second request when the rules change. Not done.
-- **A very short dictation can wait behind the small request**, since the server does one request at a time. By the times above that is about 0.15 s on a free card and 0.4 s on a busy one. The wait counts in the 4.5 s limit.
+- **A very short dictation can wait behind the small request**, since the server does one request at a time. By the times above that is about 0.15 s on a free card and 0.4 s on a busy one. The wait counts in the time limit of the answer.
 - **Not every slow call has this cause.** Of 8 calls over 4.5 s on that laptop, 3 were long texts at the normal 52 to 60 tokens/s. One wrote only 9 tokens/s on a busy card.
 
 ## FFmpeg's start (2026-12-26)

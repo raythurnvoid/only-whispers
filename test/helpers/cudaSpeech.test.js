@@ -756,7 +756,7 @@ test("a lost card checks Qwen at once, and a hard failure schedules its retry", 
   const { cuda, cleanup } = model;
   const turn = () => new Promise(setImmediate);
   cleanup.controller = new AbortController();
-  cleanup.connection = { slow: 0 };
+  cleanup.connection = {};
   const complete = t.mock.method(cleanup, "complete", async () => {});
   await cleanup.prime("rules", ["example"]);
   const waking = cleanup.prime("rules", ["example"]);
@@ -775,11 +775,11 @@ test("a lost card checks Qwen at once, and a hard failure schedules its retry", 
   assert.equal(cleanup.isReady(), true);
   await model.cudaStart;
 
-  // A slow answer still runs. The next recording checks.
-  cleanup.connection.slow = 1;
+  // A check still runs. The next recording checks again.
+  cleanup.connection.checking = true;
   cuda.fail(cuda.child);
   assert.equal(complete.mock.callCount(), 3);
-  cleanup.connection.slow = 0;
+  cleanup.connection.checking = false;
   const checking = cleanup.prime("rules");
   assert.equal(cleanup.isReady(), false);
   await checking;
@@ -803,12 +803,12 @@ test("a cancelled, old or rejected Qwen check never stops the runner", async (t)
   for (const reason of ["abort", "shutdown", "400", "changed"]) {
     const { cleanup } = await setup(t);
     cleanup.controller = new AbortController();
-    cleanup.connection = { slow: 0, checkAfterLoss: true };
+    cleanup.connection = { checkAfterLoss: true };
     const stop = t.mock.method(cleanup, "stop");
     t.mock.method(cleanup, "complete", async () => {
       if (reason === "abort") cleanup.controller.abort();
       if (reason === "shutdown") cleanup.shuttingDown = true;
-      if (reason === "changed") cleanup.connection = { slow: 0 };
+      if (reason === "changed") cleanup.connection = {};
       throw Object.assign(Error(reason), { runnerFailure: reason !== "400" });
     });
     await cleanup.prime("rules");

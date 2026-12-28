@@ -65,6 +65,20 @@ test("the pill window cleans up phone dictations", async (t) => {
     assert.equal(api.localCleanupRequest.mock.calls[0].arguments[2].phoneTextId, "b");
   });
 
+  await t.test("a crashed Qwen means Luna once, one that takes too long the raw text", async () => {
+    const fetch = t.mock.method(globalThis, "fetch", async () => lunaAnswer());
+    api.localCleanupRequest = async () => ({ success: false, error: "fetch failed" });
+    await clean("crash", RAW);
+    assert.equal(fetch.mock.callCount(), 1);
+    assert.deepEqual(cleaned.splice(0), [["crash", CLEAN, false, undefined]]);
+    api.localCleanupRequest = async () => ({ success: false, timedOut: true });
+    await clean("late", RAW);
+    assert.equal(fetch.mock.callCount(), 1, "Luna is not asked because of time");
+    const failed = "hooks.audioRecording.errorDescriptions.localCleanupFailed";
+    assert.deepEqual(cleaned.splice(0), [["late", RAW, true, failed]]);
+    warnings.length = 0;
+  });
+
   await t.test("a cancel stops the Luna request", async () => {
     api.localCleanupReady = async () => false;
     const asked = Promise.withResolvers();

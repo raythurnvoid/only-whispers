@@ -1126,11 +1126,16 @@ declare global {
           recordingId?: string;
           examples?: { role: "user" | "assistant"; content: string }[];
           json?: boolean;
-          giveUpEarly?: boolean;
           startedAt?: number;
           phoneTextId?: string;
         }
-      ) => Promise<{ success: boolean; ready?: boolean; text?: string; error?: string }>;
+      ) => Promise<{
+        success: boolean;
+        ready?: boolean;
+        timedOut?: boolean;
+        text?: string;
+        error?: string;
+      }>;
       warmLocalModel: {
         (): Promise<boolean>;
         (details: "waitForGpu"): Promise<boolean>;

@@ -1180,8 +1180,8 @@ test("a runner that exits after it was ready is not used until it starts again",
   assert.equal(spawned.length, 2);
 });
 
-// A ready runner whose cleanups wait for the test. The 60 s and 15 s limits of a
-// request are signals that the test ends itself.
+// A ready runner whose cleanups wait for the test. The time limit of a request is a
+// signal that the test ends itself.
 async function slowRunner(t) {
   const warn = t.mock.fn();
   const runner = new LocalCleanup(setup(t), { info() {}, warn });
@@ -1239,31 +1239,20 @@ async function slowRunner(t) {
 }
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-test("signed in, nobody waits for a slow answer, and the runner is back without a restart", async (t) => {
+test("a slow answer is used, and Logs get the state of the card", async (t) => {
   const { runner, calls, limits, warn } = await slowRunner(t);
-  const options = { giveUpEarly: true, recordingId: "rec-1" };
-  const first = assert.rejects(runner.clean("Clean up.", "send the report", options), /too slow/);
-  assert.equal(limits[0].ms, 60000);
-  t.mock.timers.tick(1000);
-  // A second dictation right after the first one waits in the same runner.
-  const second = assert.rejects(runner.clean("Clean up.", "call Tom", options), /too slow/);
-  t.mock.timers.tick(3499);
+  const first = runner.clean("Clean up.", "send the report", { recordingId: "rec-1" });
+  assert.equal(limits[0].ms, 15000 + 71 * 30);
+  t.mock.timers.tick(12846);
   assert.equal(runner.isReady(), true);
-  t.mock.timers.tick(1);
-  await first;
-  assert.equal(runner.isReady(), false, "the next dictation does not wait behind it");
-  await assert.rejects(runner.clean("Clean up.", "third", options), /not ready/);
-  t.mock.timers.tick(1000);
-  await second;
-
+  // The next dictation waits in the same runner.
+  const second = runner.clean("Clean up.", "call Tom");
   calls[0].answer("Send the report.");
-  await settle();
-  assert.equal(runner.isReady(), false, "the second answer still runs");
   calls[1].answer("Call Tom.");
+  assert.equal(await first, "Send the report.");
+  assert.equal(await second, "Call Tom.");
   await settle();
-  assert.equal(runner.isReady(), true, "back as soon as the last slow answer is done");
   assert.equal(spawned.length, 1, "without a restart");
-  assert.equal((await runner.getStatus()).runtimeError, false);
 
   const [, entry] = warn.mock.calls.find(
     ({ arguments: [message, details] }) =>
@@ -1271,7 +1260,7 @@ test("signed in, nobody waits for a slow answer, and the runner is back without 
   ).arguments;
   assert.deepEqual(entry, {
     recordingId: "rec-1",
-    ms: 5500,
+    ms: 12846,
     maxTokens: 71,
     inputChars: 15,
     outputChars: 16,
@@ -1284,10 +1273,6 @@ test("signed in, nobody waits for a slow answer, and the runner is back without 
     card: "97 %, 213 MiB",
     runnerMiB: 91,
   });
-
-  const next = runner.clean("Clean up.", "send it", options);
-  calls[2].answer("Send it.");
-  assert.equal(await next, "Send it.");
 });
 
 test("a cancelled phone request ends alone: the runner stays and no failure is logged", async (t) => {
@@ -1311,41 +1296,30 @@ test("a cancelled phone request ends alone: the runner stays and no failure is l
   assert.equal(lines.length, 0);
 });
 
-test("signed out, a slow answer is still used", async (t) => {
-  const { runner, calls, limits } = await slowRunner(t);
-  const answer = runner.clean("Clean up.", "send the report");
-  assert.equal(limits[0].ms, 15000 + 71 * 30);
-  t.mock.timers.tick(12846);
-  assert.equal(runner.isReady(), true);
-  calls[0].answer("Send the report.");
-  assert.equal(await answer, "Send the report.");
+test("a stuck runner ends with a timeout and starts again after one minute", async (t) => {
+  const { runner, limits, warn, retry } = await slowRunner(t);
+  const timeout = { name: "TimeoutError" };
+  const answer = assert.rejects(runner.clean("Clean up.", "send the report"), timeout);
+  t.mock.timers.tick(5000);
+  limits[0].end();
+  await answer;
+  await settle();
+  assert.equal(runner.isReady(), false);
+  const status = await runner.getStatus();
+  assert.deepEqual([status.runtimeError, status.retrying], [true, true]);
+  await retry(1);
+  assert.equal(runner.isReady(), true, "back without a click");
+  assert.equal(spawned.length, 2);
+
+  const again = assert.rejects(runner.clean("Clean up.", "send the report"), timeout);
+  t.mock.timers.tick(5000);
+  limits.at(-1).end();
+  await again;
+  await settle();
+  const lines = warn.mock.calls.filter(({ arguments: [m] }) => m.includes("request failed"));
+  assert.equal(lines.length, 1, "one line in Logs");
+  assert.equal(lines[0].arguments[1].card, "97 %, 213 MiB");
 });
-
-for (const giveUpEarly of [true, false]) {
-  const who = giveUpEarly ? "signed in" : "signed out";
-  test(who + ", a stuck runner starts again after one minute", async (t) => {
-    const { runner, limits, warn, retry } = await slowRunner(t);
-    const answer = assert.rejects(runner.clean("Clean up.", "send the report", { giveUpEarly }));
-    t.mock.timers.tick(5000);
-    limits[0].end();
-    await answer;
-    await settle();
-    assert.equal(runner.isReady(), false);
-    const status = await runner.getStatus();
-    assert.deepEqual([status.runtimeError, status.retrying], [true, true]);
-    await retry(1);
-    assert.equal(runner.isReady(), true, "back without a click");
-    assert.equal(spawned.length, 2);
-
-    const again = assert.rejects(runner.clean("Clean up.", "send the report", { giveUpEarly }));
-    t.mock.timers.tick(5000);
-    limits.at(-1).end();
-    await again;
-    await settle();
-    const lines = warn.mock.calls.filter(({ arguments: [m] }) => m.includes("request failed"));
-    assert.equal(lines.length, 1, "one line in Logs");
-  });
-}
 
 test("a runner that keeps failing waits longer each time, then 15 minutes with no last try", async (t) => {
   const { runner, calls, warn, retry, crash } = await slowRunner(t);
@@ -1392,17 +1366,16 @@ for (const action of ["remove", "shutdown"]) {
   test(action + " ends a slow answer and a waiting retry for good", async (t) => {
     for (const moment of ["slow answer", "retry"]) {
       const { runner, crash } = await slowRunner(t);
+      let slow;
       if (moment === "retry") await crash();
       else {
-        const slow = assert.rejects(
-          runner.clean("Clean up.", "hello there", { giveUpEarly: true })
-        );
+        slow = assert.rejects(runner.clean("Clean up.", "hello there"), { name: "AbortError" });
         t.mock.timers.tick(4500);
-        await slow;
       }
       const ended = runner[action]();
       t.mock.timers.tick(3000);
       await ended;
+      await slow;
       await settle();
       t.mock.timers.tick(3600000);
       await settle();
