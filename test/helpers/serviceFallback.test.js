@@ -60,7 +60,6 @@ const { CudaSpeech } = require("../../src/helpers/cudaSpeech");
 const { ServiceSpeech } = require("../../src/helpers/serviceSpeech");
 const { toFloat } = require("../../src/helpers/parakeetWorker");
 const { getFFmpegPath } = require("../../src/helpers/ffmpegUtils");
-const { RUNTIME_HASHES } = require("../../src/helpers/localCleanup");
 
 const until = async (check, what) => {
   const end = Date.now() + 10000;
@@ -317,21 +316,6 @@ test("after the user removed the service, its folder does not come back", async 
   assert.equal(service.connects, 1);
 });
 
-test("the user removes the service while our CUDA files download: its folder does not come back", async (t) => {
-  const { model, cleanup } = await setup(t);
-  cleanup.hasRuntime.mock.mockImplementation(async () => false);
-  const done = Promise.withResolvers();
-  t.mock.method(cleanup, "installRuntimeFiles", () => done.promise);
-  await model.startCuda();
-  const share = t.mock.method(model.cuda, "shareCuda");
-  const home = path.join(folder, "home");
-  fs.rmSync(home, { recursive: true });
-  done.resolve();
-  await until(() => share.mock.callCount(), "the end of the download");
-  await share.mock.calls[0].result;
-  assert.equal(fs.existsSync(home), false);
-});
-
 test("Logs says at the start if the service is used, or why not", async (t) => {
   const { model, warn, newModel } = await setup(t);
   await model.startCuda();
@@ -378,131 +362,22 @@ test("no clean-up and no download deletes the file that turns the service on", a
   assert.ok(newModel().cuda instanceof ServiceSpeech);
 });
 
-test("a service with Vulkan: our own program does the work, and does not go back", async (t) => {
-  const { model, cuda, sound, logged } = await setup(t);
-  service.lines = () => ['{"device":null}', '{"device":"vulkan"}'];
-  assert.equal((await model.transcribe(sound)).text, "text");
-  assert.equal(service.jobs.length, 0);
-  assert.deepEqual(logged(), ["Speech does not use modelkettle"]);
-  await cuda.stop();
-  assert.equal((await model.transcribe(sound)).text, "text");
-  assert.equal(service.connects, 1);
-});
-
-test("the service changes to Vulkan in a job: it still writes this sound, and our own program the next one", async (t) => {
-  const { model, cuda, sound } = await setup(t);
-  await model.startCuda();
-  service.answer = async () => {
-    service.held.write('{"device":"vulkan"}\n');
-    await until(() => cuda.device === "vulkan", "the change");
-    // A new recording starts while the text of the last one is on its way.
-    await model.warm(true);
-    await new Promise(setImmediate);
-    return service.text;
-  };
-  assert.equal((await model.transcribe(sound)).text, "Service.");
-  assert.deepEqual(service.jobs, ["live"]);
-  assert.equal(spawned.length, 0, "no change in a job");
-  await model.warm(true);
-  assert.equal((await model.transcribe(sound)).text, "text");
-  assert.equal((await model.transcribe(sound)).text, "text");
-  assert.deepEqual(service.jobs, ["live"], "the service gets no other sound");
-  assert.equal(ownFinals().length, 2);
-  assert.deepEqual([service.connects, spawned.length], [1, 1]);
-});
-
-test("while the CUDA files are missing, the service goes on with Vulkan, and after it our own program", async (t) => {
-  const { model, cleanup, sound } = await setup(t);
-  service.lines = () => ['{"device":null}', '{"device":"vulkan"}'];
-  cleanup.hasRuntime.mock.mockImplementation(async () => false);
-  const done = Promise.withResolvers();
-  t.mock.method(cleanup, "installRuntimeFiles", () => done.promise);
-  await model.startCuda();
-  await model.warm(true);
-  assert.equal((await model.transcribe(sound)).text, "Service.");
-  cleanup.hasRuntime.mock.mockImplementation(async () => true);
-  done.resolve();
-  await model.warm(true);
-  assert.equal((await model.transcribe(sound)).text, "text");
-  assert.deepEqual([service.connects, spawned.length], [1, 1]);
-});
-
-test("a service with Vulkan ends while the CUDA files download: nothing stops our own program", async (t) => {
+test("Vulkan stays shared while our own CUDA files download and after", async (t) => {
   const { model, cuda, cleanup, sound } = await setup(t);
   service.lines = () => ['{"device":"vulkan"}'];
   cleanup.hasRuntime.mock.mockImplementation(async () => false);
   const done = Promise.withResolvers();
   t.mock.method(cleanup, "installRuntimeFiles", () => done.promise);
   await model.startCuda();
-  service.isBroken = true;
-  service.die();
-  await until(() => service.connects === 2, "the restart");
-  cleanup.hasRuntime.mock.mockImplementation(async () => true);
-  done.resolve();
-  await until(() => cuda.ready, "our own program");
-  await model.warm(true);
-  assert.equal((await model.transcribe(sound)).text, "text");
-  assert.equal(spawned.length, 1);
-});
-
-for (const [when, device] of [
-  ["at the start", "vulkan"],
-  ["later", "cuda"],
-])
-  test(`without room for our own program, the service with Vulkan is better than no text: ${when}`, async (t) => {
-    const { model, cuda, sound } = await setup(t);
-    service.lines = () => [`{"device":"${device}"}`];
-    const own = t.mock.method(Object.getPrototypeOf(ServiceSpeech.prototype), "start", async () => {
-      throw new Error("Not enough free NVIDIA memory for speech.");
-    });
-    await model.startCuda().catch(() => {});
-    service.lines = () => ['{"device":"vulkan"}'];
-    if (device === "cuda") service.held.write('{"device":"vulkan"}\n');
-    await until(() => cuda.device === "vulkan", "Vulkan");
-    await model.warm(true).catch(() => {});
-    await until(() => own.mock.callCount() && !model.cudaStart, "our own program has no room");
-    assert.equal((await model.transcribe(sound)).text, "Service.");
-    await model.warm(true);
-    assert.equal((await model.transcribe(sound)).text, "Service.");
-    assert.equal(own.mock.callCount(), 1, "it is not tried again");
-  });
-
-test("our own program can't start with a damaged CUDA file: after the repair it does the work", async (t) => {
-  const { model, cuda, cleanup, sound } = await setup(t);
-  service.lines = () => ['{"device":"vulkan"}'];
-  const own = t.mock.method(Object.getPrototypeOf(ServiceSpeech.prototype), "start", async () => {
-    cuda.problem = "runtime";
-    throw new Error("CUDA speech startup failed.");
-  });
-  cleanup.checkRuntime.mock.mockImplementation(async () => {
-    cleanup.hasRuntime.mock.mockImplementation(async () => false);
-    return true;
-  });
-  const done = Promise.withResolvers();
-  t.mock.method(cleanup, "installRuntimeFiles", () => done.promise);
-  await model.warm(true);
+  assert.ok(cleanup.runtimeInstall, "the download runs in the background");
   assert.equal((await model.transcribe(sound)).text, "Service.");
   cleanup.hasRuntime.mock.mockImplementation(async () => true);
-  own.mock.restore();
   done.resolve();
-  await until(() => !cuda.takesVulkan, "the end of the download");
-  await model.warm(true);
-  assert.equal((await model.transcribe(sound)).text, "text");
-});
-
-test("on trial, the service with Vulkan writes the first text, and then our own program", async (t) => {
-  const { model, cuda, cleanup, sound } = await setup(t);
-  service.lines = () => ['{"device":"vulkan"}'];
-  cleanup.hasRuntime.mock.mockImplementation(async () => false);
-  t.mock.method(cleanup, "installRuntimeFiles", () => new Promise(() => {}));
-  await model.startCuda();
-  cuda.trial = true;
-  cleanup.hasRuntime.mock.mockImplementation(async () => true);
+  await cleanup.runtimeInstall;
   await model.warm(true);
   assert.equal((await model.transcribe(sound)).text, "Service.");
-  assert.equal(cuda.trial, false);
-  await model.warm(true);
-  assert.equal((await model.transcribe(sound)).text, "text");
+  assert.equal(cuda.ready, true);
+  assert.equal(spawned.length, 0);
 });
 
 test("the waiting FFmpeg makes the right sound, also after a change to our own program and back", async (t) => {
@@ -520,15 +395,16 @@ test("the waiting FFmpeg makes the right sound, also after a change to our own p
   // The next FFmpeg starts 2 s after a text, so before each change.
   await new Promise((resolve) => setTimeout(resolve, 2500));
 
-  service.held.write('{"device":"vulkan"}\n');
-  await until(() => cuda.device === "vulkan", "Vulkan");
-  await model.warm(true);
+  service.isBroken = true;
+  service.die();
+  await until(() => !cuda.service && cuda.ready, "our own Kiita");
   assert.deepEqual(await writeRecording(model, webm), { text: "text", ffmpegWaited: true });
   await new Promise((resolve) => setTimeout(resolve, 2500));
 
   const start = t.mock.method(CudaSpeech.prototype, "start", async () => {
     throw new Error("Not enough free NVIDIA memory for speech.");
   });
+  service.isBroken = false;
   spawned[0].kill();
   await until(() => start.mock.callCount() && !model.cudaStart, "our own program has no room");
   assert.deepEqual(await writeRecording(model, webm), { text: "Service.", ffmpegWaited: true });
@@ -867,66 +743,4 @@ test("lines that the app does not know change nothing", async (t) => {
   service.held.write('{"device":"cuda"}\n{"dev');
   service.die();
   await until(() => service.connects === 2, "a line that ends in the middle is no error");
-});
-
-test("a damaged CUDA file: speech waits for nothing, one line in Logs, and the next start reads nothing", async (t) => {
-  const { model, cuda, cleanup, logged, newModel } = await setup(t);
-  const hashes = { ...RUNTIME_HASHES };
-  t.after(() => Object.assign(RUNTIME_HASHES, hashes));
-  const files = [...Object.keys(hashes), "ggml-cpu-x64.dll"];
-  const fill = () =>
-    files.forEach((name) => fs.writeFileSync(path.join(cleanup.directory, name), name));
-  for (const name of Object.keys(hashes)) RUNTIME_HASHES[name] = sha256(name);
-  cleanup.hasRuntime.mock.restore();
-  cleanup.checkRuntime.mock.restore();
-  fill();
-  fs.writeFileSync(path.join(cleanup.directory, "cublas64_12.dll"), "damaged");
-  const read = t.mock.method(fs, "createReadStream");
-  const isShared = () => fs.readdirSync(cuda.sharedCuda).length;
-
-  // The download does not end before the app does.
-  const install = t.mock.method(cleanup, "installRuntimeFiles", () => new Promise(() => {}));
-  await model.startCuda();
-  assert.equal(cuda.ready, true, "with Vulkan");
-  assert.equal(install.mock.callCount(), 1, "the repair runs in the background");
-  assert.deepEqual(logged(), ["A CUDA file is damaged"]);
-  assert.equal(isShared(), 0, "the service gets none of the files");
-  service.die();
-  await until(() => service.connects === 2 && cuda.ready, "a loss during the download");
-
-  // The next app start.
-  await cuda.close();
-  read.mock.resetCalls();
-  const next = newModel();
-  await next.cuda.select("kiita");
-  t.after(() => next.cuda.close());
-  const done = Promise.withResolvers();
-  let stopped;
-  const repair = t.mock.method(next.cleanup, "installRuntimeFiles", async () => {
-    await done.promise;
-    stopped = await next.cleanup.stopSpeech();
-    fs.rmSync(cleanup.directory, { recursive: true });
-    fs.mkdirSync(cleanup.directory);
-    fill();
-    next.cleanup.damaged = false;
-  });
-  await next.startCuda();
-  assert.equal(read.mock.callCount(), 0);
-  assert.equal(repair.mock.callCount(), 1);
-  assert.equal(logged().filter((line) => line === "A CUDA file is damaged").length, 1);
-  done.resolve();
-  await until(() => isShared() === 4, "the service gets the new files");
-  assert.equal(stopped, false, "the service does not have our files open");
-  assert.equal(next.cuda.ready, true);
-
-  // And the start after that has nothing to read or to load.
-  await next.cuda.close();
-  read.mock.resetCalls();
-  const last = newModel();
-  await last.cuda.select("kiita");
-  t.after(() => last.cuda.close());
-  const again = t.mock.method(last.cleanup, "installRuntimeFiles", async () => {});
-  await last.startCuda();
-  assert.equal(read.mock.callCount(), 0);
-  assert.equal(again.mock.callCount(), 0);
 });

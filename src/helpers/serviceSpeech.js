@@ -8,7 +8,6 @@ const { createHmac, randomBytes } = require("crypto");
 const { promisify } = require("util");
 const { setTimeout: sleep } = require("timers/promises");
 const { CudaSpeech, REVISION, FILE, CHECKSUM, SILENCE, fileId } = require("./cudaSpeech");
-const { BUILD } = require("./localCleanup");
 const { newWav, toFloat } = require("./parakeetWorker");
 const { pluginEnv } = require("./pluginHost");
 
@@ -16,8 +15,6 @@ const { pluginEnv } = require("./pluginHost");
 // belongs to no app and ends by itself. Another app brings it. Without it, our own program does the
 // work. A file in userData turns this on (localModel.js).
 const NAME = `cattworks/kiita-nano-gguf@${REVISION}/${FILE}#sha256:${CHECKSUM}`;
-// What the service needs to run Kiita with CUDA. It does not download these files itself.
-const CUDA_FILES = ["ggml-cuda.dll", "cublas64_12.dll", "cublasLt64_12.dll", "cudart64_12.dll"];
 // How long the service can take to start and to load the model. A recording waits 30 s, and
 // our own program must still have time to start.
 const START_MS = 20000;
@@ -92,7 +89,6 @@ class ServiceSpeech extends CudaSpeech {
     this.program = path.join(home, "modelkettle.exe");
     const folder = `hub/models--cattworks--kiita-nano-gguf/snapshots/${REVISION}`;
     this.sharedModel = path.join(home, folder, FILE);
-    this.sharedCuda = path.join(home, "cuda", BUILD);
   }
 
   // The service checks the model file, and start() prepares the rest.
@@ -110,9 +106,8 @@ class ServiceSpeech extends CudaSpeech {
       await super.prepare();
       await super.start(step);
     } catch (error) {
-      // For example a full card. The next start asks the service again, also for Vulkan.
+      // For example a full card. The next start asks the service again.
       this.failures = 0;
-      this.takesVulkan = true;
       throw error;
     }
   }
@@ -124,7 +119,12 @@ class ServiceSpeech extends CudaSpeech {
       // The user can remove it. Then its folder must not come back.
       if (!fs.existsSync(this.program)) throw new Error("It is not installed.");
       if (!fs.existsSync(this.sharedModel)) await this.shareModel();
-      await this.prepareCuda();
+      // Our own Kiita can need these later. The service does not wait for them.
+      if (!(await this.runtime.hasRuntime()))
+        void this.runtime.installRuntime().catch((error) => {
+          if (this.controller.signal.aborted) return;
+          this.logger?.warn("The CUDA download failed", { error: error.message }, "gpu-speech");
+        });
       await this.connect().catch(async (error) => {
         if (error.status !== 409) throw error;
         // The file there is damaged or gone. Check ours, and give it to the service again.
@@ -176,51 +176,6 @@ class ServiceSpeech extends CudaSpeech {
     } finally {
       await fs.promises.rm(next, { force: true });
     }
-  }
-
-  // Without our CUDA files the service uses Vulkan, so nothing waits for a download of them.
-  async prepareCuda() {
-    // Found before this app start. A repair replaces the whole folder.
-    const mark = path.join(this.runtime.directory, "damaged");
-    if (fs.existsSync(mark)) this.runtime.damaged = true;
-    if ((await this.runtime.hasRuntime()) && !(await this.shareCuda())) return;
-    if (this.runtime.damaged) await fs.promises.writeFile(mark, "").catch(() => {});
-    void this.runtime
-      .installRuntime()
-      .then(() => {
-        // Now our own program can work.
-        this.takesVulkan = false;
-        return this.shareCuda();
-      })
-      .catch((error) => {
-        if (this.controller.signal.aborted) return;
-        this.logger?.warn("The CUDA download failed", { error: error.message }, "gpu-speech");
-      });
-  }
-
-  // True when one of our files is damaged. Then the service gets none.
-  async shareCuda() {
-    // The user can remove the service during our download.
-    if (!fs.existsSync(this.program)) return false;
-    const missing = CUDA_FILES.filter((name) => !fs.existsSync(path.join(this.sharedCuda, name)));
-    if (!missing.length) return false;
-    const own = (name) => path.join(this.runtime.directory, name);
-    // They are too big for a copy. Try a link first, or each start reads 1.4 GB for nothing.
-    const attempt = path.join(this.sharedCuda, `try-${randomBytes(8).toString("hex")}`);
-    try {
-      await this.makeSharedFolder(this.sharedCuda);
-      for (const name of missing) {
-        await fs.promises.link(own(name), attempt);
-        await fs.promises.rm(attempt);
-      }
-    } catch {
-      return false;
-    }
-    if (await this.runtime.checkRuntime()) return true;
-    // Another app can be faster.
-    for (const name of missing)
-      await fs.promises.link(own(name), path.join(this.sharedCuda, name)).catch(() => {});
-    return false;
   }
 
   async connect() {
@@ -295,26 +250,9 @@ class ServiceSpeech extends CudaSpeech {
       [this.sharedModel, this.model].map((file) => fileId(file).catch(() => null))
     );
     if (loadsNow && shared === own) this.verifiedId = own;
-    if (await this.isSlow()) throw new Error("It works without CUDA.");
     if (this.held !== held) throw new Error("The speech service is gone.");
     this.ready = true;
     this.problem = undefined;
-  }
-
-  // With Vulkan a text comes later than from our own program. That one needs the CUDA files too, so
-  // while they are missing or damaged, the service goes on.
-  async isSlow() {
-    return this.device === "vulkan" && !this.takesVulkan && (await this.runtime.hasRuntime());
-  }
-
-  // Each recording starts with this. A change to our own program waits for this moment, so no sound
-  // is in the service then, and our program starts while the user speaks.
-  async checkCard(terms) {
-    const isSlow = await this.isSlow();
-    if (!isSlow || !this.service || !this.ready || this.trial || this.openJobs)
-      return super.checkCard(terms);
-    this.failures = 2;
-    this.lose(this.held, "vulkan");
   }
 
   lose(held, reason = "exit") {

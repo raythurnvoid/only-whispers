@@ -8,7 +8,6 @@ const { createHmac } = require("node:crypto");
 const { CudaSpeech } = require("../../src/helpers/cudaSpeech");
 const { ServiceSpeech } = require("../../src/helpers/serviceSpeech");
 const { LocalSpeechModel } = require("../../src/helpers/localModel");
-const { LocalCleanup, RUNTIME_HASHES } = require("../../src/helpers/localCleanup");
 
 const KEY = "job-key";
 const PROOF_KEY = "proof-key";
@@ -211,8 +210,8 @@ test("the shared service is off without its file or normal Windows rights", asyn
   assert.equal(select().constructor, CudaSpeech, "a failed check keeps sharing off");
 });
 
-test("a file in place of the CUDA folder still lets the service connect", async (t) => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "service-cpu-"));
+test("only the model is shared, with a copy when a link fails", async (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "service-files-"));
   const { MODELKETTLE_HOME } = process.env;
   const home = path.join(folder, "home");
   process.env.MODELKETTLE_HOME = home;
@@ -221,98 +220,22 @@ test("a file in place of the CUDA folder still lets the service connect", async 
     if (MODELKETTLE_HOME === undefined) delete process.env.MODELKETTLE_HOME;
     else process.env.MODELKETTLE_HOME = MODELKETTLE_HOME;
   });
-  const runtime = new LocalCleanup(folder);
-  fs.mkdirSync(runtime.directory, { recursive: true });
-  for (const name of Object.keys(RUNTIME_HASHES))
-    fs.writeFileSync(path.join(runtime.directory, name), "");
-  assert.equal(await runtime.hasRuntime(), true);
-  const install = t.mock.method(runtime, "installRuntime", async () => {});
-  const speech = new ServiceSpeech(folder, runtime);
-  fs.mkdirSync(path.dirname(speech.sharedModel), { recursive: true });
-  fs.writeFileSync(speech.sharedModel, "");
-  fs.writeFileSync(speech.program, "");
-  const cuda = path.join(home, "cuda");
-  fs.writeFileSync(cuda, "");
-  const connect = t.mock.method(speech, "connect", async () => {
-    speech.service = { version: "0.3.0" };
-    speech.device = "cpu";
-  });
-  assert.equal(await speech.startService(), true, "connect without CUDA");
-  assert.equal(connect.mock.callCount(), 1);
-  assert.ok(fs.statSync(cuda).isFile());
-  assert.equal(runtime.damaged, false);
-  assert.equal(install.mock.callCount(), 0);
-
-  fs.unlinkSync(cuda);
-  fs.unlinkSync(speech.program);
-  assert.equal(await speech.startService(), false, "no connection after removal");
-  await speech.shareCuda();
-  assert.equal(fs.existsSync(cuda), false, "no sharing after the program is gone");
-
-  // Removal after the program check, just before the first mkdir.
-  fs.writeFileSync(speech.program, "");
-  const { mkdir } = fs.promises;
-  t.mock.method(fs.promises, "mkdir", async (...args) => {
-    fs.rmSync(home, { recursive: true });
-    return mkdir(...args);
-  });
-  await speech.shareCuda();
-  assert.equal(fs.existsSync(home), false, "removal wins during mkdir");
-  fs.promises.mkdir.mock.restore();
-  await assert.rejects(speech.shareModel(), { code: "ENOENT" });
-  assert.equal(fs.existsSync(home), false, "a model retry cannot recreate the home");
-});
-
-test("the service gets the model and the four CUDA files as links", async (t) => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "service-files-"));
-  const { MODELKETTLE_HOME } = process.env;
-  t.after(() => {
-    fs.rmSync(folder, { recursive: true, force: true });
-    if (MODELKETTLE_HOME === undefined) delete process.env.MODELKETTLE_HOME;
-    else process.env.MODELKETTLE_HOME = MODELKETTLE_HOME;
-  });
-  const names = ["cublas64_12.dll", "cublasLt64_12.dll", "cudart64_12.dll", "ggml-cuda.dll"];
-  for (const name of names) fs.writeFileSync(path.join(folder, name), name);
-  const checkRuntime = t.mock.fn(async () => false);
-  const runtime = { directory: folder, hasRuntime: async () => true, checkRuntime };
-  process.env.MODELKETTLE_HOME = path.join(folder, "home");
-  fs.mkdirSync(process.env.MODELKETTLE_HOME);
-  const speech = new ServiceSpeech(folder, runtime);
+  fs.mkdirSync(home);
+  const speech = new ServiceSpeech(folder, {});
   fs.mkdirSync(speech.directory);
   fs.writeFileSync(speech.model, "model");
-
   await speech.shareModel();
-  fs.writeFileSync(speech.program, "");
-  await speech.prepareCuda();
-  await speech.prepareCuda();
-  const cuda = path.join(folder, "home", "cuda", "b13146");
-  assert.deepEqual(fs.readdirSync(cuda).sort(), names);
-  assert.equal(checkRuntime.mock.callCount(), 1, "the files are read once");
-  for (const file of [speech.model, ...names.map((name) => path.join(folder, name))])
-    assert.equal(fs.statSync(file).nlink, 2, "a link, not a copy");
+  assert.equal(fs.statSync(speech.model).nlink, 2);
 
-  // The service removes a wrong file. The next start gives it only this one again.
-  fs.rmSync(path.join(cuda, "ggml-cuda.dll"));
-  const link = t.mock.method(fs.promises, "link");
-  await speech.prepareCuda();
-  assert.deepEqual(fs.readdirSync(cuda).sort(), names);
-  assert.equal(link.mock.callCount(), 2, "one try and one link");
-  assert.equal(checkRuntime.mock.callCount(), 2);
-
-  // A home on another drive gets a copy of the model, and no CUDA files.
-  process.env.MODELKETTLE_HOME = path.join(folder, "other");
-  fs.mkdirSync(process.env.MODELKETTLE_HOME);
-  link.mock.mockImplementation(async () => {
-    throw Object.assign(new Error("EXDEV"), { code: "EXDEV" });
+  t.mock.method(fs.promises, "link", async () => {
+    throw new Error("EXDEV");
   });
-  const other = new ServiceSpeech(folder, runtime);
-  await other.shareModel();
-  fs.writeFileSync(other.program, "");
-  await other.prepareCuda();
-  assert.equal(checkRuntime.mock.callCount(), 2, "does not read the files for nothing");
-  const files = fs.readdirSync(path.join(folder, "other"), { recursive: true });
-  assert.deepEqual(
-    files.map((file) => path.basename(file)).filter((name) => /\.(gguf|dll)/.test(name)),
-    [path.basename(speech.model)]
-  );
+  await speech.shareModel();
+  assert.equal(fs.readFileSync(speech.sharedModel, "utf8"), "model");
+  assert.equal(fs.statSync(speech.model).nlink, 1);
+
+  // The user removed the service during a retry.
+  fs.rmSync(home, { recursive: true });
+  await assert.rejects(speech.shareModel(), { code: "ENOENT" });
+  assert.equal(fs.existsSync(home), false, "a model retry cannot recreate the home");
 });
