@@ -2108,6 +2108,10 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
       assert.equal(row.lunaMs, afterLuna ? 45 : undefined);
       assert.equal(row.lunaRequestMs, afterLuna ? 900 : undefined);
       assert.equal(!!row.lunaFallback, afterLuna);
+      if (active === "local") {
+        await new Promise(setImmediate);
+        assert.equal(manager.isProcessing, false, "the X frees the pill before Qwen answers");
+      }
       assert.equal(completed.mock.callCount(), 0);
       const expected = [[recordingId, 125]];
       if (mode === "batch") {

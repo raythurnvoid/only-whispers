@@ -2515,12 +2515,17 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       outcome.cleanup = "local";
       outcome.startedAt = performance.now();
       metrics.qwenState = "unknown";
+      // A slow Qwen must not hold the pill after a click on its X.
+      const cancelled = new Promise((_resolve, reject) => {
+        this._stopWaitingForQwen = () => reject(new Error("Cleanup cancelled."));
+      });
       try {
-        const result = await this.processWithReasoningModel(text, LOCAL_CLEANUP_MODEL, agentName, {
+        const cleaning = this.processWithReasoningModel(text, LOCAL_CLEANUP_MODEL, agentName, {
           ...config,
           fieldContext: short ? null : config.fieldContext,
           provider: "local",
         });
+        const result = await Promise.race([cleaning, cancelled]);
         if (!wasCancelled() && recording === this._cleanupModePromise)
           window.electronAPI?.cancelCleanupReads?.();
         return result;
@@ -3886,6 +3891,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       void window.electronAPI?.cancelBatchDictation?.(this.batchRequestId);
     }
     this._streamingCancellationGeneration += 1;
+    this._stopWaitingForQwen?.();
     ReasoningService.cancelAllRequests();
     this.pendingSelectionEdit = null;
     this.pendingAssistantConversation = null;
