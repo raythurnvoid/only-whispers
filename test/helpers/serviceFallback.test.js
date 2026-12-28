@@ -639,36 +639,50 @@ test("a refused sound does not end the service while our own program can't run y
   assert.equal(service.connects, 1);
 });
 
-test("two losses without our CUDA files keep the sound for Retry and allow the next recording", async (t) => {
-  const { model, cleanup, sound } = await setup(t);
-  const { transcriptionFailureOutcome } =
-    await import("../../src/helpers/transcriptionFailureOutcome.js");
-  cleanup.hasRuntime.mock.mockImplementation(async () => false);
-  t.mock.method(cleanup, "installRuntimeFiles", () => new Promise(() => {}));
-  await model.startCuda();
-  service.answer = async (count) => (count < 3 ? service.die() : service.text);
-  await assert.rejects(model.transcribe(sound), (error) => {
-    assert.match(error.message, /lost the recording twice/);
-    return transcriptionFailureOutcome(error).keepAudio;
+for (const lost of [true, false]) {
+  const name = lost ? "two losses" : "two 500s";
+  test(`${name} without our CUDA files keep the sound for Retry and allow the next recording`, async (t) => {
+    const { model, cleanup, sound } = await setup(t);
+    const { transcriptionFailureOutcome } =
+      await import("../../src/helpers/transcriptionFailureOutcome.js");
+    cleanup.hasRuntime.mock.mockImplementation(async () => false);
+    t.mock.method(cleanup, "installRuntimeFiles", () => new Promise(() => {}));
+    await model.startCuda();
+    service.answer = async (count) => {
+      if (count > 2) return service.text;
+      return lost ? service.die() : refused(500);
+    };
+    await assert.rejects(model.transcribe(sound), (error) => {
+      assert.match(error.message, lost ? /lost the recording twice/ : /refused 500/);
+      return transcriptionFailureOutcome(error).keepAudio;
+    });
+    assert.equal(service.jobs.length, 2);
+    assert.ok(cleanup.runtimeInstall);
+    assert.equal((await model.transcribe(sound)).text, "Service.");
+    assert.equal(service.jobs.length, 3);
+    assert.equal(service.connects, lost ? 3 : 1);
+    assert.equal(spawned.length, 0);
   });
-  assert.equal(service.jobs.length, 2);
-  assert.ok(cleanup.runtimeInstall);
-  assert.equal((await model.transcribe(sound)).text, "Service.");
-  assert.equal(service.jobs.length, 3);
-  assert.equal(service.connects, 3);
-  assert.equal(spawned.length, 0);
-});
+}
 
 test("a worker 500 sends the same final sound just once more on the same hold", async (t) => {
   const { model, sound } = await setup(t);
-  service.answer = async (count) => (count === 2 ? service.text : refused(500));
+  service.answer = async (count) => (count === 1 ? refused(500) : service.text);
   assert.equal((await model.transcribe(sound)).text, "Service.");
   assert.deepEqual(service.jobs, ["live", "live"]);
   assert.ok(service.sounds[0].equals(service.sounds[1]));
-  await assert.rejects(model.transcribe(sound), /refused 500/);
-  assert.equal(service.jobs.length, 4, "a second failure stops that sound");
   assert.equal(service.connects, 1);
   assert.equal(spawned.length, 0);
+});
+
+test("after two 500s our own Kiita writes this sound and the next one", async (t) => {
+  const { model, sound } = await setup(t);
+  service.answer = async () => refused(500);
+  assert.equal((await model.transcribe(sound)).text, "text");
+  service.answer = async () => service.text;
+  assert.equal((await model.transcribe(sound)).text, "text");
+  assert.deepEqual(service.jobs, ["live", "live"]);
+  assert.equal(ownFinals().length, 2);
 });
 
 for (const full of [false, true]) {

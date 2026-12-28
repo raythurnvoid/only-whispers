@@ -578,8 +578,7 @@ class LocalSpeechModel {
     try {
       return await call;
     } catch (error) {
-      const retryWorker = error.status === 500 && this.cuda.ready && tries === this.cuda.tries;
-      if (!retryWorker && (tries === 1 || this.cuda.ready || !this.cudaStart)) throw error;
+      if (tries === 1 || this.cuda.ready || !this.cudaStart) throw error;
       return this.writeText(pcm, terms, live, signal, tries - 1);
     }
   }
