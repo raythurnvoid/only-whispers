@@ -1427,6 +1427,8 @@ Before the fixes: same clips in turns, RTX 4060 Laptop, load read before each cl
 From the app's logs: 273 Qwen calls, 20 to 23 Dec, RTX 4060 with 8 GB. Median 1,144 ms, p90 2,270, p95 3,405, worst 19,693.
 
 - **The switch to Luna after 4.5 s, built on 23 Dec, was removed on 28 Dec.** The user wants only the number of words to pick the model, never the time. Now a slow answer of Qwen is used. Without an answer after 17.6 s (4 words) to 20.6 s (49 words), the raw text is pasted. 4.5 s now only means that the call logs the state of the card.
+  - What it changes, from the logs of 23 to 27 Dec (the days with the switch, 224 dictations): 18 Qwen calls took over 4.5 s, and 14 of them went to Luna. By the new rule 15 of the 18 answers are used (4.6 to 14.7 s). The other 3 calls took 40 s or more, so they now give the raw text after 18 to 19 s. The card was full in all 3 (227 to 352 MiB free).
+  - A longer text reaches Qwen only when nobody is signed in or after Luna failed. Its limit is higher: 24 s for 100 words, 37 s for 300, at most 60 s.
 - **9 calls (3.3%) took 5.5 s or more.** No call was between 4,086 and 5,497 ms. So the limit was 4.5 s: a normal call does not reach it.
 - **It is not endless writing.** The call that failed at 18.6 s had a limit of 121 tokens, about 2 s of writing at the normal speed. A longer answer ends as "incomplete", not as a timeout.
 - **It is not one long wait behind an old request.** The slow call at 10:11:38 UTC came 10 s after an answer of 646 ms.
