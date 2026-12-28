@@ -107,8 +107,21 @@ test("win32: looks for a new Creeper recording until the unmute", (t) => {
   assert.deepEqual(calls[0].child.written, ["mute\n", "check\n", "check\n", "unmute\n"]);
 });
 
+test("win32: the look for Creeper doesn't start a new helper", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { muter, calls } = loadMuter("win32");
+
+  muter.mute();
+  calls[0].child.emit("exit", 1);
+  t.mock.timers.tick(500);
+  muter.unmute();
+
+  assert.equal(calls.length, 1);
+});
+
 // The real helper. A copy of cmd.exe plays Creeper's helper, with the same name and first argument.
-// "check" comes before "mute", so a broken look fails before it mutes the apps of this PC.
+// "check" comes before "mute", so a broken look fails before it mutes the apps of this PC. Only a
+// "mute" that doesn't look at all would mute them, until the test ends.
 test(
   "Windows: nothing is muted while Creeper records",
   { skip: originalPlatform !== "win32" },

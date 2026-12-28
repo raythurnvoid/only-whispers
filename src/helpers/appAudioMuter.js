@@ -114,6 +114,7 @@ public static class AppMuter {
         }
         catch (InvalidOperationException) {} // It ended just now.
         catch (Win32Exception) { return true; }
+        finally { p.Dispose(); }
       }
     } finally { Marshal.FreeHGlobal(buffer); }
     return false;
