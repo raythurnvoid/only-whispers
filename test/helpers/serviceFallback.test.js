@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
+const { setTimeout: delay } = require("node:timers/promises");
 const { promisify } = require("node:util");
 const { pcm16Mono16kWav } = require("./harness/wavFixtures");
 const { installElectronStub, setUserDataDir } = require("./harness/electronStub");
@@ -65,7 +66,7 @@ const until = async (check, what) => {
   const end = Date.now() + 10000;
   while (!(await check())) {
     assert.ok(Date.now() < end, `too late: ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await delay(10);
   }
 };
 const ownFinals = () =>
@@ -725,32 +726,53 @@ for (const [name, checks, before, after] of [
   });
 }
 
-test("a card that needs minutes for its first start: the service still gets the sound", async (t) => {
-  const { model, cuda, sound } = await setup(t);
-  // As the real service: the processor starts only when a job waits.
-  service.lines = () => ['{"device":null}', '{"device":null,"card_starts":true}'];
-  service.answer = async () => {
-    service.held.write('{"device":"cpu","card_starts":true}\n');
-    return service.text;
-  };
-  await model.startCuda();
-  assert.equal((await model.transcribe(sound)).text, "Service.");
-  assert.equal(cuda.ready, true);
+for (const ready of [true, false]) {
+  const name = ready ? "a 33 s load keeps the service" : "a 10 minute load starts our own Kiita";
+  test(name, async (t) => {
+    const { model, cuda, sound } = await setup(t);
+    service.lines = () => ['{"device":null}'];
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const start = model.startCuda();
+    await until(() => cuda.device === null, "the load starts");
+    const hold = cuda.held;
+    t.mock.timers.tick(33000);
+    assert.equal(hold.destroyed, false, "loading can take longer than the connection");
+    assert.equal((await model.getStatus()).state, "starting");
+    if (ready) {
+      service.held.write('{"device":"vulkan"}\n');
+      await start;
+    }
+    t.mock.timers.tick(600000 - 33000);
+    assert.equal(hold.destroyed, !ready, "only an unfinished load ends at 10 minutes");
+    t.mock.timers.reset();
+    await start;
+    assert.equal((await model.transcribe(sound)).text, ready ? "Service." : "text");
+  });
+}
+
+test("a load error on the hold starts our own Kiita at once", async (t) => {
+  const { model, sound, warn } = await setup(t);
+  service.lines = () => ['{"device":null,"error":"card failed","code":"card_failed"}'];
+  shorten(t, 20000);
+  assert.equal((await model.transcribe(sound)).text, "text");
+  assert.equal(warn.mock.calls[0].arguments[1].error, "card failed");
+  assert.equal(service.connects, 1, "no model repair");
 });
 
-test("lines that the app does not know change nothing", async (t) => {
-  const { model, cuda, cleanup } = await setup(t);
+test("unknown lines change nothing and a later error keeps the hold", async (t) => {
+  const { model, cuda, cleanup, sound } = await setup(t);
   const check = t.mock.method(cleanup, "checkCard", () => {});
-  service.lines = () => ['{"news":1}', '{"device":null}', "no JSON", "null", '{"device":"cpu"}'];
+  service.lines = () => ['{"news":1}', '{"device":null}', "no JSON", "null", '{"device":"vulkan"}'];
   await model.startCuda();
   assert.equal(cuda.ready, true);
-  service.held.write('{"device":"cuda"}\n{"news":2}\n{"dev');
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  service.held.write('{"news":2}\n{"device":null}\n{"dev');
+  await until(() => cuda.device === null, "loading again");
   assert.equal(check.mock.callCount(), 0);
-  service.held.write('ice":"cpu"}\n');
+  service.held.write('ice":null,"error":"worker ended"}\n');
   await until(() => check.mock.callCount(), "the service lost the card, so Qwen is checked too");
-  assert.equal(cuda.ready, true);
-  service.held.write('{"device":"cuda"}\n{"dev');
+  assert.equal((await model.transcribe(sound)).text, "Service.");
+  assert.equal(service.connects, 1);
+  service.held.write('{"device":"vulkan"}\n{"dev');
   service.die();
   await until(() => service.connects === 2, "a line that ends in the middle is no error");
 });

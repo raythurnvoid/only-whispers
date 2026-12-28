@@ -15,8 +15,7 @@ const { pluginEnv } = require("./pluginHost");
 // belongs to no app and ends by itself. Another app brings it. Without it, our own program does the
 // work.
 const NAME = `cattworks/kiita-nano-gguf@${REVISION}/${FILE}#sha256:${CHECKSUM}`;
-// How long the service can take to start and to load the model. A recording waits 30 s, and
-// our own program must still have time to start.
+// Time to connect. The first Vulkan load can take longer.
 const START_MS = 20000;
 
 // One new connection for the proof and the request after it, and never a second one. Else another
@@ -49,7 +48,6 @@ function request(url, options, body) {
 
 const refusal = ({ status, body }) =>
   Object.assign(new Error(body.error?.message ?? "Invalid speech service answer."), { status });
-const usesCard = (device) => !!device && device !== "cpu";
 
 class ServiceSpeech extends CudaSpeech {
   // The program lives in a folder the user can change. Never give it higher rights.
@@ -199,14 +197,14 @@ class ServiceSpeech extends CudaSpeech {
       this.service = JSON.parse(stdout);
       if (this.service.contract.localeCompare("0.4", "en", { numeric: true }) < 0)
         throw new Error("Speech needs modelkettle 0.4 or newer.");
-      await this.hold(signal);
+      await this.hold(signal, timer);
     } finally {
       clearTimeout(timer);
     }
   }
 
   // The service keeps the model loaded as long as this connection is open.
-  async hold(signal) {
+  async hold(signal, timer) {
     const { url, key } = this.service;
     const agent = newConnection();
     await this.prove(agent, signal);
@@ -229,33 +227,34 @@ class ServiceSpeech extends CudaSpeech {
       this.lose(held);
     });
     this.device = undefined;
-    let loadsNow = false;
+    let loadTimer;
     const lines = createInterface({ input: answer });
     lines.on("error", () => {});
     lines.on("line", (line) => {
-      const before = this.device;
       let device;
-      let cardStarts;
+      let error;
       try {
-        ({ device, card_starts: cardStarts } = JSON.parse(line));
+        ({ device, error } = JSON.parse(line));
       } catch {
         // The service ended in the middle of a line.
       }
       // Newer versions can send other lines.
-      if (device === undefined) device = before;
+      if (device === undefined) return;
       this.device = device;
-      if (device === null) loadsNow = true;
-      // The first start of a card can take minutes. The processor does the jobs until then, but
-      // it starts only when a job comes.
-      if (device || cardStarts) loaded.resolve();
-      if (this.ready && usesCard(before) && !usesCard(device)) this.onCardLoss?.();
+      if (error) {
+        if (this.ready) this.onCardLoss?.();
+        else loaded.reject(new Error(error));
+      } else if (device === null && !this.ready) {
+        clearTimeout(timer);
+        loadTimer ??= setTimeout(() => held.destroy(), 600000);
+      } else loaded.resolve();
     });
-    await loaded.promise;
+    await loaded.promise.finally(() => clearTimeout(loadTimer));
     // It checked the file that it just loaded. If that is ours, our own program can trust it.
     const [shared, own] = await Promise.all(
       [this.sharedModel, this.model].map((file) => fileId(file).catch(() => null))
     );
-    if (loadsNow && shared === own) this.verifiedId = own;
+    if (loadTimer && shared === own) this.verifiedId = own;
     if (this.held !== held) throw new Error("The speech service is gone.");
     this.ready = true;
     this.problem = undefined;
