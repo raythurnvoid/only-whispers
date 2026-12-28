@@ -5,6 +5,7 @@ const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const { createHmac } = require("node:crypto");
+const { pcm16Mono16kWav } = require("./harness/wavFixtures");
 const { CudaSpeech } = require("../../src/helpers/cudaSpeech");
 const { ServiceSpeech } = require("../../src/helpers/serviceSpeech");
 const { LocalSpeechModel } = require("../../src/helpers/localModel");
@@ -81,6 +82,38 @@ test("sound from the worker process arrives whole", async (t) => {
   assert.match(seen[1], /name="device"\r\n\r\ngpu\r\n/);
   const wav = seen[1].slice(seen[1].indexOf("RIFF"));
   assert.equal(wav.slice(40, 46), "\x80\x0c\0\0\0\x40", "3,200 bytes, first sample 16384");
+});
+
+test("the wake-up and its retry send one second of silence without shortening recordings", async (t) => {
+  let jobs = 0;
+  const { speech, seen } = await setup(t, (_, response) => {
+    if (++jobs === 2) response.statusCode = 500;
+    return { text: "Done.", service: {} };
+  });
+  t.mock.method(performance, "now", () => 0);
+  speech.slow = true;
+  await speech.checkCard(terms);
+  await speech.checkCard(terms);
+  assert.equal(jobs, 3, "one wake-up, then a wake-up with one retry");
+  assert.equal(speech.slow, true, "silence leaves the last speed unchanged");
+
+  const wake = pcm16Mono16kWav(new Int16Array(16000));
+  const sound = pcm16Mono16kWav(Array.from({ length: 32000 }, (_, i) => i - 16000));
+  await speech.decode(sound.subarray(44), terms, true, true);
+  assert.equal(speech.slow, false, "an ordinary draft updates the speed");
+  await speech.decode(sound.subarray(44), terms, false, true);
+  const wavs = seen
+    .filter((line) => line.startsWith("/v1/audio/transcriptions "))
+    .map((line) =>
+      Buffer.from(line.slice(line.indexOf("RIFF"), line.lastIndexOf("\r\n--")), "latin1")
+    );
+  assert.deepEqual(
+    wavs.map((wav) => (wav.length - 44) / 2),
+    [16000, 16000, 16000, 32000, 32000]
+  );
+  for (const [i, expected] of [wake, wake, wake, sound, sound].entries()) {
+    assert.ok(wavs[i].equals(expected), "WAV header and samples for job " + (i + 1));
+  }
 });
 
 test("the final text does not wait for a draft", async (t) => {

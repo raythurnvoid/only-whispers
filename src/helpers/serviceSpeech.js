@@ -303,6 +303,8 @@ class ServiceSpeech extends CudaSpeech {
       const text = Object.entries(fields).map(
         ([name, value]) => `${part(name)}\r\n\r\n${value}\r\n`
       );
+      // One second of float32 silence needs half as many zero bytes in PCM16.
+      if (pcm === SILENCE) pcm = pcm.subarray(0, pcm.length / 2);
       // By hand, since FormData needs some ms for a long recording.
       const body = Buffer.concat([
         Buffer.from(`${text.join("")}${part("file")}; filename="sound.wav"\r\n\r\n`),
