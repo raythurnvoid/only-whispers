@@ -13,7 +13,7 @@ const { pluginEnv } = require("./pluginHost");
 
 // Kiita in modelkettle, a program that loads the model once for all apps of the user. It
 // belongs to no app and ends by itself. Another app brings it. Without it, our own program does the
-// work. A file in userData turns this on (localModel.js).
+// work.
 const NAME = `cattworks/kiita-nano-gguf@${REVISION}/${FILE}#sha256:${CHECKSUM}`;
 // How long the service can take to start and to load the model. A recording waits 30 s, and
 // our own program must still have time to start.
@@ -85,10 +85,14 @@ class ServiceSpeech extends CudaSpeech {
     this.failures = 0;
     // What `connect` printed. Null while our own program does the work.
     this.service = null;
-    const home = process.env.MODELKETTLE_HOME ?? path.join(os.userInfo().homedir, ".modelkettle");
-    this.program = path.join(home, "modelkettle.exe");
+    this.program = ServiceSpeech.program;
     const folder = `hub/models--cattworks--kiita-nano-gguf/snapshots/${REVISION}`;
-    this.sharedModel = path.join(home, folder, FILE);
+    this.sharedModel = path.join(path.dirname(this.program), folder, FILE);
+  }
+
+  static get program() {
+    const home = process.env.MODELKETTLE_HOME ?? path.join(os.userInfo().homedir, ".modelkettle");
+    return path.join(home, "modelkettle.exe");
   }
 
   // The service checks the model file, and start() prepares the rest.
@@ -193,6 +197,8 @@ class ServiceSpeech extends CudaSpeech {
         signal,
       });
       this.service = JSON.parse(stdout);
+      if (this.service.contract.localeCompare("0.4", "en", { numeric: true }) < 0)
+        throw new Error("Speech needs modelkettle 0.4 or newer.");
       await this.hold(signal);
     } finally {
       clearTimeout(timer);
@@ -205,7 +211,7 @@ class ServiceSpeech extends CudaSpeech {
     const agent = newConnection();
     await this.prove(agent, signal);
     if (this.closing) throw new Error("GPU speech was stopped.");
-    const address = `${url}/v1/hold?model=${encodeURIComponent(NAME)}`;
+    const address = `${url}/v1/hold?device=gpu&model=${encodeURIComponent(NAME)}`;
     const headers = { authorization: `Bearer ${key}` };
     const held = http.get(address, { agent, signal, headers });
     this.held = held;
@@ -286,6 +292,7 @@ class ServiceSpeech extends CudaSpeech {
       const edge = randomBytes(16).toString("hex");
       const fields = {
         model: NAME,
+        device: "gpu",
         language: "en",
         transcript_mode: "clean",
         priority: isDraft ? "interactive" : "live",

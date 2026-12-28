@@ -76,7 +76,7 @@ const ownFinals = () =>
 
 // `jobs` has the priority of each job, and `sounds` its samples. A test changes `answer` and `lines` for what it needs.
 function fakeService() {
-  const service = { device: "cuda", suspect: false };
+  const service = { device: "vulkan", suspect: false };
   const text = { status: 200, body: { text: " Service. ", service } };
   const it = {
     connects: 0,
@@ -84,7 +84,8 @@ function fakeService() {
     sounds: [],
     text,
     answer: async () => text,
-    lines: () => ['{"device":null}', '{"device":"cuda"}'],
+    contract: "0.4",
+    lines: () => ['{"device":null}', '{"device":"vulkan"}'],
     die() {
       it.server?.closeAllConnections();
       it.server?.close();
@@ -103,7 +104,13 @@ function fakeService() {
         await new Promise((resolve) => it.server.listen(0, "127.0.0.1", resolve));
       }
       const url = `http://127.0.0.1:${it.server.address().port}`;
-      return JSON.stringify({ version: "0.3.0", url, key: "job-key", proof_key: PROOF_KEY });
+      return JSON.stringify({
+        contract: it.contract,
+        version: it.contract + ".0",
+        url,
+        key: "job-key",
+        proof_key: PROOF_KEY,
+      });
     },
     async serve(request, response) {
       const url = new URL(request.url, "http://localhost");
@@ -147,7 +154,6 @@ async function setup(t, { model: modelFile = "model" } = {}) {
   fs.mkdirSync(process.env.MODELKETTLE_HOME);
   fs.writeFileSync(path.join(folder, "home", "modelkettle.exe"), "");
   fs.mkdirSync(path.join(folder, "cuda-speech"));
-  fs.writeFileSync(path.join(folder, "cuda-speech", "use-modelkettle"), "");
   process.env.MISTRAL_API_KEY = "secret";
   const newModel = (create = () => new LocalSpeechModel(folder)) => {
     Object.defineProperty(process, "platform", { value: "win32" });
@@ -324,8 +330,8 @@ test("Logs says at the start if the service is used, or why not", async (t) => {
     () => service.connects === 2 && model.cuda.ready,
     "a restart, which says nothing new"
   );
-  fs.rmSync(path.join(folder, "home"), { recursive: true });
   const next = newModel();
+  fs.rmSync(path.join(folder, "home"), { recursive: true });
   await next.cuda.select("kiita");
   t.mock.method(next.cleanup, "hasRuntime", async () => true);
   await next.startCuda();
@@ -335,7 +341,7 @@ test("Logs says at the start if the service is used, or why not", async (t) => {
       .map(({ arguments: [message, details] }) => [message, details])
       .filter(([message]) => /modelkettle/.test(message)),
     [
-      ["Speech uses modelkettle", { version: "0.3.0", device: "cuda" }],
+      ["Speech uses modelkettle", { version: "0.4.0", device: "vulkan" }],
       ["Speech does not use modelkettle", { error: "It is not installed." }],
     ]
   );
@@ -346,20 +352,24 @@ test("the timing log says what the service used", async (t) => {
   const file = path.join(folder, "logs", "dictation-timing.jsonl");
   await model.transcribe(sound, { recordingId: crypto.randomUUID() });
   await until(() => fs.existsSync(file) && fs.statSync(file).size, "the line");
-  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).serviceDevice, "cuda");
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).serviceDevice, "vulkan");
 });
 
-test("no clean-up and no download deletes the file that turns the service on", async (t) => {
-  const { model, cuda, cleanup, newModel } = await setup(t, { model: "damaged" });
-  service.isBroken = true;
-  await model.startCuda();
-  assert.equal(downloads.length, 1, "a new model file");
-  await cuda.select("parakeet");
-  await cuda.select("kiita");
-  await cleanup.remove();
-  await cleanup.removeOldVersions();
-  await cuda.close();
-  assert.ok(newModel().cuda instanceof ServiceSpeech);
+test("contract 0.3 uses our own Kiita before any hold or job", async (t) => {
+  const { model, sound } = await setup(t);
+  service.contract = "0.3";
+  assert.equal((await model.transcribe(sound)).text, "text");
+  assert.equal(service.connects, 1);
+  assert.equal(service.held, undefined);
+  assert.equal(service.jobs.length, 0);
+});
+
+test("without a supported NVIDIA card we do not contact the service", async (t) => {
+  const { model, cleanup } = await setup(t);
+  cleanup.checkGpu.mock.mockImplementation(async () => ({ unsupported: true }));
+  assert.equal(await model.runsKiita(), false);
+  await assert.rejects(model.startCuda(), /NVIDIA/);
+  assert.equal(service.connects, 0);
 });
 
 test("Vulkan stays shared while our own CUDA files download and after", async (t) => {
@@ -690,7 +700,7 @@ test("a wrong file of another app goes away, and a second 409 starts our own pro
 
 for (const [name, checks, before, after] of [
   ["not for the file that the service just loaded", 0],
-  ["when it was loaded before", 1, () => (service.lines = () => ['{"device":"cuda"}'])],
+  ["when it was loaded before", 1, () => (service.lines = () => ['{"device":"vulkan"}'])],
   [
     "when the service got a copy",
     1,

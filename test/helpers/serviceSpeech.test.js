@@ -20,7 +20,7 @@ async function setup(t, answer, proofKey = PROOF_KEY) {
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, "http://localhost");
     const body = Buffer.concat(await request.toArray()).toString("latin1");
-    seen.push(`${url.pathname} ${JSON.stringify(request.headers)} ${body}`);
+    seen.push(`${request.url} ${JSON.stringify(request.headers)} ${body}`);
     if (url.pathname === "/v1/service") {
       const nonce = url.searchParams.get("nonce");
       response.end(
@@ -78,6 +78,7 @@ test("sound from the worker process arrives whole", async (t) => {
   const sound = Buffer.alloc(3201).subarray(1);
   sound.writeInt16LE(16384, 0);
   assert.equal(await speech.decode(sound, terms, false, true), "Done.");
+  assert.match(seen[1], /name="device"\r\n\r\ngpu\r\n/);
   const wav = seen[1].slice(seen[1].indexOf("RIFF"));
   assert.equal(wav.slice(40, 46), "\x80\x0c\0\0\0\x40", "3,200 bytes, first sample 16384");
 });
@@ -114,14 +115,14 @@ test("the app sees at once that the service is gone", async (t) => {
   let connection;
   const { speech, seen } = await setup(t, (_, response) => {
     connection = response;
-    response.write('{"device":null}\n{"device":"cuda"}\n');
+    response.write('{"device":null}\n{"device":"vulkan"}\n');
     return new Promise(() => {});
   });
   const lost = Promise.withResolvers();
   speech.onLoss = lost.resolve;
   await speech.hold(speech.controller.signal);
   assert.equal(speech.ready, true);
-  assert.match(seen[1], /^\/v1\/hold /);
+  assert.match(seen[1], /^\/v1\/hold\?device=gpu&model=/);
   connection.destroy();
   assert.equal(await lost.promise, "exit");
   assert.equal(speech.ready, false);
@@ -131,7 +132,7 @@ test("the app lets the model go when it stops", async (t) => {
   const closed = Promise.withResolvers();
   const { speech } = await setup(t, (_, response) => {
     response.on("close", closed.resolve);
-    response.write('{"device":"cuda"}\n');
+    response.write('{"device":"vulkan"}\n');
     return new Promise(() => {});
   });
   speech.onLoss = () => assert.fail("a stop is no loss");
@@ -140,8 +141,10 @@ test("the app lets the model go when it stops", async (t) => {
   await closed.promise;
 });
 
-test("the shared service is off without its file or normal Windows rights", async (t) => {
+test("the installed service is used only with normal Windows rights", async (t) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "service-setting-"));
+  const { MODELKETTLE_HOME } = process.env;
+  process.env.MODELKETTLE_HOME = folder;
   const { platform, arch } = process;
   const Module = require("node:module");
   const { _load } = Module;
@@ -162,13 +165,17 @@ test("the shared service is off without its file or normal Windows rights", asyn
   t.after(() => {
     Object.defineProperty(process, "platform", { value: platform });
     Object.defineProperty(process, "arch", { value: arch });
+    if (MODELKETTLE_HOME === undefined) delete process.env.MODELKETTLE_HOME;
+    else process.env.MODELKETTLE_HOME = MODELKETTLE_HOME;
     fs.rmSync(folder, { recursive: true, force: true });
   });
   const select = () => new LocalSpeechModel(folder).cuda;
   fs.mkdirSync(path.join(folder, "cuda-speech"));
-  assert.equal(select().constructor, CudaSpeech, "no flag selects local speech");
-  assert.equal(app.getAppMetrics.mock.callCount(), 0, "no check without the flag");
   fs.writeFileSync(path.join(folder, "cuda-speech", "use-modelkettle"), "");
+  assert.equal(select().constructor, CudaSpeech, "the old flag alone does nothing");
+  assert.equal(app.getAppMetrics.mock.callCount(), 0, "no check without the program");
+  fs.unlinkSync(path.join(folder, "cuda-speech", "use-modelkettle"));
+  fs.writeFileSync(path.join(folder, "modelkettle.exe"), "");
   const start = t.mock.method(CudaSpeech.prototype, "start", async () => {});
   for (const level of ["high", "unknown", undefined]) {
     own.integrityLevel = level;

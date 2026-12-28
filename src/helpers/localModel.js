@@ -52,9 +52,7 @@ class LocalSpeechModel {
     if (process.platform === "win32" && process.arch === "x64") {
       this.gpu = new GpuSpeech(userDataPath, logger, () => this.preloadGpuWorker());
       this.cleanup = new LocalCleanup(userDataPath, logger, this.gpu);
-      // On only with this file. NVIDIA's terms may not let two programs share the CUDA files, so
-      // nobody gets it by default.
-      const usesService = fs.existsSync(path.join(userDataPath, "cuda-speech/use-modelkettle"));
+      const usesService = fs.existsSync(ServiceSpeech.program);
       const Speech = usesService && ServiceSpeech.hasNormalRights() ? ServiceSpeech : CudaSpeech;
       if (usesService && Speech === CudaSpeech) {
         const error = "Could not confirm normal Windows rights.";
