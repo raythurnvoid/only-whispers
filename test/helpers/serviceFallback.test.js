@@ -30,7 +30,8 @@ childProcess.execFile = Object.assign(() => assert.fail("not used"), {
     return { stdout: await service.connect(options) };
   },
 });
-require("../../src/helpers/gpuMemory").nvidiaMemory = async () => new Map([["GPU-1", 6000]]);
+let freeMiB = 6000;
+require("../../src/helpers/gpuMemory").nvidiaMemory = async () => new Map([["GPU-1", freeMiB]]);
 const downloads = [];
 require("../../src/helpers/speechModelDownload").downloadSpeechFile = async (
   _url,
@@ -279,7 +280,7 @@ test("a job that hangs in a lost service does not hold its sound", async (t) => 
   assert.equal(service.jobs.length, 2);
 });
 
-for (const status of [401, 409, 503]) {
+for (const status of [401, 503]) {
   test(`a service that answers ${status} gets the sound again after a new connect`, async (t) => {
     const { model, sound } = await setup(t);
     await model.startCuda();
@@ -494,6 +495,18 @@ test("each recording start sends a silent job, which the final text does not wai
   assert.deepEqual(service.jobs, ["interactive", "live"]);
 });
 
+test("a 500 retries silence once before the final sound, but not a regular draft", async (t) => {
+  const { model, cuda, sound } = await setup(t);
+  await model.startCuda();
+  service.answer = async (_, priority) => (priority === "live" ? service.text : refused(500));
+  await cuda.checkCard(model.getTerms());
+  assert.deepEqual(service.jobs, ["interactive", "interactive"], "two silence jobs");
+  assert.ok(service.sounds[0].equals(service.sounds[1]));
+  assert.equal((await model.transcribe(sound)).text, "Service.");
+  assert.equal(await cuda.decode(Buffer.alloc(3200), Buffer.alloc(0), true), null);
+  assert.deepEqual(service.jobs, ["interactive", "interactive", "live", "interactive"]);
+});
+
 test("a service that ends right after it loaded the model does not count as ready", async (t) => {
   const { model, cuda, sound } = await setup(t);
   const { stat } = fs.promises;
@@ -570,6 +583,10 @@ test("a service that does not come back: our own program also writes a recording
   assert.equal(service.connects, 2, "one try, no wait for a second one");
   assert.equal(service.jobs.length, 0);
   assert.ok(logged().includes("Speech does not use modelkettle"));
+  service.isBroken = false;
+  await model.cuda.stop();
+  assert.equal((await model.transcribe(sound)).text, "text");
+  assert.equal(service.connects, 2, "our own Kiita stays until quit");
 });
 
 test("a service that hangs at its start holds nobody for long", async (t) => {
@@ -591,7 +608,6 @@ test("the start limit does not end a service that runs", async (t) => {
 
 for (const [name, answer] of [
   ["refuses a sound (400)", refused(400)],
-  ["fails with a sound (500)", refused(500)],
   ["gives an answer that the app does not know", { status: 200, body: { text: "Other." } }],
   ["hangs in a job", null],
 ]) {
@@ -615,24 +631,72 @@ test("a refused sound does not end the service while our own program can't run y
   cleanup.hasRuntime.mock.mockImplementation(async () => false);
   t.mock.method(cleanup, "installRuntimeFiles", () => new Promise(() => {}));
   await model.startCuda();
-  service.answer = async () => refused(500);
-  await assert.rejects(model.transcribe(sound), /refused 500/);
+  service.answer = async () => refused(400);
+  await assert.rejects(model.transcribe(sound), /refused 400/);
   assert.equal(service.jobs.length, 1, "the refused sound is not sent again");
   service.answer = async () => service.text;
   assert.equal((await model.transcribe(sound)).text, "Service.");
   assert.equal(service.connects, 1);
 });
 
-test("while our own program can't run yet, a service that died two times is asked again", async (t) => {
+test("two losses without our CUDA files keep the sound for Retry and allow the next recording", async (t) => {
   const { model, cleanup, sound } = await setup(t);
+  const { transcriptionFailureOutcome } =
+    await import("../../src/helpers/transcriptionFailureOutcome.js");
   cleanup.hasRuntime.mock.mockImplementation(async () => false);
   t.mock.method(cleanup, "installRuntimeFiles", () => new Promise(() => {}));
   await model.startCuda();
   service.answer = async (count) => (count < 3 ? service.die() : service.text);
+  await assert.rejects(model.transcribe(sound), (error) => {
+    assert.match(error.message, /lost the recording twice/);
+    return transcriptionFailureOutcome(error).keepAudio;
+  });
+  assert.equal(service.jobs.length, 2);
+  assert.ok(cleanup.runtimeInstall);
   assert.equal((await model.transcribe(sound)).text, "Service.");
+  assert.equal(service.jobs.length, 3);
   assert.equal(service.connects, 3);
   assert.equal(spawned.length, 0);
 });
+
+test("a worker 500 sends the same final sound just once more on the same hold", async (t) => {
+  const { model, sound } = await setup(t);
+  service.answer = async (count) => (count === 2 ? service.text : refused(500));
+  assert.equal((await model.transcribe(sound)).text, "Service.");
+  assert.deepEqual(service.jobs, ["live", "live"]);
+  assert.ok(service.sounds[0].equals(service.sounds[1]));
+  await assert.rejects(model.transcribe(sound), /refused 500/);
+  assert.equal(service.jobs.length, 4, "a second failure stops that sound");
+  assert.equal(service.connects, 1);
+  assert.equal(spawned.length, 0);
+});
+
+for (const full of [false, true]) {
+  const name = full
+    ? "a full card gives our own error and the next job asks again"
+    : "our own Kiita writes the text";
+  test(`a device 409: ${name}`, async (t) => {
+    const { model, sound } = await setup(t);
+    const error = {
+      message: "Vulkan failed",
+      param: "device",
+      code: full ? "card_full" : "card_failed",
+    };
+    service.answer = async (count) =>
+      count === 1 ? { status: 409, body: { error } } : service.text;
+    if (full) {
+      freeMiB = 300;
+      t.after(() => (freeMiB = 6000));
+      await assert.rejects(model.transcribe(sound), /Not enough free NVIDIA memory/);
+      assert.equal((await model.transcribe(sound)).text, "Service.");
+      assert.equal(service.connects, 2);
+    } else {
+      assert.equal((await model.transcribe(sound)).text, "text");
+      assert.equal(service.connects, 1, "no model repair");
+      assert.equal(service.jobs.length, 1);
+    }
+  });
+}
 
 test("a full service gets the sound again after 2 seconds", async (t) => {
   const { model, sound, logged } = await setup(t);

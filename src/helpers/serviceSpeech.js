@@ -353,6 +353,8 @@ class ServiceSpeech extends CudaSpeech {
         await sleep(2000, undefined, { signal });
         answer = await this.send(pcm, terms, isDraft, signal);
       }
+      if (answer.status === 500 && pcm === SILENCE)
+        answer = await this.send(pcm, terms, isDraft, signal);
       // Without `service` it is no answer of modelkettle, so it doesn't get this sound again.
       if (answer.status !== 200 || !answer.body.service) throw refusal(answer);
       // Silence says nothing about the speed of a real text.
@@ -373,10 +375,10 @@ class ServiceSpeech extends CudaSpeech {
       return text.trim();
     } catch (error) {
       if (isDraft) return null;
-      if (error.code === "NO_TRANSCRIPT") throw error;
+      if (error.code === "NO_TRANSCRIPT" || error.status === 500) throw error;
       // A service that is gone gets the sound once more after its restart. One that hangs, or
       // that refuses this sound, does not get it again.
-      const isGone = !late.aborted && [undefined, 401, 409, 503].includes(error.status);
+      const isGone = !late.aborted && [undefined, 401, 503].includes(error.status);
       if (!isGone) {
         this.failures = 2;
         // Without the CUDA files our own program can't run yet. The service keeps the next sounds.

@@ -569,6 +569,8 @@ class LocalSpeechModel {
   async writeText(pcm, terms, live, signal, tries = this.cuda.tries) {
     // In its trial, a lost Kiita is not started again (run).
     if (!this.cuda.trial) await this.waitForCuda(signal);
+    if (tries === 1 && this.cuda.service)
+      throw new Error("The speech service lost the recording twice.");
     // Each sound can restart a lost Kiita once, also if the recording start already did.
     if (tries > 1) this.cuda.retried = false;
     const call = this.cuda.decode(pcm, terms, false, live);
@@ -576,7 +578,8 @@ class LocalSpeechModel {
     try {
       return await call;
     } catch (error) {
-      if (tries === 1 || this.cuda.ready || !this.cudaStart) throw error;
+      const retryWorker = error.status === 500 && this.cuda.ready && tries === this.cuda.tries;
+      if (!retryWorker && (tries === 1 || this.cuda.ready || !this.cudaStart)) throw error;
       return this.writeText(pcm, terms, live, signal, tries - 1);
     }
   }
