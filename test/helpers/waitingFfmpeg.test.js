@@ -221,6 +221,8 @@ test("the waiting FFmpeg ends with the worker", async (t) => {
   t.after(() => children[0].kill("SIGKILL"));
   const exit = once(worker, "exit");
   const closed = once(children[0], "close");
+  // By then FFmpeg reads its input and does not obey a normal kill on macOS and Linux.
+  await new Promise((resolve) => setTimeout(resolve, 500));
   worker.emit("disconnect");
   await exit;
   assert.equal(children[0].killed, true);

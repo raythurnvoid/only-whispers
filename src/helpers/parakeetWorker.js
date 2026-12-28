@@ -471,7 +471,7 @@ module.exports = { transcribe, decodeWithGpu, pauseCut, newWav, toFloat };
 
 if (isWorker) {
   process.on("disconnect", () => {
-    waiting?.kill();
+    waiting?.kill("SIGKILL");
     process.exit();
   });
   process.on(
