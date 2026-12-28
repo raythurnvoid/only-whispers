@@ -579,7 +579,7 @@
         "description": "选择用于听写的输入设备",
         "title": "麦克风",
         "muteOtherApps": "听写时静音其他应用",
-        "muteOtherAppsDescription": "将其他应用的声音静音，以免干扰听写。Creeper 录制时除外。"
+        "muteOtherAppsDescription": "将其他应用的声音静音，以免干扰听写"
       },
       "waylandPaste": {
         "title": "Wayland 粘贴设置",

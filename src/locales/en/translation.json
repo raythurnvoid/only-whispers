@@ -579,7 +579,7 @@
         "description": "Select which input device to use for dictation",
         "title": "Microphone",
         "muteOtherApps": "Mute other apps while dictating",
-        "muteOtherAppsDescription": "Silence sound from other apps so it does not get into your dictation. Not while Creeper records."
+        "muteOtherAppsDescription": "Silence sound from other apps so it does not get into your dictation"
       },
       "waylandPaste": {
         "title": "Wayland Paste Setup",

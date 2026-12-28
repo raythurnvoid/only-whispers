@@ -579,7 +579,7 @@
         "description": "Selecione qual dispositivo de entrada usar para ditado",
         "title": "Microfone",
         "muteOtherApps": "Silenciar outros apps ao ditar",
-        "muteOtherAppsDescription": "Silencia o som de outros apps para não atrapalhar o seu ditado. Exceto enquanto o Creeper grava."
+        "muteOtherAppsDescription": "Silencia o som de outros apps para não atrapalhar o seu ditado"
       },
       "waylandPaste": {
         "title": "Configuração de colagem no Wayland",

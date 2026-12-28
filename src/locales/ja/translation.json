@@ -579,7 +579,7 @@
         "description": "ディクテーションに使用する入力デバイスを選択",
         "title": "マイク",
         "muteOtherApps": "ディクテーション中に他のアプリをミュート",
-        "muteOtherAppsDescription": "他のアプリの音をミュートして、ディクテーションの邪魔にならないようにします。Creeper の録音中はミュートしません。"
+        "muteOtherAppsDescription": "他のアプリの音をミュートして、ディクテーションの邪魔にならないようにします"
       },
       "waylandPaste": {
         "title": "Wayland 貼り付け設定",

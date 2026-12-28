@@ -579,7 +579,7 @@
         "description": "Sélectionnez le périphérique d'entrée à utiliser pour la dictée",
         "title": "Microphone",
         "muteOtherApps": "Couper le son des autres apps pendant la dictée",
-        "muteOtherAppsDescription": "Coupe le son des autres apps pour qu'il ne gêne pas votre dictée. Sauf pendant un enregistrement de Creeper."
+        "muteOtherAppsDescription": "Coupe le son des autres apps pour qu'il ne gêne pas votre dictée"
       },
       "waylandPaste": {
         "title": "Configuration du collage Wayland",
