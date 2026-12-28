@@ -1,7 +1,11 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const Module = require("node:module");
-const { EventEmitter } = require("node:events");
+const { EventEmitter, once } = require("node:events");
+const { spawn } = require("node:child_process");
+const { createInterface } = require("node:readline");
+const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 
 const modulePath = require.resolve("../../src/helpers/appAudioMuter");
@@ -90,6 +94,73 @@ test("win32: a helper that exited is replaced on the next mute", () => {
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1].child.written, ["mute\n"]);
 });
+
+test("win32: looks for a new Creeper recording until the unmute", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { muter, calls } = loadMuter("win32");
+
+  muter.mute();
+  t.mock.timers.tick(500);
+  muter.unmute();
+  t.mock.timers.tick(500);
+
+  assert.deepEqual(calls[0].child.written, ["mute\n", "check\n", "check\n", "unmute\n"]);
+});
+
+// The real helper. A copy of cmd.exe plays Creeper's helper, with the same name and first argument.
+// "check" comes before "mute", so a broken look fails before it mutes the apps of this PC.
+test(
+  "Windows: nothing is muted while Creeper records",
+  { skip: originalPlatform !== "win32" },
+  async (t) => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "a capture-host folder-"));
+    const exe = path.join(folder, "creeper-native.exe");
+    fs.copyFileSync(process.env.ComSpec, exe);
+    const { calls } = loadMuter("win32");
+    require(modulePath).mute();
+    const helper = spawn(calls[0].cmd, calls[0].args, { windowsHide: true });
+    const replies = createInterface({ input: helper.stdout })[Symbol.asyncIterator]();
+    const ask = async (command) => {
+      helper.stdin.write(command + "\n");
+      return (await replies.next()).value;
+    };
+    const programs = [];
+    const startCreeper = async (...args) => {
+      const child = spawn(exe, args, { windowsHide: true });
+      programs.push(child);
+      await once(child, "spawn");
+      return child;
+    };
+    const end = async (child) => {
+      if (child.exitCode !== null) return;
+      child.stdin.end();
+      await once(child, "exit");
+    };
+    t.after(async () => {
+      for (const child of [helper, ...programs]) await end(child);
+      fs.rmSync(folder, { recursive: true, force: true });
+    });
+
+    for (const word of [
+      "phone-bluetooth",
+      "watch-audio-users",
+      "speech-worker",
+      "storage-reader",
+      "audio-worker",
+    ]) {
+      await startCreeper(word, "capture-host");
+    }
+    assert.equal(await ask("check"), "checked");
+    const recorder = await startCreeper("capture-host", "--parent-pid", "1");
+    assert.equal(await ask("check"), "Creeper records, unmuted 0");
+    assert.equal(await ask("mute"), "not muted, Creeper records");
+    await end(recorder);
+    assert.equal(await ask("check"), "checked");
+    // Too long for the helper, so it can't read it.
+    await startCreeper("speech-worker", "x".repeat(5000));
+    assert.equal(await ask("check"), "Creeper records, unmuted 0");
+  }
+);
 
 test("other platforms never start the helper", () => {
   const { muter, calls } = loadMuter("darwin");

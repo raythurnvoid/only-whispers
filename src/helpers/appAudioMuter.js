@@ -7,8 +7,10 @@ const debugLogger = require("./debugLogger");
 const MUTER_SOURCE = `
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 
 [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCom {}
 
@@ -93,6 +95,30 @@ public static class AppMuter {
     return n;
   }
 
+  [DllImport("ntdll.dll")]
+  static extern int NtQueryInformationProcess(IntPtr process, int kind, IntPtr buffer, int size, IntPtr length);
+
+  // The meeting recorder Creeper gets the sound of other apps after this mute, so a mute leaves a
+  // hole in its recording. While it records, a creeper-native.exe runs with "capture-host" as its
+  // first argument. Others run all the time. One that we can't read counts as a recording.
+  public static bool CreeperRecords() {
+    var buffer = Marshal.AllocHGlobal(4096);
+    try {
+      foreach (var p in Process.GetProcessesByName("creeper-native")) {
+        try {
+          // 60 = the command line: its length in bytes, and at 8 a pointer to the text.
+          if (NtQueryInformationProcess(p.Handle, 60, buffer, 4096, IntPtr.Zero) == 0) {
+            var line = Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer, 8), Marshal.ReadInt16(buffer) / 2);
+            if (Regex.IsMatch(line, @"^(""[^""]*""|[^\\s""]+)\\s+capture-host(\\s|$)")) return true;
+          } else if (!p.HasExited) return true;
+        }
+        catch (InvalidOperationException) {} // It ended just now.
+        catch (Win32Exception) { return true; }
+      }
+    } finally { Marshal.FreeHGlobal(buffer); }
+    return false;
+  }
+
   static string Name(uint pid) {
     try { return Process.GetProcessById((int)pid).ProcessName; } catch { return ""; }
   }
@@ -133,8 +159,15 @@ while ($true) {
   $line = [Console]::In.ReadLine()
   if ($null -eq $line) { break }
   try {
-    if ($line -eq 'mute') { $reply = "muted $([AppMuter]::Mute('${name}'))" }
+    if ($line -eq 'mute') {
+      if ([AppMuter]::CreeperRecords()) { $reply = 'not muted, Creeper records' }
+      else { $reply = "muted $([AppMuter]::Mute('${name}'))" }
+    }
     elseif ($line -eq 'unmute') { $reply = "unmuted $([AppMuter]::Unmute())" }
+    elseif ($line -eq 'check') {
+      if ([AppMuter]::CreeperRecords()) { $reply = "Creeper records, unmuted $([AppMuter]::Unmute())" }
+      else { $reply = 'checked' }
+    }
     else { $reply = "error unknown command" }
   } catch { $reply = "error $($_.Exception.Message)" }
   [Console]::Out.WriteLine($reply)
@@ -144,19 +177,28 @@ while ($true) {
 `.trim();
 }
 
+// A recording can start during a dictation, so look again this often.
+const CHECK_MS = 250;
+
 // Mutes other apps while dictating. One PowerShell helper stays alive, so the
 // C# compiles once and each command takes a few ms. Commands go through stdin
 // in order, so an unmute sent right after a mute still runs after it.
 class AppAudioMuter {
   constructor() {
     this._child = null;
+    this._checkTimer = null;
   }
 
   mute() {
-    return this._send("mute");
+    clearInterval(this._checkTimer);
+    if (!this._send("mute")) return false;
+    this._checkTimer = setInterval(() => this._child && this._send("check"), CHECK_MS);
+    this._checkTimer.unref();
+    return true;
   }
 
   unmute() {
+    clearInterval(this._checkTimer);
     // Nothing can be muted before the helper exists.
     if (!this._child) return false;
     return this._send("unmute");
@@ -194,6 +236,7 @@ class AppAudioMuter {
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (text) => {
       for (const line of text.split(/\r?\n/).filter(Boolean)) {
+        if (line === "checked") continue;
         debugLogger.debug("App mute helper", { reply: line }, "media");
       }
     });
