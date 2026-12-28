@@ -25,7 +25,9 @@ const END_MS = 1500;
 async function verified(file, signal) {
   try {
     const hash = createHash("sha256");
-    for await (const chunk of fs.createReadStream(file, { signal })) hash.update(chunk);
+    // In Electron, the default pieces of 64 KB make this about 7 times slower.
+    const options = { signal, highWaterMark: 4 * 1024 * 1024 };
+    for await (const chunk of fs.createReadStream(file, options)) hash.update(chunk);
     return hash.digest("hex") === CHECKSUM;
   } catch (error) {
     if (error.code === "ENOENT") return false;

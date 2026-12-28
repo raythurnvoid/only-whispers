@@ -244,7 +244,7 @@ class LocalCleanup {
         const hash = createHash("sha256");
         // hasRuntime finds a missing file. One that Windows can't read is damaged too.
         const found = await pipeline(
-          fs.createReadStream(path.join(this.directory, file)),
+          fs.createReadStream(path.join(this.directory, file), { highWaterMark: 4 * 1024 * 1024 }),
           hash
         ).then(
           () => hash.digest("hex"),
