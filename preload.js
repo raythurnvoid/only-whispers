@@ -303,6 +303,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("local-cleanup-warmup", systemPrompt, examples),
   localCleanupRequest: (systemPrompt, text, options) =>
     ipcRenderer.invoke("local-cleanup-request", systemPrompt, text, options),
+  cancelLocalCleanup: () => ipcRenderer.invoke("cancel-local-cleanup"),
 
   getPlugins: () => ipcRenderer.invoke("get-plugins"),
   turnOnPlugin: (id) => ipcRenderer.invoke("turn-on-plugin", id),

@@ -137,6 +137,23 @@ test("only the pill and the control panel main frames clean up locally", async (
   );
 });
 
+test("the X on the pill ends only the request of its own dictation", async (t) => {
+  const { pill, panel, call } = setup(t);
+  const text = Promise.withResolvers();
+  model.cleanLocally = t.mock.fn(() => text.promise);
+  const work = [frame(pill), frame(panel)].map((event) =>
+    call("local-cleanup-request", event, "prompt", "text")
+  );
+  const [dictation, retry] = model.cleanLocally.mock.calls.map((c) => c.arguments[2].cancel);
+  await call("cancel-local-cleanup", frame(panel));
+  assert.equal(dictation.aborted, false, "only the pill has the X");
+  await call("cancel-local-cleanup", frame(pill));
+  assert.equal(dictation.aborted, true, "Qwen stops its work");
+  assert.equal(retry, undefined, "a Retry goes on");
+  text.resolve("Cleaned.");
+  await Promise.all(work);
+});
+
 test("a bad or failed local request returns an error, never throws", async (t) => {
   const { pill, call } = setup(t);
   for (const args of [

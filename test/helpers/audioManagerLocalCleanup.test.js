@@ -82,6 +82,7 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
       chatgptStatus: record("chatgptStatus", () => ({ signedIn })),
       getChatGPTAccessToken: record("getChatGPTAccessToken", () => "plan-token"),
       localCleanupWarmup: record("localCleanupWarmup", () => {}),
+      cancelLocalCleanup: record("cancelLocalCleanup", () => {}),
       chatgptSocketPrefill: record("chatgptSocketPrefill", () => ({ success: true })),
       chatgptSocketEarly: record("chatgptSocketEarly", () => ({ success: true })),
       captureFieldContext: async () => (typeof field === "function" ? field() : field),
@@ -2111,6 +2112,7 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
       if (active === "local") {
         await new Promise(setImmediate);
         assert.equal(manager.isProcessing, false, "the X frees the pill before Qwen answers");
+        assert.equal(count("cancelLocalCleanup"), 1, "and ends Qwen's work");
       }
       assert.equal(completed.mock.callCount(), 0);
       const expected = [[recordingId, 125]];

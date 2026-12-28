@@ -1136,6 +1136,7 @@ declare global {
         text?: string;
         error?: string;
       }>;
+      cancelLocalCleanup: () => Promise<void>;
       warmLocalModel: {
         (): Promise<boolean>;
         (details: "waitForGpu"): Promise<boolean>;

@@ -189,9 +189,9 @@ test("a stopped phone cleanup ends its Qwen request, and cannot start another on
   assert.deepEqual(sent, [["phone-text-cancelled", phoneTextId]]);
   assert.equal((await ask({ phoneTextId })).success, false);
   assert.equal(model.cleanLocally.mock.callCount(), 1);
-  // A normal dictation has no such signal.
+  // A normal dictation has its own signal.
   assert.equal((await ask()).success, true);
-  assert.equal(model.cleanLocally.mock.calls[1].arguments[2].cancel, undefined);
+  assert.equal(model.cleanLocally.mock.calls[1].arguments[2].cancel.aborted, false);
 });
 
 function savePhone(settings, row) {

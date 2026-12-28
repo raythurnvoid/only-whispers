@@ -3892,6 +3892,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
     this._streamingCancellationGeneration += 1;
     this._stopWaitingForQwen?.();
+    void window.electronAPI?.cancelLocalCleanup?.();
     ReasoningService.cancelAllRequests();
     this.pendingSelectionEdit = null;
     this.pendingAssistantConversation = null;

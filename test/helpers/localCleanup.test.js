@@ -1275,17 +1275,17 @@ test("a slow answer is used, and Logs get the state of the card", async (t) => {
   });
 });
 
-test("a cancelled phone request ends alone: the runner stays and no failure is logged", async (t) => {
+test("a cancelled request ends alone: the runner stays and no failure is logged", async (t) => {
   const { runner, calls, warn } = await slowRunner(t);
   const stop = new AbortController();
-  const phone = assert.rejects(
+  const cancelled = assert.rejects(
     runner.clean("Clean up.", "send the report", { cancel: stop.signal }),
     { name: "AbortError" }
   );
   const other = runner.clean("Clean up.", "call Tom");
   runner.primedPrompt = "Clean up.";
   stop.abort();
-  await phone;
+  await cancelled;
   await settle();
   assert.equal(runner.primedPrompt, null, "the rules are read again for the next dictation");
   assert.equal(runner.isReady(), true);

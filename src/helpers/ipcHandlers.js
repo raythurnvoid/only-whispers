@@ -2017,6 +2017,11 @@ class IPCHandlers {
         localModel.warmLocalCleanup(null);
       }
     });
+    // The X on the pill also ends Qwen's work, or the next dictation waits behind it.
+    let dictationCleanup;
+    ipcMain.handle("cancel-local-cleanup", (event) => {
+      if (isPillFrame(event)) dictationCleanup?.abort();
+    });
     ipcMain.handle("local-cleanup-request", async (event, systemPrompt, text, options) => {
       const budgetText = options?.budgetText;
       const examples = options?.examples ?? [];
@@ -2031,6 +2036,11 @@ class IPCHandlers {
       if (options?.phoneTextId && !phoneText) {
         return { success: false, error: "The phone dictation was cancelled." };
       }
+      let cancel = phoneText?.signal;
+      if (!cancel && isPillFrame(event)) {
+        dictationCleanup = new AbortController();
+        cancel = dictationCleanup.signal;
+      }
       const ready = !!localModel.isLocalCleanupReady();
       try {
         return {
@@ -2042,7 +2052,7 @@ class IPCHandlers {
             examples: cleanTurns(examples),
             json: options?.json === true,
             startedAt: Number.isSafeInteger(options?.startedAt) ? options.startedAt : undefined,
-            cancel: phoneText?.signal,
+            cancel,
           }),
         };
       } catch (error) {

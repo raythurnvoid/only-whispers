@@ -733,8 +733,6 @@ class PhoneDictation {
         if (!pause.signal.aborted) throw error;
       } finally {
         clearInterval(timer);
-        // Luna can answer first, while Qwen still works on it.
-        pause.abort();
       }
     }
   }
