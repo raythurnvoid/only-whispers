@@ -74,7 +74,8 @@ const fieldExamples = [
     position: "mid_sentence",
   },
   {
-    before: "Can you look at the budget and ",
+    // Gemma repeats a greeting before the dictation. This lowered it from 10 to 7 of 10.
+    before: "Hi Tom, ",
     after: "",
     transcript: "Tell me if like the numbers look right.",
     answer: "tell me if the numbers look right.",

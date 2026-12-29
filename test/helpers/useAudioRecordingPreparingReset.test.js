@@ -219,6 +219,19 @@ test("the pill names the speech model from the first frame", async (t) => {
   manager.shouldUseStreaming = () => false;
   assert.deepEqual(await press("kiita"), ["Kiita"], "without the key, and Kiita on trial");
   assert.deepEqual(await press(undefined), ["Speech"], "nobody knows the name");
+
+  for (const [localCleanupModel, name] of [
+    ["qwen", "Qwen 3.5"],
+    ["gemma", "Gemma 4"],
+  ]) {
+    await React.act(async () => setRecording(false));
+    await React.act(async () => events.prepare({ localCleanupModel }));
+    await React.act(async () => events.start());
+    await React.act(async () =>
+      manager.onStateChange({ isProcessing: true, isCleaningUp: true, cleanupProvider: "local" })
+    );
+    assert.ok(container.textContent.includes(name), "the model that runs cleans up");
+  }
 });
 
 test("the press starts the cue and mic before any frame, hold check or target lookup", async (t) => {

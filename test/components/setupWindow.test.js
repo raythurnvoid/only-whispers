@@ -68,7 +68,7 @@ test("the setup window shows the rows of what is missing, and nothing to close i
 
   await show({ speech: true, cleanup: true });
   assert.match(text(), /setupWindow\.title/);
-  assert.match(text(), /Kiita.*aiModels\.mistralKey.*Qwen 3\.5.*GPT-6 Luna/);
+  assert.match(text(), /Kiita.*aiModels\.mistralKey.*Gemma 4.*GPT-6 Luna/);
   assert.equal(text().match(/localSpeech\.downloadStoppedShort/g).length, 2);
   assert.doesNotMatch(text(), /downloadStopped(?!Short)|errorSeeLogs/, "Logs is out of reach");
   assert.doesNotMatch(text(), /appSetup\.mistralKey/, "not optional here");
@@ -83,9 +83,9 @@ test("the setup window shows the rows of what is missing, and nothing to close i
 
   await show({ speech: false, cleanup: true });
   assert.doesNotMatch(text(), /Kiita|mistral/);
-  assert.match(text(), /Qwen 3\.5.*GPT-6 Luna/);
+  assert.match(text(), /Gemma 4.*GPT-6 Luna/);
   await show({ speech: true, cleanup: false });
-  assert.doesNotMatch(text(), /Qwen|Luna/);
+  assert.doesNotMatch(text(), /Gemma|Luna/);
 });
 
 test("the setup window comes after the first setup and the microphone screen, and only Speech turns the hotkeys off", async (t) => {

@@ -20,8 +20,8 @@ export default function LocalCleanupSettings({
   instructions?: string;
   // In the setup window: nothing to remove, and Logs is out of reach.
   inSetupWindow?: boolean;
-  // True when Qwen downloads or is there, or the user is signed in. Null: this computer
-  // can't run Qwen.
+  // True when the model downloads or is there, or the user is signed in. Null: this computer
+  // can't run it.
   onSetUpChange?: (setUp: boolean | null) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -49,9 +49,10 @@ export default function LocalCleanupSettings({
 
   const settingUp = setup || inSetupWindow;
   const errorText = t(settingUp ? "common.error" : "common.errorSeeLogs");
+  const title = status?.model === "qwen" ? "Qwen 3.5" : "Gemma 4";
   if (!status) {
     return failed || setup ? (
-      <ModelRow title="Qwen 3.5" status={failed ? errorText : undefined} setup={setup} />
+      <ModelRow title={title} status={failed ? errorText : undefined} setup={setup} />
     ) : null;
   }
   // Nothing to do here on a computer that can't run it, unless there are files to remove.
@@ -110,7 +111,7 @@ export default function LocalCleanupSettings({
 
   return (
     <ModelRow
-      title="Qwen 3.5"
+      title={title}
       setup={setup}
       status={failed ? errorText : message}
       percent={downloading || stopped ? percent : undefined}

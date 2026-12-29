@@ -305,7 +305,7 @@ test("never cut spoken words, corrections or an uncertain match", () => {
   }
 });
 
-test("cut words of the field that the answer has before the spoken ones", () => {
+test("cut an exact copy of the field's words before the spoken ones", () => {
   for (const [raw, answer, before, expected] of [
     [
       "Can you check it?",
@@ -314,47 +314,37 @@ test("cut words of the field that the answer has before the spoken ones", () => 
       "can you check it?",
     ],
     ["we should wait", "I read it and we should wait.", "Hi.\nI read it and ", "we should wait."],
-    ["and how is it", "I looked and and how is it?", "I looked and ", "and how is it?"],
-    [
-      "um so we we need two boxes",
-      "Quick note: we need 2 boxes.",
-      "Quick note: ",
-      "we need 2 boxes.",
-    ],
-    ["the old one works", 'FYI "the old one" works.', "FYI ", '"the old one" works.'],
-    ["send it to jon", "Thanks! Send it to John.", "Thanks! ", "Send it to John."],
+    ["it works", "Hey Marco. It works.", "Hey Marco ", "It works."],
+    ["we need the report", "We need we need the report.", "If we need ", "we need the report."],
   ]) {
     assert.equal(trimCopiedHead(raw, answer, before), expected);
   }
 });
 
-test("never cut field words that the speaker said again", () => {
+test("never cut field words that the speaker said, or when it is not clear", () => {
   for (const [raw, answer, before] of [
+    // Said again.
     ["hello Priya one more thing", "Hello Priya, one more thing.", "Hello Priya, "],
-    ["um hello uh hello Priya one more thing", "Hello Priya, one more thing.", "Hello Priya, "],
-    // The answer spells it as the field does.
+    ["um hello Priya one more thing", "Hello Priya, one more thing.", "Hello Priya, "],
+    ["hello priya hello priya are you there", "Hello Priya, are you there?", "Hello Priya, "],
+    ["we need we need the report", "We need the report.", "If we need "],
+    ["we need the report", "We need the report.", "I think we need "],
+    // The speech model wrote the name in another way.
     ["hello Pria one more thing", "Hello Priya, one more thing.", "Hello Priya, "],
-    ["hi Shivon one more thing", "Hi Siobhan, one more thing.", "Hi Siobhan, "],
-    ["room twelve is free on friday", "Room 12 is free on Friday.", "Room 12 "],
-    ["to jon to mary", "To John, to Mary.", "to John "],
-    ["we can go", "We can go.", "I think we can "],
-    ["go go now", "Go go now.", "go "],
-    // Not at the end of the line, or on another line.
+    // One word only.
+    ["the old one works", "FYI the old one works.", "FYI "],
+    // The rest does not start exactly as spoken.
+    ["um so we need it", "Quick note: we need it.", "Quick note: "],
+    ["jon has it", "Quick note: John has it.", "Quick note: "],
+    // Not the end of the line, or another line.
     ["it works", "Quick note, it works.", "Quick note, this is it: "],
     ["it works", "Quick note, it works.", "Quick note\n"],
     ["it works", "It works.", ""],
-    ["it works", "It works.", "\n"],
-    ["check", "user_check", "user_"],
+    ["check", "is_user_check", "is_user_"],
+    ["", "Quick note", "Quick note "],
   ]) {
     assert.equal(trimCopiedHead(raw, answer, before), answer, raw);
   }
-});
-
-test("a copy from the field without a clear end is refused", () => {
-  const before = "Dear Ms. Okafor, ";
-  const raw = "call Anna scratch that call Ben";
-  assert.equal(trimCopiedHead(raw, "Dear Ms. Okafor, call Ben.", before), null);
-  assert.equal(trimCopiedHead(raw, "Call Ben.", before), "Call Ben.");
 });
 
 test("an answer that copies six field words in a row is rejected", () => {

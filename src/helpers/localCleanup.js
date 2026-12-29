@@ -17,11 +17,10 @@ const {
   JSON_ASK,
 } = require("./localCleanupPrompt");
 
-// llama.cpp (MIT) and Qwen (Apache-2.0). Windows NVIDIA stays on CUDA.
+// llama.cpp (MIT), Gemma and Qwen (Apache-2.0). Windows NVIDIA stays on CUDA.
 // Speed and quality tests: .claude/skills/measure-dictation-speed/FINDINGS.md.
 const execFileAsync = promisify(execFile);
 const BUILD = "b13146";
-const MODEL_REVISION = "e87f176479d0855a907a41277aca2f8ee7a09523";
 // llama.cpp's own CUDA 12.4 build and its CUDA runtime zip (NVIDIA's cudart and
 // cuBLAS, which the CUDA EULA lets apps ship). CUDA 12.4 runs on more drivers
 // and GPUs than the 13.5 build, which needs driver 580.
@@ -37,7 +36,19 @@ const ZIPS = [
     "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
   ],
 ];
-const MODEL = "Qwen3.5-4B-IQ4_XS.gguf";
+const MODEL = "gemma-4-E2B-it-Q4_K_M.gguf";
+// Up to 0.1.87 the app used Qwen. It cleans up until Gemma is downloaded and gave its first good
+// answer, then its files are deleted. When nobody updates from such a version any more, remove
+// OLD_MODEL and what reads it: findModel, useOldModel, removeOldModel, hasOld and badModel.
+const OLD_MODEL = "Qwen3.5-4B-IQ4_XS.gguf";
+const REVISIONS = {
+  [MODEL]: "0314792d7f1f7e229411f620751375812bb9faf2",
+  [OLD_MODEL]: "e87f176479d0855a907a41277aca2f8ee7a09523",
+};
+const MODEL_SIZES = { [MODEL]: 3106738272, [OLD_MODEL]: 2477053088 };
+// Named after Qwen, and it must stay so: Kiita runs on the CUDA files in it, and a new name
+// means a new download of them (0.8 GB).
+const FOLDER = `${BUILD}-${REVISIONS[OLD_MODEL]}-Qwen3.5-4B-IQ4_XS`;
 const DOWNLOADS = [
   ...ZIPS.map(([zip, size, checksum]) => [
     zip,
@@ -47,18 +58,19 @@ const DOWNLOADS = [
   ]),
   [
     MODEL,
-    `https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/${MODEL_REVISION}/${MODEL}`,
-    2477053088,
-    "658a9e7e406deb06d0179755e3c14f6a82915a4be4962a2f92a64d948d2e572f",
+    `https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/${REVISIONS[MODEL]}/${MODEL}`,
+    MODEL_SIZES[MODEL],
+    "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8",
   ],
 ];
 const MODEL_DOWNLOAD = DOWNLOADS.at(-1);
 const MODEL_BYTES = MODEL_DOWNLOAD[2];
-const MODEL_FILES = [MODEL, MODEL + ".download"];
+const OLD_FILES = [OLD_MODEL, OLD_MODEL + ".download"];
+const MODEL_FILES = [MODEL, MODEL + ".download", ...OLD_FILES];
 const TOTAL_BYTES = DOWNLOADS.reduce((total, [, , bytes]) => total + bytes, 0);
 const RUNTIME_BYTES = TOTAL_BYTES - MODEL_BYTES;
-// On disk, with the unpacked llama.cpp and CUDA files.
-const INSTALLED_BYTES = 3.9e9;
+// On disk: the unpacked llama.cpp and CUDA files.
+const UNPACKED_BYTES = 1.44e9;
 // What llama-server needs from the zips (checked by starting it from only these
 // files). The other tools are deleted.
 // The hashes find a file that was damaged later. ggml-cpu-*.dll: one per CPU type.
@@ -93,13 +105,13 @@ const RUNTIME_HASHES = {
 const RUNTIME_FILES = Object.keys(RUNTIME_HASHES).filter((file) => !file.startsWith("ggml-cpu-"));
 const KEEP = (file) =>
   RUNTIME_FILES.includes(file) || /^ggml-cpu-[\w-]+\.dll$/.test(file) || /^LICENSE/.test(file);
-// IQ4_XS used 2727 MiB on an RTX 4060. Leave room for other GPU work.
-const MIN_FREE_MIB = 3072;
+// On an RTX 4060 Gemma used about 1615 MiB and Qwen 2727. Leave room for other GPU work.
+const MIN_FREE_MIB = { [MODEL]: 2048, [OLD_MODEL]: 3072 };
 // The CUDA 12.4 build has ready code for RTX 30 and 40 cards only. Other cards
 // compile it on first use, which needs a driver for CUDA 12.4 or newer.
 const MIN_DRIVER = 551.61;
 const SIDECAR = "local-cleanup";
-// How long Qwen may take to stop its work before the app kills it. Killing a program while the
+// How long the runner may take to stop its work before the app kills it. Killing a program while the
 // card works for it can make all programs lose the card. The server looks only once a second if
 // a request has ended, and then finishes the step that it reads.
 const END_MS = 3000;
@@ -161,7 +173,7 @@ const MEMORY_RETRY_MINUTES = 5;
 const MAX_REPAIRS = 2;
 const SILENT = { info() {}, warn() {} };
 
-function defaultRules(field) {
+function defaultRules(field, model = MODEL) {
   const { cleanupPrompt } = require("../locales/en/prompts.json");
   const { systemPrompt, examples } = requestStart(
     cleanupPrompt + PRESERVE_LANGUAGE + "\n\nLANGUAGE CONTEXT: The user speaks English.",
@@ -169,7 +181,7 @@ function defaultRules(field) {
   );
   const filename =
     createHash("sha256")
-      .update(JSON.stringify([BUILD, MODEL_REVISION, systemPrompt, examples]))
+      .update(JSON.stringify([BUILD, REVISIONS[model], systemPrompt, examples]))
       .digest("hex") + ".bin";
   return { systemPrompt, examples, filename };
 }
@@ -195,8 +207,7 @@ class LocalCleanup {
     this.gpu = gpu;
     if (gpu) gpu.waitForCleanup = true;
     this.root = path.join(userData, "local-cleanup");
-    // One revision can contain several models. Keep the old one until install succeeds.
-    this.directory = path.join(this.root, `${BUILD}-${MODEL_REVISION}-${path.parse(MODEL).name}`);
+    this.directory = path.join(this.root, FOLDER);
     this.executable = path.join(this.directory, "llama-server.exe");
     if (build) {
       this.runtime = cleanupRuntime(this.root, build);
@@ -209,6 +220,10 @@ class LocalCleanup {
     this.preference = path.join(this.root, "disabled");
     // The old switch wrote an empty file. Only Remove writes a marker with content.
     this.removed = fs.statSync(this.preference, { throwIfNoEntry: false })?.size > 0;
+    // The file that runs, or that runs next.
+    this.model = null;
+    this.hasOld = false;
+    this.badModel = false;
     this.retries = 0;
     this.failures = new Set();
     this.downloadedBytes = 0;
@@ -262,13 +277,47 @@ class LocalCleanup {
     return this.runtimeCheck;
   }
 
-  async hasModel() {
-    const model = await fs.promises.stat(path.join(this.directory, MODEL)).catch(ignoreMissing);
-    return model?.size === MODEL_BYTES;
+  async hasModel(model = MODEL) {
+    const file = await fs.promises.stat(path.join(this.directory, model)).catch(ignoreMissing);
+    return file?.size === MODEL_SIZES[model];
   }
 
-  async isInstalled() {
-    return (await this.hasModel()) && (await this.hasRuntime());
+  async isInstalled(model = MODEL) {
+    return (await this.hasModel(model)) && (await this.hasRuntime());
+  }
+
+  async findModel() {
+    this.hasOld = await this.hasModel(OLD_MODEL);
+    return this.hasOld && (this.badModel || !(await this.hasModel())) ? OLD_MODEL : MODEL;
+  }
+
+  // Gemma failed before its first good answer. Then Qwen runs until the next app start.
+  useOldModel() {
+    if (this.model !== MODEL || !this.hasOld) return false;
+    this.badModel = true;
+    return true;
+  }
+
+  // The rules that Qwen saved for the CPU, also with the prompt of an older version.
+  oldRules() {
+    const own = [false, true].map((field) => defaultRules(field).filename);
+    const files = fs.existsSync(this.cacheDir) ? fs.readdirSync(this.cacheDir) : [];
+    return files.filter((file) => !own.includes(file));
+  }
+
+  // Once per app run, after a good answer of Gemma.
+  async removeOldModel() {
+    this.hasOld = false;
+    for (const folder of [this.directory, this.directory + ".partial"]) {
+      for (const file of OLD_FILES) {
+        await fs.promises.rm(path.join(folder, file), { force: true });
+      }
+    }
+    if (!this.runtime) return;
+    for (const file of this.oldRules()) {
+      await fs.promises.rm(path.join(this.cacheDir, file), { force: true });
+    }
+    this.cacheBytes = await folderBytes(this.cacheDir);
   }
 
   // Only a click on Download starts the first download. Older versions started it by
@@ -280,25 +329,32 @@ class LocalCleanup {
   }
 
   async getStatus() {
-    const state = this.installing
-      ? "downloading"
-      : this.installError
-        ? "error"
-        : // A damaged file is still installed until its repair starts.
-          (await this.isInstalled()) || (this.damaged && (await this.hasModel()))
-          ? "ready"
-          : "missing";
+    const model = this.model ?? (await this.findModel());
+    // A damaged file is still installed until its repair starts.
+    const usable =
+      (await this.isInstalled(model)) || (this.damaged && (await this.hasModel(model)));
+    // Qwen works while Gemma downloads, and also when that download fails.
+    const old = usable && model === OLD_MODEL;
+    const state =
+      this.installing && !old
+        ? "downloading"
+        : this.installError && !old
+          ? "error"
+          : usable
+            ? "ready"
+            : "missing";
     if (state === "missing") this.needsRuntime = !(await this.hasRuntime());
     let totalBytes = state === "ready" || this.needsRuntime ? TOTAL_BYTES : MODEL_BYTES;
-    let installedBytes = this.speechUsesRuntime() ? MODEL_BYTES : INSTALLED_BYTES;
+    let installedBytes = MODEL_SIZES[model] + (this.speechUsesRuntime() ? 0 : UNPACKED_BYTES);
     if (this.runtime) {
       totalBytes =
         (this.needsRuntime ? this.runtime.size : 0) +
         ((await this.hasModel()) && state === "missing" ? 0 : MODEL_BYTES);
-      installedBytes = MODEL_BYTES + this.installedRuntimeBytes + (this.cacheBytes || 0);
+      installedBytes = MODEL_SIZES[model] + this.installedRuntimeBytes + (this.cacheBytes || 0);
     }
     return {
       state,
+      model: this.modelName(model),
       ...(this.runtime ? { slow: !!this.slowDevice } : await this.checkGpu()),
       // By the user, so the app does not download it again by itself.
       removed: this.removed,
@@ -319,6 +375,11 @@ class LocalCleanup {
       // What Remove frees: the CUDA files stay while speech uses them.
       installedBytes,
     };
+  }
+
+  // For the pill, Settings and the logs.
+  modelName(model = this.model) {
+    return model === OLD_MODEL ? "qwen" : "gemma";
   }
 
   // Checked once per app run, before any download. nvidia-smi comes with the
@@ -398,7 +459,7 @@ class LocalCleanup {
       let watch;
       try {
         const device = await this.listGraphics(options);
-        if (device && device.freeMiB >= MIN_FREE_MIB) {
+        if (device && device.freeMiB >= MIN_FREE_MIB[this.model ?? MODEL]) {
           for (let attempt = 0; attempt < 2; attempt++) {
             signal.throwIfAborted();
             probe = new AbortController();
@@ -431,7 +492,12 @@ class LocalCleanup {
         probe?.abort();
         await this.closed;
         signal.throwIfAborted();
-        if (interrupted || (!this.slowDevice && this.dictating?.())) throw error;
+        if (interrupted || (!this.slowDevice && this.dictating?.())) {
+          throw Object.assign(error, { interrupted: true });
+        }
+        // Qwen has worked on these graphics when it saved no rules for the CPU. That is better
+        // than Gemma on the CPU.
+        if (this.hasOld && this.model === MODEL && !this.oldRules().length) throw error;
         this.logger.warn(
           "Local graphics cleanup failed, trying CPU",
           { error: error instanceof SyntaxError ? "Invalid runner JSON." : error.message },
@@ -521,7 +587,7 @@ class LocalCleanup {
   async prepareRules(connection, signal) {
     this.rules = new Map();
     for (const field of [false, true]) {
-      const { systemPrompt, examples, filename } = defaultRules(field);
+      const { systemPrompt, examples, filename } = defaultRules(field, this.model ?? MODEL);
       const file = path.join(this.cacheDir, filename);
       try {
         if (fs.existsSync(file)) {
@@ -577,7 +643,8 @@ class LocalCleanup {
   }
 
   allowEnglish() {
-    if (!this.gpu || this.shuttingDown || this.removing || this.installing || this.starting) return;
+    if (!this.gpu || this.shuttingDown || this.removing || this.starting) return;
+    if (this.installing && !this.connection) return;
     if (this.runtimeError && this.problem === "memory") return;
     this.gpu.waitForCleanup = false;
     this.gpu.english.warm();
@@ -612,6 +679,28 @@ class LocalCleanup {
     this.retryAt = null;
     // Speech can have repaired the files since a failed download.
     this.installError = undefined;
+    // A runner that works is not changed, so Gemma comes with the next app start.
+    if (!this.controller) this.model = await this.findModel();
+    const old = this.model === OLD_MODEL;
+    const start = async () => {
+      if (this.removing || this.removed || this.shuttingDown) return;
+      if (this.runtime) {
+        this.installedRuntimeBytes = await folderBytes(path.join(this.root, "runtimes"));
+        this.cacheBytes = await folderBytes(this.cacheDir);
+        // A CPU installation with saved rules can sleep until the next recording.
+        if (!this.controller) {
+          const saved =
+            (installed || old) &&
+            !this.runtime.graphics &&
+            [false, true].every((field) =>
+              fs.existsSync(path.join(this.cacheDir, defaultRules(field, this.model).filename))
+            );
+          this.slowDevice = saved ? "none" : null;
+          this.rules = null;
+        }
+      }
+      if (!this.slowDevice || !automatic || retry) this.warm();
+    };
     if (!installed && !this.installing) {
       this.downloadController = new AbortController();
       const { signal } = this.downloadController;
@@ -653,24 +742,11 @@ class LocalCleanup {
           this.installing = null;
         });
     }
+    // Qwen works during the download of Gemma.
+    if (old && !installed) await start();
     await this.installing;
-    if (!this.installError && !this.removing && !this.removed && !this.shuttingDown) {
-      if (this.runtime) {
-        this.installedRuntimeBytes = await folderBytes(path.join(this.root, "runtimes"));
-        this.cacheBytes = await folderBytes(this.cacheDir);
-        // A CPU installation with saved rules can sleep until the next recording.
-        if (!this.controller) {
-          const saved =
-            installed &&
-            !this.runtime.graphics &&
-            [false, true].every((field) =>
-              fs.existsSync(path.join(this.cacheDir, defaultRules(field).filename))
-            );
-          this.slowDevice = saved ? "none" : null;
-          this.rules = null;
-        }
-      }
-      if (!this.slowDevice || !automatic || retry) this.warm();
+    if ((!this.installError || old) && !this.removing && !this.removed && !this.shuttingDown) {
+      await start();
       // Windows can lock an old folder during an update. Try again on launch.
       if (!this.runtime)
         await this.removeOldVersions().catch((error) => {
@@ -763,7 +839,7 @@ class LocalCleanup {
         .promise();
     }
     for (const entry of await fs.promises.readdir(staging, { withFileTypes: true })) {
-      if (entry.name.startsWith(MODEL) || (entry.isFile() && KEEP(entry.name))) continue;
+      if (MODEL_FILES.includes(entry.name) || (entry.isFile() && KEEP(entry.name))) continue;
       await fs.promises.rm(path.join(staging, entry.name), { recursive: true, force: true });
     }
     await fs.promises.access(path.join(staging, "llama-server.exe"));
@@ -782,7 +858,7 @@ class LocalCleanup {
     await fs.promises.rm(this.directory, { recursive: true, force: true });
     await fs.promises.rename(staging, this.directory);
     this.damaged = false;
-    // Without Qwen, nothing else removes the files of an older version.
+    // Without a cleanup model, nothing else removes the files of an older version.
     if (!(await this.wasRequested())) await this.removeOldVersions().catch(() => {});
     if (wasRunning) this.warm();
     if (speechRan) this.startSpeech();
@@ -831,6 +907,9 @@ class LocalCleanup {
     } finally {
       this.removing = false;
     }
+    this.model = null;
+    this.hasOld = false;
+    this.badModel = false;
     this.retries = 0;
     this.runtimeError = false;
     this.downloadedBytes = 0;
@@ -853,7 +932,9 @@ class LocalCleanup {
     this.problem = undefined;
     if (this.gpu) this.gpu.waitForCleanup = true;
     const startedAt = Date.now();
-    this.starting = this.isInstalled()
+    const findModel = this.model ? Promise.resolve(this.model) : this.findModel();
+    this.starting = findModel
+      .then((model) => this.isInstalled((this.model = model)))
       .then(async (installed) => {
         if (!installed || controller.signal.aborted) return;
         const connection = await this.start(controller.signal);
@@ -863,7 +944,7 @@ class LocalCleanup {
           if (this.slowDevice) this.idle();
           this.logger.info(
             "Local cleanup ready",
-            { device: connection.device, ms: Date.now() - startedAt },
+            { model: this.modelName(), device: connection.device, ms: Date.now() - startedAt },
             "local-cleanup"
           );
         }
@@ -872,7 +953,7 @@ class LocalCleanup {
         if (!controller.signal.aborted) {
           this.problem = error.problem;
           this.runtimeError = true;
-          this.scheduleRetry();
+          this.scheduleRetry(!error.problem && !error.interrupted && this.useOldModel());
           controller.abort();
           // Not on every later try, since it reads 1.4 GB.
           if (!this.runtime && !error.problem && this.retries <= RETRY_MINUTES.length)
@@ -880,6 +961,7 @@ class LocalCleanup {
           this.logger[this.failureLevel(error.message)](
             "Local cleanup could not start",
             {
+              model: this.modelName(),
               problem: error.problem,
               error: error.message,
               code: error.code,
@@ -912,17 +994,18 @@ class LocalCleanup {
       ...options,
       timeout: 30000,
     });
-    // A v2 start may already have passed its memory check when Qwen starts again.
+    // A v2 start may already have passed its memory check when this runner starts again.
     if (this.gpu?.english.starting) await this.gpu.english.starting;
+    const needed = MIN_FREE_MIB[this.model ?? MODEL];
     let device = pickDevice(stdout, await nvidiaMemory(signal));
-    if (device && device.freeMiB < MIN_FREE_MIB && this.gpu?.english.connection) {
+    if (device && device.freeMiB < needed && this.gpu?.english.connection) {
       await this.gpu.releaseEnglish();
       device = pickDevice(stdout, await nvidiaMemory(signal));
     }
     if (!device) {
       throw Object.assign(new Error("No NVIDIA GPU is available."), { problem: "gpu" });
     }
-    if (device.freeMiB < MIN_FREE_MIB) {
+    if (device.freeMiB < needed) {
       throw Object.assign(new Error("Not enough free GPU memory."), { problem: "memory" });
     }
     return this.launch(options, device);
@@ -931,6 +1014,7 @@ class LocalCleanup {
   async launch(options, device) {
     const { signal, env } = options;
     const cpu = device.id === "none";
+    const model = this.model ?? MODEL;
     const port = await localPort();
     signal.throwIfAborted();
     const url = `http://127.0.0.1:${port}`;
@@ -949,9 +1033,9 @@ class LocalCleanup {
       this.executable,
       [
         "-m",
-        this.runtime ? path.join(this.directory, MODEL) : MODEL,
+        this.runtime ? path.join(this.directory, model) : model,
         // With an absolute -m path, llama-server can report that whole path as its id.
-        ...(this.runtime ? ["--alias", MODEL] : []),
+        ...(this.runtime ? ["--alias", model] : []),
         // Old prompts kept in normal memory, in MiB. New runners keep only the active slot.
         // On CUDA there is room for each kind of request, so a change reads no rules again.
         "--cache-ram",
@@ -971,6 +1055,9 @@ class LocalCleanup {
         "--jinja",
         "--reasoning",
         "off",
+        // "off" is only a request to the model. With field text, Gemma still wrote thoughts, and the
+        // answer was cut off at its limit (7 of 48). This ends them at once.
+        ...(model === MODEL ? ["--reasoning-budget", "0"] : []),
         "--no-webui",
         "-t",
         cpu ? String(Math.min(4, os.availableParallelism())) : "8",
@@ -1010,7 +1097,7 @@ class LocalCleanup {
               "local-cleanup"
             );
             this.runtimeError = true;
-            this.scheduleRetry(connection.checking);
+            this.scheduleRetry(connection.checking || this.useOldModel());
           }
         }
         resolve();
@@ -1041,7 +1128,7 @@ class LocalCleanup {
           connection.closed ||
           child.exitCode !== null ||
           protectedRoute.status !== 401 ||
-          !data?.some((model) => model.id === MODEL)
+          !data?.some(({ id }) => id === model)
         ) {
           throw new Error("Could not verify the local cleanup runner.");
         }
@@ -1158,7 +1245,7 @@ class LocalCleanup {
     if (this.connection !== connection) return;
     this.runtimeError = true;
     // After a lost card, the first start comes at once.
-    this.scheduleRetry(connection.checking);
+    this.scheduleRetry(connection.checking || this.useOldModel());
     void this.stop();
   }
 
@@ -1282,6 +1369,15 @@ class LocalCleanup {
           });
           if (choice?.finish_reason !== "stop" || !text) {
             throw new Error("Local cleanup returned an incomplete answer.");
+          }
+          if (this.model === MODEL && !this.oldRemoval) {
+            this.oldRemoval = this.removeOldModel().catch((error) => {
+              this.logger.warn(
+                "Could not remove the old cleanup model",
+                { error: error.message },
+                "local-cleanup"
+              );
+            });
           }
           if (signal && choice.timings?.predicted_per_second > 0) {
             this.tokensPerSecond = choice.timings.predicted_per_second;

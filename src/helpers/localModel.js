@@ -101,7 +101,7 @@ class LocalSpeechModel {
   }
 
   async chooseCleanup() {
-    if (await this.runsKiita()) return (this.qwen = this.cleanup);
+    if (await this.runsKiita()) return (this.runner = this.cleanup);
     this.cleanup?.allowEnglish();
     const info = await require("electron")
       .app.getGPUInfo("basic")
@@ -109,8 +109,8 @@ class LocalSpeechModel {
     const devices = info?.gpuDevice || [];
     const build = cleanupBuild(process.platform, process.arch, devices);
     if (!build) return null;
-    this.qwen = new LocalCleanup(this.userDataPath, this.logger, undefined, build);
-    return this.qwen;
+    this.runner = new LocalCleanup(this.userDataPath, this.logger, undefined, build);
+    return this.runner;
   }
 
   // Without an NVIDIA card the app keeps Parakeet.
@@ -888,7 +888,8 @@ module.exports = {
   getLocalCleanupStatus: async () => (await getModel().cleanupRunner())?.getStatus() ?? null,
   downloadLocalCleanup: async () => (await getModel().cleanupRunner())?.install() ?? null,
   removeLocalCleanup: async () => (await getModel().cleanupRunner())?.remove() ?? null,
-  isLocalCleanupReady: () => getModel().qwen?.availability() ?? false,
+  isLocalCleanupReady: () => getModel().runner?.availability() ?? false,
+  localCleanupModel: () => model?.runner?.modelName(),
   startLocalCleanup: async (dictating) => {
     const runner = await getModel().cleanupRunner();
     if (!runner) return;
@@ -896,10 +897,11 @@ module.exports = {
     return runner.install({ automatic: true });
   },
   warmLocalCleanup: (systemPrompt, examples) => {
-    const cleanup = getModel().qwen;
+    const cleanup = getModel().runner;
     cleanup?.warm();
     if (systemPrompt) cleanup?.prime(systemPrompt, examples);
   },
-  cleanLocally: (systemPrompt, text, options) => getModel().qwen.clean(systemPrompt, text, options),
+  cleanLocally: (systemPrompt, text, options) =>
+    getModel().runner.clean(systemPrompt, text, options),
   stopLocalCleanup: async () => (await getModel().runnerChoice)?.shutdown(),
 };

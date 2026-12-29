@@ -75,7 +75,7 @@ test("AI Models names each model and what it does now, under Speech and Cleanup"
     "appSetup.getMistralKey",
     "settingsPage.aiModels.mistralHelp",
     "localCleanup.title",
-    "Qwen 3.5",
+    "Gemma 4",
     "GPT-6 Luna",
     "reasoning.chatgpt.cleansAll",
     "reasoning.chatgpt.signInWithChatGPT",

@@ -17,7 +17,7 @@ const work = fs.mkdtempSync(path.join(root, "cuda-speech-"));
 const env = { ...process.env, TMP: work, TEMP: work };
 const opts = { cwd: work, env, windowsHide: true, encoding: "utf8" };
 
-// The build Qwen uses (localCleanup.js). Kiita runs on the same files, so both change together.
+// The build that local cleanup uses (localCleanup.js). Kiita runs on the same files, so both change together.
 const llama = "ade310008647ae40fd48287d0eab6563c061fc31"; // b13146
 const fork = "06e575eee6500f6665a5be5580df6003d5a70d65";
 

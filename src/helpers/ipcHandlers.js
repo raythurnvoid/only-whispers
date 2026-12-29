@@ -2017,7 +2017,7 @@ class IPCHandlers {
         localModel.warmLocalCleanup(null);
       }
     });
-    // The X on the pill also ends Qwen's work, or the next dictation waits behind it.
+    // The X on the pill also ends the local model's work, or the next dictation waits behind it.
     let dictationCleanup;
     ipcMain.handle("cancel-local-cleanup", (event) => {
       if (isPillFrame(event)) dictationCleanup?.abort();
@@ -2042,10 +2042,12 @@ class IPCHandlers {
         cancel = dictationCleanup.signal;
       }
       const ready = !!localModel.isLocalCleanupReady();
+      const model = localModel.localCleanupModel();
       try {
         return {
           success: true,
           ready,
+          model,
           text: await localModel.cleanLocally(systemPrompt, text, {
             ...recording(options),
             budgetText,
@@ -2057,7 +2059,7 @@ class IPCHandlers {
         };
       } catch (error) {
         const timedOut = error.name === "TimeoutError";
-        return { success: false, ready, timedOut, error: error.message };
+        return { success: false, ready, model, timedOut, error: error.message };
       }
     });
 

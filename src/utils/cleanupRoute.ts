@@ -5,8 +5,8 @@ import { isLongDictation, isShortDictation } from "./cleanupOutput";
 export type CleanupMode = "local-and-luna" | "local-only" | "luna-only" | "none";
 export type CleanupRoute = "local" | "luna";
 
-// The local model id the runner serves (localCleanup.js).
-export const LOCAL_CLEANUP_MODEL = "Qwen3.5-4B-IQ4_XS.gguf";
+// Only a name for the checks and logs. The runner picks the file (localCleanup.js).
+export const LOCAL_CLEANUP_MODEL = "local-cleanup";
 
 export async function resolveCleanupMode(
   voiceAgentRequested = false,
@@ -19,7 +19,7 @@ export async function resolveCleanupMode(
   return cleanupModeFor(localReady, !!status?.signedIn, instructions);
 }
 
-// The status line of Qwen in Settings also uses this.
+// The status line of the local model in Settings also uses this.
 export function cleanupModeFor(
   localReady: boolean | "slow",
   signedIn: boolean,

@@ -284,10 +284,10 @@ const ROLLING_PREFILL_WORDS = 15;
 // Local live text for those prefills while Mistral is off: the GPU decodes the
 // recording so far once it is LOCAL_LIVE_START_MS long, then LOCAL_LIVE_GAP_MS
 // (or the time of the last decode, if longer) after each decode ends, and at
-// once in a pause. With Qwen ready, Luna only gets 50 words or more, so the
+// once in a pause. With local cleanup ready, Luna only gets 50 words or more, so the
 // first decode can wait.
 const LOCAL_LIVE_START_MS = 3000;
-const LOCAL_LIVE_START_WITH_QWEN_MS = 10000;
+const LIVE_START_WITH_LOCAL_CLEANUP_MS = 10000;
 const LOCAL_LIVE_GAP_MS = 1000;
 // A pause: this long without speech. A decode with this much audio after the
 // last speech has every word, so its text also goes out as a cleanup guess.
@@ -2514,10 +2514,10 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     const local = async () => {
       outcome.cleanup = "local";
       outcome.startedAt = performance.now();
-      metrics.qwenState = "unknown";
-      // A slow Qwen must not hold the pill after a click on its X.
+      metrics.localState = "unknown";
+      // A slow local model must not hold the pill after a click on its X.
       const cancelled = new Promise((_resolve, reject) => {
-        this._stopWaitingForQwen = () => reject(new Error("Cleanup cancelled."));
+        this._stopWaitingForLocal = () => reject(new Error("Cleanup cancelled."));
       });
       try {
         const cleaning = this.processWithReasoningModel(text, LOCAL_CLEANUP_MODEL, agentName, {
@@ -2530,7 +2530,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
           window.electronAPI?.cancelCleanupReads?.();
         return result;
       } finally {
-        metrics.qwenMs = Math.round(performance.now() - outcome.startedAt);
+        metrics.localMs = Math.round(performance.now() - outcome.startedAt);
         outcome.startedAt = null;
       }
     };
@@ -2539,7 +2539,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         return await local();
       } catch (error) {
         outcome.backstop = error.fieldContextRejection ?? null;
-        // Only the number of words picks the model, so a Qwen that takes too long never means Luna.
+        // Only the number of words picks the model, so a slow local model never means Luna.
         const timedOut = error.code === "LOCAL_CLEANUP_TIMEOUT";
         if (wasCancelled() || short || !canUseLuna || timedOut) {
           outcome.cleanupFailed = true;
@@ -2569,7 +2569,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       (await canRetryLocally(model, text)) &&
       !wasCancelled()
     ) {
-      logger.warn("Luna cleanup failed, using Qwen", { error: lunaError.message }, "notes");
+      logger.warn(
+        "Luna cleanup failed, using the local model",
+        { error: lunaError.message },
+        "notes"
+      );
       outcome.lunaFallback = true;
       this.onStateChange?.({ ...cleaningState, isCleaningUp: true, cleanupProvider: "local" });
       try {
@@ -2664,7 +2668,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
               this._noteMissingCleanupKey(settings);
               return normalizedText;
             }
-            logger.warn("Luna unavailable, using Qwen", { source }, "notes");
+            logger.warn("Luna unavailable, using the local model", { source }, "notes");
             outcome.lunaFallback = true;
             cleanupRoute = "local";
           }
@@ -3891,7 +3895,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       void window.electronAPI?.cancelBatchDictation?.(this.batchRequestId);
     }
     this._streamingCancellationGeneration += 1;
-    this._stopWaitingForQwen?.();
+    this._stopWaitingForLocal?.();
     void window.electronAPI?.cancelLocalCleanup?.();
     ReasoningService.cancelAllRequests();
     this.pendingSelectionEdit = null;
@@ -4094,7 +4098,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
       !this._lunaMayClean() ||
       chunks.length === live.chunks ||
       now - live.startedAt <
-        (this.cleanupRoute === "luna" ? LOCAL_LIVE_START_MS : LOCAL_LIVE_START_WITH_QWEN_MS) ||
+        (this.cleanupRoute === "luna" ? LOCAL_LIVE_START_MS : LIVE_START_WITH_LOCAL_CLEANUP_MS) ||
       (now - live.doneAt < live.gapMs && !paused)
     ) {
       return;

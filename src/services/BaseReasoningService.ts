@@ -23,9 +23,10 @@ export interface ReasoningConfig {
   // Filled by the provider for this request only. Never sent to a model.
   cleanupTiming?: {
     recordingId?: string;
-    qwenState?: "warm" | "unavailable" | "unknown";
-    qwenPosition?: "mid_sentence" | "new_sentence";
-    qwenFieldSent?: boolean;
+    localModel?: "gemma" | "qwen";
+    localState?: "warm" | "unavailable" | "unknown";
+    localPosition?: "mid_sentence" | "new_sentence";
+    localFieldSent?: boolean;
     early?: "none" | "hit" | "miss" | "failed";
     prefilled?: boolean;
     lunaSentEpochMs?: number;

@@ -175,6 +175,7 @@ test("the notice can open the phone page of Settings, and nothing else new", asy
 test("a stopped phone cleanup ends its Qwen request, and cannot start another one", async (t) => {
   const { main, pill, from, call } = setup();
   model.isLocalCleanupReady = () => true;
+  model.localCleanupModel = () => "gemma";
   model.cleanLocally = t.mock.fn(async () => "Clean.");
   const stop = new AbortController();
   const cleanup = IPCHandlers.prototype._cleanPhoneText.call(main, "raw", stop.signal);

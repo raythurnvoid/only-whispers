@@ -9,8 +9,10 @@ const util = require("node:util");
 const Module = require("node:module");
 const AdmZip = require("adm-zip");
 
-const MODEL = "Qwen3.5-4B-IQ4_XS.gguf";
-const REVISION = "e87f176479d0855a907a41277aca2f8ee7a09523";
+const MODEL = "gemma-4-E2B-it-Q4_K_M.gguf";
+const REVISION = "0314792d7f1f7e229411f620751375812bb9faf2";
+const OLD_MODEL = "Qwen3.5-4B-IQ4_XS.gguf";
+const OLD_REVISION = "e87f176479d0855a907a41277aca2f8ee7a09523";
 const NVIDIA = "  CUDA0: NVIDIA GeForce RTX 4060 Laptop GPU (8187 MiB, 7179 MiB free)";
 
 // The runner's child processes, downloads and port are fakes: no process
@@ -149,7 +151,7 @@ function setup(t) {
 // llama-server's answers, as start() reads them. `openRoute` is the status the
 // server gives a request without the key.
 // `clean` answers the cleanups instead.
-function mockServer(t, { openRoute = 401, cleanStatus = 200, clean } = {}) {
+function mockServer(t, { openRoute = 401, cleanStatus = 200, clean, broken } = {}) {
   const requests = [];
   t.mock.method(globalThis, "fetch", async (url, init = {}) => {
     const auth = init.headers?.Authorization;
@@ -161,7 +163,13 @@ function mockServer(t, { openRoute = 401, cleanStatus = 200, clean } = {}) {
       if (env?.NEMO_SPEECH_HTTP_API_KEY) {
         return Response.json({ data: [{ capability: "transcription", device: "vulkan:0" }] });
       }
-      return Response.json({ data: [{ id: MODEL }] });
+      const { args } = spawned.at(-1);
+      const id = args[args.indexOf(args.includes("--alias") ? "--alias" : "-m") + 1];
+      if (id === broken) {
+        spawned.at(-1).child.emit("close", 1);
+        return new Response("", { status: 500 });
+      }
+      return Response.json({ data: [{ id }] });
     }
     if (auth !== `Bearer ${key}`) return new Response("", { status: 401 });
     if (clean && !init.body.includes('"Hi"')) return clean(init);
@@ -172,6 +180,13 @@ function mockServer(t, { openRoute = 401, cleanStatus = 200, clean } = {}) {
     return Response.json({ choices: [{ finish_reason: "stop", message: { content: "ok" } }] });
   });
   return requests;
+}
+
+async function until(done) {
+  for (let i = 0; !done(); i++) {
+    assert.ok(i < 1000, String(done));
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
 }
 
 test("pickDevice takes the CUDA GPU with the most free memory", () => {
@@ -205,13 +220,13 @@ test("a PC without a CUDA GPU, or without free memory, reports why", async (t) =
     [NVIDIA, "memory"],
   ]) {
     deviceListing = listing;
-    freeMiB = 3071;
+    freeMiB = 2047;
     const runner = new LocalCleanup(dir);
     t.mock.method(runner, "isInstalled", async () => true);
     await runner.install({ automatic: true });
     await runner.starting;
     const status = await runner.getStatus();
-    assert.equal(status.problem, problem, "Qwen checks real free memory, even when CUDA says 7179");
+    assert.equal(status.problem, problem, "real free memory counts, even when CUDA says 7179");
     assert.equal(status.runtimeError, true, listing);
     assert.equal(minutesToRetry(runner), problem === "memory" ? 5 : 1);
     assert.equal(status.retrying, true);
@@ -309,7 +324,7 @@ test("v2 checks its margin again after Qwen is removed", async (t) => {
   assert.ok(gpu.english.connection, "1536 MiB is enough for v2");
 });
 
-test("Qwen keeps a running v2 when 3072 MiB is free", async (t) => {
+test("Gemma keeps a running v2 when 2048 MiB is free", async (t) => {
   const { gpu, runner } = withSpeech(t);
   runner.removed = true;
   await runner.install({ automatic: true });
@@ -319,15 +334,15 @@ test("Qwen keeps a running v2 when 3072 MiB is free", async (t) => {
   const original = gpu.english.connection;
   assert.ok(original);
   runner.removed = false;
-  freeMiB = 3072;
+  freeMiB = 2048;
   await runner.install();
   await runner.starting;
-  assert.equal(gpu.english.connection, original, "3072 MiB leaves v2 running");
-  assert.ok(runner.isReady(), "Qwen starts at 3072 MiB");
+  assert.equal(gpu.english.connection, original, "2048 MiB leaves v2 running");
+  assert.ok(runner.isReady(), "Gemma starts at 2048 MiB");
 });
 
 for (const v2Fits of [true, false]) {
-  test("Qwen's retry releases v2, which returns only if it fits: " + v2Fits, async (t) => {
+  test("Gemma's retry releases v2, which returns only if it fits: " + v2Fits, async (t) => {
     const { gpu, runner, onChange } = withSpeech(t);
     t.mock.timers.enable({ apis: ["setTimeout"] });
     deviceListing = new Error("device check failed");
@@ -338,7 +353,7 @@ for (const v2Fits of [true, false]) {
     await gpu.english.starting;
     assert.ok(gpu.english.connection);
     deviceListing = NVIDIA;
-    freeMiB = 3071;
+    freeMiB = 2047;
     const changes = onChange.mock.callCount();
     const stopEnglish = gpu.english.stop.bind(gpu.english);
     const stop = t.mock.method(gpu.english, "stop", async () => {
@@ -355,9 +370,9 @@ for (const v2Fits of [true, false]) {
     t.mock.timers.tick(60000);
     await install.mock.calls[0].result;
     await runner.starting;
-    assert.equal(stop.mock.callCount(), 1, "v2 is released below 3072 MiB");
+    assert.equal(stop.mock.callCount(), 1, "v2 is released below 2048 MiB");
     assert.ok(onChange.mock.callCount() > changes, "stopping v2 restarts Sherpa preload");
-    assert.ok(runner.isReady(), "Qwen rechecks free memory after releasing v2");
+    assert.ok(runner.isReady(), "Gemma rechecks free memory after releasing v2");
     await gpu.english.starting;
     assert.equal(!!gpu.english.connection, v2Fits, "v2 returns only if it still fits");
   });
@@ -468,12 +483,12 @@ test("downloads are checked and staged in .partial before they are used", async 
         391443627,
         "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
       ],
-      [MODEL, 2477053088, "658a9e7e406deb06d0179755e3c14f6a82915a4be4962a2f92a64d948d2e572f"],
+      [MODEL, 3106738272, "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8"],
     ]
   );
   assert.equal(
     downloads.at(-1).url,
-    `https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/${REVISION}/${MODEL}`
+    `https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/${REVISION}/${MODEL}`
   );
   assert.deepEqual(
     downloads.map(({ target }) => path.dirname(target)),
@@ -645,7 +660,7 @@ test("a failed request stops the runner until its retry; a request too big for i
 
 test("startup keeps Q4_K_M until IQ4_XS is installed at the same revision", async (t) => {
   const runner = new LocalCleanup(setup(t));
-  const old = path.join(runner.root, `b13146-${REVISION}`, "Qwen3.5-4B-Q4_K_M.gguf");
+  const old = path.join(runner.root, `b13146-${OLD_REVISION}`, "Qwen3.5-4B-Q4_K_M.gguf");
   fs.mkdirSync(path.dirname(old), { recursive: true });
   fs.writeFileSync(old, "old model");
   downloadOverride = () => {
@@ -666,7 +681,7 @@ test("startup keeps Q4_K_M until IQ4_XS is installed at the same revision", asyn
   const status = await runner.install({ automatic: true });
   assert.equal(oldPresent, true, "keep Q4_K_M until the new install is in place");
   assert.equal(status.state, "ready");
-  assert.equal(status.totalBytes, 3246098293);
+  assert.equal(status.totalBytes, 3875783477);
   assert.equal(fs.existsSync(old), false);
   assert.ok(fs.existsSync(path.join(runner.directory, MODEL)));
 });
@@ -862,7 +877,7 @@ function realModelSize(t, runner) {
   const stat = fs.promises.stat;
   t.mock.method(fs.promises, "stat", async (file, ...args) => {
     const info = await stat(file, ...args);
-    if (file === path.join(runner.directory, MODEL)) info.size = 2477053088;
+    if (file === path.join(runner.directory, MODEL)) info.size = 3106738272;
     return info;
   });
 }
@@ -873,14 +888,14 @@ test("Remove keeps the CUDA files while speech uses them", async (t) => {
   realModelSize(t, runner);
   runner.speechUsesRuntime = () => true;
   runner.stopSpeech = t.mock.fn(async () => {});
-  assert.equal((await runner.install()).installedBytes, 2477053088);
+  assert.equal((await runner.install()).installedBytes, 3106738272);
   runner.stopSpeech.mock.resetCalls();
   const removed = await runner.remove();
   assert.equal(await runner.hasRuntime(), true, "speech still has its files");
   assert.equal(runner.stopSpeech.mock.callCount(), 0, "speech keeps running");
   assert.equal(fs.existsSync(path.join(runner.directory, MODEL)), false);
   assert.equal(removed.state, "missing");
-  assert.equal(removed.totalBytes, 2477053088, "only the model is downloaded again");
+  assert.equal(removed.totalBytes, 3106738272, "only the model is downloaded again");
   downloads = [];
   assert.equal((await runner.install()).state, "ready");
   assert.deepEqual(
@@ -890,7 +905,7 @@ test("Remove keeps the CUDA files while speech uses them", async (t) => {
   // Without speech, Remove deletes the whole folder, after speech has closed its files.
   runner.speechUsesRuntime = () => false;
   runner.stopSpeech = async () => assert.ok(fs.existsSync(runner.directory));
-  assert.equal((await runner.getStatus()).installedBytes, 3.9e9);
+  assert.equal((await runner.getStatus()).installedBytes, 3106738272 + 1.44e9);
   await runner.remove();
   assert.equal(fs.existsSync(runner.directory), false);
 });
@@ -1147,7 +1162,7 @@ test("Remove stops a start in progress and blocks new starts", async (t) => {
   const started = Promise.withResolvers();
   const start = t.mock.method(runner, "start", () => started.promise);
   runner.warm();
-  await Promise.resolve();
+  await until(() => start.mock.callCount());
   const removing = runner.remove();
   runner.warm();
   started.resolve({ device: "Test GPU" });
@@ -1386,3 +1401,298 @@ for (const action of ["remove", "shutdown"]) {
     }
   });
 }
+
+// The update from a version up to 0.1.87, which used Qwen. The files have their real size, a
+// part of a download ("part") has not.
+const LISTINGS = {
+  cuda: NVIDIA,
+  "win-vulkan-x64.zip": "  Vulkan0: AMD Radeon RX 7600 (8176 MiB, 7900 MiB free)",
+  "macos-arm64.tar.gz": "  Metal: Apple M3 (12288 MiB, 12000 MiB free)",
+  "win-cpu-x64.zip": "",
+};
+const EVERYWHERE = Object.keys(LISTINGS);
+function updateFrom(t, build, { model = "whole", rules = build === "win-cpu-x64.zip" } = {}) {
+  const dir = setup(t);
+  closeOnStop = true;
+  deviceListing = LISTINGS[build];
+  t.mock.method(process, "availableMemory", () => 16 * 1024 ** 3);
+  const { stat } = fs.promises;
+  t.mock.method(fs.promises, "stat", async (file, ...args) => {
+    const info = await stat(file, ...args);
+    const size = { [MODEL]: 3106738272, [OLD_MODEL]: 2477053088 }[path.basename(file)];
+    if (size && fs.readFileSync(file, "utf8") !== "part") info.size = size;
+    return info;
+  });
+  const logs = [];
+  const open = () => {
+    const log = (message, details) => logs.push([message, details]);
+    const logger = { info: log, warn: log };
+    const runner = new LocalCleanup(dir, logger, undefined, build === "cuda" ? undefined : build);
+    // It reads the 1.4 GB, and these files are not the real ones.
+    t.mock.method(runner, "checkRuntime", async () => false);
+    t.mock.method(runner, "testSpeed", async () => true);
+    t.mock.method(runner, "slot", async (_connection, action, file) => {
+      if (action === "save") fs.writeFileSync(path.join(runner.cacheDir, file), "rules");
+    });
+    t.after(() => runner.shutdown());
+    return runner;
+  };
+  const first = open();
+  fs.mkdirSync(first.directory, { recursive: true });
+  if (build === "cuda") {
+    for (const file of [...Object.keys(require(sourcePath).RUNTIME_HASHES), "kiita.exe"])
+      fs.writeFileSync(path.join(first.directory, file), file);
+  } else {
+    fs.mkdirSync(first.runtime.directory, { recursive: true });
+    fs.writeFileSync(first.executable, "server");
+    fs.writeFileSync(first.requested, "");
+  }
+  // The folder that every version up to 0.1.87 used.
+  assert.equal(
+    path.basename(first.directory),
+    `b13146-${OLD_REVISION}-Qwen3.5-4B-IQ4_XS`,
+    "a new folder name would download the CUDA files again and take them from Kiita"
+  );
+  if (model) {
+    const name = model === "whole" ? OLD_MODEL : OLD_MODEL + ".download";
+    fs.writeFileSync(path.join(first.directory, name), model);
+  }
+  if (rules) {
+    fs.mkdirSync(first.cacheDir);
+    for (const file of OLD_RULES) fs.writeFileSync(path.join(first.cacheDir, file), "rules");
+  }
+  const has = (name) => fs.existsSync(path.join(first.directory, name));
+  return { open, has, logs, cacheDir: first.cacheDir, directory: first.directory };
+}
+
+// Rules that Qwen saved, with the prompt of an older version.
+const OLD_RULES = ["0a.bin", "0b.bin"];
+
+const modelOf = ({ args }) => path.basename(args[args.indexOf("-m") + 1]);
+
+for (const build of EVERYWHERE) {
+  test("Qwen works until Gemma gave its first good answer: " + build, async (t) => {
+    const { open, has, cacheDir } = updateFrom(t, build);
+    mockServer(t);
+    const finish = Promise.withResolvers();
+    downloadOverride = async (target) => {
+      await finish.promise;
+      fs.writeFileSync(target, "whole");
+    };
+    let runner = open();
+    const updating = runner.install({ automatic: true });
+    await until(() => downloads.length);
+    // On a CPU with saved rules it sleeps until a recording.
+    runner.warm();
+    await until(() => runner.connection);
+    assert.equal(await runner.clean("rules", "text"), "ok", "Qwen works during the download");
+    let status = await runner.getStatus();
+    assert.deepEqual([status.state, status.model], ["ready", "qwen"]);
+    assert.equal(await asksForCleanup(runner), false);
+    finish.resolve();
+    await updating;
+    assert.deepEqual(
+      downloads.map(({ file }) => file),
+      [MODEL],
+      "no CUDA files again"
+    );
+    assert.deepEqual(spawned.map(modelOf), [OLD_MODEL], "a runner that works is not changed");
+    assert.equal(spawned[0].args.includes("--reasoning-budget"), false, "Qwen runs as before");
+    assert.equal((await runner.getStatus()).model, "qwen");
+    await runner.shutdown();
+
+    // The app closes twice before Gemma was used.
+    for (const used of [false, true]) {
+      runner = open();
+      await runner.install({ automatic: true });
+      runner.warm();
+      await until(() => runner.connection);
+      assert.equal(modelOf(spawned.at(-1)), MODEL);
+      const { args } = spawned.at(-1);
+      assert.equal(args[args.indexOf("--reasoning-budget") + 1], "0");
+      status = await runner.getStatus();
+      assert.deepEqual([status.state, status.model], ["ready", "gemma"]);
+      assert.ok(has(OLD_MODEL), "Gemma gave no answer yet");
+      if (used) {
+        await runner.clean("rules", "text");
+        await runner.oldRemoval;
+      }
+      await runner.shutdown();
+    }
+    assert.equal(has(OLD_MODEL), false);
+    assert.ok(has(MODEL));
+    assert.equal(downloads.length, 1);
+    if (build === "cuda") assert.ok(has("kiita.exe") && has("ggml-cuda.dll"), "Kiita keeps them");
+    if (build === "win-cpu-x64.zip") {
+      const left = fs.readdirSync(cacheDir);
+      assert.equal(left.length, 2, "the rules of Gemma stay");
+      assert.ok(!OLD_RULES.some((file) => left.includes(file)));
+    }
+  });
+
+  test("a full disk keeps Qwen and does not open the setup window: " + build, async (t) => {
+    const { open, has, logs } = updateFrom(t, build);
+    mockServer(t);
+    downloadOverride = () => {
+      throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+    };
+    const runner = open();
+    await runner.install({ automatic: true });
+    runner.warm();
+    await until(() => runner.connection);
+    assert.equal(modelOf(spawned.at(-1)), OLD_MODEL);
+    assert.equal(await runner.clean("rules", "text"), "ok");
+    assert.ok(has(OLD_MODEL), "a good answer of Qwen deletes nothing");
+    const status = await runner.getStatus();
+    assert.deepEqual([status.state, status.model], ["ready", "qwen"]);
+    assert.equal(await asksForCleanup(runner), false);
+    assert.ok(logs.some(([message]) => message === "Local cleanup download failed"));
+  });
+
+  test("a half download of Qwen becomes a download of Gemma: " + build, async (t) => {
+    const { open, has } = updateFrom(t, build, { model: "part", rules: false });
+    mockServer(t);
+    downloadOverride = (target) => fs.writeFileSync(target, "whole");
+    const runner = open();
+    await runner.install({ automatic: true });
+    await until(() => runner.connection);
+    assert.deepEqual(
+      downloads.map(({ file }) => file),
+      [MODEL]
+    );
+    assert.deepEqual(spawned.map(modelOf), [MODEL]);
+    await runner.clean("rules", "text");
+    await runner.oldRemoval;
+    assert.equal(has(OLD_MODEL + ".download"), false);
+  });
+
+  test("Remove before the update means no download: " + build, async (t) => {
+    const { open, has } = updateFrom(t, build, { model: null, rules: false });
+    const removed = open();
+    removed.speechUsesRuntime = () => true;
+    await removed.remove();
+    const runner = open();
+    await runner.install({ automatic: true });
+    runner.warm();
+    assert.equal(downloads.length + spawned.length, 0);
+    if (build === "cuda") assert.ok(has("ggml-cuda.dll"), "Kiita keeps its files");
+  });
+
+  test("Remove during the update deletes both models: " + build, async (t) => {
+    const { open, has } = updateFrom(t, build);
+    mockServer(t);
+    downloadOverride = (target, _onBytes, signal) =>
+      new Promise((_resolve, reject) => {
+        fs.writeFileSync(target + ".download", "part");
+        signal.addEventListener("abort", () => reject(signal.reason));
+      });
+    const runner = open();
+    runner.speechUsesRuntime = () => true;
+    const updating = runner.install({ automatic: true });
+    await until(() => downloads.length);
+    const status = await runner.remove();
+    await updating;
+    assert.deepEqual([status.state, status.model, status.removed], ["missing", "gemma", true]);
+    for (const file of [OLD_MODEL, MODEL, MODEL + ".download"]) assert.equal(has(file), false);
+  });
+
+  test("Qwen runs again when Gemma can't start, until the next app start: " + build, async (t) => {
+    const { open, has, directory } = updateFrom(t, build);
+    fs.writeFileSync(path.join(directory, MODEL), "whole");
+    mockServer(t, { broken: MODEL });
+    const runner = open();
+    await runner.install({ automatic: true });
+    runner.warm();
+    await until(() => runner.connection);
+    assert.equal(modelOf(spawned[0]), MODEL);
+    assert.equal(modelOf(spawned.at(-1)), OLD_MODEL, "at once, without the wait of a minute");
+    await runner.clean("rules", "text");
+    assert.ok(has(OLD_MODEL) && has(MODEL));
+    assert.equal((await runner.getStatus()).model, "qwen");
+    await runner.shutdown();
+
+    const next = open();
+    const before = spawned.length;
+    await next.install({ automatic: true });
+    next.warm();
+    await until(() => spawned.length > before);
+    assert.equal(modelOf(spawned[before]), MODEL, "Gemma gets a new try");
+  });
+}
+
+test("a first request that Gemma fails brings Qwen back", async (t) => {
+  const { open, has, directory } = updateFrom(t, "cuda");
+  fs.writeFileSync(path.join(directory, MODEL), "whole");
+  mockServer(t, { cleanStatus: 500 });
+  const runner = open();
+  await runner.install({ automatic: true });
+  await until(() => runner.connection);
+  await assert.rejects(runner.clean("rules", "text"), /HTTP 500/);
+  await until(() => runner.connection && spawned.length === 2);
+  assert.deepEqual(spawned.map(modelOf), [MODEL, OLD_MODEL]);
+  assert.ok(has(OLD_MODEL));
+});
+
+test("a full card is no reason to go back to Qwen, which needs more", async (t) => {
+  const { open, directory } = updateFrom(t, "cuda");
+  fs.writeFileSync(path.join(directory, MODEL), "whole");
+  mockServer(t);
+  freeMiB = 100;
+  const runner = open();
+  await runner.install({ automatic: true });
+  await runner.starting;
+  const status = await runner.getStatus();
+  assert.deepEqual([status.problem, status.model], ["memory", "gemma"]);
+  assert.equal(minutesToRetry(runner), 5);
+});
+
+test("Qwen still needs its own free memory during the update", async (t) => {
+  const { open } = updateFrom(t, "cuda");
+  mockServer(t);
+  freeMiB = 3071;
+  downloadOverride = () => {
+    throw new Error("network failed");
+  };
+  const runner = open();
+  await runner.install({ automatic: true });
+  await runner.starting;
+  const status = await runner.getStatus();
+  assert.deepEqual([status.problem, status.model], ["memory", "qwen"]);
+});
+
+for (const rules of [false, true]) {
+  test("when Gemma fails on the graphics, Qwen's old place decides: CPU " + rules, async (t) => {
+    const { open, directory } = updateFrom(t, "win-vulkan-x64.zip", { rules });
+    fs.writeFileSync(path.join(directory, MODEL), "whole");
+    mockServer(t);
+    const runner = open();
+    t.mock.method(runner, "testSpeed", async () => {
+      if (runner.modelName() === "gemma") throw new Error("Graphics trial was incomplete.");
+      return true;
+    });
+    await runner.install({ automatic: true });
+    await until(() => runner.connection);
+    const { args } = spawned.at(-1);
+    assert.deepEqual(
+      [modelOf(spawned.at(-1)), args[args.indexOf("--device") + 1]],
+      rules ? [MODEL, "none"] : [OLD_MODEL, "Vulkan0"]
+    );
+  });
+}
+
+test("a recording that stops the graphics trial says nothing about Gemma", async (t) => {
+  const { open, directory } = updateFrom(t, "win-vulkan-x64.zip");
+  fs.writeFileSync(path.join(directory, MODEL), "whole");
+  mockServer(t);
+  const runner = open();
+  let recording = true;
+  runner.dictating = () => recording;
+  await runner.install({ automatic: true });
+  await runner.starting;
+  assert.equal(runner.isReady(), false);
+  assert.equal(minutesToRetry(runner), 1);
+  recording = false;
+  await runner.install({ automatic: true });
+  await until(() => runner.connection);
+  assert.equal(modelOf(spawned.at(-1)), MODEL);
+});

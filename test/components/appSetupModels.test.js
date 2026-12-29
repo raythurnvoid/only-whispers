@@ -93,7 +93,7 @@ test("setup starts with Speech and one of the two Cleanup models", async (t) => 
     text(),
     "Only Whispers" +
       "localSpeech.titleKiitalocalSpeech.downloading" +
-      "localCleanup.titleQwen 3.5localCleanup.download" +
+      "localCleanup.titleGemma 4localCleanup.download" +
       "GPT-6 Lunareasoning.chatgpt.signInWithChatGPT" +
       "appSetup.start0/2",
     "no explanation"

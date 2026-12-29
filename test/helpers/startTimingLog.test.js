@@ -136,9 +136,10 @@ test("cancelled cleanup keeps the partial wait and drops private data", async (t
     recordingId: crypto.randomUUID(),
     cleanup: "luna",
     localFallback: true,
-    qwenMs: 210,
-    qwenPosition: "mid_sentence",
-    qwenFieldSent: true,
+    localModel: "gemma",
+    localMs: 210,
+    localPosition: "mid_sentence",
+    localFieldSent: true,
     cleanupCancelled: true,
     cancelledWaitMs: 125,
   };
@@ -170,8 +171,9 @@ test("timing logs share only a UUID and allowlisted measurements, even after a w
   await writeCleanupOutcome(userData, {
     ...privateData,
     cleanup: "private",
-    qwenPosition: "private",
-    qwenFieldSent: "private",
+    localModel: "private",
+    localPosition: "private",
+    localFieldSent: "private",
     fieldContext: "private",
     route: "skip",
   });

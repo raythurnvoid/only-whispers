@@ -98,7 +98,7 @@ function startPush(t) {
   return harness;
 }
 
-test("each press names the local speech model of that moment", (t) => {
+test("each press names the local models of that moment", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const { manager, sent } = makeManager();
   const presses = [
@@ -108,10 +108,12 @@ test("each press names the local speech model of that moment", (t) => {
   for (const press of presses) {
     for (const name of ["kiita", "parakeet"]) {
       t.mock.method(localModel, "localProvider", () => name);
+      t.mock.method(localModel, "localCleanupModel", () => name + " cleanup");
       sent.length = 0;
       press();
       assert.equal(sent[0].channel, "prepare-dictation");
       assert.equal(sent[0].payload.localProvider, name);
+      assert.equal(sent[0].payload.localCleanupModel, name + " cleanup");
       manager.resetWindowsPushState();
       manager.setDictationLifecycleState("idle");
     }

@@ -64,31 +64,23 @@ export const localProvider: InferenceProvider = {
       }
     );
     if (config.cleanupTiming && result?.ready != null) {
-      config.cleanupTiming.qwenState = result.ready ? "warm" : "unavailable";
-      config.cleanupTiming.qwenFieldSent = result.ready && userText.startsWith("<field_context>");
+      config.cleanupTiming.localModel = result.model;
+      config.cleanupTiming.localState = result.ready ? "warm" : "unavailable";
+      config.cleanupTiming.localFieldSent = result.ready && userText.startsWith("<field_context>");
     }
     let answer = result?.success ? result.text : "";
-    let copied = false;
     if (field && answer) {
       try {
         const parsed = JSON.parse(answer);
         const position = parsed.position;
         if (config.cleanupTiming && (position === "mid_sentence" || position === "new_sentence")) {
-          config.cleanupTiming.qwenPosition = position;
+          config.cleanupTiming.localPosition = position;
         }
         const own = trimCopiedHead(input, String(parsed.text ?? "").trim(), field.before);
-        copied = own === null;
-        answer = fitLocalCase(trimCopiedTail(text, own ?? "", field.after), field.before, position);
+        answer = fitLocalCase(trimCopiedTail(text, own, field.after), field.before, position);
       } catch {
         answer = "";
       }
-    }
-    if (copied) {
-      logger.logReasoning("CLEANUP_OUTPUT_REJECTED", { reason: "copied_field", provider: "local" });
-      throw Object.assign(
-        failure("Local cleanup output rejected: copied_field", "LOCAL_CLEANUP_REJECTED"),
-        { fieldContextRejection: "copied_field" }
-      );
     }
     if (!answer) {
       throw failure(

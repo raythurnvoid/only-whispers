@@ -39,7 +39,12 @@ export interface LocalModelStatus {
 
 export type LocalSpeechProvider = "parakeet" | "kiita";
 
+// Qwen: only after an update from 0.1.87 or older, until Gemma works.
+export type LocalCleanupModel = "gemma" | "qwen";
+
 export interface LocalCleanupStatus {
+  // The model that runs, or that Download gets.
+  model: LocalCleanupModel;
   slow?: boolean;
   state: "missing" | "downloading" | "ready" | "error";
   downloadedBytes: number;
@@ -599,6 +604,7 @@ declare global {
           pillShownAt?: number;
           plugin?: RecordingPlugin;
           localProvider?: LocalSpeechProvider;
+          localCleanupModel?: LocalCleanupModel;
         }) => void
       ) => () => void;
       onCancelDictationPreparation?: (callback: () => void) => () => void;
@@ -1132,6 +1138,7 @@ declare global {
       ) => Promise<{
         success: boolean;
         ready?: boolean;
+        model?: LocalCleanupModel;
         timedOut?: boolean;
         text?: string;
         error?: string;

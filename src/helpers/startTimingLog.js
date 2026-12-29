@@ -22,7 +22,7 @@ const fields = `
 const outcomeFields = `
   atEpochMs fieldContext position beforeChars selectedChars afterChars route cleanup
   localFallback lunaFallback backstop cleanupFailed cleanupCancelled cancelledWaitMs
-  rawMs qwenState qwenMs qwenPosition qwenFieldSent lunaMs early prefilled lunaRequestMs lunaSentEpochMs httpFallback
+  rawMs localModel localState localMs localPosition localFieldSent lunaMs early prefilled lunaRequestMs lunaSentEpochMs httpFallback
   lunaFirstEventMs lunaFirstTokenMs lunaLastTokenMs httpHeadersMs httpFirstTokenMs httpMs
 `
   .trim()
@@ -95,8 +95,9 @@ const statuses = {
   retryResult: ["accepted", "rejected", "failed"],
   cpuState: ["cold", "warm", "unknown"],
   gpuState: ["cold", "warm", "unknown"],
-  qwenState: ["warm", "unavailable", "unknown"],
-  qwenPosition: ["mid_sentence", "new_sentence"],
+  localModel: ["gemma", "qwen"],
+  localState: ["warm", "unavailable", "unknown"],
+  localPosition: ["mid_sentence", "new_sentence"],
 };
 
 const speechFields = `

@@ -66,6 +66,7 @@ export const useAudioRecording = (toast, options = {}) => {
   const [speechProvider, setSpeechProvider] = useState(null);
   // The local model's name. Main sends it with each press, so the pill needn't wait for it.
   const [localProvider, setLocalProvider] = useState(null);
+  const [localCleanupModel, setLocalCleanupModel] = useState(null);
   // True once the cleanup model works on this dictation's text.
   const [isCleaningUp, setIsCleaningUp] = useState(false);
   // "local" or "openai" (Luna) while cleaning up.
@@ -1005,6 +1006,7 @@ export const useAudioRecording = (toast, options = {}) => {
       setPluginDelivery(null);
       setIsPreparing(true);
       setLocalProvider(options?.localProvider);
+      setLocalCleanupModel(options?.localCleanupModel);
       setSpeechProvider(audioManagerRef.current.shouldUseStreaming() ? "mistral" : "local");
       // The prepare event precedes the flag-setting start, so the kind must come
       // from the payload — the audioManager flags still describe the PREVIOUS
@@ -1170,7 +1172,7 @@ export const useAudioRecording = (toast, options = {}) => {
     isProcessing: isProcessing || (isPasting && !isRecording),
     speechProvider: speechProvider === "local" ? localProvider : speechProvider,
     isCleaningUp,
-    cleanupProvider,
+    cleanupProvider: cleanupProvider === "local" ? (localCleanupModel ?? "gemma") : cleanupProvider,
     isAssistantVoice,
     recordingPlugin,
     pluginDelivery,

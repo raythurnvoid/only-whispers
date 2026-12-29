@@ -26,7 +26,7 @@ export default function AppSetup({
   usePalazzoTheme();
   const store = useSettingsStore();
   const [speechReady, setSpeechReady] = useState(false);
-  // Null: this computer can't run Qwen, so there is no Cleanup to set up.
+  // Null: this computer can't run Gemma, so there is no Cleanup to set up.
   const [cleanupSetUp, setCleanupSetUp] = useState<boolean | null>(false);
   const canStart = speechReady && cleanupSetUp !== false;
   const [error, setError] = useState("");

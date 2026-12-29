@@ -164,7 +164,7 @@ class ReasoningService extends BaseReasoningService {
         config.fieldContext && !config.requiresAgent
           ? fieldContextRejection(text, result, config.fieldContext)
           : null;
-      // Without saved instructions, local.ts has its own check for Qwen.
+      // Without saved instructions, local.ts has its own check for the local model.
       if (
         !rejection &&
         validateCleanup &&

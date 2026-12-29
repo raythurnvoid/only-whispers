@@ -27,7 +27,7 @@ export function cleanupPlanPrompt(model: string, instructions: string, reasoning
  * system prompt as `instructions`, `service_tier: "priority"` (not "fast", which it
  * rejects), and no `temperature` or `max_output_tokens`:
  * https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations
- * The caller can try Qwen if Luna fails.
+ * The caller can try the local model if Luna fails.
  */
 export async function callChatGPTPlan(params: ProviderCallParams): Promise<string> {
   const startTime = Date.now();

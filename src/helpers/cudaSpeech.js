@@ -8,7 +8,7 @@ const { nvidiaMemory } = require("./gpuMemory");
 const { RUNTIME_BYTES } = require("./localCleanup");
 
 // Kiita, an English speech model that knows the user's Dictionary. Our own
-// program (resources/cuda-speech) runs it on Qwen's llama.cpp and CUDA files.
+// program (resources/cuda-speech) runs it on local cleanup's llama.cpp and CUDA files.
 const MODEL = "kiita-nano-v1.7.0-r2-strict-q5_k_m";
 const REVISION = "3be067a8413ead612bc246ef5630f56d5fb7eeb8";
 const FILE = "kiita-nano-v1.7.0-r2_edge-rec_ctc-Q5_K_M.gguf";
@@ -19,7 +19,7 @@ const CHECKSUM = "93f372f3d15b8f0d6cfe92d31220ed8bf672ac1ac8b5fb45dc9517616dcbd4
 // One second, the same sound that the program runs at each start.
 const SILENCE = Buffer.alloc(64000);
 
-// How long Kiita may take to finish its work before the app kills it. Qwen has its own time.
+// How long Kiita may take to finish its work before the app kills it. Local cleanup has its own time.
 const END_MS = 1500;
 
 async function verified(file, signal) {
@@ -147,7 +147,7 @@ class CudaSpeech {
     const exe = path.join(cwd, "kiita.exe");
     await fs.promises.copyFile(path.join(bin, "kiita.exe"), exe);
     for (const name of ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"]) {
-      // Qwen's program may have these open.
+      // The cleanup program may have these open.
       if (fs.existsSync(path.join(cwd, name))) continue;
       await fs.promises.copyFile(path.join(bin, name), path.join(cwd, name));
     }

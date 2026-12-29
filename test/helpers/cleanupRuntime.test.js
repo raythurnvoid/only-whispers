@@ -11,7 +11,7 @@ const { LocalCleanup } = require("../../src/helpers/localCleanup");
 
 const cuda = { id: "CUDA0", name: "NVIDIA" };
 const vulkan = { id: "Vulkan0", name: "Radeon", freeMiB: 4096 };
-const model = "Qwen3.5-4B-IQ4_XS.gguf";
+const model = "gemma-4-E2B-it-Q4_K_M.gguf";
 function setup(t, build = "ubuntu-vulkan-x64.tar.gz") {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "qwen-fake-"));
   const runner = new LocalCleanup(dir, undefined, null, build);
@@ -33,7 +33,7 @@ test("only Windows CUDA can select Kiita, even when cleanup has a working device
     const speech = Object.create(LocalSpeechModel.prototype);
     speech.cuda = windowsCuda ? {} : null;
     speech.cleanup = { checkGpu: async () => ({ unsupported }) };
-    speech.qwen = runner;
+    speech.runner = runner;
     runner.connection = { device: "Radeon" };
     assert.equal(await speech.runsKiita(), kiita, "Kiita still requires the existing CUDA check");
   }
@@ -83,6 +83,8 @@ test("Windows NVIDIA limits its old prompts and new runners keep none", async (t
     "--jinja",
     "--reasoning",
     "off",
+    "--reasoning-budget",
+    "0",
     "--no-webui",
     "-t",
     "8",
@@ -619,7 +621,7 @@ test("Remove cancels startup, a slow card or sleeping CPU and survives a restart
 
 test("download counts only missing files and Remove includes the two saved prefixes", async (t) => {
   const r = setup(t, "win-cpu-x64.zip");
-  assert.equal((await r.getStatus()).totalBytes, 2477053088 + 25679655);
+  assert.equal((await r.getStatus()).totalBytes, 3106738272 + 25679655);
   t.mock.method(r, "hasModel", async () => true);
   assert.equal((await r.getStatus()).totalBytes, 25679655);
   fs.mkdirSync(r.runtime.directory, { recursive: true });
@@ -629,7 +631,7 @@ test("download counts only missing files and Remove includes the two saved prefi
   fs.writeFileSync(path.join(r.cacheDir, "two"), "two");
   t.mock.method(r, "warm", () => {});
   await r.install({ automatic: true });
-  assert.equal((await r.getStatus()).installedBytes, 2477053088 + 4 + 3 + 3);
+  assert.equal((await r.getStatus()).installedBytes, 3106738272 + 4 + 3 + 3);
 });
 
 test("the trial rejects a cut or reversed answer even with a normal stop", async (t) => {

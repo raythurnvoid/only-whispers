@@ -35,13 +35,13 @@ function speechNeeded({ setup, speech }: SetupFacts, before: boolean) {
 function cleanupNeeded({ cleanup, chatgpt }: SetupFacts, before: boolean) {
   if (chatgpt?.signedIn) return false;
   if (cleanup === undefined) return before;
-  // Nobody has to sign in on a computer that can't run Qwen.
-  const canRunQwen = !!cleanup && !cleanup.unsupported;
-  if (!canRunQwen) return false;
+  // Nobody has to sign in on a computer that can't run the local model.
+  const canRunLocally = !!cleanup && !cleanup.unsupported;
+  if (!canRunLocally) return false;
   // Its download can start again by itself.
   if (!["missing", "error"].includes(cleanup.state) || cleanup.retrying) return false;
   if (!chatgpt || chatgpt.unknown) return before;
-  // The user removed Qwen or signed out, so they want no cleanup. A download that
+  // The user removed the model or signed out, so they want no cleanup. A download that
   // stopped or a login that OpenAI ended is not their choice.
   const ownChoice = !chatgpt.expired && (cleanup.removed || chatgpt.signedOut);
   return cleanup.state === "error" || !ownChoice;

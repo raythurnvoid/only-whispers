@@ -540,7 +540,7 @@ test("an item stays locked while Qwen takes over from Luna, and a later edit is 
     assert.ok(locked(), `${button}: Luna works`);
     await React.act(async () => luna.reject(new Error("usage limit")));
     const qwen = await waitFor(2);
-    assert.match(qwen.model, /^Qwen/);
+    assert.equal(qwen.model, "local-cleanup");
     assert.ok(locked(), `${button}: Qwen works`);
     await React.act(async () =>
       qwenAnswers ? qwen.resolve("Clean words by Qwen.") : qwen.reject(new Error("stopped"))

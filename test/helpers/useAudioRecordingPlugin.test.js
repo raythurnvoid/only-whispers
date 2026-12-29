@@ -209,7 +209,7 @@ test("a plugin gets the clean text after the clipboard and Home, and nothing is 
     await app.act(() =>
       app.manager.setState({ isProcessing: true, isCleaningUp: true, cleanupProvider })
     );
-    assert.match(app.pillText(), cleanupProvider === "local" ? /Qwen 3\.5/ : /GPT-6 Luna/);
+    assert.match(app.pillText(), cleanupProvider === "local" ? /Gemma 4/ : /GPT-6 Luna/);
     assert.equal(app.pillButtons(), 1);
   }
   await app.finish("Clean text.");

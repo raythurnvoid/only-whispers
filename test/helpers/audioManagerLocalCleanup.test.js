@@ -110,9 +110,15 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
         calls.push({ name: "localCleanupSettled" });
         if (local === "fail") return { success: false, error: "Local cleanup is not ready." };
         if (local === "timeout") return { success: false, ready: true, timedOut: true };
-        if (typeof local === "function") return { success: true, ready: true, text: local(text) };
+        if (typeof local === "function")
+          return { success: true, ready: true, model: "qwen", text: local(text) };
         if (local === "reply")
-          return { success: true, ready: true, text: "Sure, I can help you with that." };
+          return {
+            success: true,
+            ready: true,
+            model: "qwen",
+            text: "Sure, I can help you with that.",
+          };
         const transcript = text.match(/<transcript>\n?([\s\S]*?)\n?<\/transcript>/)?.[1] ?? text;
         // "spaces": a Markdown line break (spaces before the newline).
         const reply =
@@ -125,6 +131,7 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
         return {
           success: true,
           ready: true,
+          model: "qwen",
           text: options?.json
             ? JSON.stringify({
                 position: local === "mid" ? "mid_sentence" : "new_sentence",
@@ -971,8 +978,15 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
 
     const local = await dictate({ speech: [SHORT], final: SHORT });
     assert.deepEqual(local.providers, ["local"]);
-    assert.equal(label(local.providers[0]), "Qwen 3.5");
-    assert.equal(pill(local.providers[0]).provider, "qwen", "Qwen has its own icon");
+    assert.equal(label(local.providers[0]), "Gemma 4");
+    // The hook puts the name of the model that runs in place of "local".
+    for (const [provider, name] of [
+      ["gemma", "Gemma 4"],
+      ["qwen", "Qwen 3.5"],
+    ]) {
+      assert.equal(pill(provider).provider, provider, "each model has its own icon");
+      assert.equal(label(provider), name);
+    }
 
     const fallback = await dictate({ local: "fail", speech: [SHORT], final: SHORT });
     assert.deepEqual(
@@ -983,7 +997,7 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
     assert.equal(label(fallback.providers[1]), "GPT-6 Luna");
     const reverse = await dictate({ final: LONG, socketFails: true });
     assert.deepEqual(reverse.providers, ["openai", "local"]);
-    assert.equal(label(reverse.providers[1]), "Qwen 3.5");
+    assert.equal(label(reverse.providers[1]), "Gemma 4");
   });
 
   // Made-up addresses, as the speaker says them and as they must be written.
@@ -1280,7 +1294,9 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
       assert.equal(row.cleanup, "local");
       assert.equal(row.cleanupFailed, false);
       assert.ok(
-        globalThis.__allLogs.some(([message]) => message === "Luna cleanup failed, using Qwen")
+        globalThis.__allLogs.some(
+          ([message]) => message === "Luna cleanup failed, using the local model"
+        )
       );
     }
     const batch = await dictate({ final: "", batch: LONG, socketFails: true });
@@ -1549,13 +1565,13 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
     const run = await dictate({ final, field, local: "mid" });
     assert.equal(run.result.text, final + ".");
     const [row] = argsOf("logCleanupOutcome")[0];
-    assert.equal(row.qwenPosition, "mid_sentence");
-    assert.equal(row.qwenFieldSent, true);
+    assert.equal(row.localPosition, "mid_sentence");
+    assert.equal(row.localFieldSent, true);
     assert.equal((await dictate({ final, field })).result.text, tidy(final));
     assert.equal((await dictate({ final, field: FIELD, local: "mid" })).result.text, tidy(final));
     const luna = await dictate({ final, field, ready: false, lunaText: tidy(final) });
     assert.equal(luna.result.text, tidy(final));
-    assert.equal(argsOf("logCleanupOutcome")[0][0].qwenPosition, undefined);
+    assert.equal(argsOf("logCleanupOutcome")[0][0].localPosition, undefined);
   });
 
   for (const local of [false, true]) {
@@ -1704,29 +1720,18 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
 
   await t.test("field words that the local model copied before the dictation are cut", async () => {
     const said = "the new cable is here and we can start the test";
-    for (const [before, final, answer, pasted, backstop] of [
-      ["Hey Marco, ", said, `Hey Marco, ${said}.`, `${said}.`],
+    for (const [final, answer, pasted] of [
+      [said, `Hey Marco, ${said}.`, `${said}.`],
       // The speaker says the words of the field again.
-      ["Hey Marco, ", `hey marco ${said}`, `Hey Marco, ${said}.`, `Hey Marco, ${said}.`],
-      // The speech model wrote the name in another way.
-      ["Hey Marco, ", `hey marko ${said}`, `Hey Marco, ${said}.`, `Hey Marco, ${said}.`],
-      // Where the copy ends is not clear.
-      [
-        "Hey Marco, ",
-        said,
-        `Hey Marco, a cable is here and we can start the test.`,
-        said,
-        "copied_field",
-      ],
+      [`hey marco ${said}`, `Hey Marco, ${said}.`, `Hey Marco, ${said}.`],
     ]) {
       const run = await dictate({
         final,
         signedIn: false,
-        field: { ...FIELD, before, after: "" },
+        field: { ...FIELD, before: "Hey Marco, ", after: "" },
         local: () => JSON.stringify({ position: "new_sentence", text: answer }),
       });
       assert.equal(run.result.text, pasted);
-      assert.equal(argsOf("logCleanupOutcome")[0][0].backstop ?? undefined, backstop);
     }
   });
 
@@ -2136,7 +2141,7 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
       assert.equal(row.cleanupFailed, undefined);
       assert.equal(row.cleanup, active);
       assert.equal(row.localFallback, fallback);
-      assert.equal(row.qwenMs, fallback ? 210 : undefined);
+      assert.equal(row.localMs, fallback ? 210 : undefined);
       assert.equal(row.lunaMs, afterLuna ? 45 : undefined);
       assert.equal(row.lunaRequestMs, afterLuna ? 900 : undefined);
       assert.equal(!!row.lunaFallback, afterLuna);
@@ -2158,7 +2163,14 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
       }
       now += 900;
       if (active === "luna") reply.reject(new Error("late failure"));
-      else reply.resolve({ success: true, ready: true, text: tidy(final), requestMs: 1025 });
+      else
+        reply.resolve({
+          success: true,
+          ready: true,
+          model: "qwen",
+          text: tidy(final),
+          requestMs: 1025,
+        });
       await work;
       assert.equal(request.mock.callCount(), 1, "no second request after cancel");
       if (active === "luna" && !fallback) assert.equal(count("localCleanupRequest"), 0);
@@ -2193,7 +2205,7 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
       lunaFirstEventMs: 120,
       lunaFirstTokenMs: 340,
     };
-    const qwen = { qwenState: "warm", qwenMs: 210 };
+    const localTimes = { localModel: "qwen", localState: "warm", localMs: 210 };
     const sizes = {
       rawMs: 75,
       atEpochMs: 0,
@@ -2239,9 +2251,9 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
     );
     assert.deepEqual(outcome(), {
       ...sizes,
-      ...qwen,
-      qwenFieldSent: true,
-      qwenPosition: "new_sentence",
+      ...localTimes,
+      localFieldSent: true,
+      localPosition: "new_sentence",
       cleanup: "local",
       localFallback: false,
       backstop: null,
@@ -2251,9 +2263,9 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
     await dictate({ local: "reply", speech: [SHORT], final: SHORT });
     assert.deepEqual(outcome(), {
       rawMs: 75,
-      ...qwen,
+      ...localTimes,
       ...luna,
-      qwenFieldSent: false,
+      localFieldSent: false,
       atEpochMs: 0,
       fieldContext: "off",
       position: null,
@@ -2272,7 +2284,7 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
     assert.equal(skipped.route, "skip");
     assert.equal(skipped.cleanup, "none");
     assert.equal(skipped.rawMs, 75);
-    assert.equal(skipped.qwenMs, undefined);
+    assert.equal(skipped.localMs, undefined);
     assert.equal(skipped.lunaMs, undefined);
     assert.equal(skipped.cancelledWaitMs, undefined);
   });

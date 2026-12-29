@@ -46,9 +46,9 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
   const show = async (state, extra = {}, props = {}) => {
     status = {
       state,
-      totalBytes: 3_246_098_293,
+      totalBytes: 3_875_783_477,
       downloadedBytes: 750_000_000,
-      installedBytes: 3.9e9,
+      installedBytes: 4.55e9,
       ...extra,
     };
     await React.act(async () =>
@@ -67,7 +67,7 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
 
   await show("ready", { runtimeError: true, retrying: true });
   assert.match(container.textContent, /localCleanup\.restarting/);
-  assert.deepEqual(buttons(), ["localCleanup.remove 3.9 GB"], "nothing for the user to do");
+  assert.deepEqual(buttons(), ["localCleanup.remove 4.6 GB"], "nothing for the user to do");
 
   await show("ready", { runtimeError: true, retrying: true, slow: false, problem: "memory" });
   assert.match(
@@ -77,23 +77,25 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
   );
   await show("ready", { runtimeError: true, retrying: true, problem: "memory" });
   assert.match(container.textContent, /localCleanup\.lowMemory/);
-  assert.deepEqual(buttons(), ["localCleanup.remove 3.9 GB"]);
+  assert.deepEqual(buttons(), ["localCleanup.remove 4.6 GB"]);
 
-  await show("ready", { installedBytes: 2_477_053_088 });
-  assert.deepEqual(buttons(), ["localCleanup.remove 2.5 GB"], "speech keeps the CUDA files");
+  await show("ready", { installedBytes: 3_106_738_272 });
+  assert.deepEqual(buttons(), ["localCleanup.remove 3.1 GB"], "speech keeps the CUDA files");
 
   await show("ready", { starting: true });
   assert.match(container.textContent, /localSpeech\.starting/);
+  await show("ready", { device: "Test NVIDIA", model: "qwen" });
+  assert.match(container.textContent, /^Qwen 3\.5/, "after an update, until Gemma works");
   await show("ready", { device: "Test NVIDIA" });
-  assert.match(container.textContent, /^Qwen 3\.5settingsPage\.aiModels\.onThisComputer/);
+  assert.match(container.textContent, /^Gemma 4settingsPage\.aiModels\.onThisComputer/);
   assert.doesNotMatch(container.textContent, /NVIDIA/);
-  assert.deepEqual(buttons(), ["localCleanup.remove 3.9 GB"]);
+  assert.deepEqual(buttons(), ["localCleanup.remove 4.6 GB"]);
   await click();
   assert.equal(remove.mock.callCount(), 1);
   assert.match(container.textContent, /localCleanup\.missing/);
-  assert.deepEqual(buttons(), ["localCleanup.download 3.2 GB"]);
+  assert.deepEqual(buttons(), ["localCleanup.download 3.9 GB"]);
   await click();
-  assert.match(container.textContent, /localSpeech\.downloading 23/);
+  assert.match(container.textContent, /localSpeech\.downloading 19/);
   assert.equal(container.querySelectorAll("progress").length, 1);
   assert.deepEqual(buttons(), ["common.cancel"]);
 
@@ -112,7 +114,7 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
   await show("ready", { unsupported: "gpu" });
   assert.deepEqual(
     buttons(),
-    ["localCleanup.remove 3.9 GB"],
+    ["localCleanup.remove 4.6 GB"],
     "the card is gone, the files are not"
   );
   await show("missing", { unsupported: "driver" });
@@ -124,12 +126,12 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
   const setUp = () => onSetUpChange.mock.calls.at(-1).arguments[0];
   const setup = { setup: true, onSetUpChange };
   await show("missing", { setup: 1 }, setup);
-  assert.equal(container.textContent, "Qwen 3.5localCleanup.download 3.2 GB");
+  assert.equal(container.textContent, "Gemma 4localCleanup.download 3.9 GB");
   assert.equal(setUp(), true, "the user is signed in");
   await React.act(async () => sendStatus({ signedIn: false }));
   assert.equal(setUp(), false);
   await click();
-  assert.equal(container.textContent, "Qwen 3.5localSpeech.downloading 23");
+  assert.equal(container.textContent, "Gemma 4localSpeech.downloading 19");
   assert.equal(setUp(), true, "it does not wait for the end of the download");
   for (const [state, extra, text, done] of [
     ["ready", { device: "Test NVIDIA" }, "localSpeech.ready", true],
@@ -140,7 +142,7 @@ test("Cleanup shows one status line, recovery actions and who cleans up instead"
   ]) {
     await show(state, { ...extra, setup: 1 }, setup);
     await React.act(async () => sendStatus({ signedIn: false }));
-    assert.equal(container.textContent, "Qwen 3.5" + text);
+    assert.equal(container.textContent, "Gemma 4" + text);
     assert.equal(setUp(), done, text);
   }
   await show("missing", { unsupported: "gpu", setup: 1 }, setup);
@@ -156,7 +158,7 @@ test("a failed download shows a short message and logs the technical error", asy
     state: "missing",
     starting: false,
     runtimeError: false,
-    totalBytes: 3_246_098_293,
+    totalBytes: 3_875_783_477,
     downloadedBytes: 0,
   };
   installBrowserGlobals(t, {

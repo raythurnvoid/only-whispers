@@ -1348,6 +1348,7 @@ class WindowManager {
         pillShownAt,
         plugin: this._withTarget(plugin),
         localProvider: localModel.localProvider(),
+        localCleanupModel: localModel.localCleanupModel(),
       });
     }
   }
