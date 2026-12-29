@@ -872,7 +872,7 @@ for (const code of ["no_card", "vulkan_in_use"]) {
     assert.equal(await model.writeText(Buffer.alloc(3200, 7), model.getTerms()), "Service.");
     assert.deepEqual(service.holds, ["cuda", "vulkan"]);
     assert.deepEqual(service.devices, service.holds);
-    assert.deepEqual(service.sounds[1], service.sounds[0]);
+    assert.ok(service.sounds[1].equals(service.sounds[0]));
     assert.equal(spawned.length, 0);
   });
 }
@@ -905,7 +905,7 @@ test("a CUDA reservation needs a ready hold, and a failed join keeps the sound",
   service.text.body.service.device = "cuda";
   assert.equal(await model.writeText(sound, model.getTerms()), "Service.");
   assert.deepEqual(service.devices, ["cuda"]);
-  assert.deepEqual(service.sounds[0], sound);
+  assert.ok(service.sounds[0].equals(sound));
 });
 
 test("a second device conflict stops without starting a private worker", async (t) => {
@@ -951,7 +951,7 @@ test("only a model 409 on a job repairs the file before sending the same sound",
   service.answer = async (count) => (count === 1 ? refused(409, "model") : service.text);
   assert.equal(await model.writeText(Buffer.alloc(3200, 7), model.getTerms()), "Service.");
   assert.equal(share.mock.callCount(), 1);
-  assert.deepEqual(service.sounds[1], service.sounds[0]);
+  assert.ok(service.sounds[1].equals(service.sounds[0]));
   assert.equal(spawned.length, 0);
 });
 
@@ -1062,7 +1062,8 @@ test("a reload during proof needs a matching ready line and fresh proof", async 
   assert.equal(await call, "Service.");
   assert.equal(early, 0, "no upload on the first proof");
   assert.equal(calls.mock.callCount(), 2);
-  assert.deepEqual(service.sounds, [sound]);
+  assert.equal(service.sounds.length, 1);
+  assert.ok(service.sounds[0].equals(sound));
 });
 
 for (const status of [429, 500]) {
@@ -1082,7 +1083,7 @@ for (const status of [429, 500]) {
     assert.equal(await call, "Service.");
     assert.equal(early, 1, "no second upload while loading");
     assert.deepEqual(service.devices, ["vulkan", "vulkan"]);
-    assert.deepEqual(service.sounds[1], service.sounds[0]);
+    assert.ok(service.sounds[1].equals(service.sounds[0]));
   });
 }
 
