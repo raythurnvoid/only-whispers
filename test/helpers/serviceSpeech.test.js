@@ -40,6 +40,7 @@ async function setup(t, answer, proofKey = PROOF_KEY) {
     server.closeAllConnections();
   });
   const speech = new ServiceSpeech(os.tmpdir(), {});
+  speech.backend = "vulkan";
   speech.service = {
     url: `http://127.0.0.1:${server.address().port}`,
     key: KEY,
@@ -60,7 +61,10 @@ test("a wrong program at the address gets no key, no sound and no word", async (
 });
 
 test("the proof and its job share one connection, and the app ends it", async (t) => {
-  const { speech, seen, server, connections } = await setup(t, () => ({ text: "", service: {} }));
+  const { speech, seen, server, connections } = await setup(t, () => ({
+    text: "",
+    service: { device: "vulkan" },
+  }));
   await speech.decode(pcm, terms, false, true);
   assert.equal(connections.mock.callCount(), 1);
   assert.match(seen[1], /"connection":"keep-alive"/);
@@ -73,13 +77,13 @@ test("the proof and its job share one connection, and the app ends it", async (t
 });
 
 test("sound from the worker process arrives whole", async (t) => {
-  const { speech, seen } = await setup(t, () => ({ text: "Done.", service: {} }));
+  const { speech, seen } = await setup(t, () => ({ text: "Done.", service: { device: "vulkan" } }));
   assert.equal(speech.sampleBytes, 2);
   // A message between processes gives a Buffer that can start at any byte.
   const sound = Buffer.alloc(3201).subarray(1);
   sound.writeInt16LE(16384, 0);
   assert.equal(await speech.decode(sound, terms, false, true), "Done.");
-  assert.match(seen[1], /name="device"\r\n\r\ngpu\r\n/);
+  assert.match(seen[1], /name="device"\r\n\r\nvulkan\r\n/);
   const wav = seen[1].slice(seen[1].indexOf("RIFF"));
   assert.equal(wav.slice(40, 46), "\x80\x0c\0\0\0\x40", "3,200 bytes, first sample 16384");
 });
@@ -88,7 +92,7 @@ test("the wake-up and its retry send one second of silence without shortening re
   let jobs = 0;
   const { speech, seen } = await setup(t, (_, response) => {
     if (++jobs === 2) response.statusCode = 500;
-    return { text: "Done.", service: {} };
+    return { text: "Done.", service: { device: "vulkan" } };
   });
   t.mock.method(performance, "now", () => 0);
   speech.slow = true;
@@ -120,7 +124,7 @@ test("the final text does not wait for a draft", async (t) => {
   const draftRuns = Promise.withResolvers();
   const draftClosed = Promise.withResolvers();
   const { speech } = await setup(t, async (priority, response) => {
-    if (priority === "live") return { text: " Done. ", service: { suspect: false } };
+    if (priority === "live") return { text: " Done. ", service: { device: "vulkan" } };
     response.on("close", draftClosed.resolve);
     draftRuns.resolve();
     return new Promise(() => {});
@@ -136,7 +140,7 @@ test("the final text does not wait for a draft", async (t) => {
 test("a text that repeats itself also after the repair keeps the service", async (t) => {
   const { speech, seen } = await setup(t, () => ({
     text: "the the the",
-    service: { suspect: true, suspect_reason: "repeats" },
+    service: { device: "vulkan", suspect: true, suspect_reason: "repeats" },
   }));
   await assert.rejects(speech.decode(pcm, terms, false, true), { code: "NO_TRANSCRIPT" });
   assert.match(seen[1], /name="repair"\r\n\r\ntrue/);
@@ -155,7 +159,7 @@ test("the app sees at once that the service is gone", async (t) => {
   speech.onLoss = lost.resolve;
   await speech.hold(speech.controller.signal);
   assert.equal(speech.ready, true);
-  assert.match(seen[1], /^\/v1\/hold\?device=gpu&model=/);
+  assert.match(seen[1], /^\/v1\/hold\?device=vulkan&model=/);
   connection.destroy();
   assert.equal(await lost.promise, "exit");
   assert.equal(speech.ready, false);

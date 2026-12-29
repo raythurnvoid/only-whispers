@@ -82,12 +82,14 @@ function fakeService() {
   const text = { status: 200, body: { text: " Service. ", service } };
   const it = {
     connects: 0,
+    holds: [],
+    devices: [],
     jobs: [],
     sounds: [],
     text,
     answer: async () => text,
     contract: "0.4",
-    lines: () => ['{"device":null}', '{"device":"vulkan"}'],
+    lines: () => ['{"device":null}', JSON.stringify({ device: service.device })],
     die() {
       it.server?.closeAllConnections();
       it.server?.close();
@@ -125,13 +127,16 @@ function fakeService() {
         return reply({ status: 200, body: { proof } });
       }
       if (url.pathname === "/v1/hold") {
-        const refused = it.refuses?.();
+        const device = url.searchParams.get("device");
+        it.holds.push(device);
+        const refused = it.refuses?.(device);
         if (refused) return reply(refused);
         it.held = response;
-        for (const line of it.lines()) response.write(line + "\n");
+        for (const line of it.lines(device)) response.write(line + "\n");
         return;
       }
       const [, priority] = /name="priority"\r\n\r\n(\w+)/.exec(body);
+      it.devices.push(/name="device"\r\n\r\n(\w+)/.exec(body)[1]);
       it.jobs.push(priority);
       const start = body.indexOf('filename="sound.wav"\r\n\r\n') + 24 + 44;
       it.sounds.push(Buffer.from(body.slice(start, body.lastIndexOf("\r\n--")), "latin1"));
@@ -141,9 +146,12 @@ function fakeService() {
   };
   return it;
 }
-const refused = (status) => ({ status, body: { error: { message: `refused ${status}` } } });
+const refused = (status, param, code) => ({
+  status,
+  body: { error: { message: `refused ${status}`, param, code } },
+});
 
-async function setup(t, { model: modelFile = "model" } = {}) {
+async function setup(t, { model: modelFile = "model", cudaFiles = false } = {}) {
   t.mock.method(ServiceSpeech, "hasNormalRights", () => true);
   folder = fs.mkdtempSync(path.join(os.tmpdir(), "service-"));
   spawned.length = downloads.length = 0;
@@ -155,6 +163,12 @@ async function setup(t, { model: modelFile = "model" } = {}) {
   process.env.MODELKETTLE_HOME = path.join(folder, "home");
   fs.mkdirSync(process.env.MODELKETTLE_HOME);
   fs.writeFileSync(path.join(folder, "home", "modelkettle.exe"), "");
+  if (cudaFiles) {
+    const dir = path.join(process.env.MODELKETTLE_HOME, "versions", "cuda-b13146");
+    fs.mkdirSync(dir, { recursive: true });
+    for (const file of ["ggml-cuda.dll", "cublas64_12.dll", "cublasLt64_12.dll", "cudart64_12.dll"])
+      fs.writeFileSync(path.join(dir, file), "");
+  }
   fs.mkdirSync(path.join(folder, "cuda-speech"));
   process.env.MISTRAL_API_KEY = "secret";
   const newModel = (create = () => new LocalSpeechModel(folder)) => {
@@ -752,11 +766,119 @@ test("a lost service is started again without a look at our CUDA files", async (
   assert.equal(reads.callCount(), before, "1.4 GB are not read");
 });
 
+test("a failed CUDA hold closes before Vulkan takes over", async (t) => {
+  const { model, cuda } = await setup(t, { cudaFiles: true });
+  let first;
+  service.lines = (device) => {
+    if (device === "vulkan") return ['{"device":"vulkan"}'];
+    first = service.held;
+    return ['{"device":null}', '{"device":null,"error":"wrong files","code":"cuda_files"}'];
+  };
+  service.refuses = () => first && !first.destroyed && refused(409, "device", "cuda_in_use");
+  assert.equal(await model.writeText(Buffer.alloc(3200), []), "Service.");
+  assert.deepEqual(service.holds, ["cuda", "vulkan"]);
+  assert.deepEqual(service.devices, ["vulkan"]);
+  assert.equal(cuda.jobDevice, "vulkan");
+  assert.equal(spawned.length, 0);
+});
+
+for (const code of ["no_card", "vulkan_in_use"]) {
+  test(`a CUDA job gets ${code}: the same sound joins Vulkan once`, async (t) => {
+    const { model } = await setup(t, { cudaFiles: true });
+    service.text.body.service.device = "cuda";
+    service.answer = async (count) => {
+      if (count > 1) return service.text;
+      service.text.body.service.device = "vulkan";
+      return refused(409, "device", code);
+    };
+    assert.equal(await model.writeText(Buffer.alloc(3200, 7), []), "Service.");
+    assert.deepEqual(service.holds, ["cuda", "vulkan"]);
+    assert.deepEqual(service.devices, service.holds);
+    assert.deepEqual(service.sounds[1], service.sounds[0]);
+    assert.equal(spawned.length, 0);
+  });
+}
+
+test("a CUDA reservation needs a ready hold, and a failed join keeps the sound", async (t) => {
+  const { model, cuda, cleanup } = await setup(t);
+  const { transcriptionFailureOutcome } =
+    await import("../../src/helpers/transcriptionFailureOutcome.js");
+  const share = t.mock.method(cuda, "shareModel");
+  service.refuses = (device) => device === "vulkan" && refused(409, "device", "cuda_in_use");
+  service.lines = () => ['{"device":null}'];
+  const sound = Buffer.alloc(3200, 7);
+  const call = model.writeText(sound, []);
+  await until(() => cuda.device === null, "waiting on the reservation");
+  assert.equal(cuda.ready, false);
+  assert.deepEqual(service.devices, []);
+  const held = service.held;
+  held.write('{"device":null,"error":"failed join","code":"cuda_files"}\n');
+  await assert.rejects(call, (error) => {
+    assert.equal(error.param, "device");
+    assert.equal(error.code, "cuda_files");
+    return transcriptionFailureOutcome(error).keepAudio;
+  });
+  await until(() => held.destroyed, "failed hold closed");
+  assert.deepEqual(service.holds, ["vulkan", "cuda"]);
+  assert.equal(share.mock.callCount(), 1, "no model repair");
+  assert.equal(cleanup.checkRuntime.mock.callCount(), 0);
+  assert.equal(spawned.length, 0);
+  service.lines = () => ['{"device":"cuda"}'];
+  service.text.body.service.device = "cuda";
+  assert.equal(await model.writeText(sound, []), "Service.");
+  assert.deepEqual(service.devices, ["cuda"]);
+  assert.deepEqual(service.sounds[0], sound);
+});
+
+test("a second device conflict stops without starting a private worker", async (t) => {
+  const { model } = await setup(t);
+  service.refuses = (device) =>
+    refused(409, "device", device === "vulkan" ? "cuda_in_use" : "vulkan_in_use");
+  await assert.rejects(model.startCuda(), { status: 409, param: "device", code: "vulkan_in_use" });
+  assert.deepEqual(service.holds, ["vulkan", "cuda"]);
+  assert.equal(spawned.length, 0);
+});
+
+test("an older 0.4.0 that refuses the library gets no audio or generic GPU retry", async (t) => {
+  const { model } = await setup(t);
+  service.refuses = () => refused(400, "device");
+  await assert.rejects(model.startCuda(), /Update modelkettle/);
+  assert.deepEqual(service.holds, ["vulkan"]);
+  assert.deepEqual(service.devices, []);
+  assert.equal(spawned.length, 0);
+});
+
+for (const route of ["hold", "job"]) {
+  test(`a wrong device in the ${route} is not accepted`, async (t) => {
+    const { model } = await setup(t);
+    if (route === "hold") service.lines = () => ['{"device":"cuda"}'];
+    else
+      service.answer = async () => ({
+        status: 200,
+        body: { text: "Wrong", service: { device: "cpu" } },
+      });
+    await assert.rejects(model.writeText(Buffer.alloc(3200), []), /wrong GPU library/);
+    assert.deepEqual(service.devices, route === "hold" ? [] : ["vulkan"]);
+    assert.equal(spawned.length, 0);
+  });
+}
+
+test("only a model 409 on a job repairs the file before sending the same sound", async (t) => {
+  const { model, cuda } = await setup(t);
+  await model.startCuda();
+  const share = t.mock.method(cuda, "shareModel");
+  service.answer = async (count) => (count === 1 ? refused(409, "model") : service.text);
+  assert.equal(await model.writeText(Buffer.alloc(3200, 7), []), "Service.");
+  assert.equal(share.mock.callCount(), 1);
+  assert.deepEqual(service.sounds[1], service.sounds[0]);
+  assert.equal(spawned.length, 0);
+});
+
 test("the service answers 409: we check our model file, and give it once more", async (t) => {
   // Our own file is damaged too.
   const { model, cuda } = await setup(t, { model: "damaged" });
   service.refuses = () =>
-    fs.readFileSync(cuda.sharedModel, "utf8") === "model" ? null : refused(409);
+    fs.readFileSync(cuda.sharedModel, "utf8") === "model" ? null : refused(409, "model");
   await model.startCuda();
   assert.equal(service.connects, 2);
   assert.equal(downloads.length, 1);
@@ -770,7 +892,7 @@ test("a wrong file of another app goes away, and a second 409 starts our own pro
   const { model, cuda, sound } = await setup(t);
   fs.mkdirSync(path.dirname(cuda.sharedModel), { recursive: true });
   fs.writeFileSync(cuda.sharedModel, "wrong");
-  service.refuses = () => refused(409);
+  service.refuses = () => refused(409, "model");
   assert.equal((await model.transcribe(sound)).text, "text");
   assert.equal(service.connects, 2);
   assert.equal(downloads.length, 0, "ours was right");
@@ -805,7 +927,9 @@ for (const [name, checks, before, after] of [
 }
 
 for (const ready of [true, false]) {
-  const name = ready ? "a 33 s load keeps the service" : "a 10 minute load starts our own Kiita";
+  const name = ready
+    ? "a 33 s load keeps the service"
+    : "a stalled load gives time for a final error";
   test(name, async (t) => {
     const { model, cuda, sound } = await setup(t);
     service.lines = () => ['{"device":null}'];
@@ -821,7 +945,9 @@ for (const ready of [true, false]) {
       await start;
     }
     t.mock.timers.tick(600000 - 33000);
-    assert.equal(hold.destroyed, !ready, "only an unfinished load ends at 10 minutes");
+    assert.equal(hold.destroyed, false, "the service still has time to send its error");
+    t.mock.timers.tick(10000);
+    assert.equal(hold.destroyed, !ready, "only a stalled load ends");
     t.mock.timers.reset();
     await start;
     assert.equal((await model.transcribe(sound)).text, ready ? "Service." : "text");

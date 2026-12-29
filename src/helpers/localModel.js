@@ -194,6 +194,7 @@ class LocalSpeechModel {
         !repairing &&
         !failedBefore &&
         !cuda.closing &&
+        !cuda.service &&
         cuda.problem === "runtime" &&
         (await this.cleanup.checkRuntime());
       if (repair && !cuda.closing) return this.launchCuda(reason, true);
@@ -630,7 +631,13 @@ class LocalSpeechModel {
           };
         } catch (error) {
           if (timing && !signal?.aborted && !cuda.ready) timing.gpuFailed = true;
-          if (!cuda.trial || signal?.aborted || !(await this.installedModel())) throw error;
+          if (
+            !cuda.trial ||
+            error.param === "device" ||
+            signal?.aborted ||
+            !(await this.installedModel())
+          )
+            throw error;
           // Kiita has not given a text yet. Go back to the old model until the next app start.
           this.logger?.warn(
             "Kiita's first recording failed",

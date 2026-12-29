@@ -15,7 +15,7 @@ const { pluginEnv } = require("./pluginHost");
 // belongs to no app and ends by itself. Another app brings it. Without it, our own program does the
 // work.
 const NAME = `cattworks/kiita-nano-gguf@${REVISION}/${FILE}#sha256:${CHECKSUM}`;
-// Time to connect. The first Vulkan load can take longer.
+// Time to connect. The first card load can take longer.
 const START_MS = 20000;
 
 // One new connection for the proof and the request after it, and never a second one. Else another
@@ -46,8 +46,32 @@ function request(url, options, body) {
   });
 }
 
-const refusal = ({ status, body }) =>
-  Object.assign(new Error(body.error?.message ?? "Invalid speech service answer."), { status });
+function refusal({ status, body }) {
+  const { message, param, code } = body.error ?? {};
+  // Two builds report 0.4.0. Only the newer one accepts the library names.
+  const reason =
+    status === 400 && param === "device"
+      ? "Update modelkettle. This build cannot select a GPU library."
+      : (message ?? "Invalid speech service answer.");
+  return Object.assign(new Error(reason), { status, param, code });
+}
+
+function wrongDevice() {
+  return Object.assign(new Error("The speech service used the wrong GPU library."), {
+    status: 200,
+    param: "device",
+  });
+}
+
+// Holds and jobs use the same errors. Real card failures keep the usual local fallback.
+function retryFor({ status, param, code }, device) {
+  if (status === 409 && param === "model") return { repair: true };
+  if (param !== "device") return;
+  if (status !== 409) return { stop: true };
+  if (code === "cuda_in_use") return { device: "cuda", join: true };
+  if (code === "vulkan_in_use") return { device: "vulkan", join: true };
+  if (device === "cuda" && ["cuda_files", "no_card"].includes(code)) return { device: "vulkan" };
+}
 
 class ServiceSpeech extends CudaSpeech {
   // The program lives in a folder the user can change. Never give it higher rights.
@@ -117,6 +141,8 @@ class ServiceSpeech extends CudaSpeech {
   // False when our own program must do the work.
   async startService() {
     const isFirst = !this.service;
+    let retry = this.retryHold;
+    this.retryHold = null;
     try {
       // The user can remove it. Then its folder must not come back.
       if (!fs.existsSync(this.program)) throw new Error("It is not installed.");
@@ -127,14 +153,33 @@ class ServiceSpeech extends CudaSpeech {
           if (this.controller.signal.aborted) return;
           this.logger?.warn("The CUDA download failed", { error: error.message }, "gpu-speech");
         });
-      await this.connect().catch(async (error) => {
-        if (error.status !== 409) throw error;
-        // The file there is damaged or gone. Check ours, and give it to the service again.
-        this.verifiedId = null;
-        await super.prepare(false);
-        await this.shareModel();
+      if (!retry) {
+        // runsKiita already checked the NVIDIA driver. The service verifies its own CUDA files.
+        const folder = path.join(path.dirname(this.program), "versions", "cuda-b13146");
+        const files = ["ggml-cuda.dll", "cublas64_12.dll", "cublasLt64_12.dll", "cudart64_12.dll"];
+        this.backend = files.every((name) => fs.existsSync(path.join(folder, name)))
+          ? "cuda"
+          : "vulkan";
+        try {
+          await this.connect();
+        } catch (error) {
+          retry = retryFor(error, this.backend);
+          if (!retry || retry.stop || retry.device === this.backend) throw error;
+          this.lose(this.held);
+        }
+      }
+      if (retry) {
+        if (retry.repair) {
+          this.verifiedId = null;
+          await super.prepare(false);
+          await this.shareModel();
+        } else {
+          this.backend = retry.device;
+          // A failed CUDA hold still reserves the worker. It checks for close every 200 ms.
+          if (!retry.join) await sleep(400, undefined, { signal: this.controller.signal });
+        }
         await this.connect();
-      });
+      }
       if (isFirst) {
         // The Logs page shows only warnings.
         const details = { version: this.service.version, device: this.device };
@@ -144,6 +189,11 @@ class ServiceSpeech extends CudaSpeech {
     } catch (error) {
       this.lose(this.held);
       if (this.closing || this.controller.signal.aborted) throw error;
+      // A conflict can name a failed worker. Don't start a second copy or switch back.
+      if (retry?.join || (error.param === "device" && retryFor(error, this.backend))) {
+        this.failures = 0;
+        throw error;
+      }
       // The contract says to ask again after 10 s. We don't: our own program works then, and a
       // change back only saves memory.
       this.failures = 2;
@@ -209,7 +259,7 @@ class ServiceSpeech extends CudaSpeech {
     const agent = newConnection();
     await this.prove(agent, signal);
     if (this.closing) throw new Error("GPU speech was stopped.");
-    const address = `${url}/v1/hold?device=gpu&model=${encodeURIComponent(NAME)}`;
+    const address = `${url}/v1/hold?device=${this.backend}&model=${encodeURIComponent(NAME)}`;
     const headers = { authorization: `Bearer ${key}` };
     const held = http.get(address, { agent, signal, headers });
     this.held = held;
@@ -227,26 +277,35 @@ class ServiceSpeech extends CudaSpeech {
       this.lose(held);
     });
     this.device = undefined;
+    this.holdError = null;
     let loadTimer;
     const lines = createInterface({ input: answer });
     lines.on("error", () => {});
     lines.on("line", (line) => {
       let device;
       let error;
+      let code;
       try {
-        ({ device, error } = JSON.parse(line));
+        ({ device, error, code } = JSON.parse(line));
       } catch {
         // The service ended in the middle of a line.
       }
       // Newer versions can send other lines.
-      if (device === undefined) return;
+      if (device === undefined || held !== this.held) return;
       this.device = device;
-      if (error) {
+      if (error || (device !== null && device !== this.backend)) {
+        this.holdError = error
+          ? Object.assign(new Error(error), { status: 409, param: "device", code })
+          : wrongDevice();
         if (this.ready) this.onCardLoss?.();
-        else loaded.reject(new Error(error));
-      } else if (device === null && !this.ready) {
+        else loaded.reject(this.holdError);
+        return;
+      }
+      this.holdError = null;
+      if (device === null && !this.ready) {
         clearTimeout(timer);
-        loadTimer ??= setTimeout(() => held.destroy(), 600000);
+        // The worker can take ten minutes. Leave time for its final error line.
+        loadTimer ??= setTimeout(() => held.destroy(), 610000);
       } else loaded.resolve();
     });
     await loaded.promise.finally(() => clearTimeout(loadTimer));
@@ -256,6 +315,7 @@ class ServiceSpeech extends CudaSpeech {
     );
     if (loadTimer && shared === own) this.verifiedId = own;
     if (this.held !== held) throw new Error("The speech service is gone.");
+    if (this.holdError) throw this.holdError;
     this.ready = true;
     this.problem = undefined;
   }
@@ -291,7 +351,7 @@ class ServiceSpeech extends CudaSpeech {
       const edge = randomBytes(16).toString("hex");
       const fields = {
         model: NAME,
-        device: "gpu",
+        device: this.backend,
         language: "en",
         transcript_mode: "clean",
         priority: isDraft ? "interactive" : "live",
@@ -349,6 +409,8 @@ class ServiceSpeech extends CudaSpeech {
     const signal = AbortSignal.any([job.signal, late]);
     const start = performance.now();
     try {
+      // A worker that ended without a code can load again on the next job.
+      if (this.holdError?.code || this.holdError?.status === 200) throw this.holdError;
       let answer = await this.send(pcm, terms, isDraft, signal);
       // Too many jobs wait there.
       while (answer.status === 429 && !isDraft) {
@@ -362,6 +424,7 @@ class ServiceSpeech extends CudaSpeech {
       // Silence says nothing about the speed of a real text.
       if (pcm !== SILENCE) this.slow = performance.now() - start > 1000;
       const { text, service } = answer.body;
+      if (service.device !== this.backend) throw wrongDevice();
       this.jobDevice = service.device;
       const reason = service.suspect_reason;
       if (isDraft) return reason ? null : text.trim();
@@ -378,6 +441,18 @@ class ServiceSpeech extends CudaSpeech {
     } catch (error) {
       if (isDraft) return null;
       if (error.code === "NO_TRANSCRIPT") throw error;
+      const retry = retryFor(error, this.backend);
+      if (retry) {
+        // writeText keeps the sound across one restart. A second conflict waits for Retry.
+        if (held !== this.held) throw error;
+        if (!retry.stop && retry.device !== this.backend && !this.failures) this.retryHold = retry;
+        else {
+          this.ready = false;
+          this.failures = 0;
+        }
+        this.lose(held, "device");
+        throw error;
+      }
       // A service that is gone gets the sound once more after its restart. One that hangs, or
       // that refuses this sound, does not get it again.
       const isGone = !late.aborted && [undefined, 401, 503].includes(error.status);
