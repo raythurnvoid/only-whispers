@@ -28,9 +28,9 @@ For a model comparison, keep the same audio cuts and score the first answer befo
 
 For TDT token tests, check both decoder paths. The first call runs the predictor and joint together. Blank can reuse the predictor on the next call. Measure speed with score logging off. Trace the blank lead in a separate pass. See `tdt-mask.patch` and `neg-inf.cjs` in the personal russian-words-prompt-2026-12-19 folder.
 
-For the GPU second opinion, use `v2-live.cjs` in that folder. Compare both warm routes on the same recordings from finish to text. Check the returned revision and which windows used v2. For the memory check, verify that Qwen keeps generating during both speech calls.
+For the GPU second opinion, use `v2-live.cjs` in that folder. Compare both warm routes on the same recordings from finish to text. Check the returned revision and which windows used v2. For the memory check, verify that Gemma keeps generating during both speech calls.
 
-For Qwen startup and Retry, run `v2-live.cjs priority` with the staged models. Save the driver's free memory before each start and after releasing v2. Check both the Qwen warm-up and the speech worker mode. On this Windows machine the CUDA device list missed memory used by other processes.
+For Gemma startup and Retry, run `v2-live.cjs priority` with the staged models. Save the driver's free memory before each start and after releasing v2. Check both the Gemma warm-up and the speech worker mode. On this Windows machine the CUDA device list missed memory used by other processes.
 
 For English retries, measure the extra call alone. Check which clips would actually trigger it. Count changes in spacing and number spelling separately. Sample GPU memory by process. Idle runners can give memory back to Windows. See `english-gpu.cjs` and `english-report.cjs` in the same folder.
 
@@ -153,7 +153,7 @@ vp env exec node $S/analyze-live.cjs results-1.jsonl results-2.jsonl
 
 ## 3. Luna
 
-For a failed Luna request, check `lunaFallback` in the cleanup outcome. Compare `lunaMs` and `qwenMs` separately. The slow runner's 30 seconds include both. Test usage limits and lost sign-in with fake replies in `audioManagerLocalCleanup.test.js`. Do not exhaust a real plan.
+For a failed Luna request, check `lunaFallback` in the cleanup outcome. Compare `lunaMs` and `localMs` (`qwenMs` up to 0.1.87) separately. The slow runner's 30 seconds include both. Test usage limits and lost sign-in with fake replies in `audioManagerLocalCleanup.test.js`. Do not exhaust a real plan.
 
 For a local speech stall, use the socket loader in `cleanup-replay.cjs` with `parakeet: true` for reads and guesses. The default live replay uses Mistral and sends reads to more sockets. Count reads separately. Record socket number, request number, event types, relative times and sizes only. Replay final event times and chunk sizes through both socket versions with a fake clock. Test the overall and idle limits separately. Draft decodes are local GPU work. They do not count network requests.
 
@@ -166,7 +166,7 @@ Default cleanup without reasoning allows 6 s to the first text and between text 
 
 - For vocabulary changes, test the saved raw text and make synthetic controls with nearby app names, literal sound-alikes, and unclear sentences. Run the same samples through each prompt and alternate the order. Save a fresh set for after tuning and count wrong replacements as well as fixes. Log only the score for saved dictations.
 
-- To compare cleanup prompts on Luna and local Qwen together, reuse `bench/bench.cjs` and `bench/cases.cjs` in `+ai/accuracy-b-over-c-2026-12-13/` (synthetic targets and controls, plus recent real dictations). Qwen runs through the app's runner, spoken formatting and guard. It needs about 3.2 GB of free GPU memory, so the dev app (whose runner holds it) must be closed first. Run Luna first while the token is fresh.
+- To compare cleanup prompts on Luna and local Gemma together, reuse `bench/bench.cjs` and `bench/cases.cjs` in `+ai/accuracy-b-over-c-2026-12-13/` (synthetic targets and controls, plus recent real dictations). Gemma runs through the app's runner, spoken formatting and guard. It needs 2 GB of free GPU memory, so the dev app (whose runner holds it) must be closed first. Run Luna first while the token is fresh.
 - `luna-prefill.cjs [rounds]` compares today's request with a prefill (first part sent with `generate: false`, then the rest). It needs a fresh ChatGPT token.
 - `luna-transport.cjs` checks the ways a second (early) request can go: `response.cancel`, a second socket while the first is busy, and HTTP. It also needs a fresh token.
 - The app's socket code is `src/helpers/chatgptResponsesSocket.js`; the request body is built in `src/services/ai/chatgptPlan.ts`. Keep a test's body the same as the app's (`instructions`, `store: false`, `service_tier: "priority"`, `reasoning: { effort: "none" }`).

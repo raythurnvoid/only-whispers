@@ -26,8 +26,8 @@ For long local dictations, the speech model transcribes on your computer while y
 
 1. Download the app for your platform from the [website](https://only-whispers.bonobo-senate.com) or the [latest release](https://github.com/raythurnvoid/only-whispers/releases/latest).
 2. The setup screen downloads **Speech**, which turns your voice into text on your computer.
-3. For **Cleanup**, choose **Download** next to **Qwen 3.5** to clean up on your computer, or sign in with ChatGPT. One of them is enough. If you set up both, the app picks which one to use. You can start when Speech is ready, while Qwen still downloads.
-4. You can change this later in **Settings → AI Models**. If you remove Qwen and sign out of ChatGPT, the app pastes your text without cleanup.
+3. For **Cleanup**, choose **Download** next to **Gemma 4** to clean up on your computer, or sign in with ChatGPT. One of them is enough. If you set up both, the app picks which one to use. You can start when Speech is ready, while Gemma still downloads.
+4. You can change this later in **Settings → AI Models**. If you remove Gemma and sign out of ChatGPT, the app pastes your text without cleanup.
 
 Open **Settings → Preferences → Updates** to see your installed version and check for an update. When an update is ready, choose **Restart to update** or let it install the next time you quit. When a release changes a local model, the app downloads the new one by itself. The old one works until the new one is ready.
 For live transcription, you can add a paid Mistral API key in Settings. Mistral takes priority while configured. If it reaches its limit, the app uses Speech on your computer.
@@ -39,9 +39,9 @@ The app picks the speech model for your computer:
 
 Check **Settings → AI Models** for download progress and any problems.
 
-Qwen removes filler words and fixes punctuation without a ChatGPT account. It runs on Windows x64, Linux x64 and Macs with Apple silicon. It can use the CPU if there is no suitable graphics card. On slower computers, cleanup can take up to 30 seconds. If the text is too long to finish in time, you may get the original text.
+Gemma removes filler words and fixes punctuation without a ChatGPT account. It runs on Windows x64, Linux x64 and Macs with Apple silicon. It can use the CPU if there is no suitable graphics card. On slower computers, cleanup can take up to 30 seconds. If the text is too long to finish in time, you may get the original text.
 
-If you sign in to ChatGPT, the app uses it for long dictations, custom instructions and cleanup when Qwen is unavailable or runs on the CPU or a slow graphics card. If you stay signed out, Qwen tries to follow your instructions but can miss some.
+If you sign in to ChatGPT, the app uses it for long dictations, custom instructions and cleanup when Gemma is unavailable or runs on the CPU or a slow graphics card. If you stay signed out, Gemma tries to follow your instructions but can miss some.
 
 For development on Windows x64, install the Visual Studio 2022 C++ tools and run `pnpm run compile:cuda-speech` before using Kiita. The Windows package build runs this step automatically.
 

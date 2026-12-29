@@ -2,6 +2,18 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## Gemma 4 E2B replaces Qwen 3.5 4B (2026-12-29)
+
+The user decided to switch without a new comparison. What we know is from the test of 2026-12-27 below, 60 tuning requests and a smoke test. RTX 4060 Laptop, b13146, the app's own path beside the open app.
+
+- **Thoughts:** none and no cut answer in 57 cleanups with `--reasoning-budget 0`.
+- **The greeting in the field:** repeated in 11 of 12 cases before. An example turn with "Hi Tom, " lowered it from 10 to 7 of the same 10. `trimCopiedHead` cuts the rest, but only an exact copy of two or more words. It also cuts when the greeting ends with a period.
+- **Card memory:** about 1,650 MiB with CUDA, so the app asks for 2,048 MiB (3,072 with Qwen).
+- **Smoke test, 10 invented dictations through the app:** all 10 texts were right after the app's own fitting. CUDA 445 to 884 ms (6), Vulkan on the RTX 4060 289 and 617 ms (2), CPU 13.8 and 18.1 s (2, from the start of the cleanup, four threads). Gemma repeated the greeting in 1 of 3 (cut), and added words from after the cursor in 1 (cut by the older `trimCopiedTail`). On the CPU, free RAM fell by about 3 GB.
+- **A PC with two graphics chips:** `pickGraphics` takes the one with the most free memory. On this laptop that is the slow Intel chip with shared RAM (31 s for the first request, test failed), not the RTX 4060. This rule is from 2026-12-23 and also counted for Qwen. This laptop uses CUDA, so only a PC without CUDA cleanup can have this problem. Not fixed.
+- **Not measured:** accuracy against Qwen with one request for instructions, speed with the app closed, a nearly full card, the RAM limits (3 and 3.5 GiB, still those of Qwen), tokens per word on slow computers, a real Mac or Linux computer, AMD and Intel cards.
+- Scripts and logs: `only-whispers-+personal/+ai/gemma-release-2026-12-29/`.
+
 ## One Qwen request with custom instructions (2026-12-27)
 
 The user decided to delete the second request and its check. Now one Qwen request cleans the text and applies the saved instructions. RTX 4060 Laptop, b13146 CUDA, 4B IQ4_XS, temperature 0, the app's own path. 58 model calls, no reruns. All texts are invented.
