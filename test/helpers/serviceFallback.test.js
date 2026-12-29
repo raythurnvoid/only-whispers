@@ -775,7 +775,7 @@ test("a failed CUDA hold closes before Vulkan takes over", async (t) => {
     return ['{"device":null}', '{"device":null,"error":"wrong files","code":"cuda_files"}'];
   };
   service.refuses = () => first && !first.destroyed && refused(409, "device", "cuda_in_use");
-  assert.equal(await model.writeText(Buffer.alloc(3200), []), "Service.");
+  assert.equal(await model.writeText(Buffer.alloc(3200), model.getTerms()), "Service.");
   assert.deepEqual(service.holds, ["cuda", "vulkan"]);
   assert.deepEqual(service.devices, ["vulkan"]);
   assert.equal(cuda.jobDevice, "vulkan");
@@ -791,7 +791,7 @@ for (const code of ["no_card", "vulkan_in_use"]) {
       service.text.body.service.device = "vulkan";
       return refused(409, "device", code);
     };
-    assert.equal(await model.writeText(Buffer.alloc(3200, 7), []), "Service.");
+    assert.equal(await model.writeText(Buffer.alloc(3200, 7), model.getTerms()), "Service.");
     assert.deepEqual(service.holds, ["cuda", "vulkan"]);
     assert.deepEqual(service.devices, service.holds);
     assert.deepEqual(service.sounds[1], service.sounds[0]);
@@ -807,7 +807,7 @@ test("a CUDA reservation needs a ready hold, and a failed join keeps the sound",
   service.refuses = (device) => device === "vulkan" && refused(409, "device", "cuda_in_use");
   service.lines = () => ['{"device":null}'];
   const sound = Buffer.alloc(3200, 7);
-  const call = model.writeText(sound, []);
+  const call = model.writeText(sound, model.getTerms());
   await until(() => cuda.device === null, "waiting on the reservation");
   assert.equal(cuda.ready, false);
   assert.deepEqual(service.devices, []);
@@ -825,7 +825,7 @@ test("a CUDA reservation needs a ready hold, and a failed join keeps the sound",
   assert.equal(spawned.length, 0);
   service.lines = () => ['{"device":"cuda"}'];
   service.text.body.service.device = "cuda";
-  assert.equal(await model.writeText(sound, []), "Service.");
+  assert.equal(await model.writeText(sound, model.getTerms()), "Service.");
   assert.deepEqual(service.devices, ["cuda"]);
   assert.deepEqual(service.sounds[0], sound);
 });
@@ -857,7 +857,10 @@ for (const route of ["hold", "job"]) {
         status: 200,
         body: { text: "Wrong", service: { device: "cpu" } },
       });
-    await assert.rejects(model.writeText(Buffer.alloc(3200), []), /wrong GPU library/);
+    await assert.rejects(
+      model.writeText(Buffer.alloc(3200), model.getTerms()),
+      /wrong GPU library/
+    );
     assert.deepEqual(service.devices, route === "hold" ? [] : ["vulkan"]);
     assert.equal(spawned.length, 0);
   });
@@ -868,7 +871,7 @@ test("only a model 409 on a job repairs the file before sending the same sound",
   await model.startCuda();
   const share = t.mock.method(cuda, "shareModel");
   service.answer = async (count) => (count === 1 ? refused(409, "model") : service.text);
-  assert.equal(await model.writeText(Buffer.alloc(3200, 7), []), "Service.");
+  assert.equal(await model.writeText(Buffer.alloc(3200, 7), model.getTerms()), "Service.");
   assert.equal(share.mock.callCount(), 1);
   assert.deepEqual(service.sounds[1], service.sounds[0]);
   assert.equal(spawned.length, 0);
