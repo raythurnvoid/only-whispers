@@ -1482,8 +1482,6 @@ for (const build of EVERYWHERE) {
     let runner = open();
     const updating = runner.install({ automatic: true });
     await until(() => downloads.length);
-    // On a CPU with saved rules it sleeps until a recording.
-    runner.warm();
     await until(() => runner.connection);
     assert.equal(await runner.clean("rules", "text"), "ok", "Qwen works during the download");
     let status = await runner.getStatus();
