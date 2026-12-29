@@ -437,7 +437,10 @@ class ServiceSpeech extends CudaSpeech {
   async decode(pcm, terms, isDraft = false, live = false, cancel) {
     if (!this.service)
       return super.decode(pcm === SILENCE ? pcm : toFloat(pcm), terms, isDraft, live);
-    if (!this.ready) throw new Error("GPU speech is not running.");
+    if (!this.ready) {
+      if (this.holdError?.serviceOnly) throw this.holdError;
+      throw new Error("GPU speech is not running.");
+    }
     const { held } = this;
     // The final text does not wait for a draft.
     if (!isDraft) for (const job of this.jobs) if (job.isDraft) job.abort();

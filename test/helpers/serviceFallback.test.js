@@ -585,6 +585,24 @@ for (const code of ["card_failed", "cuda_in_use"]) {
   });
 }
 
+test("a failed CUDA reload during a Kiita trial keeps the recording for Retry", async (t) => {
+  const { model, cuda, sound } = await setup(t, { cudaFiles: true });
+  service.text.body.service.device = "cuda";
+  t.mock.method(model, "installedModel", async () => ({ directory: "old", model: "parakeet" }));
+  cuda.selected = "parakeet";
+  await model.startCuda();
+  const live = model.startRecording();
+  await live.write(fs.readFileSync(sound));
+  service.held.write('{"device":null}\n{"device":null,"error":"files","code":"cuda_files"}\n');
+  await until(() => !cuda.ready, "failed CUDA load");
+  await assert.rejects(live.finish(), { code: "cuda_files", serviceOnly: true });
+  assert.equal(service.jobs.length, 0);
+
+  service.text.body.service.device = "vulkan";
+  assert.equal((await model.transcribe(sound)).text, "Service.");
+  assert.deepEqual(service.holds, ["cuda", "vulkan"]);
+});
+
 test("our own program gets the same sound as float samples, and the silence as it is", async (t) => {
   const { cuda } = await setup(t);
   const { SILENCE } = require("../../src/helpers/cudaSpeech");
