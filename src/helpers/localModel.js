@@ -631,12 +631,7 @@ class LocalSpeechModel {
           };
         } catch (error) {
           if (timing && !signal?.aborted && !cuda.ready) timing.gpuFailed = true;
-          if (
-            !cuda.trial ||
-            error.param === "device" ||
-            signal?.aborted ||
-            !(await this.installedModel())
-          )
+          if (!cuda.trial || error.serviceOnly || signal?.aborted || !(await this.installedModel()))
             throw error;
           // Kiita has not given a text yet. Go back to the old model until the next app start.
           this.logger?.warn(

@@ -564,6 +564,27 @@ test("on trial, the first text of the service counts, and a lost sound is not se
   assert.equal(service.connects, 1);
 });
 
+for (const code of ["card_failed", "cuda_in_use"]) {
+  test(`Kiita trial with ${code}: only a real card failure uses Parakeet`, async (t) => {
+    const { model, cuda, sound } = await setup(t);
+    await model.startCuda();
+    cuda.trial = true;
+    t.mock.method(model, "installedModel", async () => ({ directory: "old", model: "parakeet" }));
+    service.answer = async () => {
+      // Only a second call to decode would run the old model.
+      t.mock.method(model, "decode", async () => ({ text: "Old." }));
+      return refused(409, "device", code);
+    };
+    if (code === "card_failed") {
+      const reply = await model.transcribe(sound).catch((error) => error);
+      assert.equal(reply.model, "parakeet", "a failed card keeps the old model available");
+      assert.equal(reply.text, "Old.");
+    } else await assert.rejects(model.transcribe(sound), { code });
+    assert.equal(service.jobs.length, 1);
+    assert.equal(spawned.length, 0);
+  });
+}
+
 test("our own program gets the same sound as float samples, and the silence as it is", async (t) => {
   const { cuda } = await setup(t);
   const { SILENCE } = require("../../src/helpers/cudaSpeech");
@@ -651,6 +672,27 @@ test("a refused sound does not end the service while our own program can't run y
   service.answer = async () => service.text;
   assert.equal((await model.transcribe(sound)).text, "Service.");
   assert.equal(service.connects, 1);
+});
+
+test("a full card on a ready hold can recover without private CUDA files", async (t) => {
+  const { model, cuda, cleanup } = await setup(t);
+  cleanup.hasRuntime.mock.mockImplementation(async () => false);
+  t.mock.method(cleanup, "installRuntimeFiles", () => new Promise(() => {}));
+  service.answer = async (count) => {
+    if (count === 1) {
+      service.held.write('{"device":null,"error":"full","code":"card_full"}\n');
+      await until(() => cuda.device === null, "card failure on the open hold");
+      return refused(409, "device", "card_full");
+    }
+    service.held.write('{"device":"vulkan"}\n');
+    return service.text;
+  };
+  const retry = () => model.writeText(Buffer.alloc(3200), model.getTerms());
+  await assert.rejects(retry(), { code: "card_full" });
+  await assert.doesNotReject(retry(), "the next job can load the card again");
+  assert.deepEqual(service.devices, ["vulkan", "vulkan"]);
+  assert.equal(service.connects, 1);
+  assert.equal(spawned.length, 0);
 });
 
 for (const lost of [true, false]) {
@@ -779,6 +821,24 @@ test("a failed CUDA hold closes before Vulkan takes over", async (t) => {
   assert.deepEqual(service.holds, ["cuda", "vulkan"]);
   assert.deepEqual(service.devices, ["vulkan"]);
   assert.equal(cuda.jobDevice, "vulkan");
+  assert.equal(spawned.length, 0);
+});
+
+test("model repair still allows a CUDA hold to switch to Vulkan", async (t) => {
+  const { model, cuda } = await setup(t, { cudaFiles: true });
+  const share = t.mock.method(cuda, "shareModel");
+  service.refuses = () => service.holds.length === 1 && refused(409, "model");
+  service.lines = (device) =>
+    device === "cuda"
+      ? ['{"device":null,"error":"no CUDA","code":"no_card"}']
+      : ['{"device":"vulkan"}'];
+  await assert.doesNotReject(
+    model.writeText(Buffer.alloc(3200), model.getTerms()),
+    "the repaired model can load on Vulkan"
+  );
+  assert.deepEqual(service.holds, ["cuda", "cuda", "vulkan"]);
+  assert.equal(share.mock.callCount(), 2, "one share and one repair");
+  assert.deepEqual(service.devices, ["vulkan"]);
   assert.equal(spawned.length, 0);
 });
 

@@ -153,6 +153,14 @@ class ServiceSpeech extends CudaSpeech {
           if (this.controller.signal.aborted) return;
           this.logger?.warn("The CUDA download failed", { error: error.message }, "gpu-speech");
         });
+      // A file repair can still expose a device problem. Try each change at most once.
+      const failedHold = (error) => {
+        const next = retryFor(error, this.backend);
+        if (!next || next.stop || next.device === this.backend || (next.repair && retry?.repair))
+          throw error;
+        this.lose(this.held);
+        retry = next;
+      };
       if (!retry) {
         // runsKiita already checked the NVIDIA driver. The service verifies its own CUDA files.
         const folder = path.join(path.dirname(this.program), "versions", "cuda-b13146");
@@ -160,24 +168,18 @@ class ServiceSpeech extends CudaSpeech {
         this.backend = files.every((name) => fs.existsSync(path.join(folder, name)))
           ? "cuda"
           : "vulkan";
-        try {
-          await this.connect();
-        } catch (error) {
-          retry = retryFor(error, this.backend);
-          if (!retry || retry.stop || retry.device === this.backend) throw error;
-          this.lose(this.held);
-        }
+        await this.connect().catch(failedHold);
       }
-      if (retry) {
-        if (retry.repair) {
-          this.verifiedId = null;
-          await super.prepare(false);
-          await this.shareModel();
-        } else {
-          this.backend = retry.device;
-          // A failed CUDA hold still reserves the worker. It checks for close every 200 ms.
-          if (!retry.join) await sleep(400, undefined, { signal: this.controller.signal });
-        }
+      if (retry?.repair) {
+        this.verifiedId = null;
+        await super.prepare(false);
+        await this.shareModel();
+        await this.connect().catch(failedHold);
+      }
+      if (retry?.device) {
+        this.backend = retry.device;
+        // A failed CUDA hold still reserves the worker. It checks for close every 200 ms.
+        if (!retry.join) await sleep(400, undefined, { signal: this.controller.signal });
         await this.connect();
       }
       if (isFirst) {
@@ -192,6 +194,7 @@ class ServiceSpeech extends CudaSpeech {
       // A conflict can name a failed worker. Don't start a second copy or switch back.
       if (retry?.join || (error.param === "device" && retryFor(error, this.backend))) {
         this.failures = 0;
+        error.serviceOnly = true;
         throw error;
       }
       // The contract says to ask again after 10 s. We don't: our own program works then, and a
@@ -409,8 +412,8 @@ class ServiceSpeech extends CudaSpeech {
     const signal = AbortSignal.any([job.signal, late]);
     const start = performance.now();
     try {
-      // A worker that ended without a code can load again on the next job.
-      if (this.holdError?.code || this.holdError?.status === 200) throw this.holdError;
+      // After a card failure the next job can load the worker again on the same hold.
+      if (this.holdError && retryFor(this.holdError, this.backend)) throw this.holdError;
       let answer = await this.send(pcm, terms, isDraft, signal);
       // Too many jobs wait there.
       while (answer.status === 429 && !isDraft) {
@@ -444,6 +447,7 @@ class ServiceSpeech extends CudaSpeech {
       const retry = retryFor(error, this.backend);
       if (retry) {
         // writeText keeps the sound across one restart. A second conflict waits for Retry.
+        if (!retry.repair) error.serviceOnly = true;
         if (held !== this.held) throw error;
         if (!retry.stop && retry.device !== this.backend && !this.failures) this.retryHold = retry;
         else {
