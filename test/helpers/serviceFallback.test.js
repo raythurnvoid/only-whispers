@@ -1026,6 +1026,125 @@ test("a load error on the hold starts our own Kiita at once", async (t) => {
   assert.equal(service.connects, 1, "no model repair");
 });
 
+test("a reload during proof needs a matching ready line and fresh proof", async (t) => {
+  const { model, cuda } = await setup(t);
+  await model.startCuda();
+  const prove = cuda.prove.bind(cuda);
+  const calls = t.mock.method(cuda, "prove");
+  calls.mock.mockImplementationOnce(async (...args) => {
+    await prove(...args);
+    service.held.write('{"device":null}\n');
+    await until(() => cuda.device === null, "loading during proof");
+  });
+  const sound = Buffer.alloc(3200, 7);
+  const call = model.writeText(sound, model.getTerms());
+  await until(() => cuda.held.listenerCount("speechDevice") || service.jobs.length, "proof done");
+  const early = service.jobs.length;
+  service.held.write('{"device":"vulkan"}\n');
+  assert.equal(await call, "Service.");
+  assert.equal(early, 0, "no upload on the first proof");
+  assert.equal(calls.mock.callCount(), 2);
+  assert.deepEqual(service.sounds, [sound]);
+});
+
+for (const status of [429, 500]) {
+  test(`a reload before a ${status} retry holds back the same sound`, async (t) => {
+    const { model, cuda } = await setup(t);
+    await model.startCuda();
+    service.answer = async (count) => {
+      if (count > 1) return service.text;
+      service.held.write('{"device":null}\n');
+      await until(() => cuda.device === null, "loading before retry");
+      return refused(status);
+    };
+    const call = model.writeText(Buffer.alloc(3200, 7), model.getTerms());
+    await until(() => cuda.held.listenerCount("speechDevice") || service.jobs.length > 1, "retry");
+    const early = service.jobs.length;
+    service.held.write('{"device":"vulkan"}\n');
+    assert.equal(await call, "Service.");
+    assert.equal(early, 1, "no second upload while loading");
+    assert.deepEqual(service.devices, ["vulkan", "vulkan"]);
+    assert.deepEqual(service.sounds[1], service.sounds[0]);
+  });
+}
+
+for (const end of ["cancel", "timeout", "close", "wrong device"]) {
+  test(`a reload wait ends on ${end} without uploading to the loading worker`, async (t) => {
+    const { model, cuda } = await setup(t);
+    await model.startCuda();
+    const held = cuda.held;
+    service.held.write('{"device":null}\n');
+    await until(() => cuda.device === null, "loading again");
+    const stop = new AbortController();
+    if (end === "timeout") {
+      const { timeout } = AbortSignal;
+      t.mock.method(AbortSignal, "timeout", (ms) =>
+        ms === 60000 ? stop.signal : timeout.call(AbortSignal, ms)
+      );
+    }
+    const cancel = end === "cancel" ? stop.signal : undefined;
+    const call = model.writeText(Buffer.alloc(3200), model.getTerms(), false, cancel);
+    await until(() => held.listenerCount("speechDevice") || service.jobs.length, "job waiting");
+    const early = service.jobs.length;
+    if (end === "close") service.held.destroy();
+    else if (end === "wrong device") service.held.write('{"device":"cuda"}\n');
+    else stop.abort();
+    if (end === "close") {
+      assert.equal(await call, "Service.");
+      assert.equal(early, 0, "no upload to the lost worker");
+      assert.equal(service.connects, 2);
+      assert.equal(service.jobs.length, 1);
+    } else if (end === "wrong device") {
+      await assert.rejects(call, /wrong GPU library/);
+      assert.equal(held.destroyed, true);
+    } else {
+      await assert.rejects(call, end === "timeout" ? /still loading/ : { name: "AbortError" });
+      assert.equal(cuda.held, held, "the load can finish for another job");
+    }
+    assert.equal(early, 0, "no upload while loading");
+    assert.equal(held.listenerCount("speechDevice"), 0);
+    assert.equal(spawned.length, 0);
+  });
+}
+
+test("a reload after joining CUDA stops on a second conflict and keeps the sound", async (t) => {
+  const { model, cuda } = await setup(t);
+  const { transcriptionFailureOutcome } =
+    await import("../../src/helpers/transcriptionFailureOutcome.js");
+  service.refuses = (device) => device === "vulkan" && refused(409, "device", "cuda_in_use");
+  service.text.body.service.device = "cuda";
+  await model.startCuda();
+  const held = cuda.held;
+  service.held.write('{"device":null}\n');
+  await until(() => cuda.device === null, "loading again");
+  const call = model.writeText(Buffer.alloc(3200), model.getTerms());
+  await until(() => held.listenerCount("speechDevice") || service.jobs.length, "job waiting");
+  service.held.write('{"device":null,"error":"files","code":"cuda_files"}\n');
+  await assert.rejects(call, (error) => {
+    assert.equal(error.code, "cuda_in_use");
+    return transcriptionFailureOutcome(error).keepAudio;
+  });
+  assert.equal(held.destroyed, true);
+  assert.deepEqual(service.holds, ["vulkan", "cuda", "vulkan"]);
+  assert.deepEqual(service.jobs, []);
+  assert.equal(spawned.length, 0);
+});
+
+test("a reload that fails on CUDA releases the idle reservation before another job", async (t) => {
+  const { model, cuda } = await setup(t, { cudaFiles: true });
+  service.text.body.service.device = "cuda";
+  await model.startCuda();
+  const first = cuda.held;
+  service.text.body.service.device = "vulkan";
+  service.held.write('{"device":null}\n{"device":null,"error":"files","code":"cuda_files"}\n');
+  await until(() => first.destroyed || cuda.holdError, "failed CUDA load");
+  assert.equal(first.destroyed, true, "release the failed hold before any job");
+  assert.equal(await model.writeText(Buffer.alloc(3200), model.getTerms()), "Service.");
+  assert.deepEqual(service.holds, ["cuda", "vulkan"]);
+  assert.deepEqual(service.devices, ["vulkan"]);
+  assert.equal(spawned.length, 0);
+});
+
 test("unknown lines change nothing and a later error keeps the hold", async (t) => {
   const { model, cuda, cleanup, sound } = await setup(t);
   const check = t.mock.method(cleanup, "checkCard", () => {});

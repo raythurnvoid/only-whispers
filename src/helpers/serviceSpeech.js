@@ -3,6 +3,7 @@ const http = require("http");
 const os = require("os");
 const path = require("path");
 const { createInterface } = require("readline");
+const { once } = require("events");
 const { execFile } = require("child_process");
 const { createHmac, randomBytes } = require("crypto");
 const { promisify } = require("util");
@@ -300,16 +301,24 @@ class ServiceSpeech extends CudaSpeech {
         this.holdError = error
           ? Object.assign(new Error(error), { status: 409, param: "device", code })
           : wrongDevice();
-        if (this.ready) this.onCardLoss?.();
-        else loaded.reject(this.holdError);
+        if (!this.ready) loaded.reject(this.holdError);
+        else {
+          held.emit("speechDevice", this.holdError);
+          const retry = retryFor(this.holdError, this.backend);
+          if (retry) this.changeHold(held, this.holdError, retry);
+          else this.onCardLoss?.();
+        }
         return;
       }
       this.holdError = null;
-      if (device === null && !this.ready) {
+      if (device !== null) {
+        loaded.resolve();
+        held.emit("speechDevice");
+      } else if (!this.ready) {
         clearTimeout(timer);
         // The worker can take ten minutes. Leave time for its final error line.
         loadTimer ??= setTimeout(() => held.destroy(), 610000);
-      } else loaded.resolve();
+      }
     });
     await loaded.promise.finally(() => clearTimeout(loadTimer));
     // It checked the file that it just loaded. If that is ours, our own program can trust it.
@@ -323,9 +332,21 @@ class ServiceSpeech extends CudaSpeech {
     this.problem = undefined;
   }
 
+  // A failed CUDA hold reserves the worker even if no job is waiting.
+  changeHold(held, error, retry) {
+    if (!retry.repair) error.serviceOnly = true;
+    if (!retry.stop && retry.device !== this.backend && !this.failures) this.retryHold = retry;
+    else {
+      this.ready = false;
+      this.failures = 0;
+    }
+    this.lose(held, "device");
+  }
+
   lose(held, reason = "exit") {
     if (this.held !== held) return;
     this.held = null;
+    held?.emit("speechDevice");
     held?.destroy();
     if (!this.ready) return;
     this.ready = false;
@@ -348,8 +369,8 @@ class ServiceSpeech extends CudaSpeech {
     throw new Error("The speech service is gone.");
   }
 
-  async send(pcm, terms, isDraft, signal) {
-    const agent = newConnection();
+  async send(pcm, terms, isDraft, signal, held) {
+    let agent;
     try {
       const edge = randomBytes(16).toString("hex");
       const fields = {
@@ -375,7 +396,24 @@ class ServiceSpeech extends CudaSpeech {
         pcm,
         Buffer.from(`\r\n--${edge}--\r\n`),
       ]);
-      await this.prove(agent, signal);
+      // The service can start loading again during proof or between two tries.
+      for (;;) {
+        signal.throwIfAborted();
+        if (held !== this.held) throw this.holdError ?? new Error("The speech service is gone.");
+        if (this.device === null && !this.holdError) {
+          agent?.destroy();
+          agent = null;
+          const [error] = await once(held, "speechDevice", { signal });
+          if (error) throw error;
+          continue;
+        }
+        if (agent) break;
+        // An ordinary card failure allows a new job to reload the worker.
+        const failure = this.holdError;
+        agent = newConnection();
+        await this.prove(agent, signal);
+        if (this.holdError && this.holdError !== failure) throw this.holdError;
+      }
       return await request(
         `${this.service.url}/v1/audio/transcriptions`,
         {
@@ -392,11 +430,11 @@ class ServiceSpeech extends CudaSpeech {
     } finally {
       // When the service ends a connection first, Windows can use its port again too early. Then
       // the next connection fails.
-      agent.destroy();
+      agent?.destroy();
     }
   }
 
-  async decode(pcm, terms, isDraft = false, live = false) {
+  async decode(pcm, terms, isDraft = false, live = false, cancel) {
     if (!this.service)
       return super.decode(pcm === SILENCE ? pcm : toFloat(pcm), terms, isDraft, live);
     if (!this.ready) throw new Error("GPU speech is not running.");
@@ -409,19 +447,17 @@ class ServiceSpeech extends CudaSpeech {
     job.isDraft = isDraft;
     this.jobs.add(job);
     this.openJobs++;
-    const signal = AbortSignal.any([job.signal, late]);
+    const signal = AbortSignal.any(cancel ? [job.signal, late, cancel] : [job.signal, late]);
     const start = performance.now();
     try {
-      // After a card failure the next job can load the worker again on the same hold.
-      if (this.holdError && retryFor(this.holdError, this.backend)) throw this.holdError;
-      let answer = await this.send(pcm, terms, isDraft, signal);
+      let answer = await this.send(pcm, terms, isDraft, signal, held);
       // Too many jobs wait there.
       while (answer.status === 429 && !isDraft) {
         await sleep(2000, undefined, { signal });
-        answer = await this.send(pcm, terms, isDraft, signal);
+        answer = await this.send(pcm, terms, isDraft, signal, held);
       }
       if (answer.status === 500 && (!isDraft || pcm === SILENCE))
-        answer = await this.send(pcm, terms, isDraft, signal);
+        answer = await this.send(pcm, terms, isDraft, signal, held);
       // Without `service` it is no answer of modelkettle, so it doesn't get this sound again.
       if (answer.status !== 200 || !answer.body.service) throw refusal(answer);
       // Silence says nothing about the speed of a real text.
@@ -443,18 +479,17 @@ class ServiceSpeech extends CudaSpeech {
       return text.trim();
     } catch (error) {
       if (isDraft) return null;
+      cancel?.throwIfAborted();
+      if (held !== this.held) throw error;
+      if (late.aborted && this.device === null && !this.holdError) {
+        const message = "Local speech is still loading. Try again in a few minutes.";
+        throw Object.assign(new Error(message), { serviceOnly: true });
+      }
       if (error.code === "NO_TRANSCRIPT") throw error;
       const retry = retryFor(error, this.backend);
       if (retry) {
         // writeText keeps the sound across one restart. A second conflict waits for Retry.
-        if (!retry.repair) error.serviceOnly = true;
-        if (held !== this.held) throw error;
-        if (!retry.stop && retry.device !== this.backend && !this.failures) this.retryHold = retry;
-        else {
-          this.ready = false;
-          this.failures = 0;
-        }
-        this.lose(held, "device");
+        this.changeHold(held, error, retry);
         throw error;
       }
       // A service that is gone gets the sound once more after its restart. One that hangs, or

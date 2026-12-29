@@ -574,7 +574,7 @@ class LocalSpeechModel {
       throw new Error("The speech service lost the recording twice.");
     // Each sound can restart a lost Kiita once, also if the recording start already did.
     if (tries > 1) this.cuda.retried = false;
-    const call = this.cuda.decode(pcm, terms, false, live);
+    const call = this.cuda.decode(pcm, terms, false, live, signal);
     this.cudaCall = call.catch(() => {});
     try {
       return await call;
@@ -743,7 +743,7 @@ class LocalSpeechModel {
             timing.sentToKiitaMs = Date.now() - input.stopEpochMs;
           }
           const call = isDraft
-            ? this.cuda.decode(reply.cudaPcm, terms, true, live)
+            ? this.cuda.decode(reply.cudaPcm, terms, true, live, signal)
             : this.writeText(reply.cudaPcm, terms, live, signal);
           call
             .catch((error) => {
