@@ -327,6 +327,7 @@ test("never cut field words that the speaker said, or when it is not clear", () 
     ["hello Priya one more thing", "Hello Priya, one more thing.", "Hello Priya, "],
     ["um hello Priya one more thing", "Hello Priya, one more thing.", "Hello Priya, "],
     ["no no no no no", "No no no no no.", "I said no no "],
+    ["i am sorry i am sorry for that", "I'm sorry. I am sorry for that.", "I'm sorry. "],
     ["hello priya hello priya are you there", "Hello Priya, are you there?", "Hello Priya, "],
     ["we need we need the report", "We need the report.", "If we need "],
     ["we need the report", "We need the report.", "I think we need "],

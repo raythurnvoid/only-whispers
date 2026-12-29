@@ -788,6 +788,10 @@ class LocalCleanup {
       ]);
     }
     signal.throwIfAborted();
+    // Half of the old model is of no use, and Gemma may need its space on the disk. The empty file
+    // stays until the end, since it can be the only sign of a click on Download.
+    const half = path.join(this.directory, OLD_MODEL + ".download");
+    if (fs.existsSync(half)) await fs.promises.truncate(half);
     const [file, url, size, checksum] = MODEL_DOWNLOAD;
     await downloadSpeechFile(
       url,

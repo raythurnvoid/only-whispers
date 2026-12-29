@@ -1550,7 +1550,11 @@ for (const build of EVERYWHERE) {
   test("a half download of Qwen becomes a download of Gemma: " + build, async (t) => {
     const { open, has } = updateFrom(t, build, { model: "part", rules: false });
     mockServer(t);
-    downloadOverride = (target) => fs.writeFileSync(target, "whole");
+    downloadOverride = (target) => {
+      const half = path.join(path.dirname(target), OLD_MODEL + ".download");
+      assert.equal(fs.statSync(half).size, 0, "Gemma can need the space");
+      fs.writeFileSync(target, "whole");
+    };
     const runner = open();
     await runner.install({ automatic: true });
     await until(() => runner.connection);

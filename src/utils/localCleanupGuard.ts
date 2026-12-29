@@ -424,12 +424,14 @@ export function trimCopiedHead(transcript: string, output: string, before: strin
   const word = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu;
   const line = before.slice(before.lastIndexOf("\n") + 1).toLowerCase();
   const field = line.match(word) ?? [];
-  const start = (transcript.toLowerCase().match(word) ?? []).slice(0, 3);
+  const said: string[] = transcript.toLowerCase().match(word) ?? [];
+  const start = said.slice(0, 3);
   const answer = [...output.matchAll(word)];
   const has = (words: string[], from: number) =>
     words.every((w, i) => w === answer[from + i]?.[0].toLowerCase());
-  // The user said the words of the field again.
-  if (!start.length || has(start, 0)) return output;
+  // A start that was said twice: the first one can be the words that look copied.
+  const repeated = said.some((_, i) => i > 0 && start.every((w, n) => w === said[i + n]));
+  if (!start.length || repeated) return output;
   for (let copied = field.length; copied > 1; copied--) {
     if (!has(field.slice(-copied), 0) || !has(start, copied)) continue;
     const last = answer[copied - 1];
