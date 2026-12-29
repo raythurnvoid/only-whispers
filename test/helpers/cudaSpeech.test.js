@@ -1090,7 +1090,8 @@ test("Kiita leaves Qwen running, and a slow or broken draft never hurts the reco
   assert.equal(recording.draft(), null, "no draft on a slow card");
   model.cuda.slow = false;
   assert.equal(await recording.draft(), null);
-  assert.deepEqual(decode.mock.calls[0].arguments.slice(2), [true, true], "a draft, live");
+  assert.deepEqual(decode.mock.calls[0].arguments.slice(2, 4), [true, true], "a draft, live");
+  assert.ok(decode.mock.calls[0].arguments[4] instanceof AbortSignal);
   assert.equal((await recording.finish()).text, "done");
   assert.equal(worker.kill.mock.callCount(), 0);
   assert.equal(stop.mock.callCount(), 0);
