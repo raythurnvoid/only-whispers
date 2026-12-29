@@ -6,7 +6,11 @@ import {
 } from "../../../config/prompts";
 import { fitLocalCase } from "../../../helpers/fieldContext";
 import { applySpokenFormatting } from "../../../utils/spokenFormatting";
-import { localCleanupRejection, trimCopiedTail } from "../../../utils/localCleanupGuard";
+import {
+  localCleanupRejection,
+  trimCopiedHead,
+  trimCopiedTail,
+} from "../../../utils/localCleanupGuard";
 import logger from "../../../utils/logger";
 import { requestStart, JSON_ASK } from "../../../helpers/localCleanupPrompt.js";
 
@@ -64,6 +68,7 @@ export const localProvider: InferenceProvider = {
       config.cleanupTiming.qwenFieldSent = result.ready && userText.startsWith("<field_context>");
     }
     let answer = result?.success ? result.text : "";
+    let copied = false;
     if (field && answer) {
       try {
         const parsed = JSON.parse(answer);
@@ -71,11 +76,19 @@ export const localProvider: InferenceProvider = {
         if (config.cleanupTiming && (position === "mid_sentence" || position === "new_sentence")) {
           config.cleanupTiming.qwenPosition = position;
         }
-        const cleaned = trimCopiedTail(text, String(parsed.text ?? "").trim(), field.after);
-        answer = fitLocalCase(cleaned, field.before, position);
+        const own = trimCopiedHead(input, String(parsed.text ?? "").trim(), field.before);
+        copied = own === null;
+        answer = fitLocalCase(trimCopiedTail(text, own ?? "", field.after), field.before, position);
       } catch {
         answer = "";
       }
+    }
+    if (copied) {
+      logger.logReasoning("CLEANUP_OUTPUT_REJECTED", { reason: "copied_field", provider: "local" });
+      throw Object.assign(
+        failure("Local cleanup output rejected: copied_field", "LOCAL_CLEANUP_REJECTED"),
+        { fieldContextRejection: "copied_field" }
+      );
     }
     if (!answer) {
       throw failure(

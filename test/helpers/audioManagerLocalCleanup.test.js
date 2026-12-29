@@ -1702,6 +1702,34 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
     }
   });
 
+  await t.test("field words that the local model copied before the dictation are cut", async () => {
+    const said = "the new cable is here and we can start the test";
+    for (const [before, final, answer, pasted, backstop] of [
+      ["Hey Marco, ", said, `Hey Marco, ${said}.`, `${said}.`],
+      // The speaker says the words of the field again.
+      ["Hey Marco, ", `hey marco ${said}`, `Hey Marco, ${said}.`, `Hey Marco, ${said}.`],
+      // The speech model wrote the name in another way.
+      ["Hey Marco, ", `hey marko ${said}`, `Hey Marco, ${said}.`, `Hey Marco, ${said}.`],
+      // Where the copy ends is not clear.
+      [
+        "Hey Marco, ",
+        said,
+        `Hey Marco, a cable is here and we can start the test.`,
+        said,
+        "copied_field",
+      ],
+    ]) {
+      const run = await dictate({
+        final,
+        signedIn: false,
+        field: { ...FIELD, before, after: "" },
+        local: () => JSON.stringify({ position: "new_sentence", text: answer }),
+      });
+      assert.equal(run.result.text, pasted);
+      assert.equal(argsOf("logCleanupOutcome")[0][0].backstop ?? undefined, backstop);
+    }
+  });
+
   await t.test("Qwen reads the start of the real request while the user speaks", async () => {
     let answer;
     const late = () => new Promise((resolve) => (answer = resolve));
@@ -1765,7 +1793,10 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
   });
 
   await t.test("a bad answer with saved instructions keeps the raw text", async () => {
-    const copied = JSON.stringify({ position: "new_sentence", text: FIELD.before + SHORT });
+    const copied = JSON.stringify({
+      position: "new_sentence",
+      text: `${FIELD.before}also ${SHORT}`,
+    });
     for (const [final, answer, failure, field] of [
       [SHORT, "", LOCAL_FAILED],
       [SHORT, "Move the meeting.", ADDRESS_LOST],

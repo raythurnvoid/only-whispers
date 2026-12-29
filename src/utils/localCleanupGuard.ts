@@ -417,6 +417,48 @@ export function trimCopiedTail(transcript: string, output: string, after: string
   return /^[ \t]*[,:]/.test(after) ? kept.replace(/[,:]$/, "") : kept;
 }
 
+const withDigits = (text: string) =>
+  expanded(words(spokenDigits(text.replace(NUMBER_FILLERS, ""))));
+
+// Cuts words that a local model copied from the end of the field's line and wrote before
+// the spoken ones ("Hi Anna, " in the field, "Hi Anna, are you free?" in the answer). It cuts
+// only where the rest starts as the speaker did, so a spoken repeat stays, also when the
+// model spells it as in the field. Null: a copy without a clear end.
+export function trimCopiedHead(transcript: string, output: string, before: string): string | null {
+  const word = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu;
+  const line = before
+    .slice(before.lastIndexOf("\n") + 1)
+    .toLowerCase()
+    .match(word);
+  const answer = [...output.matchAll(word)];
+  let copied = Math.min(line?.length ?? 0, answer.length);
+  while (copied && line.slice(-copied).some((w, i) => w !== answer[i][0].toLowerCase())) copied--;
+  if (!copied) return output;
+
+  // The first words without fillers and stutters.
+  const content = (text: string) =>
+    withDigits(text).filter((w, i, all) => !FILLERS.has(w) && w !== all[i - 1]);
+  const same = (heard: string, written?: string) =>
+    heard === written || (!!written && respelledWords([heard], written) === 1);
+  const spoken = content(transcript);
+  const start = spoken.slice(0, 2);
+  const startsAt = (i: number) => {
+    const rest = i < answer.length ? content(output.slice(answer[i].index)) : [];
+    return start.every((w, n) => same(w, rest[n]));
+  };
+  if (startsAt(0)) return output;
+  for (let i = copied; i > 0; i--) {
+    if (!startsAt(i)) continue;
+    const last = answer[i - 1];
+    const gap = output.slice(last.index + last[0].length, answer[i].index);
+    // Do not split a technical term. Keep an opening quote.
+    return /\s/.test(gap) ? output.slice(answer[i].index - /\S*$/.exec(gap)[0].length) : output;
+  }
+  const head = line.slice(-copied);
+  const said = head.some((w) => spoken.slice(0, copied + 1).some((heard) => same(heard, w)));
+  return copied > 1 && !said ? null : output;
+}
+
 // How many of the last spoken words are the written ones in another spelling, at most
 // one letter apart: 1 for "jon" and "John", 2 for "type script" and "TypeScript".
 function respelledWords(spoken: string[], written: string): number {
@@ -487,8 +529,6 @@ export function fieldContextRejection(
   output: string,
   context: FieldContext
 ): string | null {
-  const withDigits = (text: string) =>
-    expanded(words(spokenDigits(text.replace(NUMBER_FILLERS, ""))));
   const spoken = withDigits(transcript);
   const answer = withDigits(output);
   const original = ` ${spoken.join(" ")} `;

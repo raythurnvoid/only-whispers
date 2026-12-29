@@ -3,12 +3,18 @@ const assert = require("node:assert/strict");
 
 let localCleanupRejection;
 let fieldContextRejection;
+let trimCopiedHead;
 let trimCopiedTail;
 let droppedMostWords;
 
 test.before(async () => {
-  ({ localCleanupRejection, fieldContextRejection, trimCopiedTail, droppedMostWords } =
-    await import("../../src/utils/localCleanupGuard.ts"));
+  ({
+    localCleanupRejection,
+    fieldContextRejection,
+    trimCopiedHead,
+    trimCopiedTail,
+    droppedMostWords,
+  } = await import("../../src/utils/localCleanupGuard.ts"));
 });
 
 test("Luna may drop fillers and stutters or write a long number as digits", () => {
@@ -297,6 +303,58 @@ test("never cut spoken words, corrections or an uncertain match", () => {
   ]) {
     assert.equal(trimCopiedTail(raw, answer, after), answer);
   }
+});
+
+test("cut words of the field that the answer has before the spoken ones", () => {
+  for (const [raw, answer, before, expected] of [
+    [
+      "Can you check it?",
+      "Dear Ms. Okafor, can you check it?",
+      "Dear Ms. Okafor ",
+      "can you check it?",
+    ],
+    ["we should wait", "I read it and we should wait.", "Hi.\nI read it and ", "we should wait."],
+    ["and how is it", "I looked and and how is it?", "I looked and ", "and how is it?"],
+    [
+      "um so we we need two boxes",
+      "Quick note: we need 2 boxes.",
+      "Quick note: ",
+      "we need 2 boxes.",
+    ],
+    ["the old one works", 'FYI "the old one" works.', "FYI ", '"the old one" works.'],
+    ["send it to jon", "Thanks! Send it to John.", "Thanks! ", "Send it to John."],
+  ]) {
+    assert.equal(trimCopiedHead(raw, answer, before), expected);
+  }
+});
+
+test("never cut field words that the speaker said again", () => {
+  for (const [raw, answer, before] of [
+    ["hello Priya one more thing", "Hello Priya, one more thing.", "Hello Priya, "],
+    ["um hello uh hello Priya one more thing", "Hello Priya, one more thing.", "Hello Priya, "],
+    // The answer spells it as the field does.
+    ["hello Pria one more thing", "Hello Priya, one more thing.", "Hello Priya, "],
+    ["hi Shivon one more thing", "Hi Siobhan, one more thing.", "Hi Siobhan, "],
+    ["room twelve is free on friday", "Room 12 is free on Friday.", "Room 12 "],
+    ["to jon to mary", "To John, to Mary.", "to John "],
+    ["we can go", "We can go.", "I think we can "],
+    ["go go now", "Go go now.", "go "],
+    // Not at the end of the line, or on another line.
+    ["it works", "Quick note, it works.", "Quick note, this is it: "],
+    ["it works", "Quick note, it works.", "Quick note\n"],
+    ["it works", "It works.", ""],
+    ["it works", "It works.", "\n"],
+    ["check", "user_check", "user_"],
+  ]) {
+    assert.equal(trimCopiedHead(raw, answer, before), answer, raw);
+  }
+});
+
+test("a copy from the field without a clear end is refused", () => {
+  const before = "Dear Ms. Okafor, ";
+  const raw = "call Anna scratch that call Ben";
+  assert.equal(trimCopiedHead(raw, "Dear Ms. Okafor, call Ben.", before), null);
+  assert.equal(trimCopiedHead(raw, "Call Ben.", before), "Call Ben.");
 });
 
 test("an answer that copies six field words in a row is rejected", () => {
