@@ -321,7 +321,9 @@ Both rules are in `src/utils/addresses.ts` and run on every route, also for Retr
   - A cancel leaves the program running
   - The program checks that all work runs on the card. Run `pnpm run compile:cuda-speech` after a change in `resources/cuda-speech/` (from Git Bash, put `/c/Windows/System32` first in PATH, for Windows `tar`)
 - Kiita in modelkettle (`serviceSpeech.js`) is shared automatically on supported Windows NVIDIA systems with normal user rights. Creeper installs modelkettle. Only Whispers never installs or updates it. Without contract 0.4 or newer, use our own Kiita
-  - Request `device=gpu` on the hold and each job. Allow 20 s to connect and 10 minutes to load after `device:null`. See `docs/contract.md` in modelkettle
+  - Start with `device=cuda` if all four CUDA libraries exist in modelkettle's `versions/cuda-b13146` folder. Otherwise use `device=vulkan`. Each job requests the same device as its hold
+  - Allow 20 s to connect and 610 s from the first `device:null` during startup. On later reloads, wait for the same device within the job's time limit. See `docs/contract.md` in modelkettle
+  - If the other device is in use, try to join it once. If that fails, leave the recording for Retry
   - On 500, send the same final sound or silence once more within the same time limit. Do not retry other drafts. If the service fails, our own Kiita takes over until the app ends. If our files are still downloading, keep the recording for Retry and try the service on the next recording
   - The shared speech worker uses 16-bit sound, including in its waiting FFmpeg. Our own Kiita gets float samples (`toFloat`)
   - On quit or update, close our connections. Other apps can keep using the service

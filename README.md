@@ -51,7 +51,9 @@ For development on Windows x64, install the Visual Studio 2022 C++ tools and run
 
 On Windows x64 with a supported NVIDIA card, Only Whispers automatically shares Kiita with Creeper when modelkettle 0.4 or newer is installed. Creeper installs modelkettle. Only Whispers never installs or updates it. The service receives your audio and Dictionary words on this computer.
 
-Only Whispers uses its own Kiita if the service is missing or fails, or if you run the app as administrator. Check **Logs** for **Speech uses modelkettle**.
+If you install modelkettle while Only Whispers is open, quit Only Whispers and open it again. It uses CUDA when modelkettle has the CUDA files and Vulkan otherwise. Check **Logs** for **Speech uses modelkettle**.
+
+Only Whispers uses its own Kiita if the service is missing or you run the app as administrator. If another app is already using a different device, Only Whispers tries to join it. If that fails, use **Retry** in History.
 
 ## Plugins
 
