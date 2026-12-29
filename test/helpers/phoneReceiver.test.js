@@ -598,9 +598,11 @@ test("a phone has at most two dictations at once", async (t) => {
 });
 
 test("a paired phone cannot hold many connections or open a second stream", async (t) => {
-  const { laptop, phone } = await startLaptop(t);
+  const { laptop, phone, log } = await startLaptop(t);
   const held = [];
   for (let i = 0; i < 10; i++) held.push(await connect(t, laptop, phone));
+  // The laptop counts a connection a moment after the phone has it.
+  await waitFor(() => log.filter(({ event }) => event === "connected").length === 10);
   const more = await connect(t, laptop, phone);
   await more.closed();
   assert.match(more.closeReason(), /too many/);
