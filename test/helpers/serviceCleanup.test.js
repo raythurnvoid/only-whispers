@@ -315,7 +315,7 @@ for (const when of ["at the start", "later", "in a job"]) {
       "the same as for our own runner"
     );
     await until(() => service.events.filter((event) => event === "hold").length > 2, "retries");
-    assert.ok(waits.includes(5 * 60000));
+    assert.ok(waits.includes(5 * 60000) && !waits.includes(0), "not at once");
     assert.equal(own.mock.callCount(), 0);
     const failed = logs.filter(([message]) => message === "Local cleanup could not start");
     assert.equal(failed[0][1].error, "Not enough free GPU memory.");
@@ -466,8 +466,8 @@ test("an update of the service answers 503 and ends the hold, and we connect aga
     await assert.rejects(clean(cleanup), /HTTP 503/);
     await old.close();
     await ready();
-    assert.equal(await clean(cleanup), "Hello.");
   }
+  assert.equal(await clean(cleanup), "Hello.");
   assert.equal(cleanup.serviceFailures, 0);
   assert.equal(own.mock.callCount(), 0);
 });

@@ -100,9 +100,7 @@ class ServiceCleanup extends LocalCleanup {
   }
 
   async startService(signal) {
-    // The user can remove it. Then its folder must not come back.
-    if (!fs.existsSync(programPath())) throw new Error("It is not installed.");
-    if (!hasCudaFiles()) throw new Error("It has no CUDA files.");
+    if (!hasCudaFiles()) throw new Error("It is not installed or has no CUDA files.");
     const ownModel = path.join(this.directory, MODEL);
     if (!fs.existsSync(this.sharedModel)) await shareModel(ownModel, this.sharedModel);
     const waits = [...GONE_WAITS];
