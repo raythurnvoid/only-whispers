@@ -1,6 +1,7 @@
 const WebSocket = require("ws");
 const debugLogger = require("./debugLogger");
 const chatgptAuth = require("./chatgptAuth");
+const { progress } = require("./dictationProgress");
 
 // Cleanup on the ChatGPT plan over the Responses API WebSocket mode. The socket
 // is opened while the user speaks, so cleanup skips the ~1 s connect.
@@ -106,7 +107,7 @@ function send(
   lane,
   body,
   timeoutMs,
-  { key, userText, speculative, current: recording, version, idleMs }
+  { key, userText, speculative, current: recording, version, idleMs, recordingId }
 ) {
   const run = async () => {
     const check = () => {
@@ -172,7 +173,10 @@ function send(
         } catch {
           return;
         }
-        firstEventMs ??= Date.now() - sentAt;
+        if (firstEventMs == null) {
+          firstEventMs = Date.now() - sentAt;
+          progress("luna-first-event", recordingId);
+        }
         if (event.type === "response.output_text.delta" && event.delta) {
           lastTokenMs = Date.now() - sentAt;
           firstTokenMs ??= lastTokenMs;
@@ -212,6 +216,7 @@ function send(
       const sentAt = Date.now();
       const started = performance.now();
       ws.send(JSON.stringify({ type: "response.create", ...request }));
+      progress("luna-sent", recordingId);
       if (speculative && request.generate !== false) recording.guessedAt = sentAt;
       if (request.generate === false) dictation.prefillSends++;
     });
@@ -446,7 +451,8 @@ function sendEarly(userText, { parakeet = false } = {}) {
 }
 
 // body is the HTTP request body without `stream`.
-async function createResponse(body, timeoutMs, standalone = false, idleMs) {
+async function createResponse(body, timeoutMs, standalone = false, idleMs, recordingId) {
+  progress("luna-main", recordingId);
   const current = standalone ? newDictation() : dictation;
   const version = privacyVersion;
   const timing = () => ({
@@ -472,6 +478,7 @@ async function createResponse(body, timeoutMs, standalone = false, idleMs) {
   let earlyResult = sent.length ? "miss" : "none";
   if (guess) {
     try {
+      progress("luna-early-wait", recordingId);
       const result = await guess.result;
       if (result.text.trim()) {
         current.finished = true;
@@ -508,6 +515,7 @@ async function createResponse(body, timeoutMs, standalone = false, idleMs) {
   current.finished = true;
   // The prefilled response is reused only when the prompt is the same.
   const result = await send(lane, body, timeoutMs, {
+    recordingId,
     idleMs,
     current,
     version,

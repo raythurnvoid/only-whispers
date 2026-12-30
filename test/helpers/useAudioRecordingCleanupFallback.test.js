@@ -40,9 +40,11 @@ test("a raw cleanup fallback is reported with whether the dictation was pasted",
   });
 
   const noopDispose = () => () => {};
+  const stages = [];
   installBrowserGlobals(t, {
     window: {
       electronAPI: {
+        logDictationProgress: (entry) => stages.push(entry.stage),
         onToggleDictation: noopDispose,
         onToggleVoiceAgent: noopDispose,
         onStartDictation: noopDispose,
@@ -88,6 +90,7 @@ test("a raw cleanup fallback is reported with whether the dictation was pasted",
     technicalDetails: { status: 503, requestId: "request-503" },
   };
   const result = {
+    timing: { recordingId: crypto.randomUUID() },
     success: true,
     text: "original dictation",
     rawText: "original dictation",
@@ -106,6 +109,7 @@ test("a raw cleanup fallback is reported with whether the dictation was pasted",
 
   let report = await recorded({ success: true, pasted: true });
   assert.equal(manager.pasteCalls, 1);
+  assert.deepEqual(stages, ["paste", "paste-settled"]);
   assert.equal(report.pending, 1);
   assert.deepEqual(report.lastFailure, { ...cleanupFailure, pasted: true });
   assert.deepEqual(report.shown, [cleanupFailure]);

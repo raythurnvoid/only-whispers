@@ -79,6 +79,7 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
       localCleanupReady: record("localCleanupReady", () => ready),
       cancelCleanupReads: record("cancelCleanupReads", () => {}),
       logCleanupOutcome: record("logCleanupOutcome", () => {}),
+      logDictationProgress: record("logDictationProgress", () => {}),
       chatgptStatus: record("chatgptStatus", () => ({ signedIn })),
       getChatGPTAccessToken: record("getChatGPTAccessToken", () => "plan-token"),
       localCleanupWarmup: record("localCleanupWarmup", () => {}),
@@ -2232,9 +2233,18 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
     );
     assert.deepEqual(
       argsOf("chatgptSocketResponse")[0].slice(1),
-      [30000, 6000],
+      [30000, 6000, rejected.result.timing.recordingId],
       "cleanup allows 30 seconds with a six-second idle limit"
     );
+    const progress = argsOf("logDictationProgress").map(([entry]) => entry);
+    assert.deepEqual(progress.map((entry) => entry.stage), [
+      "speech",
+      "speech-ready",
+      "luna-selected",
+      "luna-request",
+      "luna-returned",
+    ]);
+    assert.ok(progress.every((entry) => entry.recordingId === rejected.result.timing.recordingId));
     assert.deepEqual(outcome(), {
       ...sizes,
       ...luna,

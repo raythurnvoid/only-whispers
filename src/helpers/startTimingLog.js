@@ -233,6 +233,7 @@ function append(file, data) {
 }
 
 module.exports = {
+  append,
   writeStartTiming,
   writeFieldRead,
   writeCleanupOutcome,

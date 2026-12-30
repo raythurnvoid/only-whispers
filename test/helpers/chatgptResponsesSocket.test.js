@@ -2,6 +2,10 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const Module = require("node:module");
 const { EventEmitter } = require("node:events");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const { startProgressLog, progress } = require("../../src/helpers/dictationProgress");
 
 const modulePath = require.resolve("../../src/helpers/chatgptResponsesSocket");
 const originalLoad = Module._load;
@@ -85,6 +89,44 @@ const inputText = (body) => body.input.map((item) => item.content[0].text);
 
 const local = { parakeet: true };
 const rolling = { ...local, rolling: true };
+
+test("unfinished Luna cleanup leaves only progress metadata on disk", async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "dictation-progress-"));
+  const worker = startProgressLog(dir);
+  t.after(async () => {
+    await worker.terminate();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const file = path.join(dir, "logs", "dictation-progress.jsonl");
+  const read = () => fs.readFile(file, "utf8");
+  const socket = loadSocket();
+  await socket.warmup(prompt);
+  const [main] = FakeSocket.instances;
+  main.hold = true;
+  const id = crypto.randomUUID();
+  progress("private message", id);
+  progress("save", "private text");
+  progress("paste", id, "private time");
+  const pending = socket.createResponse(cleanupBody("private speech"), 30000, false, 6000, id);
+  await new Promise(setImmediate);
+  for (let i = 0; i < 2; i++) {
+    main.emit("message", JSON.stringify({ type: "response.created", data: "private event" }));
+  }
+  await t.waitFor(async () => (await read()).includes("luna-first-event"));
+  const rows = (await read()).trim().split("\n").map(JSON.parse);
+  assert.deepEqual(rows.map((row) => row.stage), [
+    "monitor-started",
+    "luna-main",
+    "luna-sent",
+    "luna-first-event",
+  ]);
+  for (const { stage, atEpochMs, ...rest } of rows) {
+    assert.ok(Number.isSafeInteger(atEpochMs));
+    assert.deepEqual(rest, stage === "monitor-started" ? {} : { recordingId: id });
+  }
+  main.release();
+  await pending;
+});
 
 async function heldCleanup(t) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });

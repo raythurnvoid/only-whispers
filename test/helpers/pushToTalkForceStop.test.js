@@ -672,7 +672,9 @@ function runMainHandlers(manager, from, to, { dictation, plugin, next }) {
   assert.ok(start !== -1 && end !== -1);
   const keys = new EventEmitter();
   const getSlotHotkeys = (slot) => (slot === "dictation" ? [dictation] : []);
+  keys.progress = [];
   vm.runInNewContext(main.slice(start, end), {
+    progress: (...args) => keys.progress.push(args),
     nativeKeyManager: keys,
     globeKeyManager: keys,
     windowManager: manager,
@@ -706,6 +708,7 @@ test("the key listener starts a plugin recording in Hold and Tap", (t) => {
     record();
     assert.deepEqual(starts()[0].payload, { ...TALK, target: TARGET });
     keys.emit("key-up", "Control+Alt");
+    assert.deepEqual(keys.progress, [["shortcut-down"], ["shortcut-up"]]);
     assert.equal(channels().at(-1), mode === "push" ? "stop-dictation" : "toggle-dictation");
 
     manager.setDictationLifecycleState("idle");

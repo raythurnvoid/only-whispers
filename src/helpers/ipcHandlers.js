@@ -12,6 +12,7 @@ const fs = require("fs");
 const os = require("os");
 const crypto = require("crypto");
 const debugLogger = require("./debugLogger");
+const { progress } = require("./dictationProgress");
 const {
   writeStartTiming,
   writeFieldRead,
@@ -929,13 +930,14 @@ class IPCHandlers {
     ipcMain.handle("chatgpt-socket-early", (_event, text, options) =>
       chatgptResponsesSocket.sendEarly(text, options)
     );
-    ipcMain.handle("chatgpt-socket-response", (event, body, timeoutMs, idleMs) =>
+    ipcMain.handle("chatgpt-socket-response", (event, body, timeoutMs, idleMs, recordingId) =>
       chatgptResponsesSocket
         .createResponse(
           body,
           timeoutMs,
           event.sender !== this.windowManager.mainWindow?.webContents,
-          idleMs
+          idleMs,
+          event.sender === this.windowManager.mainWindow?.webContents ? recordingId : undefined
         )
         .then((result) => ({ success: true, ...result }))
         .catch((error) => ({ success: false, error: error.message, ...error.socketTiming }))
@@ -2265,6 +2267,11 @@ class IPCHandlers {
 
     ipcMain.handle("get-log-level", async () => {
       return debugLogger.getLevel();
+    });
+
+    ipcMain.on("log-dictation-progress", (event, entry) => {
+      if (event.sender !== this.windowManager.mainWindow?.webContents) return;
+      progress(entry?.stage, entry?.recordingId, entry?.atEpochMs);
     });
 
     ipcMain.on("log-start-timing", (event, entry) => {

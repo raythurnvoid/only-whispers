@@ -10,6 +10,7 @@ import {
   llmRequestTimeoutError,
 } from "../../helpers/llmRequestTimeout.js";
 import { redactProviderBody } from "../../helpers/providerHttpErrors.js";
+import { logProgress } from "../../helpers/dictationTiming.js";
 
 const SOCKET_TIMEOUT_MS = 15000;
 const CLEANUP_IDLE_MS = 6000;
@@ -94,15 +95,18 @@ async function streamPlanResponse({
   // Reasoning and custom prompts can take longer before the first text.
   const idleMs = validateCleanup && body.reasoning.effort === "none" ? CLEANUP_IDLE_MS : undefined;
   const socketStart = Date.now();
+  const timing = config.cleanupTiming;
+  if (!config.background) logProgress(timing?.recordingId, "luna-request");
   const viaSocket = config.background
     ? undefined
     : await window.electronAPI.chatgptSocketResponse?.(
         body,
         idleMs ? timeoutSeconds * 1000 : Math.min(timeoutSeconds * 1000, SOCKET_TIMEOUT_MS),
-        idleMs
+        idleMs,
+        timing?.recordingId
       );
   const socketMs = Date.now() - socketStart;
-  const timing = config.cleanupTiming;
+  if (viaSocket) logProgress(timing?.recordingId, "luna-returned");
   if (timing && viaSocket) {
     if (viaSocket.success) timing.early = viaSocket.early;
     if (viaSocket.prefilled != null) timing.prefilled = viaSocket.prefilled;
@@ -189,12 +193,14 @@ async function streamPlanResponse({
   // The user may have signed out or refreshed the token while the socket waited.
   const httpStart = Date.now();
   if (timing) timing.httpFallback = true;
+  logProgress(timing?.recordingId, "http-token");
   const token = await window.electronAPI.getChatGPTAccessToken();
   if (!token) throw new Error("Not signed in with ChatGPT");
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutSeconds * 1000);
   const unlinkCancel = abortOnCancel(config.requestId, controller);
   try {
+    logProgress(timing?.recordingId, "http-start");
     const res = await fetch(buildApiUrl(API_ENDPOINTS.OPENAI_BASE, "/responses"), {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },

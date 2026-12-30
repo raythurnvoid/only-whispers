@@ -92,6 +92,8 @@
   "asarUnpack": [
     "examples/plugins/**/*",
     "src/helpers/parakeetWorker.js",
+    "src/helpers/dictationProgress.js",
+    "src/helpers/startTimingLog.js",
     "src/helpers/phoneNetworks.js",
     "src/helpers/phoneLibraryWire.js",
     "src/helpers/phoneLibraryWireStream.js",

@@ -43,8 +43,9 @@ function loadPreloadApi() {
 
 test("the cleanup socket forwards the overall and idle limits", async () => {
   const { api, invocations } = loadPreloadApi();
-  await api.chatgptSocketResponse({}, 30000, 6000);
-  assert.deepEqual(invocations, [["chatgpt-socket-response", {}, 30000, 6000]]);
+  const id = crypto.randomUUID();
+  await api.chatgptSocketResponse({}, 30000, 6000, id);
+  assert.deepEqual(invocations, [["chatgpt-socket-response", {}, 30000, 6000, id]]);
 });
 
 test("assistant busy state is forwarded to the main-process hotkey guard", async () => {

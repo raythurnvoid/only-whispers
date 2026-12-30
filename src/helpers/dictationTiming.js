@@ -7,6 +7,10 @@ export function logTiming(method, entry) {
   }
 }
 
+export function logProgress(recordingId, stage) {
+  if (recordingId) logTiming("logDictationProgress", { recordingId, stage, atEpochMs: Date.now() });
+}
+
 export function logDelivery(timing, delivery, details) {
   if (!timing?.recordingId) return;
   const { recordingId, rawMs, stopRequestedAt } = timing;

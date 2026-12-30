@@ -67,8 +67,9 @@ test("the cleanup socket receives both limits and returns timeout timings", asyn
   const respond = t.mock.method(socket, "createResponse", async () => {
     throw Object.assign(new Error("timeout"), { socketTiming: { firstEventMs: 200 } });
   });
-  const result = await call("chatgpt-socket-response", frame(pill), {}, 30000, 6000);
-  assert.deepEqual(respond.mock.calls[0].arguments, [{}, 30000, false, 6000]);
+  const id = crypto.randomUUID();
+  const result = await call("chatgpt-socket-response", frame(pill), {}, 30000, 6000, id);
+  assert.deepEqual(respond.mock.calls[0].arguments, [{}, 30000, false, 6000, id]);
   assert.deepEqual(result, { success: false, error: "timeout", firstEventMs: 200 });
 });
 

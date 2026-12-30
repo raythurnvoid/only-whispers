@@ -3,6 +3,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const { startProgressLog } = require("../../src/helpers/dictationProgress");
 const {
   MAX_BYTES,
   writeCleanupOutcome,
@@ -16,6 +17,18 @@ async function setup(t) {
   t.after(() => fs.rm(userData, { recursive: true, force: true }));
   return { userData, file: path.join(userData, "logs", "start-timing.jsonl") };
 }
+
+test("the log worker records an unanswered main thread ping and recovery", async (t) => {
+  const { userData } = await setup(t);
+  const file = path.join(userData, "logs", "dictation-progress.jsonl");
+  const worker = startProgressLog(userData);
+  t.after(() => worker.terminate());
+  worker.removeAllListeners("message");
+  const logged = async (stage) => (await fs.readFile(file, "utf8")).includes(stage);
+  await t.waitFor(() => logged("main-stalled"), { timeout: 16000, interval: 200 });
+  worker.postMessage(null);
+  await t.waitFor(() => logged("main-resumed"));
+});
 
 test("saves one line per dictation without debug logging or private text", async (t) => {
   const { userData, file } = await setup(t);

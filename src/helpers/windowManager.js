@@ -1,5 +1,7 @@
 const { app, screen, BrowserWindow, dialog, ipcMain, Menu, nativeTheme } = require("electron");
 const debugLogger = require("./debugLogger");
+const { randomUUID } = require("node:crypto");
+const { progress } = require("./dictationProgress");
 const { createLinuxWindowInputRegion } = require("./linuxWindowInputRegion");
 // Aliased: this class has an openExternalUrl method wrapping the helper.
 const { openExternalUrl: openUrlInExternalBrowser } = require("./externalUrlOpener");
@@ -1342,7 +1344,10 @@ class WindowManager {
         this._recordingTarget = plugin && this.pluginManager.getTarget(plugin);
       }
       if (plugin) this.pluginManager.warm(plugin);
+      const recordingId = randomUUID();
+      progress("prepare", recordingId);
       this.mainWindow.webContents.send("prepare-dictation", {
+        recordingId,
         inputKind,
         hotkeyAt,
         pillShownAt,

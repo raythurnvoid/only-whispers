@@ -169,6 +169,8 @@ test("mic timing logs the first nonempty chunk once, including prepared audio", 
   const { createManager, PreparedMicCapture, logs } = await setup(t);
   const saved = [];
   globalThis.window.electronAPI.logStartTiming = (data) => saved.push(data);
+  const progress = [];
+  globalThis.window.electronAPI.logDictationProgress = (entry) => progress.push(entry);
   let now = 100;
   t.mock.method(performance, "now", () => now);
   const chunk = { data: new Blob(["audio"]) };
@@ -224,9 +226,14 @@ test("mic timing logs the first nonempty chunk once, including prepared audio", 
     now += 60;
     manager.mediaRecorder.ondataavailable(chunk);
     manager.mediaRecorder.ondataavailable(chunk);
+    await new Promise(setImmediate);
+    assert.deepEqual(progress.map((entry) => entry.stage), ["mic-start", "recording", "first-chunk"]);
+    assert.ok(progress.every((entry) => entry.recordingId === manager.startTiming.recordingId));
     assert.equal(logs.length, 0);
     manager.mediaRecorder.stop = () => {};
     manager.stopRecording();
+    assert.equal(progress.pop().stage, "stop");
+    progress.length = 0;
     await new Promise(setImmediate);
     assert.equal(logs.length, 1, "one timing row per start");
     const timing = logs.pop();

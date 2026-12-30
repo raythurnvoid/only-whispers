@@ -179,6 +179,7 @@ const IPCHandlers = require("./src/helpers/ipcHandlers");
 const UpdateManager = require("./src/updater");
 const GlobeKeyManager = require("./src/helpers/globeKeyManager");
 const WindowsKeyManager = require("./src/helpers/windowsKeyManager");
+const { startProgressLog, progress } = require("./src/helpers/dictationProgress");
 const LinuxKeyManager = require("./src/helpers/linuxKeyManager");
 const TextEditMonitor = require("./src/helpers/textEditMonitor");
 const SelectionManager = require("./src/helpers/selectionManager");
@@ -308,6 +309,7 @@ function initializeCoreManagers() {
   changeLanguage(uiLanguage);
   debugLogger.refreshLogLevel();
 
+  startProgressLog(app.getPath("userData"));
   windowManager = new WindowManager();
   hotkeyManager = windowManager.hotkeyManager;
   databaseManager = new DatabaseManager();
@@ -1016,6 +1018,7 @@ async function startApp() {
         return;
       }
       if (isDictationKey(key)) {
+        progress("shortcut-down");
         if (!isLiveWindow(windowManager.mainWindow)) return;
         if (windowManager.getActivationMode() === "push") {
           windowManager.startWindowsPushToTalk(key, plugin);
@@ -1035,6 +1038,7 @@ async function startApp() {
     // Only dictation and plugin keys drive push-to-talk, so only their key-up matters.
     const dispatchNativeKeyUp = (key) => {
       if (!isDictationKey(key)) return;
+      progress("shortcut-up");
       windowManager.handleWindowsPushKeyUp(key);
     };
 

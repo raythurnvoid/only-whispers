@@ -218,8 +218,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
   chatgptSocketPrefill: (text, options) =>
     ipcRenderer.invoke("chatgpt-socket-prefill", text, options),
   chatgptSocketEarly: (text, options) => ipcRenderer.invoke("chatgpt-socket-early", text, options),
-  chatgptSocketResponse: (body, timeoutMs, idleMs) =>
-    ipcRenderer.invoke("chatgpt-socket-response", body, timeoutMs, idleMs),
+  chatgptSocketResponse: (body, timeoutMs, idleMs, recordingId) =>
+    ipcRenderer.invoke("chatgpt-socket-response", body, timeoutMs, idleMs, recordingId),
 
   // Clipboard functions
   checkAccessibilityPermission: (silent) =>
@@ -392,6 +392,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   getLogLevel: () => ipcRenderer.invoke("get-log-level"),
   log: (entry) => ipcRenderer.invoke("app-log", entry),
   logStartTiming: (entry) => ipcRenderer.send("log-start-timing", entry),
+  logDictationProgress: (entry) => ipcRenderer.send("log-dictation-progress", entry),
   logCleanupOutcome: (entry) => ipcRenderer.send("log-cleanup-outcome", entry),
   logDictationTiming: (entry) => ipcRenderer.send("log-dictation-timing", entry),
 

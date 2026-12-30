@@ -601,6 +601,7 @@ declare global {
         callback: (options?: {
           inputKind?: "dictation" | "assistant";
           hotkeyAt?: number;
+          recordingId?: string;
           pillShownAt?: number;
           plugin?: RecordingPlugin;
           localProvider?: LocalSpeechProvider;
@@ -930,7 +931,8 @@ declare global {
       chatgptSocketResponse?: (
         body: Record<string, unknown>,
         timeoutMs: number,
-        idleMs?: number
+        idleMs?: number,
+        recordingId?: string
       ) => Promise<
         | {
             success: true;
@@ -1003,6 +1005,11 @@ declare global {
       logStartTiming?: (entry: Record<string, number | boolean | string | null>) => void;
       logCleanupOutcome?: (entry: Record<string, number | boolean | string | null>) => void;
       logDictationTiming?: (entry: Record<string, number | boolean | string | null>) => void;
+      logDictationProgress?: (entry: {
+        recordingId: string;
+        stage: string;
+        atEpochMs: number;
+      }) => void;
       log?: (entry: {
         level: string;
         message: string;

@@ -15,6 +15,21 @@ async function loadManagerClass(t) {
   });
 }
 
+test("a pending history write logs its start before the text is saved", async (t) => {
+  const { createManager, window } = await loadManagerClass(t);
+  const stages = [];
+  const save = Promise.withResolvers();
+  const id = crypto.randomUUID();
+  window.electronAPI.logDictationProgress = (entry) => stages.push(entry);
+  window.electronAPI.saveTranscription = () => save.promise;
+  const pending = createManager().saveTranscription("private", null, { clientTranscriptionId: id });
+  assert.deepEqual(stages.map((entry) => entry.stage), ["save"]);
+  save.resolve({ id: 1 });
+  await pending;
+  assert.deepEqual(stages.map((entry) => entry.stage), ["save", "text-saved", "save-settled"]);
+  assert.ok(stages.every((entry) => entry.recordingId === id));
+});
+
 test("a failed take is dated when it was recorded, not when the failure was written", async (t) => {
   const { AudioManager, window } = await loadManagerClass(t);
   const saved = [];

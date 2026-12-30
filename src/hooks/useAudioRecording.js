@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import AudioManager from "../helpers/audioManager";
-import { logDelivery } from "../helpers/dictationTiming";
+import { logDelivery, logProgress } from "../helpers/dictationTiming";
 import logger from "../utils/logger";
 import { areSpeakersOpen, playStartCue, playStopCue, stopStartCue } from "../utils/dictationCues";
 import { getSettings } from "../stores/settingsStore";
@@ -198,6 +198,7 @@ export const useAudioRecording = (toast, options = {}) => {
         const preparationGeneration = preparationGenerationRef.current;
         const wasCancelled = () => preparationGeneration !== preparationGenerationRef.current;
         const events = (startEventsRef.current ??= {});
+        events.recordingId ??= crypto.randomUUID();
         setIsStopping(false);
         setIsPreparing(true);
         setSpeechProvider(audioManagerRef.current.shouldUseStreaming() ? "mistral" : "local");
@@ -218,6 +219,7 @@ export const useAudioRecording = (toast, options = {}) => {
         // started from the panel itself as well as from global hotkeys; otherwise
         // paste can reactivate a stale target from the preceding dictation.
         events.targetCaptureAt = performance.now();
+        logProgress(events.recordingId, "target");
         events.awaitedTargetCapture = !!window.electronAPI.captureDictationTarget;
         try {
           await window.electronAPI.captureDictationTarget?.();
@@ -264,7 +266,6 @@ export const useAudioRecording = (toast, options = {}) => {
           () => {}
         );
         if (!voiceAgentRequested) {
-          events.recordingId = crypto.randomUUID();
           if (plugin) {
             recordingPluginsRef.current.set(events.recordingId, plugin);
           } else {
@@ -714,6 +715,7 @@ export const useAudioRecording = (toast, options = {}) => {
           };
 
           const whilePasting = async (attempt) => {
+            logProgress(recordingId, "paste");
             pastesInFlightRef.current += 1;
             setIsPasting(true);
             const start = performance.now();
@@ -726,6 +728,7 @@ export const useAudioRecording = (toast, options = {}) => {
               throw error;
             } finally {
               deliveryTiming.pasteMs = Math.round(performance.now() - start);
+              logProgress(recordingId, "paste-settled");
               pastesInFlightRef.current -= 1;
               if (pastesInFlightRef.current === 0) setIsPasting(false);
             }
@@ -992,6 +995,7 @@ export const useAudioRecording = (toast, options = {}) => {
       preparationGenerationRef.current += 1;
       const prepareReceivedAt = performance.now();
       const events = {
+        recordingId: options?.recordingId,
         hotkeyAt: options?.hotkeyAt,
         pillShownAt: options?.pillShownAt,
         prepareReceivedAt,
@@ -999,6 +1003,7 @@ export const useAudioRecording = (toast, options = {}) => {
         clockOrigin: Date.now() - prepareReceivedAt,
       };
       startEventsRef.current = events;
+      logProgress(events.recordingId, "mic-prepare");
       // Acknowledge the press before the hold check.
       openMicWithCue(events);
       setIsAssistantVoice(false);
