@@ -27,6 +27,7 @@ export interface ReasoningConfig {
     localState?: "warm" | "unavailable" | "unknown";
     localPosition?: "mid_sentence" | "new_sentence";
     localFieldSent?: boolean;
+    localNgram?: boolean;
     early?: "none" | "hit" | "miss" | "failed";
     prefilled?: boolean;
     lunaSentEpochMs?: number;

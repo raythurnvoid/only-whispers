@@ -165,7 +165,7 @@ function mockServer(t, { openRoute = 401, cleanStatus = 200, clean, broken } = {
       }
       const { args } = spawned.at(-1);
       const id = args[args.indexOf(args.includes("--alias") ? "--alias" : "-m") + 1];
-      if (id === broken) {
+      if (id === broken || (broken === "ngram-cache" && args.includes(broken))) {
         spawned.at(-1).child.emit("close", 1);
         return new Response("", { status: 500 });
       }
@@ -545,6 +545,7 @@ test("a failed download is never used", async (t) => {
 
 test("the runner is ready only when a request without its key gets 401", async (t) => {
   const dir = setup(t);
+  closeOnStop = true;
   const accepted = new LocalCleanup(dir);
   t.mock.method(accepted, "isInstalled", async () => true);
   mockServer(t, { openRoute: 200 });
@@ -653,6 +654,13 @@ test("a failed request stops the runner until its retry; a request too big for i
     const status = await runner.getStatus();
     assert.equal(status.runtimeError, stops);
     assert.equal(status.retrying, stops, "it comes back by itself");
+    if (stops) {
+      await runner.install({ automatic: true });
+      await runner.starting;
+      assert.equal(spawned.at(-1).args.includes("--spec-type"), false, "plain after HTTP 500");
+    } else {
+      assert.ok(runner.connection.ngram, "a request too large keeps the cache");
+    }
     await runner.shutdown();
     globalThis.fetch.mock.restore();
   }
@@ -1193,6 +1201,7 @@ test("a runner that exits after it was ready is not used until it starts again",
   await runner.starting;
   assert.equal(runner.isReady(), true, "the retry starts a new runner");
   assert.equal(spawned.length, 2);
+  assert.equal(spawned.at(-1).args.includes("--spec-type"), false, "plain after a crash");
 });
 
 // A ready runner whose cleanups wait for the test. The time limit of a request is a
@@ -1307,8 +1316,18 @@ test("a cancelled request ends alone: the runner stays and no failure is logged"
   calls[1].answer("Call Tom.");
   assert.equal(await other, "Call Tom.");
   assert.equal(spawned.length, 1);
+  assert.equal(runner.connection.ngram, true);
   const lines = warn.mock.calls.filter(({ arguments: [m] }) => m.includes("request failed"));
   assert.equal(lines.length, 0);
+});
+
+test("refusing an incomplete answer leaves the cache enabled", async (t) => {
+  const { runner, calls } = await slowRunner(t);
+  const result = runner.clean("Clean up.", "send the report");
+  calls[0].answer("");
+  await assert.rejects(result, /incomplete/);
+  assert.equal(runner.connection.ngram, true);
+  assert.equal(runner.isReady(), true);
 });
 
 test("a stuck runner ends with a timeout and starts again after one minute", async (t) => {
@@ -1470,6 +1489,100 @@ const OLD_RULES = ["0a.bin", "0b.bin"];
 
 const modelOf = ({ args }) => path.basename(args[args.indexOf("-m") + 1]);
 
+test("CUDA tries plain Gemma before returning to Qwen and remembers the fallback", async (t) => {
+  const { open, directory, logs } = updateFrom(t, "cuda");
+  fs.writeFileSync(path.join(directory, MODEL), "whole");
+  mockServer(t, { broken: "ngram-cache" });
+  const runner = open();
+  await runner.install({ automatic: true });
+  await runner.starting;
+  assert.deepEqual(spawned.map(modelOf), [MODEL, MODEL]);
+  assert.deepEqual(spawned.map(({ args }) => args.includes("--spec-type")), [true, false]);
+  assert.equal(await runner.clean("rules", "text"), "ok");
+  await runner.stop();
+  runner.warm();
+  await runner.starting;
+  assert.equal(spawned.at(-1).args.includes("--spec-type"), false);
+  assert.deepEqual(
+    logs.filter(([message]) => message === "Local cleanup switching to plain Gemma"),
+    [["Local cleanup switching to plain Gemma", { reason: "startup" }]]
+  );
+});
+
+for (const action of ["remove", "shutdown", "low memory"]) {
+  test("CUDA startup fallback respects " + action, async (t) => {
+    const { open, directory } = updateFrom(t, "cuda");
+    fs.writeFileSync(path.join(directory, MODEL), "whole");
+    const runner = open();
+    const started = Promise.withResolvers();
+    t.mock.method(runner, "complete", async (_connection, _system, _user, _limit, _time, signal) => {
+      started.resolve();
+      if (action === "low memory") freeMiB = 100;
+      else await new Promise((resolve) => signal.addEventListener("abort", resolve));
+      throw new Error("failed check");
+    });
+    mockServer(t);
+    await runner.install({ automatic: true });
+    await started.promise;
+    if (action === "low memory") {
+      await runner.starting;
+      assert.equal(runner.problem, "memory");
+    } else await runner[action]();
+    assert.equal(spawned.length, 1);
+    assert.ok(spawned[0].args.includes("ngram-cache"));
+    assert.equal(runner.isReady(), false);
+  });
+}
+
+test("CUDA resets the table after 300 cleanups and five quiet minutes", async (t) => {
+  const { open, directory } = updateFrom(t, "cuda");
+  fs.writeFileSync(path.join(directory, MODEL), "whole");
+  const runner = open();
+  mockServer(t);
+  await runner.install({ automatic: true });
+  await runner.starting;
+  const idle = 300000;
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  let recording = false;
+  let lastEnd = -idle;
+  runner.dictating = (ms = 0) => recording || Date.now() - lastEnd < ms;
+  for (let i = 0; i < 299; i++) await runner.clean("rules", "text");
+  await runner.oldRemoval;
+  t.mock.timers.tick(idle);
+  assert.equal(spawned.length, 1);
+  await runner.clean("rules", "text");
+  t.mock.timers.tick(idle - 1);
+  assert.ok(runner.isReady());
+  recording = true;
+  t.mock.timers.tick(1);
+  assert.ok(runner.isReady(), "still recording");
+  t.mock.timers.tick(2000);
+  recording = false;
+  lastEnd = Date.now();
+  t.mock.timers.tick(idle - 2000);
+  assert.ok(runner.isReady(), "a later recording ended less than five minutes ago");
+  const pending = Promise.withResolvers();
+  globalThis.fetch.mock.mockImplementationOnce(() => pending.promise);
+  const answer = runner.clean("rules", "text");
+  t.mock.timers.tick(idle);
+  const stayedReady = runner.isReady();
+  pending.resolve(Response.json({ choices: [{ finish_reason: "stop", message: { content: "ok" } }] }));
+  await answer;
+  if (!stayedReady) t.mock.timers.tick(3000); // Let an incorrect stop finish.
+  assert.ok(stayedReady, "still cleaning");
+  t.mock.timers.tick(idle - 1);
+  assert.ok(runner.isReady());
+  t.mock.timers.tick(1);
+  assert.equal(runner.isReady(), false, "restart after five quiet minutes");
+  t.mock.timers.reset();
+  await until(() => runner.isReady());
+  assert.equal(spawned.length, 2);
+  assert.ok(spawned.at(-1).args.includes("ngram-cache"));
+  assert.equal(runner.connection.cleanups, 0);
+  assert.equal(runner.retries, 0);
+  assert.ok(!runner.retryAt);
+});
+
 for (const build of EVERYWHERE) {
   test("Qwen works until Gemma gave its first good answer: " + build, async (t) => {
     const { open, has, cacheDir } = updateFrom(t, build);
@@ -1496,6 +1609,7 @@ for (const build of EVERYWHERE) {
     );
     assert.deepEqual(spawned.map(modelOf), [OLD_MODEL], "a runner that works is not changed");
     assert.equal(spawned[0].args.includes("--reasoning-budget"), false, "Qwen runs as before");
+    assert.equal(spawned[0].args.includes("--spec-type"), false);
     assert.equal((await runner.getStatus()).model, "qwen");
     await runner.shutdown();
 
@@ -1508,6 +1622,8 @@ for (const build of EVERYWHERE) {
       assert.equal(modelOf(spawned.at(-1)), MODEL);
       const { args } = spawned.at(-1);
       assert.equal(args[args.indexOf("--reasoning-budget") + 1], "0");
+      assert.equal(args.includes("--spec-type"), build === "cuda");
+      if (build === "cuda") assert.equal(args[args.indexOf("--spec-type") + 1], "ngram-cache");
       status = await runner.getStatus();
       assert.deepEqual([status.state, status.model], ["ready", "gemma"]);
       assert.ok(has(OLD_MODEL), "Gemma gave no answer yet");
@@ -1608,6 +1724,7 @@ for (const build of EVERYWHERE) {
     await until(() => runner.connection);
     assert.equal(modelOf(spawned[0]), MODEL);
     assert.equal(modelOf(spawned.at(-1)), OLD_MODEL, "at once, without the wait of a minute");
+    if (build === "cuda") assert.deepEqual(spawned.map(modelOf), [MODEL, MODEL, OLD_MODEL]);
     await runner.clean("rules", "text");
     assert.ok(has(OLD_MODEL) && has(MODEL));
     assert.equal((await runner.getStatus()).model, "qwen");

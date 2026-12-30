@@ -147,6 +147,18 @@ test("Ctrl+Win shortcut cancels before or after hold confirmation without a stop
   }
 });
 
+test("a finished dictation delays a cleanup restart for five minutes", (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const { manager } = makeManager();
+  manager.setDictationLifecycleState("recording");
+  manager.setDictationLifecycleState("idle");
+  assert.equal(manager.isDictationActive(), false);
+  t.mock.timers.tick(299999);
+  assert.equal(manager.isDictationActive(300000), true);
+  t.mock.timers.tick(1);
+  assert.equal(manager.isDictationActive(300000), false);
+});
+
 test("a shortcut can cancel a Tap start but never a stop or a double-tap lock", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const key = "Control+Super";

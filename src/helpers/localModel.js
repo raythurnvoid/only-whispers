@@ -890,6 +890,7 @@ module.exports = {
   removeLocalCleanup: async () => (await getModel().cleanupRunner())?.remove() ?? null,
   isLocalCleanupReady: () => getModel().runner?.availability() ?? false,
   localCleanupModel: () => model?.runner?.modelName(),
+  localCleanupNgram: () => model?.runner?.connection?.ngram,
   startLocalCleanup: async (dictating) => {
     const runner = await getModel().cleanupRunner();
     if (!runner) return;

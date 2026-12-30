@@ -2,6 +2,40 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## Gemma n-gram cache on Windows CUDA (2026-12-30)
+
+On an RTX 4060 Laptop (8 GB), llama.cpp b13146 proposed up to eight tokens from repeated sequences and Gemma 4 E2B checked them. The 0.1.90 change applies only to Gemma on Windows CUDA. Keep automatic Flash Attention, the f16 cache and the existing batches. After priming, at most 173 prompt tokens remained. Plain Gemma spent a median 170 ms reading and 853 ms writing.
+
+### Cleanup speed
+
+The first 20 pairs used saved transcripts, with invented field text for half of each length group. Each runner sent the app's one-token startup request. Each timed request followed a rule warm-up. Times include validation and exclude loading, warm-up, speech recognition and paste. Plain ran first for half of the pairs.
+
+| Words | Pairs accepted by both | Plain median / p90 | ngram-cache median / p90 |
+| --- | ---: | ---: | ---: |
+| 4–49 | 10 | 668 / 1,064 ms | 485 / 765 ms |
+| 50–100 | 9 | 1,213 / 1,710 ms | 857 / 1,280 ms |
+
+All 19 matched exactly. In the 99-word case L33, plain passed once. Both ngram-cache and ngram-simple copied an invented preceding sentence and failed validation. The ngram-simple test stopped there. In three fresh scored repeats per method, plain and ngram-cache always gave that same rejected answer. All six reused 2,220 prompt tokens and read 173. The prime itself read 2,226 tokens from scratch, whereas the first test restored 2,219 and read seven. At the split the copied token scored 92.69% plain and 86.48% with cache. The original scores are unknown. [Batch size can change scores](https://github.com/ggml-org/llama.cpp/blob/b13146/tools/server/README.md#L554). Neither the cause nor the everyday rejection rate is known.
+
+Three further field pairs (8, 37 and 95 words, cache first) all passed. Two matched exactly. One dropped a filler and corrected grammar without changing meaning. Median / p90 fell from 1,050 / 1,749 ms to 756 / 1,230 ms. RAM fell below the test limit before the fourth plain answer. Across the 22 accepted pairs, ngram-cache was faster every time, with a median reduction per pair of 30.5%. This excludes rejections, unpaired answers and score runs.
+
+### Long sessions
+
+[The runner](https://github.com/ggml-org/llama.cpp/blob/b13146/common/speculative.cpp#L2830-L2879) resets its token counter on each request but keeps the table until exit. Never set a lookup cache path. The current arguments keep n-grams in memory only. Replaying both ten-request blocks matched the recorded drafts and accepts on all 20. Each block started with the same history prefix, separate from the tests. History used 80 saved Gemma answers then 520 saved final texts as substitutes. Simulated model steps count output tokens minus accepted draft tokens.
+
+| Prior cleanups | Sequence keys / continuations | Accepted / drafted | Steps | JS lookup / draft (µs) |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 0 / 0 | 977 / 1,706 | 344 | 0.69 / 4.76 |
+| 100 | 25,994 / 34,982 | 957 / 1,995 | 364 | 0.70 / 4.97 |
+| 300 | 41,354 / 57,267 | 951 / 1,983 | 370 | 0.72 / 5.52 |
+| 600 | 61,958 / 87,288 | 944 / 2,020 | 377 | 0.68 / 6.40 |
+
+Counts are before the test block. Times are median JavaScript batch averages per token lookup and per draft of up to eight tokens on a table after the history and 20 tests. They do not measure C++ or GPU time. Assuming 320 bytes per key and 40 per continuation gives about 15 MiB at 300, an estimate only. Steps rose 7.6% at 300. That triggers a restart after five quiet minutes. A busy runner can exceed 300.
+
+Keep the startup request and warm the rules during speech. The five first-request losses below were measured without those steps. In one installed session all 21 requests found Gemma ready. The first took 146 ms. Avoid starting cleanup on an unfinished draft. In 18 earlier replays of six 27-second recordings only two last pause drafts matched the final text, both for the same recording. A wrong guess can occupy the only slot and compete with Kiita.
+
+The app's CUDA runner passed two synthetic cleanups with ngram-cache. A deliberately invalid option on the next start led to one plain startup and a successful cleanup.
+
 ## Gemma up to 100 words (2026-12-30)
 
 Windows, RTX 4060 Laptop, 0.1.88. On 150 recordings, the first attempts had 42 meaning errors with Gemma and 41 with Luna, counting the original text if cleanup failed. On 142 pairs accepted by both app checks, each had 38 errors. Gemma finished first 137 times and saved a median 766 ms from transcript ready to checked answer. All five losses were the first request after a runner start. These times exclude startup, opening sockets, speech recognition and paste.

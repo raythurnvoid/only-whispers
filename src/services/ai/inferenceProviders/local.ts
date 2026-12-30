@@ -65,6 +65,7 @@ export const localProvider: InferenceProvider = {
     );
     if (config.cleanupTiming && result?.ready != null) {
       config.cleanupTiming.localModel = result.model;
+      config.cleanupTiming.localNgram = result.ngram;
       config.cleanupTiming.localState = result.ready ? "warm" : "unavailable";
       config.cleanupTiming.localFieldSent = result.ready && userText.startsWith("<field_context>");
     }

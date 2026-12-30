@@ -821,6 +821,25 @@ test("the sound for the speech model does not stay on the disk", async (t) => {
   assert.equal(fs.existsSync(folder), false);
 });
 
+test("phone recordings delay the cleanup restart until five minutes after the last one", async (t) => {
+  const { phone } = create(t);
+  t.mock.timers.enable({ apis: ["Date"] });
+  const quiet = 300000;
+  assert.equal(phone.isDictationActive(quiet), false);
+  const keyboard = phone.startDictation();
+  assert.equal(phone.isDictationActive(quiet), true);
+  const app = phone.startDictation({ origin: "app", id: "one" });
+  keyboard.end(true);
+  t.mock.timers.tick(quiet);
+  assert.equal(phone.isDictationActive(quiet), true, "app is still recording");
+  await app.finish();
+  app.end(false);
+  t.mock.timers.tick(quiet - 1);
+  assert.equal(phone.isDictationActive(quiet), true);
+  t.mock.timers.tick(1);
+  assert.equal(phone.isDictationActive(quiet), false);
+});
+
 test("a normal dictation goes first", async (t) => {
   const { phone, calls } = create(t);
   calls.dictating = true;

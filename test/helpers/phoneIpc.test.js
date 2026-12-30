@@ -176,6 +176,7 @@ test("a stopped phone cleanup ends its Qwen request, and cannot start another on
   const { main, pill, from, call } = setup();
   model.isLocalCleanupReady = () => true;
   model.localCleanupModel = () => "gemma";
+  model.localCleanupNgram = () => true;
   model.cleanLocally = t.mock.fn(async () => "Clean.");
   const stop = new AbortController();
   const cleanup = IPCHandlers.prototype._cleanPhoneText.call(main, "raw", stop.signal);
@@ -183,7 +184,9 @@ test("a stopped phone cleanup ends its Qwen request, and cannot start another on
   const ask = (options) =>
     call("local-cleanup-request", from(pill), "Clean up.", "raw", { ...options });
 
-  assert.equal((await ask({ phoneTextId })).success, true);
+  const result = await ask({ phoneTextId });
+  assert.equal(result.success, true);
+  assert.equal(result.ngram, true);
   assert.equal(model.cleanLocally.mock.calls[0].arguments[2].cancel, stop.signal);
   stop.abort();
   await assert.rejects(cleanup, { name: "AbortError" });

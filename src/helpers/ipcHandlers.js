@@ -2045,11 +2045,13 @@ class IPCHandlers {
       }
       const ready = !!localModel.isLocalCleanupReady();
       const model = localModel.localCleanupModel();
+      const ngram = localModel.localCleanupNgram();
       try {
         return {
           success: true,
           ready,
           model,
+          ngram,
           text: await localModel.cleanLocally(systemPrompt, text, {
             ...recording(options),
             budgetText,
@@ -2061,7 +2063,7 @@ class IPCHandlers {
         };
       } catch (error) {
         const timedOut = error.name === "TimeoutError";
-        return { success: false, ready, model, timedOut, error: error.message };
+        return { success: false, ready, model, ngram, timedOut, error: error.message };
       }
     });
 

@@ -1203,6 +1203,7 @@ class WindowManager {
     }
 
     this._dictationLifecycleState = nextState;
+    if (nextState === DICTATION_LIFECYCLE.IDLE) this.lastDictationEnd = Date.now();
     this._dictationInputKind = nextInputKind;
     this._isDictatingToggle = isDictationRecording(nextState);
     this._sendAgentDictationPillState();
@@ -1221,8 +1222,11 @@ class WindowManager {
   }
 
   // From the start of the recording until its text is ready.
-  isDictationActive() {
-    return this._dictationLifecycleState !== DICTATION_LIFECYCLE.IDLE;
+  isDictationActive(quietMs = 0) {
+    return (
+      this._dictationLifecycleState !== DICTATION_LIFECYCLE.IDLE ||
+      (quietMs > 0 && Date.now() - this.lastDictationEnd < quietMs)
+    );
   }
 
   // With Hold on, only the hotkey that started a recording ends it. Without this rule, a

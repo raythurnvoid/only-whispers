@@ -121,6 +121,7 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
             success: true,
             ready: true,
             model: "qwen",
+            ngram: false,
             text: "Sure, I can help you with that.",
           };
         const transcript = text.match(/<transcript>\n?([\s\S]*?)\n?<\/transcript>/)?.[1] ?? text;
@@ -136,6 +137,7 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
           success: true,
           ready: true,
           model: "qwen",
+          ngram: false,
           text: options?.json
             ? JSON.stringify({
                 position: local === "mid" ? "mid_sentence" : "new_sentence",
@@ -2237,7 +2239,7 @@ test("local cleanup routing", { timeout: 60_000 }, async (t) => {
       lunaFirstEventMs: 120,
       lunaFirstTokenMs: 340,
     };
-    const localTimes = { localModel: "qwen", localState: "warm", localMs: 210 };
+    const localTimes = { localModel: "qwen", localNgram: false, localState: "warm", localMs: 210 };
     const sizes = {
       rawMs: 75,
       atEpochMs: 0,

@@ -76,6 +76,7 @@ class PhoneDictation {
     this.libraryClose = libraryClose;
     this.streams = new Map();
     this.takes = new Set();
+    this.activeDictations = 0;
     this.previousPhones = new Map();
     this.onChange = onChange;
     this.showNear = showNear;
@@ -539,6 +540,10 @@ class PhoneDictation {
     while (this.isDictating()) await delay(100, undefined, { signal });
   }
 
+  isDictationActive(quietMs) {
+    return this.activeDictations > 0 || Date.now() - this.lastDictationEnd < quietMs;
+  }
+
   // The sound is written in pieces while the user speaks. After Stop only the last one is left.
   startDictation(context = { origin: "keyboard" }) {
     const app = context.origin === "app";
@@ -546,6 +551,7 @@ class PhoneDictation {
       if (this.takes.has(context.id)) return null;
       this.takes.add(context.id);
     }
+    this.activeDictations++;
     // Bind a recording result to its original hello.
     const control = app && context.replyParts === 1 && this.streams.get(context.control)?.context;
     let parts;
@@ -565,6 +571,8 @@ class PhoneDictation {
     let finished = false;
     const settle = () => {
       if (!outcome || (isFinishing && !finished)) return;
+      this.activeDictations--;
+      this.lastDictationEnd = Date.now();
       if (app) this.takes.delete(context.id);
       if (!saved?.stored) return;
       const { rowId } = saved;

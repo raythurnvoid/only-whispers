@@ -489,7 +489,11 @@ async function startApp() {
   }
   sidecarRegistry.register("local-cleanup", localModel.stopLocalCleanup);
   localModel
-    .startLocalCleanup(() => windowManager?.isDictationActive())
+    .startLocalCleanup(
+      (quietMs) =>
+        windowManager?.isDictationActive(quietMs) ||
+        (quietMs && ipcHandlers?.phoneDictation.isDictationActive(quietMs))
+    )
     .catch((error) => {
       debugLogger.warn("Local cleanup startup failed", { error: error.message }, "local-cleanup");
     });

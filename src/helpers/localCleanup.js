@@ -424,6 +424,27 @@ class LocalCleanup {
     this.idleTimer.unref();
   }
 
+  // b13146 keeps adding n-grams until the process exits. Wait for a quiet gap.
+  resetWhenIdle(connection) {
+    clearTimeout(this.idleTimer);
+    const quiet = 5 * 60000;
+    this.idleTimer = setTimeout(async () => {
+      if (this.connection !== connection) return;
+      if (this.starting || connection.openRequests || this.dictating?.(quiet)) {
+        this.resetWhenIdle(connection);
+        return;
+      }
+      await this.stop();
+      this.warm();
+    }, quiet);
+    this.idleTimer.unref();
+  }
+
+  usePlainGemma(reason) {
+    this.plainGemma = true;
+    this.logger.info("Local cleanup switching to plain Gemma", { reason }, "local-cleanup");
+  }
+
   async listGraphics(options) {
     const { stdout } = await execFileAsync(this.executable, ["--list-devices"], {
       ...options,
@@ -1012,10 +1033,23 @@ class LocalCleanup {
     if (device.freeMiB < needed) {
       throw Object.assign(new Error("Not enough free GPU memory."), { problem: "memory" });
     }
-    return this.launch(options, device);
+    if (this.model !== MODEL || this.plainGemma) return this.launch(options, device);
+
+    // Try plain Gemma before startup recovery can switch back to Qwen.
+    const probe = new AbortController();
+    const trial = AbortSignal.any([signal, probe.signal]);
+    try {
+      return await this.launch({ ...options, signal: trial }, device, true);
+    } catch {
+      probe.abort();
+      await this.closed;
+      signal.throwIfAborted();
+      this.usePlainGemma("startup");
+      return this.start(signal); // Check free memory again.
+    }
   }
 
-  async launch(options, device) {
+  async launch(options, device, ngram = false) {
     const { signal, env } = options;
     const cpu = device.id === "none";
     const model = this.model ?? MODEL;
@@ -1023,7 +1057,7 @@ class LocalCleanup {
     signal.throwIfAborted();
     const url = `http://127.0.0.1:${port}`;
     const key = randomUUID();
-    const connection = { url, key, device: device.name, openRequests: 0 };
+    const connection = { url, key, device: device.name, openRequests: 0, ngram, cleanups: 0 };
     // When `signal` aborts, our open requests end first. The program ends after that.
     const end = new AbortController();
     const stop = () => {
@@ -1032,7 +1066,7 @@ class LocalCleanup {
     };
     signal.addEventListener("abort", stop, { once: true });
     // Measured settings (FINDINGS.md): one slot keeps the system prompt cached,
-    // thinking off, up to 4 CPU threads or 8 for graphics, plain decoding.
+    // thinking off, up to 4 CPU threads or 8 for graphics, n-grams only on CUDA Gemma.
     const child = spawn(
       this.executable,
       [
@@ -1062,6 +1096,7 @@ class LocalCleanup {
         // "off" is only a request to the model. With field text, Gemma still wrote thoughts, and the
         // answer was cut off at its limit (7 of 48). This ends them at once.
         ...(model === MODEL ? ["--reasoning-budget", "0"] : []),
+        ...(ngram ? ["--spec-type", "ngram-cache"] : []),
         "--no-webui",
         "-t",
         cpu ? String(Math.min(4, os.availableParallelism())) : "8",
@@ -1095,6 +1130,7 @@ class LocalCleanup {
         if (this.connection === connection) {
           this.connection = null;
           if (!signal.aborted) {
+            if (ngram) this.usePlainGemma("exit");
             this.logger[this.failureLevel("exit " + code)](
               "Local cleanup stopped by itself",
               { code },
@@ -1238,7 +1274,7 @@ class LocalCleanup {
       await this.complete(connection, systemPrompt, "ok", 1, REQUEST_MS, signal, examples);
     } catch (error) {
       if (this.connection === connection) this.primedPrompt = null;
-      if (check) this.runnerFailed(connection, signal, error);
+      if (check || connection.ngram) this.runnerFailed(connection, signal, error);
     } finally {
       if (check) connection.checking = false;
     }
@@ -1247,6 +1283,7 @@ class LocalCleanup {
   runnerFailed(connection, signal, error) {
     if (signal?.aborted || this.shuttingDown || error.runnerFailure === false) return;
     if (this.connection !== connection) return;
+    if (connection.ngram) this.usePlainGemma("request");
     this.runtimeError = true;
     // After a lost card, the first start comes at once.
     this.scheduleRetry(connection.checking || this.useOldModel());
@@ -1352,7 +1389,12 @@ class LocalCleanup {
       examples,
       json
     )
-      .finally(() => clearTimeout(timer))
+      .finally(() => {
+        clearTimeout(timer);
+        if (connection.ngram && this.connection === connection && ++connection.cleanups >= 300) {
+          this.resetWhenIdle(connection);
+        }
+      })
       .then(
         (choice) => {
           this.primedPrompt = systemPrompt;

@@ -153,6 +153,7 @@ test("cancelled cleanup keeps the partial wait and drops private data", async (t
     localMs: 210,
     localPosition: "mid_sentence",
     localFieldSent: true,
+    localNgram: true,
     cleanupCancelled: true,
     cancelledWaitMs: 125,
   };
@@ -187,6 +188,7 @@ test("timing logs share only a UUID and allowlisted measurements, even after a w
     localModel: "private",
     localPosition: "private",
     localFieldSent: "private",
+    localNgram: "private",
     fieldContext: "private",
     route: "skip",
   });

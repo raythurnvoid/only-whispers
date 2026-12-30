@@ -22,7 +22,7 @@ const fields = `
 const outcomeFields = `
   atEpochMs fieldContext position beforeChars selectedChars afterChars route cleanup
   localFallback lunaFallback backstop cleanupFailed cleanupCancelled cancelledWaitMs
-  rawMs localModel localState localMs localPosition localFieldSent lunaMs early prefilled lunaRequestMs lunaSentEpochMs httpFallback
+  rawMs localModel localState localMs localPosition localFieldSent localNgram lunaMs early prefilled lunaRequestMs lunaSentEpochMs httpFallback
   lunaFirstEventMs lunaFirstTokenMs lunaLastTokenMs httpHeadersMs httpFirstTokenMs httpMs
 `
   .trim()

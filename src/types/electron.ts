@@ -1146,6 +1146,7 @@ declare global {
         success: boolean;
         ready?: boolean;
         model?: LocalCleanupModel;
+        ngram?: boolean;
         timedOut?: boolean;
         text?: string;
         error?: string;
