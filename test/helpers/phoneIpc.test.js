@@ -172,6 +172,35 @@ test("the notice can open the phone page of Settings, and nothing else new", asy
   assert.deepEqual(opened, ["phone", "llms"]);
 });
 
+test("the shared service gets the priority of each kind of text", async (t) => {
+  const { main, pill, from, call } = setup();
+  model.isLocalCleanupReady = () => true;
+  model.localCleanupModel = () => "gemma";
+  model.localCleanupNgram = () => undefined;
+  model.cleanLocally = t.mock.fn(async () => "Clean.");
+  main.environmentManager = { getMistralKey: () => "" };
+  main._cleanPhoneText = IPCHandlers.prototype._cleanPhoneText;
+  const phone = IPCHandlers.prototype._createPhoneDictation.call(main);
+  const { signal } = new AbortController();
+  // Retry and Upload call it without a priority (_retrySaved).
+  for (const start of [
+    () => phone.clean("raw", signal),
+    () => main._cleanPhoneText("raw", signal),
+  ]) {
+    const cleanup = start();
+    const [[, phoneTextId]] = sent.splice(0);
+    await call("local-cleanup-request", from(pill), "Clean up.", "raw", { phoneTextId });
+    await call("phone-text-cleaned", from(pill), phoneTextId, "Clean.");
+    await cleanup;
+  }
+  await call("local-cleanup-request", from(pill), "Clean up.", "raw");
+  assert.deepEqual(
+    model.cleanLocally.mock.calls.map((c) => c.arguments[2].priority),
+    ["interactive", "background", undefined],
+    "a dictation keeps the default, live"
+  );
+});
+
 test("a stopped phone cleanup ends its Qwen request, and cannot start another one", async (t) => {
   const { main, pill, from, call } = setup();
   model.isLocalCleanupReady = () => true;

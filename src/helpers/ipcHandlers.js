@@ -327,7 +327,7 @@ class IPCHandlers {
           this._getDictionarySafe(),
           { onLocal: givePhonePriority }
         ),
-      clean: async (text, signal) => (await this._cleanPhoneText(text, signal)).text,
+      clean: async (text, signal) => (await this._cleanPhoneText(text, signal, "interactive")).text,
       save: (row, context, cancel) => this._savePhoneDictation(row, context, cancel),
       finishSave: (id, outcome, context) => this._finishPhoneSave(id, outcome, context),
       library: (context, request, bytes) => this.phoneLibrary.request(context, request, bytes),
@@ -364,7 +364,8 @@ class IPCHandlers {
   }
 
   // The cleanup and its settings are in the renderer (usePhoneCleanup.ts).
-  async _cleanPhoneText(text, signal) {
+  // Retry and Upload use it too. Nobody waits for them.
+  async _cleanPhoneText(text, signal, priority = "background") {
     signal.throwIfAborted();
     const id = crypto.randomUUID();
     const pill = this.windowManager.mainWindow.webContents;
@@ -374,7 +375,7 @@ class IPCHandlers {
       if (!pill.isDestroyed()) pill.send("phone-text-cancelled", id);
     };
     signal.addEventListener("abort", cancel, { once: true });
-    this._phoneTexts.set(id, { signal, resolve });
+    this._phoneTexts.set(id, { signal, resolve, priority });
     try {
       pill.send("phone-text-to-clean", id, text);
       return await promise;
@@ -2059,6 +2060,7 @@ class IPCHandlers {
             json: options?.json === true,
             startedAt: Number.isSafeInteger(options?.startedAt) ? options.startedAt : undefined,
             cancel,
+            priority: phoneText?.priority,
           }),
         };
       } catch (error) {
