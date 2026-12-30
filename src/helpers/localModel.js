@@ -11,6 +11,7 @@ const { LocalCleanup } = require("./localCleanup");
 const { cleanupBuild } = require("./cleanupRuntime");
 const { CudaSpeech, MODEL: KIITA, REVISION: KIITA_REVISION } = require("./cudaSpeech");
 const { ServiceSpeech } = require("./serviceSpeech");
+const { programPath } = require("./modelkettle");
 const { writeDictationTiming } = require("./startTimingLog");
 
 // NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0), quantized by the sherpa-onnx project.
@@ -52,7 +53,7 @@ class LocalSpeechModel {
     if (process.platform === "win32" && process.arch === "x64") {
       this.gpu = new GpuSpeech(userDataPath, logger, () => this.preloadGpuWorker());
       this.cleanup = new LocalCleanup(userDataPath, logger, this.gpu);
-      const usesService = fs.existsSync(ServiceSpeech.program);
+      const usesService = fs.existsSync(programPath());
       const Speech = usesService && ServiceSpeech.hasNormalRights() ? ServiceSpeech : CudaSpeech;
       if (usesService && Speech === CudaSpeech) {
         const error = "Could not confirm normal Windows rights.";
