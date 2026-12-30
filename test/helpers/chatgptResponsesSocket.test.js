@@ -123,7 +123,7 @@ test("unfinished Luna cleanup leaves only progress metadata on disk", async (t) 
   for (let i = 0; i < 2; i++) {
     main.emit("message", JSON.stringify({ type: "response.created", data: "private event" }));
   }
-  await t.waitFor(async () => (await read()).includes("luna-first-event"));
+  await t.waitFor(async () => assert.match(await read(), /luna-first-event/));
   const rows = (await read()).trim().split("\n").map(JSON.parse);
   assert.deepEqual(rows.map((row) => row.stage), [
     "monitor-started",
