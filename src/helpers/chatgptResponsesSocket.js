@@ -43,6 +43,7 @@ chatgptAuth.onStatusChange(({ signedIn }) => {
   if (!signedIn) {
     privacyVersion++;
     cancelReads();
+    dictation.signedOut = true;
   }
 });
 
@@ -246,6 +247,9 @@ function setPrompt(prompt) {
 }
 
 function warmup(prompt) {
+  // A delayed warm-up belongs to the account that started the recording.
+  // beginCleanupMode resets the reads for the next recording.
+  if (dictation.signedOut) return Promise.resolve({ success: false });
   cancelReads();
   lastPrompt = prompt;
   for (const lane of [main, ...spares]) {

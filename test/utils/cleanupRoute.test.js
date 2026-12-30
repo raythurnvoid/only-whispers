@@ -60,9 +60,9 @@ test("the cleanup mode follows the runner and the ChatGPT sign-in", async (t) =>
   assert.equal(await route.resolveCleanupMode(), "none");
 });
 
-test("local cleanup takes up to 49 words; Luna takes 50 and more", () => {
-  assert.equal(route.cleanupRouteFor("local-and-luna", wordsText(49)), "local");
-  assert.equal(route.cleanupRouteFor("local-and-luna", wordsText(50)), "luna");
+test("local cleanup takes up to 100 words; Luna takes 101 and more", () => {
+  assert.equal(route.cleanupRouteFor("local-and-luna", wordsText(100)), "local");
+  assert.equal(route.cleanupRouteFor("local-and-luna", wordsText(101)), "luna");
   assert.equal(route.cleanupRouteFor("local-only", wordsText(200)), "local");
   assert.equal(route.cleanupRouteFor("luna-only", wordsText(3)), "luna");
   assert.equal(route.cleanupRouteFor("none", wordsText(10)), null);

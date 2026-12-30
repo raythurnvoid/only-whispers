@@ -12,16 +12,11 @@ export function isShortDictation(text: string, limit = 5): boolean {
   return true;
 }
 
-// Local cleanup takes dictations up to this many words; longer ones go to Luna,
-// which was clearly better from 50 words in blind tests (FINDINGS.md).
-export const LOCAL_CLEANUP_MAX_WORDS = 49;
+// For the final transcript. Live drafts only decide when Luna can read ahead.
+export const LOCAL_CLEANUP_MAX_WORDS = 100;
 
 export function isLongDictation(text: string): boolean {
-  let words = 0;
-  for (const segment of wordSegmenter.segment(text)) {
-    if (segment.isWordLike && ++words > LOCAL_CLEANUP_MAX_WORDS) return true;
-  }
-  return false;
+  return !isShortDictation(text, LOCAL_CLEANUP_MAX_WORDS);
 }
 
 function comparisonTokens(text: string): string[] {

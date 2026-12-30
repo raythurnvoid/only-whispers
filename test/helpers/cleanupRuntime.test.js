@@ -227,14 +227,14 @@ test("CPU, Metal, Vulkan and NVIDIA routes cover both providers, instructions an
           },
         };
         const mode = await route.resolveCleanupMode(false, rules);
-        for (const n of [1, 3, 4, 5, 6, 49, 50, 100]) {
+        for (const n of [1, 3, 4, 5, 6, 49, 50, 100, 101]) {
           const text = Array(n).fill("word").join(" ");
           const skip = route.shouldSkipDictationCleanup("gpt-6-luna", text, mode, rules);
           const got = skip ? null : route.cleanupRouteFor(mode, text);
           let expected;
           if (!signedIn) expected = !ready || (!rules && n <= 3) ? null : "local";
           else if (rules) expected = "luna";
-          else if (ready === true) expected = n <= 3 ? null : n >= 50 ? "luna" : "local";
+          else if (ready === true) expected = n <= 3 ? null : n > 100 ? "luna" : "local";
           else expected = n <= 5 ? null : "luna";
           assert.equal(got, expected, "short route " + [backend, signedIn, rules, n].join(" "));
         }

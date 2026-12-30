@@ -1,11 +1,7 @@
 import ReasoningService from "../services/ReasoningService";
 import { cleanupPlanPrompt } from "../services/ai/chatgptPlan";
 import logger from "../utils/logger";
-import {
-  assertValidCleanupOutput,
-  isLongDictation,
-  isShortDictation,
-} from "../utils/cleanupOutput";
+import { assertValidCleanupOutput, isShortDictation } from "../utils/cleanupOutput";
 import {
   LOCAL_CLEANUP_MODEL,
   canRetryLocally,
@@ -284,10 +280,10 @@ const ROLLING_PREFILL_WORDS = 15;
 // Local live text for those prefills while Mistral is off: the GPU decodes the
 // recording so far once it is LOCAL_LIVE_START_MS long, then LOCAL_LIVE_GAP_MS
 // (or the time of the last decode, if longer) after each decode ends, and at
-// once in a pause. With local cleanup ready, Luna only gets 50 words or more, so the
-// first decode can wait.
+// once in a pause. With Gemma ready, only longer drafts need Luna.
 const LOCAL_LIVE_START_MS = 3000;
-const LIVE_START_WITH_LOCAL_CLEANUP_MS = 10000;
+const LIVE_START_WITH_LOCAL_CLEANUP_MS = 15000;
+const LUNA_READ_AHEAD_AFTER_WORDS = 75;
 const LOCAL_LIVE_GAP_MS = 1000;
 // A pause: this long without speech. A decode with this much audio after the
 // last speech has every word, so its text also goes out as a cleanup guess.
@@ -2411,31 +2407,30 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (failure?.setupKey) this._shownCleanupSetupKey = failure.setupKey;
   }
 
-  // Fixes which cleanup models this dictation may use, then warms them while
-  // the user speaks: the ChatGPT plan socket skips the connect (no text is
-  // sent), and the local runner reads the cleanup prompt. Called at recording
-  // start, before any other warm-up; the route waits for it.
+  _warmLuna(withFieldContext = false) {
+    window.electronAPI?.chatgptSocketWarmup?.(
+      cleanupPlanPrompt(
+        getEffectiveCleanupModel(),
+        ReasoningService.cleanupSystemPrompt(getAgentName(), withFieldContext),
+        getSettings().cleanupReasoningEffort
+      )
+    );
+  }
+
+  // Warm the first choice at recording start. With both models available,
+  // wait for a long enough draft before opening Luna's sockets.
   beginCleanupMode() {
     window.electronAPI?.cancelCleanupReads?.();
     this.cleanupMode = null;
     this.cleanupRoute = null;
     this._fieldContext = null;
-    const settings = getSettings();
     const instructions = getCleanupInstructions();
     const promise = resolveCleanupMode(this.voiceAgentRequested, instructions).then((mode) => {
       if (this._cleanupModePromise === promise) {
         this.cleanupMode = mode;
         if (mode !== "local-and-luna") this.cleanupRoute = cleanupRouteFor(mode, "");
         logger.logReasoning("CLEANUP_MODE", { mode });
-        if (this._lunaMayClean()) {
-          window.electronAPI?.chatgptSocketWarmup?.(
-            cleanupPlanPrompt(
-              getEffectiveCleanupModel(),
-              ReasoningService.cleanupSystemPrompt(getAgentName()),
-              settings.cleanupReasoningEffort
-            )
-          );
-        }
+        if (mode === "luna-only") this._warmLuna();
         if (mode === "local-and-luna" || mode === "local-only") {
           void this._warmLocalCleanup(promise);
         }
@@ -2481,8 +2476,8 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (!entry.frozen) {
       entry.frozen = true;
       if (entry.status === "pending") entry.status = "late";
-      // Prefills and guesses then use the prompt with the field-context rules.
-      if (entry.value && this._lunaMayClean()) {
+      // Only Luna-only warmed up before the field was known.
+      if (entry.value && this.cleanupMode === "luna-only") {
         window.electronAPI?.chatgptSocketSetPrompt?.(
           cleanupPlanPrompt(
             getEffectiveCleanupModel(),
@@ -2495,14 +2490,11 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     return entry.value;
   }
 
-  // A long draft can pick Luna before release. A short final still stays local
-  // unless it contains Cyrillic or Greek letters.
+  // A draft may shrink or grow when the final transcript arrives.
   async _resolveCleanupRoute(text) {
     if (!this._cleanupModePromise) this.beginCleanupMode();
     await this._cleanupModePromise;
-    if (!this.cleanupRoute || isShortDictation(text)) {
-      this.cleanupRoute = cleanupRouteFor(this.cleanupMode, text);
-    }
+    this.cleanupRoute = cleanupRouteFor(this.cleanupMode, text);
     return this.cleanupRoute;
   }
 
@@ -3995,12 +3987,19 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     }
   }
 
-  // Prefills and guesses go to Luna while Luna may still clean this dictation:
-  // in local-and-luna until the route is local, since an unused one is only
-  // dropped. Never in local-only or none.
+  // Keep Kiita drafts running even before Luna may receive any text.
   _lunaMayClean() {
     return (
       this.cleanupRoute === "luna" || (this.cleanupMode === "local-and-luna" && !this.cleanupRoute)
+    );
+  }
+
+  _canReadAhead(text) {
+    if (this.cleanupMode === "luna-only") return !isShortDictation(text);
+    return (
+      this._cleanupGuess?.lunaStarted &&
+      !this.cleanupRoute &&
+      !isShortDictation(text, LUNA_READ_AHEAD_AFTER_WORDS)
     );
   }
 
@@ -4041,7 +4040,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     guess.releasedAt = releasedAt;
     const liveText = this._liveText();
     const prefillText = textBeforeLastWord(liveText);
-    const sent = prefillText && !isShortDictation(liveText) && this._lunaMayClean();
+    const sent = prefillText && this._canReadAhead(liveText);
     const live = this._localLive;
     if (sent)
       window.electronAPI?.chatgptSocketPrefill?.(
@@ -4155,8 +4154,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         samples >= pauseSamples() &&
         performance.now() >= live.speechEndAt + LOCAL_LIVE_PAUSE_MS &&
         words !== guess.text &&
-        !isShortDictation(words) &&
-        this._lunaMayClean()
+        this._canReadAhead(words)
       ) {
         guess.text = words;
         logger.debug("Early cleanup sent", { afterReleaseMs: null }, "streaming");
@@ -4180,21 +4178,17 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
   _rollCleanupPrefill() {
     const guess = this._cleanupGuess;
     const liveText = this._liveText();
-    // A dictation that reaches 50 words before release goes to Luna. The stop
-    // sets isProcessing before it waits for a mic swap, so text that arrives
-    // during that wait does not count.
+    if (!guess || guess.prefilling || guess.releasedAt !== null || this.isProcessing) return;
     if (
       this.cleanupMode === "local-and-luna" &&
       !this.cleanupRoute &&
-      guess?.releasedAt === null &&
-      !this.isProcessing &&
-      isLongDictation(liveText)
+      !guess.lunaStarted &&
+      !isShortDictation(liveText, LUNA_READ_AHEAD_AFTER_WORDS)
     ) {
-      this.cleanupRoute = "luna";
+      this._warmLuna(!!this._fieldContextNow());
+      guess.lunaStarted = true;
     }
-    if (!this._lunaMayClean()) return;
-    // After release, the prefill at release takes over.
-    if (!guess || guess.prefilling || guess.releasedAt !== null) return;
+    if (!this._canReadAhead(liveText)) return;
     const live = this._localLive;
     const closed =
       live?.finished &&
@@ -4203,11 +4197,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
         ROLLING_PREFILL_WORDS;
     const text = closed ? live.finished : textBeforeLastWord(liveText);
     const words = text.split(/\s+/).filter(Boolean).length;
-    if (
-      (!closed && words - guess.prefillWords < ROLLING_PREFILL_WORDS) ||
-      isShortDictation(liveText)
-    )
-      return;
+    if (!closed && words - guess.prefillWords < ROLLING_PREFILL_WORDS) return;
     if (!closed) guess.prefillWords = words;
     guess.prefilling = true;
     guess.rollingPrefills += 1;
@@ -4241,7 +4231,7 @@ registerProcessor("pcm-streaming-processor", PCMStreamingProcessor);
     if (now < this._streamingSpeechEndAt + EARLY_CLEANUP_AFTER_SPEECH_MS) return;
     if (now < this._streamingTextAt + EARLY_CLEANUP_QUIET_MS) return;
     const text = (this.streamingFinalText || this.streamingPartialText || "").trim();
-    if (text === guess.text || isShortDictation(text)) return;
+    if (text === guess.text || !this._canReadAhead(text)) return;
     guess.text = text;
     logger.debug(
       "Early cleanup sent",

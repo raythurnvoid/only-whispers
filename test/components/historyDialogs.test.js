@@ -492,8 +492,8 @@ test("an item can't be edited while it is transcribed again, also after a page c
 });
 
 test("an item stays locked while Qwen takes over from Luna, and a later edit is kept", async (t) => {
-  // From 50 words, Luna cleans up first.
-  const raw = "word ".repeat(50).trim();
+  // From 101 words, Luna cleans up first.
+  const raw = "word ".repeat(101).trim();
   let text = raw;
   const items = [row()];
   const page = await showHome(t, {

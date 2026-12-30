@@ -2,6 +2,14 @@
 
 Keep this file current. After each measurement, add or fix the numbers here, with the date, the number of runs and the setup. Mark old results that a newer test replaced. Never put the user's dictated text here.
 
+## Gemma up to 100 words (2026-12-30)
+
+Windows, RTX 4060 Laptop, 0.1.88. On 150 recordings, the first attempts had 42 meaning errors with Gemma and 41 with Luna, counting the original text if cleanup failed. On 142 pairs accepted by both app checks, each had 38 errors. Gemma finished first 137 times and saved a median 766 ms from transcript ready to checked answer. All five losses were the first request after a runner start. These times exclude startup, opening sockets, speech recognition and paste.
+
+At 50–99 words Gemma won 37 of 42 accepted pairs and saved a median 762 ms. Each model had 14 meaning errors in those pairs. No recording had exactly 100 words. The user chose Gemma through 100 final words for speed. The old 50-word switch came from Qwen.
+
+When both are available, Luna starts reading at 76 live words. Of 1,925 saved recordings with duration, 230 had at least 76 words. The shortest of those lasted 23.2 s. The fastest average was 104 words in 30.8 s. Wait 15 s instead of 10 s for the first Kiita draft. This leaves about 7.5 s at that average speed. There are no saved word times to rule out faster bursts.
+
 ## Gemma 4 E2B replaces Qwen 3.5 4B (2026-12-29)
 
 The user decided to switch without a new comparison. What we know is from the test of 2026-12-27 below, 60 tuning requests and a smoke test. RTX 4060 Laptop, b13146, the app's own path beside the open app.

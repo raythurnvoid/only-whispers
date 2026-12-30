@@ -21,8 +21,9 @@ class FakeSocket extends EventEmitter {
   static OPEN = 1;
   static instances = [];
   static count = 0;
-  constructor() {
+  constructor(_url, { headers }) {
     super();
+    this.authorization = headers.Authorization;
     this.readyState = FakeSocket.OPEN;
     this.index = FakeSocket.instances.push(this) - 1;
     this.sent = [];
@@ -56,7 +57,7 @@ class FakeSocket extends EventEmitter {
 }
 
 // Loads a fresh socket module with ws, the auth and the logger stubbed.
-function loadSocket() {
+function loadSocket(getAccessToken = async () => token) {
   token = "token";
   delete require.cache[modulePath];
   FakeSocket.instances = [];
@@ -65,7 +66,7 @@ function loadSocket() {
     if (request === "ws") return FakeSocket;
     if (request === "./chatgptAuth") {
       return {
-        getAccessToken: async () => token,
+        getAccessToken,
         onStatusChange: (listener) => {
           statusChanged = listener;
         },
@@ -89,6 +90,16 @@ const inputText = (body) => body.input.map((item) => item.content[0].text);
 
 const local = { parakeet: true };
 const rolling = { ...local, rolling: true };
+
+test("a cold cleanup gets a fresh token before opening the first socket", async () => {
+  const socket = loadSocket(async () => {
+    assert.equal(FakeSocket.instances.length, 0);
+    return "new-access";
+  });
+  const result = await socket.createResponse(cleanupBody("one two three four five"), 1000);
+  assert.equal(FakeSocket.instances[0].authorization, "Bearer new-access");
+  assert.equal(result.text, "Hi from socket 0.");
+});
 
 test("unfinished Luna cleanup leaves only progress metadata on disk", async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "dictation-progress-"));
@@ -708,6 +719,21 @@ test("setPrompt changes the next reads' prompt and keeps the warm sockets", asyn
     1000
   );
   assert.equal(result.prefilled, true, "the read with the new prompt is continued");
+});
+
+test("signing back in cannot start delayed reads for the previous account", async () => {
+  const socket = loadSocket();
+  socket.cancelReads(); // Recording starts with Gemma.
+  statusChanged({ signedIn: false });
+  token = "new-token";
+  statusChanged({ signedIn: true });
+  await socket.warmup(prompt); // The draft reached 76 words.
+  await socket.prefillTranscript("previous account ", rolling);
+  assert.equal(FakeSocket.instances.length, 0);
+
+  socket.cancelReads(); // Next recording.
+  await socket.warmup(prompt);
+  assert.equal((await socket.prefillTranscript("new recording ", rolling)).success, true);
 });
 
 test("setPrompt after a sign-out cannot turn the reads back on", async () => {
