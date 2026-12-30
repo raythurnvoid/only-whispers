@@ -8,6 +8,8 @@ const { createHmac } = require("node:crypto");
 const { pcm16Mono16kWav } = require("./harness/wavFixtures");
 const { CudaSpeech } = require("../../src/helpers/cudaSpeech");
 const { ServiceSpeech } = require("../../src/helpers/serviceSpeech");
+const { LocalCleanup } = require("../../src/helpers/localCleanup");
+const { ServiceCleanup } = require("../../src/helpers/serviceCleanup");
 const { LocalSpeechModel } = require("../../src/helpers/localModel");
 
 const KEY = "job-key";
@@ -206,7 +208,12 @@ test("the installed service is used only with normal Windows rights", async (t) 
     else process.env.MODELKETTLE_HOME = MODELKETTLE_HOME;
     fs.rmSync(folder, { recursive: true, force: true });
   });
-  const select = () => new LocalSpeechModel(folder).cuda;
+  const select = () => {
+    const { cuda, cleanup } = new LocalSpeechModel(folder);
+    const Cleanup = cuda.constructor === ServiceSpeech ? ServiceCleanup : LocalCleanup;
+    assert.equal(cleanup.constructor, Cleanup, "speech and cleanup choose the same way");
+    return cuda;
+  };
   fs.mkdirSync(path.join(folder, "cuda-speech"));
   fs.writeFileSync(path.join(folder, "cuda-speech", "use-modelkettle"), "");
   assert.equal(select().constructor, CudaSpeech, "the old flag alone does nothing");

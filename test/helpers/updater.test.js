@@ -324,7 +324,8 @@ test("Install lets the speech and cleanup programs end first, at most 8 seconds"
   t.mock.timers.enable({ apis: ["setTimeout"] });
 
   let ended = false;
-  register("speech", async () => {
+  register("speech", async (forUpdate) => {
+    assert.equal(forUpdate, true, "the shared model stays loaded for the new version");
     await new Promise((resolve) => setTimeout(resolve, 1500));
     ended = true;
   });

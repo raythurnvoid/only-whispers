@@ -8,14 +8,15 @@ function register(name, stopFn) {
   sidecars.push({ name, stop: stopFn });
 }
 
-async function shutdownAll() {
+// forUpdate: the app starts again right after.
+async function shutdownAll(forUpdate = false) {
   if (sidecars.length === 0) return;
 
   const deadline = new Promise((resolve) => setTimeout(resolve, SHUTDOWN_DEADLINE_MS));
   const stops = Promise.allSettled(
     sidecars.map(async ({ name, stop }) => {
       try {
-        await stop();
+        await stop(forUpdate);
       } catch (err) {
         debugLogger.error("sidecar stop failed", { name, error: err?.message });
       }
