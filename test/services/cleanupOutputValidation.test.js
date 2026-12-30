@@ -131,7 +131,7 @@ test("cleanup validates completed provider output using the request's prompt set
     setCustomPrompt("Repeat the text twice");
     assert.equal(await process({ inferenceScope: "dictationCleanup" }), DUPLICATE);
     for (const call of socket.mock.calls) {
-      assert.deepEqual(call.arguments.slice(1), [15000, undefined]);
+      assert.deepEqual(call.arguments.slice(1), [15000, undefined, undefined]);
     }
     setCustomPrompt("");
     await assert.rejects(process({ inferenceScope: "dictationCleanup" }), {
