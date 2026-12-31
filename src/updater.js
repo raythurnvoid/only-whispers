@@ -198,7 +198,7 @@ class UpdateManager {
     this.isStopping = true;
     // The installer would cut a dictation that starts now.
     this.windowManager?.setOnboardingActive(true);
-    await shutdownAll();
+    await shutdownAll(true);
     this.isStopping = false;
     // Silent on Windows, so the NSIS installer shows no wizard; relaunch after.
     // macOS ignores both arguments: Squirrel.Mac swaps the app and relaunches it.

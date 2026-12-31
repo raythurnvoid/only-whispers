@@ -1,16 +1,23 @@
 const fs = require("fs");
 const http = require("http");
-const os = require("os");
 const path = require("path");
 const { createInterface } = require("readline");
 const { once } = require("events");
-const { execFile } = require("child_process");
-const { createHmac, randomBytes } = require("crypto");
-const { promisify } = require("util");
+const { randomBytes } = require("crypto");
 const { setTimeout: sleep } = require("timers/promises");
 const { CudaSpeech, REVISION, FILE, CHECKSUM, SILENCE, fileId } = require("./cudaSpeech");
 const { newWav, toFloat } = require("./parakeetWorker");
-const { pluginEnv } = require("./pluginHost");
+const {
+  programPath,
+  hasCudaFiles,
+  newConnection,
+  readAnswer,
+  request,
+  refusal,
+  connect,
+  prove,
+  shareModel,
+} = require("./modelkettle");
 
 // Kiita in modelkettle, a program that loads the model once for all apps of the user. It
 // belongs to no app and ends by itself. Another app brings it. Without it, our own program does the
@@ -18,44 +25,6 @@ const { pluginEnv } = require("./pluginHost");
 const NAME = `cattworks/kiita-nano-gguf@${REVISION}/${FILE}#sha256:${CHECKSUM}`;
 // Time to connect. The first card load can take longer.
 const START_MS = 20000;
-
-// One new connection for the proof and the request after it, and never a second one. Else another
-// program could take the address of the service in between. This agent also never uses a proxy.
-function newConnection() {
-  const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
-  const connect = agent.createConnection;
-  let used = false;
-  agent.createConnection = (options, done) => {
-    if (used) return void done(new Error("The speech service is gone."));
-    used = true;
-    return connect.call(agent, options);
-  };
-  return agent;
-}
-
-async function readAnswer(answer) {
-  const body = JSON.parse(Buffer.concat(await answer.toArray()).toString());
-  return { status: answer.statusCode, body };
-}
-
-function request(url, options, body) {
-  return new Promise((resolve, reject) => {
-    http
-      .request(url, options, (answer) => readAnswer(answer).then(resolve, reject))
-      .on("error", reject)
-      .end(body);
-  });
-}
-
-function refusal({ status, body }) {
-  const { message, param, code } = body.error ?? {};
-  // Two builds report 0.4.0. Only the newer one accepts the library names.
-  const reason =
-    status === 400 && param === "device"
-      ? "Update modelkettle. This build cannot select a GPU library."
-      : (message ?? "Invalid speech service answer.");
-  return Object.assign(new Error(reason), { status, param, code });
-}
 
 function wrongDevice() {
   return Object.assign(new Error("The speech service used the wrong GPU library."), {
@@ -108,14 +77,9 @@ class ServiceSpeech extends CudaSpeech {
     this.failures = 0;
     // What `connect` printed. Null while our own program does the work.
     this.service = null;
-    this.program = ServiceSpeech.program;
+    this.program = programPath();
     const folder = `hub/models--cattworks--kiita-nano-gguf/snapshots/${REVISION}`;
     this.sharedModel = path.join(path.dirname(this.program), folder, FILE);
-  }
-
-  static get program() {
-    const home = process.env.MODELKETTLE_HOME ?? path.join(os.userInfo().homedir, ".modelkettle");
-    return path.join(home, "modelkettle.exe");
   }
 
   // The service checks the model file, and start() prepares the rest.
@@ -163,12 +127,8 @@ class ServiceSpeech extends CudaSpeech {
         retry = next;
       };
       if (!retry) {
-        // runsKiita already checked the NVIDIA driver. The service verifies its own CUDA files.
-        const folder = path.join(path.dirname(this.program), "versions", "cuda-b13146");
-        const files = ["ggml-cuda.dll", "cublas64_12.dll", "cublasLt64_12.dll", "cudart64_12.dll"];
-        this.backend = files.every((name) => fs.existsSync(path.join(folder, name)))
-          ? "cuda"
-          : "vulkan";
+        // runsKiita already checked the NVIDIA driver.
+        this.backend = hasCudaFiles() ? "cuda" : "vulkan";
         await this.connect().catch(failedHold);
       }
       if (retry?.repair) {
@@ -207,31 +167,8 @@ class ServiceSpeech extends CudaSpeech {
     }
   }
 
-  // Create only folders below the home. A recursive mkdir can undo a removal during a retry.
-  async makeSharedFolder(folder) {
-    let dir = path.dirname(this.program);
-    for (const name of path.relative(dir, folder).split(path.sep)) {
-      dir = path.join(dir, name);
-      try {
-        await fs.promises.mkdir(dir);
-      } catch (error) {
-        if (error.code !== "EEXIST") throw error;
-      }
-    }
-  }
-
-  // A second name for our model file, in the folder of the service.
-  async shareModel() {
-    const next = `${this.sharedModel}.${randomBytes(8).toString("hex")}`;
-    await this.makeSharedFolder(path.dirname(next));
-    try {
-      // Windows can't make a link on another drive.
-      await fs.promises.link(this.model, next).catch(() => fs.promises.copyFile(this.model, next));
-      // Windows refuses it while the service uses the file that is there.
-      await fs.promises.rename(next, this.sharedModel).catch(() => {});
-    } finally {
-      await fs.promises.rm(next, { force: true });
-    }
+  shareModel() {
+    return shareModel(this.model, this.sharedModel);
   }
 
   async connect() {
@@ -242,15 +179,7 @@ class ServiceSpeech extends CudaSpeech {
     );
     const signal = AbortSignal.any([this.controller.signal, limit.signal]);
     try {
-      const { stdout } = await promisify(execFile)(this.program, ["connect"], {
-        // Our own environment has the user's API keys.
-        env: { ...pluginEnv(), MODELKETTLE_HOME: process.env.MODELKETTLE_HOME },
-        windowsHide: true,
-        signal,
-      });
-      this.service = JSON.parse(stdout);
-      if (this.service.contract.localeCompare("0.4", "en", { numeric: true }) < 0)
-        throw new Error("Speech needs modelkettle 0.4 or newer.");
+      this.service = await connect("0.4", signal);
       await this.hold(signal, timer);
     } finally {
       clearTimeout(timer);
@@ -356,17 +285,8 @@ class ServiceSpeech extends CudaSpeech {
     this.onLoss?.(reason);
   }
 
-  // Another program can have the address now, so ask for the proof before the sound.
-  async prove(agent, signal) {
-    const { url, proof_key: key } = this.service;
-    const nonce = randomBytes(16).toString("hex");
-    const { body } = await request(`${url}/v1/service?nonce=${nonce}`, {
-      agent,
-      signal: AbortSignal.any([signal, AbortSignal.timeout(1000)]),
-    });
-    if (body.proof === createHmac("sha256", key).update(nonce).digest("hex")) return;
-    agent.destroy();
-    throw new Error("The speech service is gone.");
+  prove(agent, signal) {
+    return prove(this.service, agent, signal);
   }
 
   async send(pcm, terms, isDraft, signal, held) {

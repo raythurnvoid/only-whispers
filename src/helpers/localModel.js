@@ -11,6 +11,8 @@ const { LocalCleanup } = require("./localCleanup");
 const { cleanupBuild } = require("./cleanupRuntime");
 const { CudaSpeech, MODEL: KIITA, REVISION: KIITA_REVISION } = require("./cudaSpeech");
 const { ServiceSpeech } = require("./serviceSpeech");
+const { ServiceCleanup } = require("./serviceCleanup");
+const { programPath } = require("./modelkettle");
 const { writeDictationTiming } = require("./startTimingLog");
 
 // NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0), quantized by the sherpa-onnx project.
@@ -51,13 +53,16 @@ class LocalSpeechModel {
     this.logger = logger;
     if (process.platform === "win32" && process.arch === "x64") {
       this.gpu = new GpuSpeech(userDataPath, logger, () => this.preloadGpuWorker());
-      this.cleanup = new LocalCleanup(userDataPath, logger, this.gpu);
-      const usesService = fs.existsSync(ServiceSpeech.program);
-      const Speech = usesService && ServiceSpeech.hasNormalRights() ? ServiceSpeech : CudaSpeech;
-      if (usesService && Speech === CudaSpeech) {
+      const hasService = fs.existsSync(programPath());
+      const usesService = hasService && ServiceSpeech.hasNormalRights();
+      if (hasService && !usesService) {
         const error = "Could not confirm normal Windows rights.";
         logger?.warn("Speech does not use modelkettle", { error }, "gpu-speech");
+        logger?.warn("Cleanup does not use modelkettle", { error }, "local-cleanup");
       }
+      const Cleanup = usesService ? ServiceCleanup : LocalCleanup;
+      this.cleanup = new Cleanup(userDataPath, logger, this.gpu);
+      const Speech = usesService ? ServiceSpeech : CudaSpeech;
       this.cuda = new Speech(userDataPath, this.cleanup, logger);
       this.cuda.onLoss = (reason) => {
         const { cuda, cleanup } = this;
@@ -904,5 +909,5 @@ module.exports = {
   },
   cleanLocally: (systemPrompt, text, options) =>
     getModel().runner.clean(systemPrompt, text, options),
-  stopLocalCleanup: async () => (await getModel().runnerChoice)?.shutdown(),
+  stopLocalCleanup: async (forUpdate) => (await getModel().runnerChoice)?.shutdown(forUpdate),
 };

@@ -364,7 +364,8 @@ class LocalCleanup {
       // The runner or the download starts again by itself, also at launch.
       retrying:
         !!this.retryAt || (state === "missing" && !this.removed && (await this.wasRequested())),
-      // "gpu": no dedicated GPU; "memory": not enough free GPU memory.
+      // "gpu": no dedicated GPU; "memory": not enough free GPU memory; "busy": the shared
+      // service can't take the model now.
       problem: this.runtimeError ? this.problem : undefined,
       error: this.installError,
       totalBytes,
@@ -1185,6 +1186,7 @@ class LocalCleanup {
 
   // examples: user and assistant turns that go before the request.
   // json: the answer is {"position", "text"}, the position decided first.
+  // priority: "live" for a dictation, whose cleanup waits for the early read of its rules.
   async complete(
     connection,
     systemPrompt,
@@ -1193,27 +1195,37 @@ class LocalCleanup {
     timeoutMs,
     signal,
     examples = [],
-    json = false
+    json = false,
+    priority = "live"
   ) {
+    const job = {
+      messages: [
+        { role: "system", content: systemPrompt },
+        ...examples,
+        { role: "user", content: userText },
+      ],
+      temperature: 0,
+      max_tokens: maxTokens,
+      ...(json && { response_format: CLEANUP_JSON }),
+    };
+    const limit = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+    return this.send(connection, job, limit, priority);
+  }
+
+  // Only the shared service has a priority (serviceCleanup.js).
+  async send(connection, job, signal) {
     connection.openRequests++;
     const done = () => connection.openRequests--;
     const response = await fetch(connection.url + "/v1/chat/completions", {
       method: "POST",
       redirect: "error",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
+      signal,
       headers: { Authorization: "Bearer " + connection.key, "Content-Type": "application/json" },
       body: JSON.stringify({
-        messages: [
-          { role: "system", content: systemPrompt },
-          ...examples,
-          { role: "user", content: userText },
-        ],
-        temperature: 0,
-        max_tokens: maxTokens,
+        ...job,
         cache_prompt: true,
         chat_template_kwargs: { enable_thinking: false },
         stream: false,
-        ...(json && { response_format: CLEANUP_JSON }),
       }),
     }).catch((error) => {
       // The server can still work on a request that we ended.
@@ -1360,7 +1372,7 @@ class LocalCleanup {
   async answer(
     systemPrompt,
     userText,
-    { budgetText = userText, examples = [], json = false, recordingId, cancel } = {},
+    { budgetText = userText, examples = [], json = false, recordingId, cancel, priority } = {},
     signal
   ) {
     const connection = this.isReady() && this.connection;
@@ -1387,7 +1399,8 @@ class LocalCleanup {
       signal ? SLOW_TIMEOUT_MS : REQUEST_MS + maxTokens * 30,
       AbortSignal.any([signal ?? this.controller.signal, ...(cancel ? [cancel] : [])]),
       examples,
-      json
+      json,
+      priority
     )
       .finally(() => {
         clearTimeout(timer);
@@ -1412,6 +1425,7 @@ class LocalCleanup {
             outputTokens: choice?.timings?.predicted_n,
             outputMs: Math.round(choice?.timings?.predicted_ms ?? 0),
             tokensPerSecond: Math.round(choice?.timings?.predicted_per_second ?? 0),
+            ...(choice?.serviceMs !== undefined && { serviceMs: choice.serviceMs }),
           });
           if (choice?.finish_reason !== "stop" || !text) {
             throw new Error("Local cleanup returned an incomplete answer.");
@@ -1485,4 +1499,13 @@ class LocalCleanup {
   }
 }
 
-module.exports = { LocalCleanup, pickDevice, BUILD, RUNTIME_BYTES, RUNTIME_HASHES };
+module.exports = {
+  LocalCleanup,
+  pickDevice,
+  BUILD,
+  MODEL,
+  REVISION: REVISIONS[MODEL],
+  CHECKSUM: MODEL_DOWNLOAD[3],
+  RUNTIME_BYTES,
+  RUNTIME_HASHES,
+};

@@ -1233,7 +1233,7 @@ if (gotSingleInstanceLock) {
       // Quit must proceed for the installer to run, so no preventDefault;
       // sidecar shutdown is best-effort (the reaper cleans up orphans on relaunch).
       performSyncTeardown();
-      sidecarRegistry.shutdownAll().catch(() => {});
+      sidecarRegistry.shutdownAll(true).catch(() => {});
       return;
     }
     event.preventDefault();
