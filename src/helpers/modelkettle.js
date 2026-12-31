@@ -27,16 +27,20 @@ function hasCudaFiles() {
 }
 
 // File.Move on Windows refuses to replace a file. Node's rename can overwrite the other app's copy.
-// Check each copy outside the service folder, away from the thread that handles dictation.
+// Check each copy outside the CUDA folder, away from the thread that handles dictation.
 const copyCuda = `
 $ErrorActionPreference = 'Stop'
 foreach ($file in (ConvertFrom-Json $env:OW_FILES)) {
-  $next = [IO.Path]::Combine($env:OW_STAGE, $file.name)
   $dest = [IO.Path]::Combine($env:OW_CUDA, $file.name)
+  if ([IO.File]::Exists($dest)) { continue }
+  $next = [IO.Path]::Combine($env:OW_STAGE, 'part')
   [IO.File]::Copy([IO.Path]::Combine($env:OW_SOURCE, $file.name), $next)
   if ((Get-FileHash -LiteralPath $next).Hash -ne $file.hash) { throw 'Wrong CUDA file' }
   try { [IO.File]::Move($next, $dest) }
-  catch { if (![IO.File]::Exists($dest)) { throw } }
+  catch {
+    if (![IO.File]::Exists($dest)) { throw }
+    [IO.File]::Delete($next)
+  }
 }
 exit 0
 `;

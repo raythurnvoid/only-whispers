@@ -335,7 +335,10 @@ test("startup copies CUDA in the background without making dictation wait", wind
     await cleanup.install({ automatic: true });
     await until(() => statfs.mock.callCount(), "copy started");
     assert.equal(cleanup.availability(), false, "dictation can use its fallback now");
-    await assert.rejects(clean(cleanup), /not ready/);
+    await assert.rejects(
+      Promise.race([clean(cleanup), sleep(500).then(() => "dictation waited")]),
+      /not ready/
+    );
     assert.equal(service.jobs.length, 0);
   } finally {
     pending.resolve({ bavail: 100, bsize: 4096 });
@@ -375,6 +378,7 @@ test("a competing app can supply a file after the disk check", windows, async (t
   t.mock.method(fs.promises, "mkdtemp", async (prefix) => {
     const stage = await mkdtemp(prefix);
     fs.writeFileSync(last, "winner");
+    fs.unlinkSync(path.join(cleanup.directory, dlls[3]));
     return stage;
   });
   await copyCudaFiles(cleanup.directory, RUNTIME_HASHES);
