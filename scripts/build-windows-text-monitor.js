@@ -151,7 +151,8 @@ function tryCompile() {
 async function main() {
   ensureDir(outputDir);
 
-  if (isBinaryUpToDate()) {
+  // CI and release builds must use this checkout even if a download is newer.
+  if (!process.env.CI && isBinaryUpToDate()) {
     log("Binary is up to date, skipping build");
     return;
   }

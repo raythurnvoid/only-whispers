@@ -9,6 +9,28 @@ const { spawnSync } = require("node:child_process");
 // a PC that someone uses, or next to other tests. The Test workflow runs it alone.
 const skip = !process.env.REAL_PASTE_TEST && "only in its own step of the Test workflow";
 
+test(
+  "Windows reads a Chromium editor after deleting its last words",
+  { skip, timeout: 120_000 },
+  (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "field-editor-"));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const file = path.join(directory, "checks.log");
+    const result = spawnSync(
+      require("electron"),
+      [
+        path.join(__dirname, "../native/windowsFieldEditor.js"),
+        file,
+        `--user-data-dir=${directory}`,
+      ],
+      { encoding: "utf8", timeout: 110_000 }
+    );
+    if (fs.existsSync(file)) t.diagnostic(fs.readFileSync(file, "utf8"));
+    assert.equal(result.status, 0, result.error?.message ?? result.stderr);
+    assert.ok(fs.readFileSync(file, "utf8").endsWith("complete\n"));
+  }
+);
+
 const PASTED = { code: 0, output: "PASTE_OK OnlyWhispersPasteTest ctrl+v", keys: 4 };
 const PASTED_IN_TERMINAL = { code: 0, output: "PASTE_OK mintty ctrl+shift+v", keys: 6 };
 const REFUSED = { code: 3, output: "OTHER_WINDOW target.exe", keys: 0, texts: ["", ""] };

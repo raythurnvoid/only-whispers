@@ -100,6 +100,8 @@ test("field diagnostics keep the last failed step and range facts without text",
     "RANGES 1 0",
     "BOUNDS 1 1",
     "STEP end_caret",
+    "CARET previous_compare",
+    "REFUSED 1 0",
     "UNKNOWN",
   ]).isFocusedEditable(target, 5000, { allowSelection: true, fieldContext, details });
   assert.deepEqual(details, {
@@ -109,7 +111,40 @@ test("field diagnostics keep the last failed step and range facts without text",
     usedCaret: false,
     startCompare: 1,
     endCompare: 1,
+    caretCheck: "previous_compare",
+    actual: 1,
+    expected: 0,
   });
+});
+
+test("a failed Windows call reports the code without pretending it returned a value", async () => {
+  const details = {};
+  await printing([
+    "EDITABLE",
+    "FIELD_CONTEXT 1",
+    "STEP end_caret",
+    "CARET move_caret",
+    "HRESULT -2147220991",
+    "UNKNOWN",
+  ]).isFocusedEditable(target, 5000, { allowSelection: true, fieldContext, details });
+  assert.deepEqual(details, {
+    step: "end_caret",
+    reason: "unavailable",
+    caretCheck: "move_caret",
+    hresult: -2147220991,
+  });
+});
+
+test("unknown helper labels never reach diagnostics", async () => {
+  const details = {};
+  await printing([
+    "EDITABLE",
+    "FIELD_CONTEXT 1",
+    "STEP end_caret",
+    "CARET private",
+    "UNKNOWN",
+  ]).isFocusedEditable(target, 5000, { allowSelection: true, fieldContext, details });
+  assert.deepEqual(details, { step: "end_caret", reason: "unavailable" });
 });
 
 test("only an explicit non-editable verdict rules out a field", async () => {
