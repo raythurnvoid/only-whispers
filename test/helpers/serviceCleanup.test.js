@@ -368,6 +368,20 @@ test("a damaged copy stays hidden and two apps can finish it together", windows,
   assert.equal(fs.readFileSync(path.join(folder, dlls[3]), "utf8"), dlls[3]);
 });
 
+test("a competing app can supply a file after the disk check", windows, async (t) => {
+  const { cleanup, folder } = await withoutCuda(t);
+  const last = path.join(folder, dlls[3]);
+  const { mkdtemp } = fs.promises;
+  t.mock.method(fs.promises, "mkdtemp", async (prefix) => {
+    const stage = await mkdtemp(prefix);
+    fs.writeFileSync(last, "winner");
+    return stage;
+  });
+  await copyCudaFiles(cleanup.directory, RUNTIME_HASHES);
+  assert.equal(fs.readFileSync(last, "utf8"), "winner", "never replace the winner");
+  assert.equal(hasCudaFiles(), true);
+});
+
 test("a wrong file in the hub is replaced once", async (t) => {
   const { cleanup, own, start } = await setup(t, { install: false });
   fs.mkdirSync(path.dirname(cleanup.sharedModel), { recursive: true });
