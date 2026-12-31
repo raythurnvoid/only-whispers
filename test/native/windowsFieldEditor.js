@@ -55,7 +55,14 @@ async function run() {
       return;
     }
     assert.ok(context?.before?.replaceAll("\u00a0", " ") === expected, name + " before");
-    assert.ok(!context.selected && !context.after, name + " read past field");
+    assert.ok(!context.selected, name + " unexpected selection");
+    // Chromium can leave a placeholder <br> after the caret in an empty paragraph.
+    if (!expected && context.after) {
+      const breaks = await evaluate("box.querySelectorAll('br').length");
+      const lineBreak = /^(?:\r\n?|\n)$/.test(context.after);
+      report(`${name} breaks=${breaks} afterLength=${context.after.length} lineBreak=${lineBreak}`);
+      assert.ok(breaks === 1 && lineBreak, name + " unexpected content after caret");
+    } else assert.ok(!context.after, name + " read past field");
   };
 
   await fill("We can finish today");
