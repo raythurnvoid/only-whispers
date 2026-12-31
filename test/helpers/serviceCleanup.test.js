@@ -352,19 +352,24 @@ test("startup copies CUDA in the background without making dictation wait", wind
   }
 });
 
-test("a damaged copy stays hidden and two apps can finish it together", windows, async (t) => {
+test("a damaged CUDA copy stays hidden", windows, async (t) => {
   const { start, cleanup, logs, folder } = await withoutCuda(t);
-  const last = path.join(cleanup.directory, dlls[3]);
-  fs.writeFileSync(last, "broken");
+  fs.writeFileSync(path.join(cleanup.directory, dlls[3]), "broken");
   await start();
   assert.equal(hasCudaFiles(), false, "no complete set after a failed copy");
   assert.equal(fs.existsSync(path.join(folder, dlls[3])), false, "never publish a bad copy");
   assert.equal(await clean(cleanup), "Own.");
   assert.equal(logs.filter(([m]) => m === "Cleanup does not use modelkettle").length, 1);
   assert.deepEqual(fs.readdirSync(path.dirname(folder)), ["cuda-b13146"]);
+  assert.deepEqual(fs.readdirSync(folder).sort(), dlls.slice(0, 3).sort());
+});
+
+test("two apps can finish a partial CUDA copy together", windows, async (t) => {
+  const { cleanup, folder } = await withoutCuda(t);
+  fs.mkdirSync(folder);
   const first = path.join(folder, dlls[0]);
   fs.writeFileSync(first, "already here");
-  fs.writeFileSync(last, dlls[3]);
+  for (const name of dlls.slice(1, 3)) fs.writeFileSync(path.join(folder, name), name);
   await Promise.all([1, 2].map(() => copyCudaFiles(cleanup.directory, RUNTIME_HASHES)));
   assert.equal(hasCudaFiles(), true, "second app sees a complete set");
   assert.equal(fs.readFileSync(first, "utf8"), "already here", "keep an existing file");
