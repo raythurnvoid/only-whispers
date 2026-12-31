@@ -3,10 +3,10 @@ const http = require("http");
 const path = require("path");
 const { createInterface } = require("readline");
 const { setTimeout: sleep } = require("timers/promises");
-const { LocalCleanup, MODEL, REVISION, CHECKSUM } = require("./localCleanup");
+const { LocalCleanup, MODEL, REVISION, CHECKSUM, RUNTIME_HASHES } = require("./localCleanup");
 const {
   programPath,
-  hasCudaFiles,
+  copyCudaFiles,
   newConnection,
   readAnswer,
   request,
@@ -100,13 +100,14 @@ class ServiceCleanup extends LocalCleanup {
   }
 
   async startService(signal) {
-    if (!hasCudaFiles()) throw new Error("It is not installed or has no CUDA files.");
+    if (!fs.existsSync(programPath())) throw new Error("It is not installed.");
     const ownModel = path.join(this.directory, MODEL);
     const waits = [...GONE_WAITS];
     let repaired = false;
     for (;;) {
       const limit = AbortSignal.any([signal, AbortSignal.timeout(START_MS)]);
       const service = await connect("0.5", limit);
+      await copyCudaFiles(this.directory, RUNTIME_HASHES, signal);
       if (!fs.existsSync(this.sharedModel)) await shareModel(ownModel, this.sharedModel);
       try {
         return await this.hold(service, signal);

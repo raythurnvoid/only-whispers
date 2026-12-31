@@ -16,10 +16,63 @@ function programPath() {
   return path.join(home, "modelkettle.exe");
 }
 
+function cudaFolder() {
+  return path.join(path.dirname(programPath()), "versions", "cuda-b13146");
+}
+
 // The service verifies the files itself.
 function hasCudaFiles() {
-  const folder = path.join(path.dirname(programPath()), "versions", "cuda-b13146");
+  const folder = cudaFolder();
   return CUDA_FILES.every((name) => fs.existsSync(path.join(folder, name)));
+}
+
+// File.Move on Windows refuses to replace a file. Node's rename can overwrite the other app's copy.
+// Check each copy outside the service folder, away from the thread that handles dictation.
+const copyCuda = `
+$ErrorActionPreference = 'Stop'
+foreach ($file in (ConvertFrom-Json $env:OW_FILES)) {
+  $next = [IO.Path]::Combine($env:OW_STAGE, $file.name)
+  $dest = [IO.Path]::Combine($env:OW_CUDA, $file.name)
+  [IO.File]::Copy([IO.Path]::Combine($env:OW_SOURCE, $file.name), $next)
+  if ((Get-FileHash -LiteralPath $next).Hash -ne $file.hash) { throw 'Wrong CUDA file' }
+  try { [IO.File]::Move($next, $dest) }
+  catch { if (![IO.File]::Exists($dest)) { throw } }
+}
+exit 0
+`;
+
+async function copyCudaFiles(source, hashes, signal) {
+  const folder = cudaFolder();
+  const files = CUDA_FILES.filter((name) => !fs.existsSync(path.join(folder, name)));
+  if (!files.length) return;
+  const versions = path.dirname(folder);
+  const { bavail, bsize } = await fs.promises.statfs(versions);
+  let bytes = 0;
+  for (const name of files) bytes += (await fs.promises.stat(path.join(source, name))).size;
+  if (bavail * bsize < bytes) throw new Error("Not enough disk space for the CUDA files.");
+  await makeSharedFolder(folder);
+  const stage = await fs.promises.mkdtemp(path.join(versions, "cuda-copy-"));
+  try {
+    const powershell = path.join(
+      process.env.SystemRoot,
+      "System32/WindowsPowerShell/v1.0/powershell.exe"
+    );
+    await promisify(execFile)(powershell, ["-NoProfile", "-NonInteractive", "-Command", copyCuda], {
+      windowsHide: true,
+      signal,
+      env: {
+        ...pluginEnv(),
+        OW_FILES: JSON.stringify(files.map((name) => ({ name, hash: hashes[name] }))),
+        OW_STAGE: stage,
+        OW_CUDA: folder,
+        OW_SOURCE: source,
+      },
+    });
+  } catch {
+    throw new Error("Could not copy the CUDA files.");
+  } finally {
+    await fs.promises.rm(stage, { recursive: true, force: true, maxRetries: 3 });
+  }
 }
 
 // One new connection for the proof and the request after it, and never a second one. Else another
@@ -116,6 +169,7 @@ async function shareModel(model, sharedModel) {
 module.exports = {
   programPath,
   hasCudaFiles,
+  copyCudaFiles,
   newConnection,
   readAnswer,
   request,

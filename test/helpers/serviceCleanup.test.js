@@ -18,14 +18,17 @@ const PROOF_KEY = "proof-key";
 const MODEL = "gemma-4-E2B-it-Q4_K_M.gguf";
 const NAME = `unsloth/gemma-4-E2B-it-GGUF@0314792d7f1f7e229411f620751375812bb9faf2/${MODEL}#sha256:740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8`;
 let service;
+const run = promisify(childProcess.execFile);
 childProcess.execFile = Object.assign(() => assert.fail("not used"), {
   [promisify.custom]: async (file, args, options) => {
+    if (path.basename(file) === "powershell.exe") return run(file, args, options);
     if (/nvidia-smi|typeperf/.test(file)) return { stdout: "" };
     assert.deepEqual([path.basename(file), args], ["modelkettle.exe", ["connect"]]);
     return { stdout: await service.connect(options) };
   },
 });
-const { LocalCleanup } = require("../../src/helpers/localCleanup");
+const { LocalCleanup, RUNTIME_HASHES } = require("../../src/helpers/localCleanup");
+const { copyCudaFiles, hasCudaFiles } = require("../../src/helpers/modelkettle");
 const { ServiceCleanup } = require("../../src/helpers/serviceCleanup");
 const { cleanupModeFor } = require("../../src/utils/cleanupRoute.ts");
 
@@ -290,10 +293,79 @@ test("contract 0.10 is newer than 0.5", async (t) => {
   assert.equal(own.mock.callCount(), 0);
 });
 
-test("without the CUDA files of the service we do not contact it", async (t) => {
-  const { cleanup } = await setup(t, { cudaFiles: false });
+const dlls = ["ggml-cuda.dll", "cublas64_12.dll", "cublasLt64_12.dll", "cudart64_12.dll"];
+
+async function withoutCuda(t) {
+  const app = await setup(t, { cudaFiles: false, install: false });
+  const folder = path.join(app.home, "versions", "cuda-b13146");
+  fs.rmdirSync(folder);
+  for (const name of dlls) {
+    fs.writeFileSync(path.join(app.cleanup.directory, name), name);
+    const old = RUNTIME_HASHES[name];
+    t.after(() => (RUNTIME_HASHES[name] = old));
+    RUNTIME_HASHES[name] = crypto.createHash("sha256").update(name).digest("hex");
+  }
+  return { ...app, folder };
+}
+
+test("an older service gets no CUDA copies", async (t) => {
+  const { start, folder } = await withoutCuda(t);
+  service.contract = "0.4";
+  await start();
+  assert.equal(fs.existsSync(folder), false, "no CUDA folder for 0.4");
+});
+
+test("a full disk keeps our runner and logs the copy failure once", async (t) => {
+  const { start, cleanup, logs, folder } = await withoutCuda(t);
+  t.mock.method(fs.promises, "statfs", async () => ({ bavail: 1, bsize: 1 }));
+  await start();
+  assert.equal(fs.existsSync(folder), false, "check free space before copying");
   assert.equal(await clean(cleanup), "Own.");
-  assert.equal(service.connects, 0);
+  assert.deepEqual(logs.filter(([m]) => m === "Cleanup does not use modelkettle"), [
+    ["Cleanup does not use modelkettle", { error: "Not enough disk space for the CUDA files." }],
+  ]);
+});
+
+const windows = { skip: process.platform !== "win32" };
+test("startup copies CUDA in the background without making dictation wait", windows, async (t) => {
+  const { cleanup, folder, own } = await withoutCuda(t);
+  const pending = Promise.withResolvers();
+  const statfs = t.mock.method(fs.promises, "statfs", () => pending.promise);
+  try {
+    await cleanup.install({ automatic: true });
+    await until(() => statfs.mock.callCount(), "copy started");
+    assert.equal(cleanup.availability(), false, "dictation can use its fallback now");
+    await assert.rejects(clean(cleanup), /not ready/);
+    assert.equal(service.jobs.length, 0);
+  } finally {
+    pending.resolve({ bavail: 100, bsize: 4096 });
+  }
+  await cleanup.starting;
+  assert.equal(own.mock.callCount(), 0, "use the running service after the copy");
+  assert.equal(await clean(cleanup), "Hello.");
+  for (const name of dlls) {
+    assert.equal(fs.statSync(path.join(folder, name)).nlink, 1, "plain copy");
+    assert.equal(fs.readFileSync(path.join(folder, name), "utf8"), name);
+  }
+});
+
+test("a damaged copy stays hidden and two apps can finish it together", windows, async (t) => {
+  const { start, cleanup, logs, folder } = await withoutCuda(t);
+  const last = path.join(cleanup.directory, dlls[3]);
+  fs.writeFileSync(last, "broken");
+  await start();
+  assert.equal(hasCudaFiles(), false, "no complete set after a failed copy");
+  assert.equal(fs.existsSync(path.join(folder, dlls[3])), false, "never publish a bad copy");
+  assert.equal(await clean(cleanup), "Own.");
+  assert.equal(logs.filter(([m]) => m === "Cleanup does not use modelkettle").length, 1);
+  assert.deepEqual(fs.readdirSync(path.dirname(folder)), ["cuda-b13146"]);
+  const first = path.join(folder, dlls[0]);
+  fs.writeFileSync(first, "already here");
+  fs.writeFileSync(last, dlls[3]);
+  await Promise.all([1, 2].map(() => copyCudaFiles(cleanup.directory, RUNTIME_HASHES)));
+  assert.equal(hasCudaFiles(), true, "second app sees a complete set");
+  assert.equal(fs.readFileSync(first, "utf8"), "already here", "keep an existing file");
+  assert.equal(fs.readFileSync(path.join(folder, dlls[3]), "utf8"), dlls[3]);
 });
 
 test("a wrong file in the hub is replaced once", async (t) => {
