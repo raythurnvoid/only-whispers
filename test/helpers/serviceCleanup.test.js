@@ -219,6 +219,25 @@ test("a request has only the fields of the contract", async (t) => {
   assert.deepEqual(format.json_schema.schema.required, ["position", "text"]);
 });
 
+test("each recording wakes the shared model with its rules and examples", async (t) => {
+  const { cleanup } = await setup(t);
+  const examples = [{ role: "user", content: "an example" }];
+  for (const [rules, turns] of [
+    ["Plain.", []],
+    ["Plain.", []],
+    ["Field.", examples],
+  ]) {
+    const before = service.jobs.length;
+    await cleanup.prime(rules, turns);
+    assert.equal(service.jobs.length, before + 1, "one early read per recording");
+    assert.deepEqual(service.jobs.at(-1).messages, [
+      { role: "system", content: rules },
+      ...turns,
+      { role: "user", content: "ok" },
+    ]);
+  }
+});
+
 test("a dictation's early read and its cleanup have the same priority", async (t) => {
   const { cleanup } = await setup(t);
   await cleanup.primePrompt("Rules.", []);
