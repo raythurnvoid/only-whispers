@@ -207,7 +207,14 @@ class SelectionManager {
   }
 
   async _focusWritable(withContext, start = this.now(), askUntil = Infinity) {
-    if (!this.textEditMonitor?.resolveBinary?.()) return { writable: true, context: null }; // no probe: paste as before
+    if (!this.textEditMonitor?.resolveBinary?.()) {
+      const read = { step: "binary", reason: "unavailable", fieldContext: "unknown" };
+      return {
+        writable: true,
+        context: null,
+        ...(withContext && this.platform === "win32" && { read }),
+      };
+    }
     const fieldContext = withContext ? PASTE_FIELD_CONTEXT : null;
     if (this.platform === "win32") {
       // In parallel, so the paste is not slower. A terminal's text may be read
@@ -244,6 +251,7 @@ class SelectionManager {
         target = await this._probeTarget(PASTE_CHECK_TIMEOUT_MS);
       }
       const moved = isMoved();
+      const read = { ...details, processName: target?.exeName };
       if ((verdict !== "editable" || moved) && !target?.isTerminal) {
         const now = this.now();
         if (moved && now < start + PASTE_CHECK_TIMEOUT_MS) {
@@ -257,15 +265,26 @@ class SelectionManager {
         check.answer = moved ? "focus_changed" : (details.reason ?? verdict);
         check.step = details.step;
         check.processName = target?.exeName ?? null;
-        return { writable: false, context: null, check };
+        read.fieldContext = moved ? "changed" : verdict;
+        if (moved) read.reason = "focus_changed";
+        return { writable: false, context: null, check, read };
       }
       const sameWindow =
         target && !target.isTerminal && probe.context?.window === parseInt(target.id, 16);
+      const context = withContext && sameWindow && "before" in probe.context ? probe.context : null;
+      read.fieldContext = context ? "ok" : "unknown";
+      if (target?.isTerminal) {
+        read.fieldContext = "terminal";
+        read.reason = "terminal";
+      } else if (!target) read.reason = "no_target";
+      else if (!probe.context) read.step = read.reason = "missing_header";
+      else if (context) read.step = "read";
       return {
         writable: true,
-        context: withContext && sameWindow && "before" in probe.context ? probe.context : null,
+        context,
         window: target?.id ?? probe.context?.window?.toString(16),
         check,
+        read,
       };
     }
     // A dormant Chromium tree answers only after its retry ladder, a stuck
@@ -312,7 +331,10 @@ class SelectionManager {
   // Returns the context or { status } without text.
   async readFieldContext(details = {}) {
     details.step = "binary";
-    if (!this.textEditMonitor?.resolveBinary?.()) return { status: "unknown" };
+    if (!this.textEditMonitor?.resolveBinary?.()) {
+      details.reason = "unavailable";
+      return { status: "unknown" };
+    }
     details.step = "target";
     let target = null;
     let pid = null;
@@ -327,12 +349,16 @@ class SelectionManager {
       if (target && this.platform === "linux") pid = await this._linuxTargetPid(target);
     }
     details.processName = target?.exeName;
-    if (!target || (this.platform !== "win32" && !pid)) return { status: "unknown" };
+    if (!target || (this.platform !== "win32" && !pid)) {
+      details.reason = "no_target";
+      return { status: "unknown" };
+    }
     if (
       this._isTerminalTarget(target) ||
       this.clipboardManager.isLinuxTerminalWindowClass?.(target.windowClass) === true ||
       (pid && (await this._isTerminalPid(pid)))
     ) {
+      details.reason = "terminal";
       return { status: "terminal" };
     }
     details.step = "probe";
@@ -342,13 +368,14 @@ class SelectionManager {
       { allowSelection: true, fieldContext: RECORD_FIELD_CONTEXT, details }
     );
     if (verdict !== "editable") return { status: verdict };
-    if (!context) details.step = "missing_header";
+    if (!context) details.step = details.reason = "missing_header";
     if (!context || !("before" in context)) return { status: "unknown" };
     const sameFocus =
       this.platform === "win32"
         ? context.window === parseInt(target.id, 16)
         : Number(context.pid) === Number(pid);
     details.step = sameFocus ? "read" : "focus_changed";
+    if (!sameFocus) details.reason = "focus_changed";
     return sameFocus ? context : { status: "changed" };
   }
 

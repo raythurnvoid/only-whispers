@@ -834,6 +834,7 @@ class IPCHandlers {
       void writeFieldRead(app.getPath("userData"), {
         ...details,
         ...stats,
+        phase: "start",
         recordingId,
         atEpochMs: startedAt,
         appVersion: app.getVersion(),
@@ -1419,7 +1420,28 @@ class IPCHandlers {
       // Its two programs run side by side.
       const { targetMs: focusWindowMs, fieldMs: focusFieldMs } = focus.check ?? {};
       const focusTimes = { focusCheckMs, focusWindowMs, focusFieldMs };
+      const logPasteRead = (letterReason, context, decision) => {
+        if (!withContext || !focus.read) return;
+        void writeFieldRead(app.getPath("userData"), {
+          ...focus.read,
+          ...recording(options),
+          phase: "paste",
+          atEpochMs: focusCheckStart,
+          ms: focusCheckMs,
+          focusWindowMs,
+          focusFieldMs,
+          appVersion: app.getVersion(),
+          position: context ? cursorPosition(context) : null,
+          beforeChars: context?.before.length ?? null,
+          selectedChars: context?.selected.length ?? null,
+          afterChars: context?.after.length ?? null,
+          firstLetter: "undecided",
+          letterReason,
+          ...decision,
+        }).catch((error) => debugLogger.warn("Could not save field timing", { code: error.code }));
+      };
       if (withContext ? !focus.writable : !focus) {
+        logPasteRead("no_field");
         this._pasteSteps = { ...recording(options), ...focusTimes, pasteHelperMs: 0 };
         debugLogger.warn(
           "No text field in focus, paste skipped",
@@ -1445,14 +1467,17 @@ class IPCHandlers {
         // "Hi Priya, " has only a name that the spell check does not know.
         const isEnglishOrName = (word) => /^[A-Z]/.test(word) || isEnglishWord(word);
         // The spell check loads a few seconds after the start. Until then the capital stays.
-        const english =
-          isEnglishWord &&
-          normalizeFieldContext(focus.context, { isEnglishWord: isEnglishOrName }).status === "ok";
-        const fitted = english
-          ? fitFirstLetter(text, context, isEnglishWord, this._getDictionarySafe())
-          : text;
+        const language = isEnglishWord
+          ? normalizeFieldContext(focus.context, { isEnglishWord: isEnglishOrName }).status
+          : "not_ready";
+        const decision = {};
+        const fitted =
+          language === "ok"
+            ? fitFirstLetter(text, context, isEnglishWord, this._getDictionarySafe(), decision)
+            : text;
+        logPasteRead(language, context, decision);
         textToPaste = fitToField(fitted, context, isEnglishWord);
-      }
+      } else logPasteRead("no_context");
 
       let pasteResult;
       try {

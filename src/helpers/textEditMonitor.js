@@ -3,6 +3,7 @@ const path = require("path");
 const EventEmitter = require("events");
 const fs = require("fs");
 const debugLogger = require("./debugLogger");
+const { fieldSteps, caretChecks } = require("./startTimingLog");
 
 const POLL_INTERVAL_MS = 500;
 const INITIAL_QUERY_DELAY_MS = 500; // Wait for paste to settle in target app
@@ -393,7 +394,8 @@ class TextEditMonitor extends EventEmitter {
         settled = true;
         if (details) {
           const steps = buffered.matchAll(/^STEP ([a-z_]+)\r?$/gm);
-          details.step = Array.from(steps).at(-1)?.[1] ?? (context ? "context" : "probe");
+          const step = Array.from(steps).at(-1)?.[1];
+          details.step = fieldSteps.includes(step) ? step : context ? "context" : "probe";
           details.reason = reason ?? (context?.status === "unknown" ? "unavailable" : verdict);
           const ranges = buffered.match(/^RANGES (\d+) (\d)\r?$/m);
           if (ranges) {
@@ -405,6 +407,17 @@ class TextEditMonitor extends EventEmitter {
             details.startCompare = Number(bounds[1]);
             details.endCompare = Number(bounds[2]);
           }
+          if (details.step === "end_caret") {
+            const check = Array.from(buffered.matchAll(/^CARET ([a-z_]+)\r?$/gm)).at(-1);
+            if (check && caretChecks.includes(check[1])) details.caretCheck = check[1];
+            const refused = buffered.match(/^REFUSED (-?\d+) (-?\d+)\r?$/m);
+            if (refused) {
+              details.actual = Number(refused[1]);
+              details.expected = Number(refused[2]);
+            }
+          }
+          const error = buffered.match(/^HRESULT (-?\d+)\r?$/m);
+          if (error) details.hresult = Number(error[1]);
         }
         // Without the text, the paste check still needs the window of the field.
         const fieldWindow = buffered.match(/^WINDOW (\S+)\r?\n/m);

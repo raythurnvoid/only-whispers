@@ -68,10 +68,18 @@ function needsCapital(text, field, isEnglishWord, dictionary) {
   return !isEnglishWord(small) && !SMALL.has(small);
 }
 
-function fitFirstLetter(text, field, isEnglishWord, dictionary = []) {
-  if (!/^\p{Lu}/u.test(text) || !goesOn(field.before)) return text;
-  if (needsCapital(text, field, isEnglishWord, dictionary)) return text;
-  return text[0].toLowerCase() + text.slice(1);
+function fitFirstLetter(text, field, isEnglishWord, dictionary = [], decision = {}) {
+  decision.firstLetter = "kept";
+  if (!/^\p{Lu}/u.test(text)) decision.letterReason = "no_capital";
+  else if (!goesOn(field.before)) decision.letterReason = "not_continuation";
+  else if (needsCapital(text, field, isEnglishWord, dictionary))
+    decision.letterReason = "needs_capital";
+  else {
+    decision.firstLetter = "lowered";
+    decision.letterReason = "continuation";
+    return text[0].toLowerCase() + text.slice(1);
+  }
+  return text;
 }
 
 module.exports = { fitFirstLetter };

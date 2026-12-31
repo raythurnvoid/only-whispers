@@ -31,6 +31,35 @@ const statuses = {
   serviceDevice: ["cuda", "vulkan", "cpu"],
   speechRevision: ["3be067a8413ead612bc246ef5630f56d5fb7eeb8"],
   speechModel: ["kiita-nano-v1.7.0-r2-strict-q5_k_m"],
+  phase: ["start", "paste"],
+  firstLetter: ["lowered", "kept", "undecided"],
+  letterReason: [
+    "no_field",
+    "no_context",
+    "not_ready",
+    "other_language",
+    "no_capital",
+    "not_continuation",
+    "needs_capital",
+    "continuation",
+  ],
+  caretCheck: [
+    "range_count",
+    "collapsed",
+    "enclosing",
+    "walker",
+    "same_element",
+    "parent",
+    "inside_field",
+    "clone",
+    "document_end",
+    "move_document",
+    "inside_document",
+    "move_caret",
+    "previous_compare",
+    "align_end",
+    "align_start",
+  ],
   step: [
     "binary",
     "target",
@@ -60,6 +89,10 @@ const statuses = {
     "spawn",
     "exit",
     "malformed",
+    "no_target",
+    "terminal",
+    "focus_changed",
+    "missing_header",
   ],
   fieldContext: [
     "ok",
@@ -158,6 +191,15 @@ function writeCleanupOutcome(userData, entry) {
 // Only the main process supplies the version and the target executable.
 function writeFieldRead(userData, entry) {
   const data = select(entry, [
+    "phase",
+    "focusWindowMs",
+    "focusFieldMs",
+    "firstLetter",
+    "letterReason",
+    "caretCheck",
+    "hresult",
+    "actual",
+    "expected",
     "atEpochMs",
     "ms",
     "fieldContext",
@@ -233,6 +275,8 @@ function append(file, data) {
 }
 
 module.exports = {
+  fieldSteps: statuses.step,
+  caretChecks: statuses.caretCheck,
   append,
   writeStartTiming,
   writeFieldRead,

@@ -93,6 +93,12 @@ test("the field read log keeps the executable and range facts without private te
     usedCaret: false,
     startCompare: 1,
     endCompare: 1,
+    phase: "paste",
+    caretCheck: "previous_compare",
+    actual: -1,
+    expected: 0,
+    firstLetter: "undecided",
+    letterReason: "no_context",
   };
   await writeFieldRead(userData, {
     ...entry,
@@ -106,6 +112,21 @@ test("the field read log keeps the executable and range facts without private te
   });
   const file = path.join(userData, "logs", "field-context.jsonl");
   assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), entry);
+  const bad = Object.fromEntries(
+    [
+      "phase",
+      "step",
+      "reason",
+      "caretCheck",
+      "actual",
+      "expected",
+      "hresult",
+      "firstLetter",
+      "letterReason",
+    ].map((key) => [key, "private"])
+  );
+  await writeFieldRead(userData, bad);
+  assert.deepEqual(JSON.parse((await fs.readFile(file, "utf8")).trim().split("\n")[1]), {});
 });
 
 test("saves the cleanup outcome with statuses and sizes only", async (t) => {

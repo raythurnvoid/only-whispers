@@ -614,6 +614,96 @@ test("dictionary Undo and manual removal last for the current paste", async (t) 
   assert.equal(words.has("Supabase"), false, "a removal while the monitor starts must stick");
 });
 
+test("Windows logs both field reads and the case decision for the same recording", async (t) => {
+  require("../../src/utils/correctionLearner").getSpellCheck();
+  const SelectionManager = require("../../src/helpers/selectionManager");
+  const TextEditMonitor = require("../../src/helpers/textEditMonitor");
+  const { append } = require("../../src/helpers/startTimingLog");
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "field-reads-"));
+  t.mock.method(electronStub.app, "getPath", () => userData);
+  t.after(() => {
+    target.selectionManager = null;
+    fs.rmSync(userData, { recursive: true, force: true });
+  });
+  const sender = { mainFrame: {} };
+  target.windowManager = { mainWindow: { isDestroyed: () => true, webContents: sender } };
+  const monitor = new TextEditMonitor();
+  const header = "EDITABLE\nFIELD_CONTEXT 1\nPID 42\nWINDOW F00D\n";
+  let output =
+    header +
+    "STEP end_caret\nRANGES 1 0\nBOUNDS 1 1\nCARET previous_compare\nREFUSED 1 0\nUNKNOWN\n";
+  monitor.resolveBinary = () => ({
+    command: process.execPath,
+    args: ["-e", `process.stdout.write(${JSON.stringify(output)})`, "--"],
+  });
+  // Give the simulated Windows probe a valid target on all three test hosts.
+  const probe = monitor.isFocusedEditable.bind(monitor);
+  monitor.isFocusedEditable = (_, ...args) => probe({ kind: "mac-pid", pid: 42 }, ...args);
+  const manager = new SelectionManager({
+    platform: "win32",
+    textEditMonitor: monitor,
+    clipboardManager: {},
+  });
+  manager.lastTarget = { id: "F00D", exeName: "editor.exe" };
+  manager._probeTarget = async () => manager.lastTarget;
+  target.selectionManager = manager;
+  const pastes = [];
+  target.clipboardManager = { pasteText: async (text) => pastes.push(text) };
+  const recordingId = crypto.randomUUID();
+  const read = await handlers.get("capture-field-context")(
+    { sender, senderFrame: sender.mainFrame },
+    recordingId
+  );
+  assert.equal(read.status, "unknown");
+  const paste = () =>
+    handlers.get("paste-text")({ sender }, "But it is late.", { fitToField: true, recordingId });
+  await paste();
+  output = "EDITABLE\n"; // A helper from before field reads.
+  await paste();
+  for (const before of ["I sent the mail, ", "I sent the mail. "]) {
+    output =
+      header + `BEFORE_B64 ${Buffer.from(before).toString("base64")}\nAFTER_B64 \nAT_END 1\n`;
+    await paste();
+  }
+  output = "NOT_EDITABLE\n";
+  await paste();
+  await append(path.join(userData, "flush"), {}); // Wait for pending log writes.
+  const log = fs.readFileSync(path.join(userData, "logs", "field-context.jsonl"), "utf8");
+  assert.doesNotMatch(log, /mail|late|BEFORE_B64/);
+  const rows = log
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.deepEqual(
+    rows.map((r) => r.phase),
+    ["start", "paste", "paste", "paste", "paste", "paste"]
+  );
+  assert.ok(rows.every((r) => r.recordingId === recordingId && r.ms >= 0 && r.atEpochMs > 0));
+  for (const row of rows.slice(0, 2)) {
+    assert.equal(row.caretCheck, "previous_compare");
+    assert.equal(row.reason, "unavailable");
+    assert.equal(row.fieldContext, "unknown");
+  }
+  assert.equal(rows[2].step, "missing_header");
+  assert.ok(rows.slice(1).every((r) => r.focusFieldMs >= 0 && r.focusWindowMs >= 0));
+  assert.deepEqual(
+    rows.slice(1).map((r) => [r.firstLetter, r.letterReason]),
+    [
+      ["undecided", "no_context"],
+      ["undecided", "no_context"],
+      ["lowered", "continuation"],
+      ["kept", "not_continuation"],
+      ["undecided", "no_field"],
+    ]
+  );
+  assert.deepEqual(pastes, [
+    "But it is late. ",
+    "But it is late. ",
+    "but it is late. ",
+    "But it is late. ",
+  ]);
+});
+
 // The paste fit: the same focus probe reads a little text around the cursor.
 async function pasteFitted(t, text, options, context) {
   const pastes = [];

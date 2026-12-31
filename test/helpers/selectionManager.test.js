@@ -1120,6 +1120,7 @@ test("Windows says why it refused a paste, for the log", async () => {
       writable: false,
       context: null,
       check: { targetMs: 0, fieldMs: ms, answer: reason, step: "probe", processName: "editor.exe" },
+      read: { step: "probe", reason, processName: "editor.exe", fieldContext: "unknown" },
     });
   }
 });
@@ -1964,7 +1965,9 @@ const fieldRead = (extra = {}) => ({
 test("record start never reads a terminal", async () => {
   const windows = focusManager({ verdict: { verdict: "editable", context: fieldRead() } });
   windows.manager.lastTarget = { kind: "win-hwnd", id: "0000F00D", isTerminal: true };
-  assert.deepEqual(await windows.manager.readFieldContext(), { status: "terminal" });
+  const details = {};
+  assert.deepEqual(await windows.manager.readFieldContext(details), { status: "terminal" });
+  assert.equal(details.reason, "terminal");
   assert.equal(windows.probes.length, 0);
 
   const linux = focusManager({
@@ -2033,14 +2036,20 @@ test("record start without a target or a text field reads nothing", async () => 
   const { manager, probes } = focusManager({
     verdict: { verdict: "editable", context: fieldRead() },
   });
-  assert.deepEqual(await manager.readFieldContext(), { status: "unknown" });
+  const details = {};
+  assert.deepEqual(await manager.readFieldContext(details), { status: "unknown" });
+  assert.equal(details.reason, "no_target");
   assert.equal(probes.length, 0);
+  const missing = focusManager({ binary: null });
+  await missing.manager.readFieldContext(details);
+  assert.equal(details.reason, "unavailable");
   const notText = focusManager({ verdict: { verdict: "not_editable", context: null } });
   notText.manager.lastTarget = { kind: "win-hwnd", id: "0000F00D", isTerminal: false };
   assert.deepEqual(await notText.manager.readFieldContext(), { status: "not_editable" });
   const old = focusManager({ verdict: { verdict: "editable", context: null } });
   old.manager.lastTarget = { kind: "win-hwnd", id: "0000F00D", isTerminal: false };
-  assert.deepEqual(await old.manager.readFieldContext(), { status: "unknown" });
+  assert.deepEqual(await old.manager.readFieldContext(details), { status: "unknown" });
+  assert.equal(details.reason, "missing_header");
 });
 
 test("paste time keeps a context only for a non-terminal in the same window", async () => {
@@ -2050,6 +2059,7 @@ test("paste time keeps a context only for a non-terminal in the same window", as
     writable: true,
     context: fieldRead(),
     window: "0000F00D",
+    read: { fieldContext: "ok", step: "read", processName: undefined },
     check,
   });
   assert.deepEqual(same.probes[0][2], {
@@ -2067,6 +2077,7 @@ test("paste time keeps a context only for a non-terminal in the same window", as
     writable: true,
     context: null,
     window: "0000F00D",
+    read: { fieldContext: "terminal", reason: "terminal", processName: undefined },
     check,
   });
 
@@ -2076,6 +2087,7 @@ test("paste time keeps a context only for a non-terminal in the same window", as
     writable: true,
     context: null,
     window: "f00d",
+    read: { fieldContext: "unknown", reason: "no_target", processName: undefined },
     check,
   });
 });

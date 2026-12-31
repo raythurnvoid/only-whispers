@@ -37,10 +37,11 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      - name: Build the native helpers and the renderer
-        run: |
-          pnpm run prebuild:win
-          pnpm run build:renderer
+      - name: Build the native helpers
+        run: pnpm run prebuild:win
+
+      - name: Build the renderer
+        run: pnpm run build:renderer
 
       - name: Build the NSIS installer
         run: pnpm exec electron-builder --win --config electron-builder.unsigned-win.json --publish never

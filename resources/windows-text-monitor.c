@@ -220,37 +220,64 @@ static int align_end_caret(IUIAutomation *automation, IUIAutomationElement *focu
     BOOL same = FALSE;
     int cmp = 0, moved = 0, ok = 0;
 
-    if (FAILED(IUIAutomationTextRange_CompareEndpoints(sel, TextPatternRangeEndpoint_Start, sel,
-                                                       TextPatternRangeEndpoint_End, &cmp)) || cmp != 0 ||
-        FAILED(IUIAutomationTextRange_GetEnclosingElement(sel, &element)) || !element ||
-        FAILED(IUIAutomation_get_RawViewWalker(automation, &walker)) || !walker) goto done;
+    /* Flush before each UIA call so even a timeout identifies the check.
+       Never report an out-parameter after a failed call. */
+#define CARET_CALL(name, call) do { \
+    printf("CARET " name "\n"); \
+    fflush(stdout); \
+    HRESULT hr = (call); \
+    if (FAILED(hr)) { printf("HRESULT %ld\n", hr); goto done; } \
+} while (0)
+#define REQUIRE_VALUE(actual, expected) do { \
+    if ((actual) != (expected)) { printf("REFUSED %d %d\n", (actual), (expected)); goto done; } \
+} while (0)
+
+    CARET_CALL("collapsed", IUIAutomationTextRange_CompareEndpoints(sel, TextPatternRangeEndpoint_Start,
+                                                                   sel, TextPatternRangeEndpoint_End, &cmp));
+    REQUIRE_VALUE(cmp, 0);
+    CARET_CALL("enclosing", IUIAutomationTextRange_GetEnclosingElement(sel, &element));
+    REQUIRE_VALUE(element != NULL, 1);
+    CARET_CALL("walker", IUIAutomation_get_RawViewWalker(automation, &walker));
+    REQUIRE_VALUE(walker != NULL, 1);
     while (element) {
-        if (FAILED(IUIAutomation_CompareElements(automation, focused, element, &same))) goto done;
+        CARET_CALL("same_element", IUIAutomation_CompareElements(automation, focused, element, &same));
         if (same) break;
         IUIAutomationElement *parent = NULL;
-        if (FAILED(IUIAutomationTreeWalker_GetParentElement(walker, element, &parent))) goto done;
+        CARET_CALL("parent", IUIAutomationTreeWalker_GetParentElement(walker, element, &parent));
         IUIAutomationElement_Release(element);
         element = parent;
     }
-    if (!same) goto done;
-
-    if (FAILED(IUIAutomationTextRange_Clone(doc, &last)) || !last ||
-        FAILED(IUIAutomationTextRange_MoveEndpointByRange(last, TextPatternRangeEndpoint_Start, doc,
-                                                          TextPatternRangeEndpoint_End)) ||
-        FAILED(IUIAutomationTextRange_MoveEndpointByUnit(last, TextPatternRangeEndpoint_Start,
-                                                         TextUnit_Character, -1, &moved)) || moved != -1 ||
-        FAILED(IUIAutomationTextRange_CompareEndpoints(last, TextPatternRangeEndpoint_Start, doc,
-                                                       TextPatternRangeEndpoint_Start, &cmp)) || cmp < 0 ||
-        FAILED(IUIAutomationTextRange_MoveEndpointByUnit(sel, TextPatternRangeEndpoint_Start,
-                                                         TextUnit_Character, -1, &moved)) || moved != -1 ||
-        FAILED(IUIAutomationTextRange_CompareEndpoints(sel, TextPatternRangeEndpoint_Start, last,
-                                                       TextPatternRangeEndpoint_Start, &cmp)) || cmp != 0)
+    if (!same) {
+        printf("CARET inside_field\nREFUSED 0 1\n");
         goto done;
+    }
 
-    ok = SUCCEEDED(IUIAutomationTextRange_MoveEndpointByRange(sel, TextPatternRangeEndpoint_End, doc,
-                                                              TextPatternRangeEndpoint_End)) &&
-         SUCCEEDED(IUIAutomationTextRange_MoveEndpointByRange(sel, TextPatternRangeEndpoint_Start, doc,
-                                                              TextPatternRangeEndpoint_End));
+    CARET_CALL("clone", IUIAutomationTextRange_Clone(doc, &last));
+    REQUIRE_VALUE(last != NULL, 1);
+    CARET_CALL("document_end", IUIAutomationTextRange_MoveEndpointByRange(last, TextPatternRangeEndpoint_Start,
+                                                                         doc, TextPatternRangeEndpoint_End));
+    CARET_CALL("move_document", IUIAutomationTextRange_MoveEndpointByUnit(last, TextPatternRangeEndpoint_Start,
+                                                                         TextUnit_Character, -1, &moved));
+    REQUIRE_VALUE(moved, -1);
+    CARET_CALL("inside_document", IUIAutomationTextRange_CompareEndpoints(last, TextPatternRangeEndpoint_Start,
+                                                                         doc, TextPatternRangeEndpoint_Start, &cmp));
+    if (cmp < 0) {
+        printf("REFUSED %d 0\n", cmp); /* zero is the lower bound */
+        goto done;
+    }
+    CARET_CALL("move_caret", IUIAutomationTextRange_MoveEndpointByUnit(sel, TextPatternRangeEndpoint_Start,
+                                                                      TextUnit_Character, -1, &moved));
+    REQUIRE_VALUE(moved, -1);
+    CARET_CALL("previous_compare", IUIAutomationTextRange_CompareEndpoints(sel, TextPatternRangeEndpoint_Start,
+                                                                          last, TextPatternRangeEndpoint_Start, &cmp));
+    REQUIRE_VALUE(cmp, 0);
+    CARET_CALL("align_end", IUIAutomationTextRange_MoveEndpointByRange(sel, TextPatternRangeEndpoint_End,
+                                                                      doc, TextPatternRangeEndpoint_End));
+    CARET_CALL("align_start", IUIAutomationTextRange_MoveEndpointByRange(sel, TextPatternRangeEndpoint_Start,
+                                                                        doc, TextPatternRangeEndpoint_End));
+    ok = 1;
+#undef REQUIRE_VALUE
+#undef CARET_CALL
 done:
     if (last) IUIAutomationTextRange_Release(last);
     if (walker) IUIAutomationTreeWalker_Release(walker);
@@ -310,7 +337,11 @@ static int text_pattern_context(IUIAutomation *automation, IUIAutomationElement 
     if (cmp_start < 0) goto done;
     if (cmp_end > 0) {
         field_step("end_caret");
-        if (length != 1 || !align_end_caret(automation, focused, sel, doc)) goto done;
+        if (length != 1) {
+            printf("CARET range_count\nREFUSED %d 1\n", length);
+            goto done;
+        }
+        if (!align_end_caret(automation, focused, sel, doc)) goto done;
     }
 
     field_step("before");
