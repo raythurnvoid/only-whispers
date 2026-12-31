@@ -85,19 +85,35 @@ async function run() {
           await key("Backspace");
       } else {
         await evaluate(`getSelection().extend(box.firstChild.firstChild, ${prefix.length})`);
-        if (method === "cut") page.cut();
-        else await key("Delete");
+        if (method === "cut") {
+          // Run the cut with a user gesture and check the result before inspecting the caret.
+          assert.ok(await page.executeJavaScript("document.execCommand('cut')", true), name);
+        } else await key("Delete");
       }
       const correct = await evaluate(`(() => {
         const s = getSelection();
         const r = document.createRange();
         r.selectNodeContents(box);
         r.setEnd(s.focusNode, s.focusOffset);
-        return document.activeElement === box && box.contains(s.focusNode) && s.isCollapsed &&
-          box.textContent.replaceAll("\\u00a0", " ") === ${JSON.stringify(prefix)} &&
-          r.toString().length === ${prefix.length};
+        return {
+          focused: document.activeElement === box && box.contains(s.focusNode),
+          collapsed: s.isCollapsed,
+          matches: box.textContent.replaceAll("\\u00a0", " ") === ${JSON.stringify(prefix)},
+          length: box.textContent.length,
+          offset: r.toString().length,
+        };
       })()`);
-      assert.ok(correct, name + " text or caret");
+      assert.deepEqual(
+        correct,
+        {
+          focused: true,
+          collapsed: true,
+          matches: true,
+          length: prefix.length,
+          offset: prefix.length,
+        },
+        name + " text or caret " + JSON.stringify(correct)
+      );
       await read(name, prefix, 600);
       await read(name, prefix, 80);
     }
