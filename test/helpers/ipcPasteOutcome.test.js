@@ -84,6 +84,7 @@ test.before(() => {
   const Ctor = IPCHandlers.default || IPCHandlers;
   target = {
     sessionId: "test-session",
+    _getDictionarySafe: Ctor.prototype._getDictionarySafe,
     _autoLearnEnabled: false,
     textEditMonitor: null,
     selectionManager: null,
@@ -131,6 +132,8 @@ test("paste-text preserves a clipboard-only fallback as not pasted", async () =>
 // First in this file, since a later test loads the spell check.
 test("paste-text pastes before the spell check is loaded", async (t) => {
   assert.equal(require("../../src/utils/correctionLearner").fieldWordChecks(), null);
+  const field = { ...fieldAt("I ragazzi ", " finito presto."), selected: "ha" };
+  assert.equal((await pasteFitted(t, "Hanno.", { fitToField: true }, field)).pasted, "Hanno");
   for (const before of ["Hi, ", "I sent the mail, "]) {
     const { pasted } = await pasteFitted(
       t,
@@ -665,18 +668,26 @@ test("Windows logs both field reads and the case decision for the same recording
       header + `BEFORE_B64 ${Buffer.from(before).toString("base64")}\nAFTER_B64 \nAT_END 1\n`;
     await paste();
   }
+  const b64 = (text) => Buffer.from(text).toString("base64");
+  output =
+    header +
+    "RANGES 1 0\nBOUNDS 1 -1\n" +
+    `BEFORE_B64 ${b64("I ragazzi ")}\nSELECTED_B64 ${b64("ha")}\nAFTER_B64 ${b64(" finito presto.")}\n`;
+  await handlers.get("paste-text")({ sender }, "Hanno.", { fitToField: true, recordingId });
+  output = output.replace("RANGES 1 0", "RANGES 2 0");
+  await handlers.get("paste-text")({ sender }, "Hanno.", { fitToField: true, recordingId });
   output = "NOT_EDITABLE\n";
   await paste();
   await append(path.join(userData, "flush"), {}); // Wait for pending log writes.
   const log = fs.readFileSync(path.join(userData, "logs", "field-context.jsonl"), "utf8");
-  assert.doesNotMatch(log, /mail|late|BEFORE_B64/);
+  assert.doesNotMatch(log, /mail|late|ragazzi|finito|[Hh]anno|BEFORE_B64|SELECTED_B64/);
   const rows = log
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line));
   assert.deepEqual(
     rows.map((r) => r.phase),
-    ["start", "paste", "paste", "paste", "paste", "paste"]
+    ["start", "paste", "paste", "paste", "paste", "paste", "paste", "paste"]
   );
   assert.ok(rows.every((r) => r.recordingId === recordingId && r.ms >= 0 && r.atEpochMs > 0));
   for (const row of rows.slice(0, 2)) {
@@ -685,6 +696,9 @@ test("Windows logs both field reads and the case decision for the same recording
     assert.equal(row.fieldContext, "unknown");
   }
   assert.equal(rows[2].step, "missing_header");
+  assert.equal(rows[5].fieldContext, "ok");
+  assert.equal(rows[5].position, "mid_sentence");
+  assert.equal(rows[5].selectedChars, 2);
   assert.ok(rows.slice(1).every((r) => r.focusFieldMs >= 0 && r.focusWindowMs >= 0));
   assert.deepEqual(
     rows.slice(1).map((r) => [r.firstLetter, r.letterReason]),
@@ -693,6 +707,8 @@ test("Windows logs both field reads and the case decision for the same recording
       ["undecided", "no_context"],
       ["lowered", "continuation"],
       ["kept", "not_continuation"],
+      ["lowered", "lowercase_selection"],
+      ["undecided", "other_language"],
       ["undecided", "no_field"],
     ]
   );
@@ -701,6 +717,8 @@ test("Windows logs both field reads and the case decision for the same recording
     "But it is late. ",
     "but it is late. ",
     "But it is late. ",
+    "hanno",
+    "Hanno",
   ]);
 });
 
@@ -743,7 +761,7 @@ test("paste-text fits the first letter, spacing and a final period to the curren
   assert.deepEqual(checks, [{ withContext: true }]);
 });
 
-test("paste-text starts small only inside an English sentence", async (t) => {
+test("paste-text without a selection starts small only inside an English sentence", async (t) => {
   const paste = async (text, before, after = "") =>
     (await pasteFitted(t, text, { fitToField: true }, fieldAt(before, after))).pasted;
   assert.equal(await paste("But it is late.", "I sent the mail,"), " but it is late. ");
@@ -757,6 +775,39 @@ test("paste-text starts small only inside an English sentence", async (t) => {
   t.after(() => (target.databaseManager = databaseManager));
   target.databaseManager = { getDictionary: () => ["Slack"] };
   assert.equal(await paste("Slack is down.", "I sent the mail, "), "Slack is down. ");
+});
+
+test("paste-text follows one lowercase word selected inside a non-English sentence", async (t) => {
+  const { getSpellCheck, fieldWordChecks } = require("../../src/utils/correctionLearner");
+  getSpellCheck();
+  const { normalizeFieldContext } = require("../../src/helpers/fieldContext");
+  const { databaseManager } = target;
+  t.after(() => (target.databaseManager = databaseManager));
+  target.databaseManager = { getDictionary: () => ["Sole"] };
+  const paste = async (before, selected, after, text) => {
+    const field = { ...fieldAt(before, after), selected };
+    return (await pasteFitted(t, text, { fitToField: true }, field)).pasted;
+  };
+  const field = { ...fieldAt("I ragazzi ", " finito presto."), selected: "ha" };
+  assert.deepEqual(normalizeFieldContext(field, fieldWordChecks()), { status: "other_language" });
+  assert.equal(await paste(field.before, field.selected, field.after, "Hanno."), "hanno");
+  assert.equal(await paste("I ragazzi ", "ha ", "finito presto.", "Hanno."), "hanno ");
+  assert.equal(await paste("Je préfère ", "café\u00a0", "chaud.", "Thé"), "thé ");
+  assert.equal(await paste("Ho visto ", "lui", " arrivare presto.", "Giacomo."), "giacomo");
+  assert.equal(await paste("Ho visto Giacomo e ", "lui", " ieri sera.", "Giacomo."), "Giacomo");
+  assert.equal(await paste("I ragazzi ", "ascoltano", ", poi parlano.", "Scrivono."), "scrivono");
+
+  for (const selected of ["", "Ha", "ha già", "ha\n", "ha,", "a".repeat(80)]) {
+    assert.equal(await paste("I ragazzi ", selected, " finito presto.", "Hanno."), "Hanno");
+  }
+  assert.equal(await paste("I ragazzi c", "ha", " finito presto.", "Hanno."), " Hanno");
+  assert.equal(await paste("I ragazzi ", "ha", "nno finito presto.", "Hanno."), "Hanno ");
+  assert.equal(await paste("Tutti qui. ", "loro", " finito presto.", "Hanno."), "Hanno.");
+  assert.equal(await paste("I ragazzi\n", "loro", " finito presto.", "Hanno."), "Hanno.");
+  for (const text of ["Sole", "NASA", "GitHub", "Hanno già"]) {
+    assert.equal(await paste("I ragazzi ", "ha", " finito presto.", text), text);
+  }
+  assert.equal(await paste("The boys ", "have", " finished early.", "Hanno."), "Hanno");
 });
 
 test("paste-text spaces from the field at paste time, not from record start", async (t) => {

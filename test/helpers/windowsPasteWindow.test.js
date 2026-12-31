@@ -10,7 +10,7 @@ const { spawnSync } = require("node:child_process");
 const skip = !process.env.REAL_PASTE_TEST && "only in its own step of the Test workflow";
 
 test(
-  "Windows reads a Chromium editor after deleting its last words",
+  "Windows reads a Chromium selection and the caret after deleting the last words",
   { skip, timeout: 120_000 },
   (t) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "field-editor-"));

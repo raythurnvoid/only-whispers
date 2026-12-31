@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const { execFile, spawn } = require("child_process");
 const debugLogger = require("./debugLogger");
 const { isMarkdownTargetSignature } = require("./markdownTargets");
+const { PASTE_FIELD_CONTEXT } = require("./fieldContext");
 
 const SESSION_TTL_MS = 5 * 60 * 1000;
 const MAX_SELECTION_EDIT_CODE_POINTS = 6000;
@@ -27,7 +28,6 @@ const CHROMIUM_RECHECK_MS = 50;
 // Characters read around the cursor: at record start for the cleanup prompt,
 // at paste time only for spacing, case and the final period.
 const RECORD_FIELD_CONTEXT = { before: 600, after: 300 };
-const PASTE_FIELD_CONTEXT = { before: 80, after: 40 };
 
 // Editors that copy the whole current line when Ctrl+C (⌘C on macOS) lands with
 // an empty selection (VS Code's editor.emptySelectionClipboard, Scintilla,

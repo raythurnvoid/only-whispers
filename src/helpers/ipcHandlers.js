@@ -54,7 +54,7 @@ const { MistralRealtimeStreaming, MISTRAL_REALTIME_MODEL } = require("./mistralR
 const AudioStorageManager = require("./audioStorage");
 const { applySmartSpacing } = require("./smartSpacing");
 const { normalizeFieldContext, fitToField, cursorPosition } = require("./fieldContext");
-const { fitFirstLetter } = require("./firstLetter");
+const { fitFirstLetter, replacesLowercaseWord } = require("./firstLetter");
 const { fieldWordChecks } = require("../utils/correctionLearner");
 const { applyAutoLearnSetting } = require("./autoLearnSetting");
 const {
@@ -1470,10 +1470,17 @@ class IPCHandlers {
         const language = isEnglishWord
           ? normalizeFieldContext(focus.context, { isEnglishWord: isEnglishOrName }).status
           : "not_ready";
+        const matchSelection =
+          language === "other_language" &&
+          (focus.read?.rangeCount ?? 1) === 1 &&
+          replacesLowercaseWord(text, context);
         const decision = {};
         const fitted =
-          language === "ok"
-            ? fitFirstLetter(text, context, isEnglishWord, this._getDictionarySafe(), decision)
+          language === "ok" || matchSelection
+            ? fitFirstLetter(text, context, isEnglishWord, this._getDictionarySafe(), {
+                decision,
+                matchSelection,
+              })
             : text;
         logPasteRead(language, context, decision);
         textToPaste = fitToField(fitted, context, isEnglishWord);

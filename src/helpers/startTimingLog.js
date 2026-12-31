@@ -42,6 +42,7 @@ const statuses = {
     "not_continuation",
     "needs_capital",
     "continuation",
+    "lowercase_selection",
   ],
   caretCheck: [
     "range_count",

@@ -2,7 +2,7 @@
 // "I sent the mail, " + "But the report is late." → "but the report is late."
 // Only a word that needs its capital keeps it.
 
-const { cursorPosition } = require("./fieldContext");
+const { cursorPosition, PASTE_FIELD_CONTEXT } = require("./fieldContext");
 // Made by scripts/build-capital-words.js from open texts.
 const lists = require("./capitalWords.json");
 
@@ -36,7 +36,18 @@ function goesOn(before) {
   return cursorPosition({ before, after: "" }) === "mid_sentence";
 }
 
-function needsCapital(text, field, isEnglishWord, dictionary) {
+// A double click can include the space after the word. Reject partial or capped selections.
+function replacesLowercaseWord(text, { before, selected, after }) {
+  return (
+    selected.length < PASTE_FIELD_CONTEXT.before &&
+    /^\p{Ll}+[ \u00a0]*$/u.test(selected) &&
+    /\s$/.test(before) &&
+    (/\s$/.test(selected) || !after || /^[\s.,;:!?…)\]}”’»]/.test(after)) &&
+    /^\p{Lu}\p{Ll}+[.,;:!?]?$/u.test(text)
+  );
+}
+
+function needsCapital(text, field, isEnglishWord, dictionary, matchSelection) {
   const word = /^\p{L}[\p{L}\p{N}]*/u.exec(text)[0];
   const rest = text.slice(word.length);
   // "A test", "E-mail".
@@ -60,6 +71,8 @@ function needsCapital(text, field, isEnglishWord, dictionary) {
     ?.filter((other) => other.toLowerCase() === small);
   if (same?.length) return !same.includes(small);
 
+  // Outside English, trust a selected lowercase word over English name guesses.
+  if (matchSelection) return false;
   if (CAPITAL.has(small)) return true;
   // "New York", but not "New API keys".
   if (BEFORE_NAME.has(small) && /^ \p{Lu}\p{Ll}+(?![\p{L}\p{N}])/u.test(rest)) return true;
@@ -68,18 +81,19 @@ function needsCapital(text, field, isEnglishWord, dictionary) {
   return !isEnglishWord(small) && !SMALL.has(small);
 }
 
-function fitFirstLetter(text, field, isEnglishWord, dictionary = [], decision = {}) {
+function fitFirstLetter(text, field, isEnglishWord, dictionary = [], options = {}) {
+  const { decision = {}, matchSelection } = options;
   decision.firstLetter = "kept";
   if (!/^\p{Lu}/u.test(text)) decision.letterReason = "no_capital";
   else if (!goesOn(field.before)) decision.letterReason = "not_continuation";
-  else if (needsCapital(text, field, isEnglishWord, dictionary))
+  else if (needsCapital(text, field, isEnglishWord, dictionary, matchSelection))
     decision.letterReason = "needs_capital";
   else {
     decision.firstLetter = "lowered";
-    decision.letterReason = "continuation";
+    decision.letterReason = matchSelection ? "lowercase_selection" : "continuation";
     return text[0].toLowerCase() + text.slice(1);
   }
   return text;
 }
 
-module.exports = { fitFirstLetter };
+module.exports = { fitFirstLetter, replacesLowercaseWord };

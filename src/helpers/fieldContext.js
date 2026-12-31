@@ -5,6 +5,8 @@
 export const FIELD_BEFORE_MAX = 500; // characters
 export const FIELD_AFTER_MAX = 200;
 export const FIELD_SELECTED_MAX = 200;
+// All three native helpers also cap the selection at the requested before length.
+export const PASTE_FIELD_CONTEXT = { before: 80, after: 40 };
 
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}　-〿＀-･︐-︟︰-﹏]/u;
 

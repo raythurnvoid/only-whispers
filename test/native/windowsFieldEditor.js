@@ -36,7 +36,7 @@ async function run() {
     command: path.join(__dirname, "../../resources/bin/windows-text-monitor.exe"),
     args: [],
   });
-  const read = async (name, expected, before) => {
+  const read = async (name, expected, before, selected = "", after = "") => {
     const details = {};
     const { verdict, context } = await monitor.isFocusedEditable(null, 5000, {
       allowSelection: true,
@@ -45,7 +45,8 @@ async function run() {
     });
     report(`${name} ${before} ${JSON.stringify(details)}`);
     assert.equal(verdict, "editable", name);
-    if (context?.status === "unknown" && details.step === "end_caret" && name !== "control") {
+    if (context?.status === "unknown" && details.step === "end_caret") {
+      assert.ok(!selected && name !== "control", name + " refused");
       assert.ok(details.caretCheck, "missing refusal diagnostic");
       assert.ok(
         Number.isInteger(details.hresult) ||
@@ -55,19 +56,35 @@ async function run() {
       return;
     }
     assert.ok(context?.before?.replaceAll("\u00a0", " ") === expected, name + " before");
-    assert.ok(!context.selected, name + " unexpected selection");
+    assert.ok(context.selected.replaceAll("\u00a0", " ") === selected, name + " selection");
+    if (selected) assert.equal(details.rangeCount, 1, name);
     // Chromium can leave a placeholder <br> after the caret in an empty paragraph.
     if (!expected && context.after) {
       const breaks = await evaluate("box.querySelectorAll('br').length");
       const lineBreak = /^(?:\r\n?|\n)$/.test(context.after);
       report(`${name} breaks=${breaks} afterLength=${context.after.length} lineBreak=${lineBreak}`);
       assert.ok(breaks === 1 && lineBreak, name + " unexpected content after caret");
-    } else assert.ok(!context.after, name + " read past field");
+    } else assert.ok(context.after.replaceAll("\u00a0", " ") === after, name + " after");
   };
 
   await fill("We can finish today");
   await delay(500);
   await read("control", "We can finish today", 600);
+  const before = "I ragazzi ";
+  await fill(before + "ha finito presto.");
+  for (const selected of ["ha", "ha "]) {
+    const name = `selection length=${selected.length}`;
+    const matches = await evaluate(`(() => {
+      const node = box.firstChild.firstChild;
+      const s = getSelection();
+      s.setBaseAndExtent(node, ${before.length}, node, ${before.length + selected.length});
+      return document.activeElement === box && s.toString() === ${JSON.stringify(selected)};
+    })()`);
+    assert.ok(matches, name + " in renderer");
+    const after = selected.endsWith(" ") ? "finito presto." : " finito presto.";
+    await read(name, before, 600, selected, after);
+    await read(name, before, 80, selected, after);
+  }
   for (const method of ["backspace", "ctrl-backspace", "select-delete", "cut"]) {
     for (const prefix of ["We can ", "We can", "X ", "X", ""]) {
       const suffix = (prefix && !prefix.endsWith(" ") ? " " : "") + "finish today";
