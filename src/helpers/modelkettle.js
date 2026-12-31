@@ -28,14 +28,20 @@ function hasCudaFiles() {
 
 // File.Move on Windows refuses to replace a file. Node's rename can overwrite the other app's copy.
 // Check each copy outside the CUDA folder, away from the thread that handles dictation.
+// Use .NET directly. Loading PowerShell modules can take seconds.
 const copyCuda = `
 $ErrorActionPreference = 'Stop'
-foreach ($file in (ConvertFrom-Json $env:OW_FILES)) {
-  $dest = [IO.Path]::Combine($env:OW_CUDA, $file.name)
+$sha = [Security.Cryptography.SHA256]::Create()
+foreach ($file in $env:OW_FILES.Split(';')) {
+  $name, $hash = $file.Split('=')
+  $dest = [IO.Path]::Combine($env:OW_CUDA, $name)
   if ([IO.File]::Exists($dest)) { continue }
   $next = [IO.Path]::Combine($env:OW_STAGE, 'part')
-  [IO.File]::Copy([IO.Path]::Combine($env:OW_SOURCE, $file.name), $next)
-  if ((Get-FileHash -LiteralPath $next).Hash -ne $file.hash) { throw 'Wrong CUDA file' }
+  [IO.File]::Copy([IO.Path]::Combine($env:OW_SOURCE, $name), $next)
+  $stream = [IO.File]::OpenRead($next)
+  try { $actual = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
+  finally { $stream.Dispose() }
+  if ($actual -ne $hash) { throw 'Wrong CUDA file' }
   try { [IO.File]::Move($next, $dest) }
   catch {
     if (![IO.File]::Exists($dest)) { throw }
@@ -66,7 +72,7 @@ async function copyCudaFiles(source, hashes, signal) {
       signal,
       env: {
         ...pluginEnv(),
-        OW_FILES: JSON.stringify(files.map((name) => ({ name, hash: hashes[name] }))),
+        OW_FILES: files.map((name) => `${name}=${hashes[name]}`).join(";"),
         OW_STAGE: stage,
         OW_CUDA: folder,
         OW_SOURCE: source,
