@@ -269,7 +269,10 @@ for (const [why, change] of [
     await start();
     assert.equal(await clean(cleanup), "Own.");
     assert.equal(service.jobs.length, 0);
-    if (why === "contract 0.4") assert.deepEqual(service.events, ["own"], "no hold before");
+    if (why === "contract 0.4") {
+      assert.deepEqual(service.events, ["own"], "no hold before");
+      assert(!fs.existsSync(cleanup.sharedModel), "no model copy for an old service");
+    }
     await cleanup.stop();
     cleanup.warm();
     await cleanup.starting;

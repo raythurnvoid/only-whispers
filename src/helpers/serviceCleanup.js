@@ -102,12 +102,12 @@ class ServiceCleanup extends LocalCleanup {
   async startService(signal) {
     if (!hasCudaFiles()) throw new Error("It is not installed or has no CUDA files.");
     const ownModel = path.join(this.directory, MODEL);
-    if (!fs.existsSync(this.sharedModel)) await shareModel(ownModel, this.sharedModel);
     const waits = [...GONE_WAITS];
     let repaired = false;
     for (;;) {
       const limit = AbortSignal.any([signal, AbortSignal.timeout(START_MS)]);
       const service = await connect("0.5", limit);
+      if (!fs.existsSync(this.sharedModel)) await shareModel(ownModel, this.sharedModel);
       try {
         return await this.hold(service, signal);
       } catch (error) {
