@@ -235,6 +235,7 @@ function extractCorrections(originalText, fieldValue, existingDictionary) {
     if (seenCorrections.has(normalizedCorrected)) continue;
     if (origWord.toLowerCase() === normalizedCorrected) continue;
     if (correctedWord.length < 3) continue;
+    if (!/\p{L}/u.test(correctedWord)) continue;
 
     // 0.65 threshold allows phonetic corrections like "Shunade" → "Sinead" (dist 4/7 = 0.57)
     // while filtering out unrelated word replacements.

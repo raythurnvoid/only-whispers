@@ -14,6 +14,28 @@ test("identical texts yield no corrections", () => {
   assert.deepEqual(extractCorrections("hello world", "hello world", []), []);
 });
 
+test("standalone numbers are never learned", () => {
+  for (const [before, after] of [
+    ["100", "200"],
+    ["1.25", "2.25"],
+    ["1,25", "2,25"],
+    ["1,000.50", "2,000.50"],
+    ["1.000,50", "2.000,50"],
+  ]) {
+    const result = extractCorrections(`I entered ${before} here`, `I entered ${after} here`, []);
+    assert.deepEqual(result, []);
+  }
+});
+
+test("edits with numbers still teach names with digits and non-Latin words", () => {
+  const result = extractCorrections(
+    "I entered 100 for GPT-4 and Диктафон",
+    "I entered 200 for GPT-5 and Диктофон",
+    []
+  );
+  assert.deepEqual(result, ["GPT-5", "Диктофон"]);
+});
+
 test("a misheard product name fixed by the user is learned", () => {
   const result = extractCorrections(
     "We store it in Supabass now",
