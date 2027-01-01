@@ -118,6 +118,22 @@ test("the dictation status pill keeps one size from listening to processing", as
   assert.match(processing, /dictation-pill-ripple-bar/);
 });
 
+test("the busy pill keeps the normal arrow and a clickable cancel button", async () => {
+  for (const state of ["processing", "thinking"]) {
+    const pill = await renderPill(state, false, "right", {
+      dictationStatus: {
+        phase: "processing",
+        provider: "gemma",
+        model: "Gemma 4",
+        activity: "is processing",
+      },
+      cancel: { label: "Cancel processing", onCancel() {} },
+    });
+    assert.ok(pill.includes("cursor:default"), state);
+    assert.match(pill, /<button [^>]*aria-label="Cancel processing"[^>]*cursor-pointer/);
+  }
+});
+
 test("a long name of a plugin's target is cut by itself, in its own direction", async () => {
   const pill = await renderPill("recording", true, "right", {
     dictationStatus: {

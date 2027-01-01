@@ -98,9 +98,8 @@ function fitAssistantContentWindowToWorkArea(requestedSurfaceHeight, workArea) {
 }
 
 // The pill docks 12px from the window's bottom corner (voice-pill-position
-// classes); the remaining area is click-through headroom so the hover
-// tooltip and the Signal glow's halo render without clipping at the window
-// bounds. Sized with dictation-panel.css's dock insets — change together.
+// classes). The remaining space lets clicks through and fits the Signal glow.
+// Sized with dictation-panel.css's dock insets — change together.
 // The box fits the widest pill with its cancel X (264px) inside its 264px
 // usable width, so the pill never clips. Those three numbers are
 // VOICE_PILL_FOOTPRINT.dictation and VOICE_PILL_CANCEL in

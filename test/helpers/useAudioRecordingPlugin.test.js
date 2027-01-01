@@ -128,6 +128,11 @@ async function mount(t) {
   };
   installBrowserGlobals(t, { window });
   const container = installHostDom(t);
+  // React handles hover through a mouseover listener on the root.
+  let mouseOver;
+  container.addEventListener = (name, listener, capture) => {
+    if (name === "mouseover" && !capture) mouseOver = listener;
+  };
   const vite = await createRendererServer(t, {
     cachePrefix: "only-whispers-audio-recording-plugin-",
     noExternal: ["react-i18next"],
@@ -150,7 +155,6 @@ async function mount(t) {
         "export const useLiveTranscriptPanel = () => ({ openRef: { current: false } });",
       "/hooks/usePalazzoTheme": "export function usePalazzoTheme() {}",
       "/hooks/useWindowResizeCompensation": "export function useWindowResizeCompensation() {}",
-      "/components/dictation/PillTooltip": "export const PillTooltip = ({ children }) => children;",
       "/components/dictation/VoiceModePanelCore": "export const VoiceModePanelCore = () => null;",
       "/components/dictation/AssistantPanel": "export const AssistantPanel = () => null;",
       "/components/dictation/LiveTranscriptPanel": "export const LiveTranscriptPanel = () => null;",
@@ -167,9 +171,8 @@ async function mount(t) {
   const act = (work) => React.act(async () => void (await work()));
   const manager = globalThis.__pluginTestManager;
   const pill = () => container.firstChild.firstChild;
-  const count = (isIt, node = pill()) =>
-    (isIt(node) ? 1 : 0) +
-    (node.childNodes ?? []).reduce((sum, child) => sum + count(isIt, child), 0);
+  const pillNodes = (node = pill()) => [node, ...node.childNodes.flatMap(pillNodes)];
+  const buttons = () => pillNodes().filter((node) => node.localName === "button");
   return {
     act,
     clipboard,
@@ -180,10 +183,12 @@ async function mount(t) {
     toasts: window.__toasts,
     api: window.electronAPI,
     pillText: () => pill().textContent,
+    hoverCancel: () => act(() => mouseOver({ type: "mouseover", target: buttons()[0] })),
+    pillNodes,
     pillShows: () => /opacity-100/.test(pill().getAttribute("class")),
-    pillButtons: () => count((node) => node.localName === "button"),
+    pillButtons: () => buttons().length,
     pillHasWave: () =>
-      count((node) => /transition-\[height\]/.test(node.getAttribute?.("class"))) > 0,
+      pillNodes().some((node) => /transition-\[height\]/.test(node.getAttribute("class"))),
     record: (plugin) => act(() => events.toggle(plugin)),
     stop: () => act(() => manager.stopRecording()),
     // The recorder settles first, as the real one does.
@@ -199,6 +204,19 @@ async function mount(t) {
       }),
   };
 }
+
+test("hovering during cleanup adds no tooltip to the dictation pill", async (t) => {
+  const app = await mount(t);
+  await app.record();
+  await app.stop();
+  await app.act(() => app.manager.setState({ isProcessing: true, isCleaningUp: true }));
+  await app.hoverCancel();
+  assert.equal(app.pillText(), "GPT-6 Luna app.mic.isProcessing");
+  const nodes = app.pillNodes();
+  assert.ok(!nodes.some((node) => node.hasAttribute("title") || node.localName === "title"));
+  const status = nodes.find((node) => node.getAttribute("role") === "status");
+  assert.equal(status.getAttribute("aria-label"), "app.mic.processing");
+});
 
 test("a plugin gets the clean text after the clipboard and Home, and nothing is pasted", async (t) => {
   const app = await mount(t);

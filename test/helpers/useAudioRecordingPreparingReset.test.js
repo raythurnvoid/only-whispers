@@ -104,7 +104,6 @@ async function mount(t, withPill = false, speakersOpen = true) {
         "export const useLiveTranscriptPanel = () => ({ openRef: { current: false } });",
       "/hooks/usePalazzoTheme": "export function usePalazzoTheme() {}",
       "/hooks/useWindowResizeCompensation": "export function useWindowResizeCompensation() {}",
-      "/components/dictation/PillTooltip": "export const PillTooltip = ({ children }) => children;",
       "/components/dictation/VoiceModePanelCore": "export const VoiceModePanelCore = () => null;",
       "/components/dictation/AssistantPanel": "export const AssistantPanel = () => null;",
       "/components/dictation/LiveTranscriptPanel": "export const LiveTranscriptPanel = () => null;",

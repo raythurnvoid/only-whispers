@@ -151,7 +151,7 @@ export const VoicePill = forwardRef<HTMLDivElement, VoicePillProps>(function Voi
         // surface and forced an unnecessary large window resize.
         width: footprint.width,
         height: footprint.height,
-        cursor: isProcessing || isThinking ? "not-allowed" : "pointer",
+        cursor: isProcessing || isThinking ? "default" : "pointer",
         boxShadow: floatingHover ? "var(--shadow-card-hover-subtle)" : undefined,
         transition: `${sizeTransition}background-color 220ms ease-out, border-color 220ms ease-out, box-shadow 220ms ease-out`,
         ...style,

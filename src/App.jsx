@@ -21,7 +21,6 @@ import { VoicePill } from "./components/dictation/VoicePill";
 import { AssistantPanel } from "./components/dictation/AssistantPanel";
 import { LiveTranscriptPanel } from "./components/dictation/LiveTranscriptPanel";
 import { VoiceModePanelCore } from "./components/dictation/VoiceModePanelCore";
-import { PillTooltip } from "./components/dictation/PillTooltip";
 import { createMainWindowResizeCoordinator } from "./utils/mainWindowResizeCoordinator";
 import {
   ASSISTANT_FOOTER_TRANSITION_TIMING,
@@ -407,7 +406,7 @@ export default function App() {
 
   const micState = getMicState();
 
-  const getMicTooltip = () => {
+  const getMicLabel = () => {
     switch (micState) {
       case "recording":
         return t("app.mic.recording");
@@ -420,7 +419,6 @@ export default function App() {
     }
   };
 
-  const micTooltip = getMicTooltip();
   const assistantVoiceState =
     isRecording && isAssistantVoice
       ? "listening"
@@ -549,8 +547,6 @@ export default function App() {
     panelStartPosition,
     horizontalDirection: voiceHorizontalDirection,
   });
-  const voicePillPopoverAlign =
-    panelStartPosition === "center" ? "center" : voiceHorizontalDirection;
   const voicePillTravelDuration =
     liveTranscript.open && liveTranscript.entrancePhase === "encapsulate"
       ? LIVE_TRANSCRIPT_ENTRANCE_TIMING.encapsulateMs
@@ -627,48 +623,38 @@ export default function App() {
             }
           }}
         >
-          <PillTooltip
-            content={micTooltip}
-            // The pill already says it is listening, so "Recording..." stays
-            // only its aria-label.
-            disabled={anyPanelMounted || micState === "recording"}
-            align={voicePillPopoverAlign}
-          >
-            <VoicePill
-              variant={anyPanelOpen ? "panel" : "floating"}
-              state={commonPillState}
-              expanded={!anyPanelOpen && isCompactPill}
-              collapseToLogo={
-                listeningEntrance.collapseToLogo || assistantFooter.collapsePillToLogo
-              }
-              waveformVisible={listeningEntrance.waveformVisible}
-              waveformOnlyWhileRecording={anyPanelMounted}
-              integratedWithPanel={liveTranscript.open}
-              agentMode={agentModeActive}
-              getAudioLevel={getAudioLevel}
-              horizontalDirection={voiceHorizontalDirection}
-              dictationStatus={pluginStatus ?? dictationStatus}
-              handsFree={handsFree}
-              role="status"
-              aria-label={
-                assistant.mounted
-                  ? t("settingsPage.agentConfig.title")
-                  : liveTranscript.mounted
-                    ? t("transcriptionPreview.label")
-                    : micTooltip
-              }
-              cancel={
-                voicePillInteraction.cancelVisible
-                  ? {
-                      label: canCancelRecording
-                        ? t("app.buttons.cancelRecording")
-                        : t("app.buttons.cancelProcessing"),
-                      onCancel: canCancelRecording ? cancelRecording : cancelProcessing,
-                    }
-                  : null
-              }
-            />
-          </PillTooltip>
+          <VoicePill
+            variant={anyPanelOpen ? "panel" : "floating"}
+            state={commonPillState}
+            expanded={!anyPanelOpen && isCompactPill}
+            collapseToLogo={listeningEntrance.collapseToLogo || assistantFooter.collapsePillToLogo}
+            waveformVisible={listeningEntrance.waveformVisible}
+            waveformOnlyWhileRecording={anyPanelMounted}
+            integratedWithPanel={liveTranscript.open}
+            agentMode={agentModeActive}
+            getAudioLevel={getAudioLevel}
+            horizontalDirection={voiceHorizontalDirection}
+            dictationStatus={pluginStatus ?? dictationStatus}
+            handsFree={handsFree}
+            role="status"
+            aria-label={
+              assistant.mounted
+                ? t("settingsPage.agentConfig.title")
+                : liveTranscript.mounted
+                  ? t("transcriptionPreview.label")
+                  : getMicLabel()
+            }
+            cancel={
+              voicePillInteraction.cancelVisible
+                ? {
+                    label: canCancelRecording
+                      ? t("app.buttons.cancelRecording")
+                      : t("app.buttons.cancelProcessing"),
+                    onCancel: canCancelRecording ? cancelRecording : cancelProcessing,
+                  }
+                : null
+            }
+          />
         </div>
       </div>
 
